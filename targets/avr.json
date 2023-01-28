@@ -10,7 +10,7 @@
 	"goos": "linux",
 	"goarch": "arm",
 	"opt": "z",
-	"gc": "conservative",
+	"gc": "precise",
 	"linker": "ld.lld",
 	"scheduler": "none",
 	"rtlib": "compiler-rt",
