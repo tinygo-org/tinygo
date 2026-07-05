@@ -9,6 +9,7 @@ import (
 	"go/version"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -50,16 +51,13 @@ func LoadForAnalysis(config *compileopts.Config, patterns []string, sizes types.
 	if err != nil {
 		return nil, err
 	}
-	for _, pkg := range program.sorted {
-		if len(pkg.CgoFiles) != 0 {
-			cleanup, err := prepareCGo(&cfg)
-			if err != nil {
-				return nil, err
-			}
-			if cleanup != nil {
-				defer cleanup()
-			}
-			break
+	if slices.ContainsFunc(program.sorted, func(pkg *Package) bool { return len(pkg.CgoFiles) != 0 }) {
+		cleanup, err := prepareCGo(&cfg)
+		if err != nil {
+			return nil, err
+		}
+		if cleanup != nil {
+			defer cleanup()
 		}
 	}
 	if err := program.Parse(); err != nil {
