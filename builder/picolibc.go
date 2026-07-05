@@ -62,7 +62,8 @@ var libPicolibc = Library{
 		}
 		return flags
 	},
-	sourceDir: func() string { return filepath.Join(goenv.Get("TINYGOROOT"), "lib/picolibc") },
+	sourceDir:    func() string { return filepath.Join(goenv.Get("TINYGOROOT"), "lib/picolibc") },
+	inputSubdirs: []string{"libc", "libm"},
 	librarySources: func(target string, _ bool) ([]string, error) {
 		sources := append([]string(nil), picolibcSources...)
 		if compileopts.CanonicalArchName(target) == "xtensa" {

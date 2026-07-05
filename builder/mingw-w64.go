@@ -32,6 +32,17 @@ var libMinGW = Library{
 		return outf.Close()
 	},
 	sourceDir: func() string { return filepath.Join(goenv.Get("TINYGOROOT"), "lib/mingw-w64") },
+	inputSubdirs: []string{
+		"mingw-w64-headers/crt",
+		"mingw-w64-headers/include",
+		"mingw-w64-headers/defaults/include",
+		"mingw-w64-crt/include",
+		"mingw-w64-crt/crt",
+		"mingw-w64-crt/gdtoa",
+		"mingw-w64-crt/math",
+		"mingw-w64-crt/misc",
+		"mingw-w64-crt/stdio",
+	},
 	cflags: func(target, headerPath string) []string {
 		mingwDir := filepath.Join(goenv.Get("TINYGOROOT"), "lib/mingw-w64")
 		flags := []string{

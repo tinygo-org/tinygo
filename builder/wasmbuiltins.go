@@ -40,7 +40,8 @@ var libWasmBuiltins = Library{
 			"-I" + headerPath,
 		}
 	},
-	sourceDir: func() string { return filepath.Join(goenv.Get("TINYGOROOT"), "lib/wasi-libc") },
+	sourceDir:    func() string { return filepath.Join(goenv.Get("TINYGOROOT"), "lib/wasi-libc") },
+	inputSubdirs: []string{"libc-top-half", "libc-bottom-half"},
 	librarySources: func(target string, _ bool) ([]string, error) {
 		return []string{
 			// Memory builtins needed for LLVM intrinsics and library calls.
