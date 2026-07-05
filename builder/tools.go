@@ -5,29 +5,232 @@ import (
 	"fmt"
 	"go/scanner"
 	"go/token"
+	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
+
+	"tinygo.org/x/go-llvm"
 )
+
+func appendCacheStableCFlags(flags []string) []string {
+	return append(flags, "-fdebug-compilation-dir=.")
+}
+
+type fileStamp struct {
+	path     string
+	resolved string
+	size     int64
+	modTime  int64
+}
+
+func statFileStamp(path string) (fileStamp, error) {
+	resolved := path
+	if r, err := filepath.EvalSymlinks(path); err == nil {
+		resolved = r
+	}
+	info, err := os.Stat(resolved)
+	if err != nil {
+		return fileStamp{}, err
+	}
+	return fileStamp{
+		path:     path,
+		resolved: resolved,
+		size:     info.Size(),
+		modTime:  info.ModTime().UnixNano(),
+	}, nil
+}
+
+func fileStampsCurrent(stamps []fileStamp) bool {
+	if len(stamps) == 0 {
+		return false
+	}
+	for _, s := range stamps {
+		cur, err := statFileStamp(s.path)
+		if err != nil || cur != s {
+			return false
+		}
+	}
+	return true
+}
+
+type clangCompilerInfo struct {
+	path        string
+	id          string
+	resourceDir string
+	stamps      []fileStamp
+}
+
+var (
+	clangCompilerMu    sync.Mutex
+	cachedClangInfo    *clangCompilerInfo
+	cachedClangBuiltin bool
+)
+
+func getClangCompilerInfo() (*clangCompilerInfo, error) {
+	clangCompilerMu.Lock()
+	defer clangCompilerMu.Unlock()
+
+	if cachedClangInfo != nil && cachedClangBuiltin == hasBuiltinTools && fileStampsCurrent(cachedClangInfo.stamps) {
+		return cachedClangInfo, nil
+	}
+
+	info, err := loadClangCompilerInfo()
+	if err != nil {
+		return nil, err
+	}
+	cachedClangInfo = info
+	cachedClangBuiltin = hasBuiltinTools
+	return info, nil
+}
+
+func loadClangCompilerInfo() (*clangCompilerInfo, error) {
+	if hasBuiltinTools {
+		path, err := os.Executable()
+		if err != nil {
+			return nil, fmt.Errorf("failed to identify builtin clang: %w", err)
+		}
+		buildID, err := ReadBuildID()
+		if err != nil {
+			return nil, fmt.Errorf("failed to identify builtin clang: %w", err)
+		}
+		var stamps []fileStamp
+		if st, err := statFileStamp(path); err == nil {
+			stamps = append(stamps, st)
+		}
+		return &clangCompilerInfo{
+			path:   path,
+			id:     fmt.Sprintf("builtin clang llvm %s\n%x", llvm.Version, buildID),
+			stamps: stamps,
+		}, nil
+	}
+
+	name, err := LookupCommand("clang")
+	if err != nil {
+		return nil, err
+	}
+	path, err := exec.LookPath(name)
+	if err != nil {
+		return nil, err
+	}
+	return fingerprintExternalClang(path)
+}
+
+func fingerprintExternalClang(path string) (*clangCompilerInfo, error) {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	versionCmd := exec.Command(path, "--version")
+	versionCmd.Env = []string{}
+	versionOut, err := versionCmd.CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("failed to identify clang: %w", err)
+	}
+	resourceCmd := exec.Command(path, "-print-resource-dir")
+	resourceCmd.Env = []string{}
+	resourceOut, err := resourceCmd.CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("failed to find clang resource directory: %w: %s", err, resourceOut)
+	}
+	resourceDir := strings.TrimSpace(string(resourceOut))
+	if resourceDir == "" {
+		return nil, fmt.Errorf("clang returned an empty resource directory")
+	}
+	resourceDir, err = filepath.Abs(resourceDir)
+	if err != nil {
+		return nil, err
+	}
+
+	st, err := statFileStamp(path)
+	if err != nil {
+		return nil, err
+	}
+	hash, err := hashFile(st.resolved)
+	if err != nil {
+		return nil, err
+	}
+
+	return &clangCompilerInfo{
+		path:        path,
+		id:          strings.TrimSpace(string(versionOut)) + "\n" + filepath.Base(st.resolved) + ":" + hash,
+		resourceDir: resourceDir,
+		stamps:      []fileStamp{st},
+	}, nil
+}
+
+func clangCompilerIdentity() (string, error) {
+	info, err := getClangCompilerInfo()
+	if err != nil {
+		return "", err
+	}
+	return info.id, nil
+}
+
+func clangCompilerResourceDirectory() (string, error) {
+	info, err := getClangCompilerInfo()
+	if err != nil {
+		return "", err
+	}
+	return info.resourceDir, nil
+}
+
+func clangIncludePaths(flags []string) ([]string, error) {
+	args := append([]string(nil), flags...)
+	args = append(args, "-E", "-v", "-Qunused-arguments", "-x", "c", "-", "-o", os.DevNull)
+	cmd, err := cCompilerCommand(args...)
+	if err != nil {
+		return nil, err
+	}
+	var output bytes.Buffer
+	cmd.Stdout = io.Discard
+	cmd.Stderr = &output
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("failed to find clang include directories: %w: %s", err, output.String())
+	}
+	var paths []string
+	inSearchList := false
+	for line := range strings.SplitSeq(output.String(), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "#include <...> search starts here:" {
+			inSearchList = true
+			continue
+		}
+		if !inSearchList {
+			continue
+		}
+		if line == "End of search list." {
+			return paths, nil
+		}
+		paths = append(paths, strings.TrimSuffix(line, " (framework directory)"))
+	}
+	return nil, fmt.Errorf("clang did not report its include search list: %s", output.String())
+}
 
 // runCCompiler invokes a C compiler with the given arguments.
 func runCCompiler(flags ...string) error {
-	// Find the right command to run Clang.
+	cmd, err := cCompilerCommand(flags...)
+	if err != nil {
+		return err
+	}
+	return cmd.Run()
+}
+
+func cCompilerCommand(flags ...string) (*exec.Cmd, error) {
+	info, err := getClangCompilerInfo()
+	if err != nil {
+		return nil, err
+	}
 	var cmd *exec.Cmd
 	if hasBuiltinTools {
-		// Compile this with the internal Clang compiler.
-		cmd = exec.Command(os.Args[0], append([]string{"clang"}, flags...)...)
+		cmd = exec.Command(info.path, append([]string{"clang"}, flags...)...)
 	} else {
-		// Compile this with an external invocation of the Clang compiler.
-		name, err := LookupCommand("clang")
-		if err != nil {
-			return err
-		}
-		cmd = exec.Command(name, flags...)
+		cmd = exec.Command(info.path, flags...)
 	}
-
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 
@@ -52,7 +255,7 @@ func runCCompiler(flags ...string) error {
 		}
 	}
 
-	return cmd.Run()
+	return cmd, nil
 }
 
 // link invokes a linker with the given name and flags.
