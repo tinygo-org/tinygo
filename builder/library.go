@@ -311,21 +311,11 @@ func (l *Library) cacheInput(config *compileopts.Config) (*libraryCacheInput, er
 		input.Crt1Hash = hash
 	}
 
-	if l.makeHeaders != nil {
-		dir, err := os.MkdirTemp("", "tinygo-lib-headers-*")
-		if err != nil {
-			return nil, err
-		}
-		defer os.RemoveAll(dir)
-		if err := l.makeHeaders(target, dir); err != nil {
-			return nil, err
-		}
-		generatedHeaders, err := hashLibraryInputFiles(dir)
-		if err != nil {
-			return nil, err
-		}
-		input.GeneratedHeaders = generatedHeaders
+	generatedHeaders, err := l.hashGeneratedHeaders(target)
+	if err != nil {
+		return nil, err
 	}
+	input.GeneratedHeaders = generatedHeaders
 
 	coveredRoots := []string{sourceDir, inputDir}
 	for name, key := range config.LibraryKeys {
