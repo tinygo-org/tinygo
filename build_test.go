@@ -375,6 +375,11 @@ func TestBuild(t *testing.T) {
 			t.Parallel()
 			runTest("testing-bench.go", hostOptions, t, nil, nil)
 		})
+		// cookiejar.go is a host only test of net/http/cookiejar.
+		t.Run("cookiejar.go", func(t *testing.T) {
+			t.Parallel()
+			runTest("cookiejar.go", hostOptions, t, nil, nil)
+		})
 
 		// scheduler.threads needs threadID, which exists only on Linux and Darwin.
 		// scheduler.none does not link on Windows.
