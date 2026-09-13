@@ -1,5 +1,7 @@
 package bytealg
 
+import "unsafe"
+
 // Some code in this file has been copied from the Go source code, and has
 // copyright of their original authors:
 //
@@ -14,6 +16,8 @@ const (
 
 	MaxLen        = int(-1) >> 31
 	MaxBruteForce = MaxLen
+
+	wordBytes = int(unsafe.Sizeof(uintptr(0)))
 )
 
 // Compare two byte slices.
@@ -66,23 +70,76 @@ func CompareString(a, b string) int {
 
 // Count the number of instances of a byte in a slice.
 func Count(b []byte, c byte) int {
-	// Use a simple implementation, as there is no intrinsic that does this like we want.
-	n := 0
-	for _, v := range b {
-		if v == c {
-			n++
-		}
-	}
-	return n
+	return countByte(b, c)
 }
 
 // Count the number of instances of a byte in a string.
 func CountString(s string, c byte) int {
-	// Use a simple implementation, as there is no intrinsic that does this like we want.
-	// Currently, the compiler does not generate zero-copy byte-string conversions, so this needs to be separate from Count.
+	return countByte(s, c)
+}
+
+func countByte[T []byte | string](value T, c byte) int {
+	if wordBytes == 8 {
+		return countByte64(value, c)
+	}
+	if wordBytes == 4 {
+		return countByte32(value, c)
+	}
+	return countByteScalar(value, c)
+}
+
+func countByte64[T []byte | string](value T, c byte) int {
+	const (
+		ones = uint64(0x0101010101010101)
+		lo   = ones * 0x7f
+		hi   = ones * 0x80
+	)
+	mask := uint64(c) * ones
 	n := 0
-	for i := 0; i < len(s); i++ {
-		if s[i] == c {
+	i := 0
+	for ; i <= len(value)-8; i += 8 {
+		_ = value[i+7]
+		word := uint64(value[i]) | uint64(value[i+1])<<8 |
+			uint64(value[i+2])<<16 | uint64(value[i+3])<<24 |
+			uint64(value[i+4])<<32 | uint64(value[i+5])<<40 |
+			uint64(value[i+6])<<48 | uint64(value[i+7])<<56
+		x := word ^ mask
+		// Mark each zero byte's high bit, then sum the marks into the high byte.
+		// See https://graphics.stanford.edu/~seander/bithacks.html#ZeroInWord.
+		zeroBytes := ^(((x & lo) + lo) | x | lo)
+		matches := (zeroBytes & hi) >> 7
+		n += int(matches * ones >> 56)
+	}
+	return n + countByteScalar(value[i:], c)
+}
+
+func countByte32[T []byte | string](value T, c byte) int {
+	const (
+		ones = uint32(0x01010101)
+		lo   = ones * 0x7f
+		hi   = ones * 0x80
+	)
+	mask := uint32(c) * ones
+	n := 0
+	i := 0
+	for ; i <= len(value)-4; i += 4 {
+		_ = value[i+3]
+		word := uint32(value[i]) | uint32(value[i+1])<<8 |
+			uint32(value[i+2])<<16 | uint32(value[i+3])<<24
+		x := word ^ mask
+		// Mark each zero byte's high bit, then sum the marks into the high byte.
+		// See https://graphics.stanford.edu/~seander/bithacks.html#ZeroInWord.
+		zeroBytes := ^(((x & lo) + lo) | x | lo)
+		matches := (zeroBytes & hi) >> 7
+		n += int(matches * ones >> 24)
+	}
+	return n + countByteScalar(value[i:], c)
+}
+
+func countByteScalar[T []byte | string](value T, c byte) int {
+	n := 0
+	for i := 0; i < len(value); i++ {
+		if value[i] == c {
 			n++
 		}
 	}
