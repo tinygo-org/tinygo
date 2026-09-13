@@ -262,6 +262,7 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 		BuildMode:       config.BuildMode(),
 		CodeModel:       config.CodeModel(),
 		RelocationModel: config.RelocationModel(),
+		SpeedLevel:      speedLevel,
 		SizeLevel:       sizeLevel,
 		TinyGoVersion:   goenv.Version(),
 		TrimPath:        config.TrimPath(),
