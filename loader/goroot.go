@@ -100,7 +100,7 @@ func GetCachedGoroot(config *compileopts.Config) (string, error) {
 	{
 		var dirs []string
 		for dir, override := range overrides {
-			if override.mode != gorootReplace {
+			if override.mode != gorootReplace && override.mode != gorootOmit {
 				dirs = append(dirs, filepath.Join(tmpgoroot, "src", dir))
 			}
 		}
@@ -152,6 +152,9 @@ func listGorootMergeLinks(goroot, tinygoroot string, overrides map[string]goroot
 	merges := make(map[string]string)
 	for dir, override := range overrides {
 		mode := override.mode
+		if mode == gorootOmit {
+			continue
+		}
 		if mode == gorootReplace {
 			// Use the TinyGo version.
 			merges[filepath.Join("src", dir)] = filepath.Join(tinygoSrc, dir)
@@ -256,6 +259,7 @@ const (
 	gorootReplace gorootOverrideMode = iota
 	gorootMergeSubdirs
 	gorootMergeTests
+	gorootOmit
 )
 
 type gorootOverride struct {
@@ -275,10 +279,12 @@ func gorootMergeTestsWith(skipTestFiles ...string) gorootOverride {
 // gorootReplace links the TinyGo directory directly, gorootMergeSubdirs merges
 // subdirectories, and gorootMergeTests keeps TinyGo's implementation while
 // linking *_test.go files and subdirectories from GOROOT. Upstream test files
-// that TinyGo replaces or omits must be listed in skipTestFiles.
+// that TinyGo replaces or omits must be listed in skipTestFiles. gorootOmit
+// leaves the directory out of the merged GOROOT.
 func pathsToOverride(config *compileopts.Config) map[string]gorootOverride {
 	replace := gorootOverride{mode: gorootReplace}
 	mergeSubdirs := gorootOverride{mode: gorootMergeSubdirs}
+	omit := gorootOverride{mode: gorootOmit}
 	paths := map[string]gorootOverride{
 		"":                            mergeSubdirs,
 		"crypto/":                     mergeSubdirs,
@@ -313,6 +319,8 @@ func pathsToOverride(config *compileopts.Config) map[string]gorootOverride {
 		"machine/":                        replace,
 		"net/":                            mergeSubdirs,
 		"net/http/":                       mergeSubdirs,
+		"net/http/cgi/":                   omit,
+		"net/http/fcgi/":                  omit,
 		"net/http/httptest/":              replace,
 		"net/http/httptrace/":             replace,
 		"net/http/httputil/":              replace,
