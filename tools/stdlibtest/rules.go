@@ -526,11 +526,8 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 		"TestMethodCallValueCodePtr",
 		"TestNestedMethods",
 		"TestOffsetLock",
-		"TestStructOfDirectIface",
-		"TestStructOfEmbeddedIfaceMethodCall",
-		"TestStructOfTooLarge",
-		"TestStructOfTooManyFields",
-		"TestStructOfWithInterface",
+		"TestStructOfDirectIface", // TinyGo stores small values inline in interfaces
+		"TestStructOfTooLarge",    // TinyGo stores type sizes in uint32
 		"TestTypeFieldReadOnly",
 		"TestTypelinksSorted",
 		"TestTypeOfTypeOf",
