@@ -29,7 +29,18 @@ type state struct {
 	canaryPtr *uintptr
 }
 
-const hasReleasableStack = false
+const hasReleasableStack = true
+
+func (t *Task) releaseStack() {
+	if !t.Exited {
+		return
+	}
+	// PauseLocked returns with the scheduler lock held (task_stack_multicore.go).
+	// Drop all stack references without taking gcLock and let GC reclaim the stack.
+	t.state = state{}
+	t.gcData = gcData{}
+	t.DeferFrame = nil
+}
 
 //export tinygo_task_exit
 func taskExit() {
