@@ -231,13 +231,39 @@ func callMayReturnArg(call, arg llvm.Value) bool {
 	return false
 }
 
+// allocMatchPosition returns the position of the first matching function frame
+// in inst's debug chain, or the outermost location when fn itself matches re.
+func allocMatchPosition(inst, fn llvm.Value, re *regexp.Regexp) (token.Position, bool) {
+	var outerLoc llvm.Metadata
+	for loc := inst.InstructionDebugLoc(); !loc.IsNil(); loc = loc.LocationInlinedAt() {
+		outerLoc = loc
+		scope := loc.LocationScope()
+		if scope.IsNil() || scope.Kind() != llvm.DISubprogramMetadataKind {
+			continue
+		}
+		if name := scope.SubprogramLinkageName(); name != "" && re.MatchString(name) {
+			return debugLocPosition(loc), true
+		}
+		if name := scope.SubprogramName(); name != "" && re.MatchString(name) {
+			return debugLocPosition(loc), true
+		}
+	}
+	if re.MatchString(fn.Name()) {
+		if !outerLoc.IsNil() {
+			return debugLocPosition(outerLoc), true
+		}
+		return getPosition(inst), true
+	}
+	return token.Position{}, false
+}
+
 // reportHeapAlloc logs a heap allocation if its function matches the regexp.
 // An allocation inside a runtime function is also logged at the calls to that
 // function from other packages, so for example append is reported at its line.
 func reportHeapAlloc(heapalloc llvm.Value, reason string, re *regexp.Regexp, logger func(token.Position, string)) {
 	fn := heapalloc.InstructionParent().Parent()
-	if re.MatchString(fn.Name()) {
-		logger(getPosition(heapalloc), reason)
+	if pos, ok := allocMatchPosition(heapalloc, fn, re); ok {
+		logger(pos, reason)
 	}
 	if !strings.HasPrefix(fn.Name(), "runtime.") {
 		return
@@ -257,8 +283,8 @@ func reportHeapAlloc(heapalloc llvm.Value, reason string, re *regexp.Regexp, log
 					visited[caller] = struct{}{}
 					work = append(work, caller)
 				}
-			} else if re.MatchString(caller.Name()) {
-				logger(getPosition(call), fmt.Sprintf("%s, allocated in %s", reason, fn.Name()))
+			} else if pos, ok := allocMatchPosition(call, caller, re); ok {
+				logger(pos, fmt.Sprintf("%s, allocated in %s", reason, fn.Name()))
 			}
 		}
 	}

@@ -365,3 +365,94 @@ func TestAllocsRuntimeCallers(t *testing.T) {
 		t.Errorf("^runtime.grow$: got %d reports, want 1 plain report:\n%s", n, reasons)
 	}
 }
+
+func TestAllocsInlinedDebugFrame(t *testing.T) {
+	t.Parallel()
+
+	ctx := llvm.NewContext()
+	defer ctx.Dispose()
+	mod := ctx.NewModule("inlined-debug")
+	defer mod.Dispose()
+	mod.SetDataLayout("e-p:64:64")
+	builder := mod.NewBuilder()
+	defer builder.Dispose()
+
+	di := llvm.NewDIBuilder(mod)
+	defer di.Destroy()
+	file := di.CreateFile("main.go", "/tmp")
+	cu := di.CreateCompileUnit(llvm.DICompileUnit{
+		Language: llvm.DW_LANG_Go,
+		File:     "main.go",
+		Dir:      "/tmp",
+		Producer: "TinyGo",
+	})
+	fnType := di.CreateSubroutineType(llvm.DISubroutineType{File: file})
+	callerSP := di.CreateFunction(cu, llvm.DIFunction{
+		Name: "main.caller",
+		File: file,
+		Line: 10,
+		Type: fnType,
+	})
+	ctorSP := di.CreateFunction(cu, llvm.DIFunction{
+		Name: "pkg.Constructor",
+		File: file,
+		Line: 4,
+		Type: fnType,
+	})
+	sliceCtorSP := di.CreateFunction(cu, llvm.DIFunction{
+		Name: "pkg.SliceConstructor",
+		File: file,
+		Line: 6,
+		Type: fnType,
+	})
+
+	intType := ctx.Int32Type()
+	ptrType := llvm.PointerType(ctx.Int8Type(), 0)
+	allocType := llvm.FunctionType(ptrType, []llvm.Type{intType, ptrType}, false)
+	alloc := llvm.AddFunction(mod, "runtime.alloc", allocType)
+
+	growType := llvm.FunctionType(ptrType, nil, false)
+	grow := llvm.AddFunction(mod, "runtime.grow", growType)
+	builder.SetInsertPointAtEnd(ctx.AddBasicBlock(grow, "entry"))
+	grown := builder.CreateCall(allocType, alloc, []llvm.Value{llvm.ConstInt(intType, 8, false), llvm.ConstNull(ptrType)}, "grown")
+	builder.CreateRet(grown)
+
+	caller := llvm.AddFunction(mod, "main.caller", llvm.FunctionType(ptrType, nil, false))
+	caller.SetSubprogram(callerSP)
+	builder.SetInsertPointAtEnd(ctx.AddBasicBlock(caller, "entry"))
+	builder.SetCurrentDebugLocation(11, 2, callerSP, llvm.Metadata{})
+	anchor := builder.CreateAlloca(intType, "anchor")
+	inlinedAt := anchor.InstructionDebugLoc()
+	anchor.EraseFromParentAsInstruction()
+	builder.SetCurrentDebugLocation(5, 9, ctorSP, inlinedAt)
+	ptr := builder.CreateCall(allocType, alloc, []llvm.Value{llvm.ConstInt(intType, 8, false), llvm.ConstNull(ptrType)}, "ptr")
+
+	builder.SetCurrentDebugLocation(12, 2, callerSP, llvm.Metadata{})
+	anchor2 := builder.CreateAlloca(intType, "anchor2")
+	inlinedAt2 := anchor2.InstructionDebugLoc()
+	anchor2.EraseFromParentAsInstruction()
+	builder.SetCurrentDebugLocation(7, 9, sliceCtorSP, inlinedAt2)
+	builder.CreateCall(growType, grow, nil, "")
+
+	builder.SetCurrentDebugLocation(13, 2, callerSP, llvm.Metadata{})
+	builder.CreateRet(ptr)
+	di.Finalize()
+
+	collect := func(pattern string) []int {
+		var lines []int
+		transform.OptimizeAllocs(mod, regexp.MustCompile(pattern), 256, func(pos token.Position, _ string) {
+			lines = append(lines, pos.Line)
+		})
+		sort.Ints(lines)
+		return lines
+	}
+	if got := collect(`^pkg\.Constructor$`); fmt.Sprint(got) != "[5]" {
+		t.Fatalf("pkg.Constructor: got lines %v, want [5]", got)
+	}
+	if got := collect(`^pkg\.SliceConstructor$`); fmt.Sprint(got) != "[7]" {
+		t.Fatalf("pkg.SliceConstructor: got lines %v, want [7]", got)
+	}
+	if got := collect(`^main\.caller$`); fmt.Sprint(got) != "[11 12]" {
+		t.Fatalf("main.caller: got lines %v, want [11 12]", got)
+	}
+}

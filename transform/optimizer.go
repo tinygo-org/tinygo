@@ -132,6 +132,9 @@ func Optimize(mod llvm.Module, config *compileopts.Config) []error {
 		if err != nil {
 			return []error{fmt.Errorf("could not build pass pipeline: %w", err)}
 		}
+		if err := mod.RunPasses("always-inline,globaldce,function-attrs", llvm.TargetMachine{}, opts); err != nil {
+			return []error{fmt.Errorf("could not inline before escape analysis: %w", err)}
+		}
 	}
 
 	// Run TinyGo-specific interprocedural optimizations.
