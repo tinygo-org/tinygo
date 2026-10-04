@@ -891,6 +891,11 @@ func TestAutomaticInlining(t *testing.T) {
 			}{
 				{name: "main.inlineFastPath"},
 				{name: "main.inlineSingleCall"},
+				{name: "main.inlineConstructor"},
+				{name: "main.inlineConstructorWrapper"},
+				{name: "main.inlineConstructorChecked"},
+				{name: "main.inlineConstructorExpensive"},
+				{name: "main.inlineNonAllocatingPointer"},
 				{name: "main.inlineComplexSlowPath"},
 				{name: "main.inlineExpensiveSlowPath"},
 				{name: "main.inlineTooExpensive"},
@@ -955,6 +960,11 @@ func TestAutomaticInlining(t *testing.T) {
 			}{
 				{name: "main.inlineFastPath", want: []bool{opt.enabled, opt.enabled}},
 				{name: "main.inlineSingleCall", want: []bool{false}},
+				{name: "main.inlineConstructor", want: []bool{opt.enabled}},
+				{name: "main.inlineConstructorWrapper", want: []bool{opt.enabled}},
+				{name: "main.inlineConstructorChecked", want: []bool{opt.enabled}},
+				{name: "main.inlineConstructorExpensive", want: []bool{false}},
+				{name: "main.inlineNonAllocatingPointer", want: []bool{false}},
 				{name: "main.inlineComplexSlowPath", want: []bool{false}},
 				{name: "main.inlineTooExpensive", want: []bool{false}},
 				{name: "main.inlineRecursive", want: []bool{false}},

@@ -477,7 +477,6 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 
 	// TinyGo exceeds the upstream allocation budgets for these operations.
 	r.skipTests("bufio", "TestReadStringAllocs")
-	r.skipTests("bytes", "TestNewBufferShallow")
 	r.skipTests("crypto/ed25519", "TestAllocations")
 	r.skipTests("crypto/rand",
 		"TestAllocations",
