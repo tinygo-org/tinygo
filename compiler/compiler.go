@@ -111,6 +111,7 @@ type context struct {
 	functionABIs                map[functionABIKey]functionABI
 	inlineCosts                 map[*ssa.Function]inlineCost
 	inlineCycles                map[*ssa.Function]bool
+	inlineAllocReturns          map[*ssa.Function][]bool
 	astComments                 map[string]astGlobalInfo
 	cgoImportDynamic            map[string]string // //go:cgo_import_dynamic local name -> remote symbol
 	embedGlobals                map[string][]*loader.EmbedFile
@@ -127,26 +128,27 @@ type context struct {
 // importantly with a newly created LLVM context and module.
 func newContext(moduleName string, machine llvm.TargetMachine, config *Config, dumpSSA bool) *context {
 	c := &context{
-		Config:           config,
-		dumpSSA:          dumpSSA,
-		difiles:          make(map[string]llvm.Metadata),
-		ditypes:          make(map[types.Type]llvm.Metadata),
-		machine:          machine,
-		targetData:       machine.CreateTargetData(),
-		functionInfos:    map[*ssa.Function]*functionInfo{},
-		globalInfos:      map[*ssa.Global]globalInfo{},
-		pragmaErrors:     map[*ast.Comment]bool{},
-		callProperties:   map[*ssa.Function]functionCallProperties{},
-		asyncifyCatchers: map[llvm.Type]llvm.Value{},
-		directCatchers:   map[llvm.Value]llvm.Value{},
-		indirectCatchers: map[llvm.Type]llvm.Value{},
-		asyncifyReplays:  map[llvm.Type]llvm.Value{},
-		functionABIs:     map[functionABIKey]functionABI{},
-		inlineCosts:      map[*ssa.Function]inlineCost{},
-		inlineCycles:     map[*ssa.Function]bool{},
-		astComments:      map[string]astGlobalInfo{},
-		cgoImportDynamic: map[string]string{},
-		memCmpStructs:    map[string]*memCmpStruct{},
+		Config:             config,
+		dumpSSA:            dumpSSA,
+		difiles:            make(map[string]llvm.Metadata),
+		ditypes:            make(map[types.Type]llvm.Metadata),
+		machine:            machine,
+		targetData:         machine.CreateTargetData(),
+		functionInfos:      map[*ssa.Function]*functionInfo{},
+		globalInfos:        map[*ssa.Global]globalInfo{},
+		pragmaErrors:       map[*ast.Comment]bool{},
+		callProperties:     map[*ssa.Function]functionCallProperties{},
+		asyncifyCatchers:   map[llvm.Type]llvm.Value{},
+		directCatchers:     map[llvm.Value]llvm.Value{},
+		indirectCatchers:   map[llvm.Type]llvm.Value{},
+		asyncifyReplays:    map[llvm.Type]llvm.Value{},
+		functionABIs:       map[functionABIKey]functionABI{},
+		inlineCosts:        map[*ssa.Function]inlineCost{},
+		inlineCycles:       map[*ssa.Function]bool{},
+		inlineAllocReturns: map[*ssa.Function][]bool{},
+		astComments:        map[string]astGlobalInfo{},
+		cgoImportDynamic:   map[string]string{},
+		memCmpStructs:      map[string]*memCmpStruct{},
 	}
 
 	c.ctx = llvm.NewContext()

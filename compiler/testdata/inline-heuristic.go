@@ -30,6 +30,63 @@ func inlineSingleCall(s string) (byte, bool) {
 	return inlineSlowPath(s)
 }
 
+type inlineAllocated struct {
+	value int
+}
+
+func inlineConstructor(value int) *inlineAllocated {
+	return &inlineAllocated{value: value}
+}
+
+func inlineConstructorWrapper(value int) *inlineAllocated {
+	return inlineConstructor(value)
+}
+
+func inlineConstructorMulti(value int) (*inlineAllocated, error) {
+	return &inlineAllocated{value: value}, nil
+}
+
+func inlineConstructorMultiWrapper(value int) (*inlineAllocated, error) {
+	return inlineConstructorMulti(value)
+}
+
+func inlineConstructorErrOnly(value int) error {
+	_, err := inlineConstructorMulti(value)
+	return err
+}
+
+func inlineConstructorGeneric[T any](value T) *T {
+	return &value
+}
+
+//go:inline
+func inlineConstructorHint(value int) *inlineAllocated {
+	return &inlineAllocated{value: value}
+}
+
+func inlineSliceConstructor(n int) []byte {
+	return make([]byte, n)
+}
+
+func inlineInterfaceConstructor(value int) any {
+	return &inlineAllocated{value: value}
+}
+
+func inlineConstructorChecked(value int) *inlineAllocated {
+	inlineDisabled()
+	return &inlineAllocated{value: value}
+}
+
+func inlineConstructorExpensive(value int) *inlineAllocated {
+	inlineDisabled()
+	inlineDisabled()
+	return &inlineAllocated{value: value}
+}
+
+func inlineNonAllocatingPointer(value *inlineAllocated) *inlineAllocated {
+	return value
+}
+
 func inlineComplexSlowPath(s string) (byte, bool) {
 	if s == "" {
 		return 0, false
@@ -103,6 +160,18 @@ func main() {
 	inlineFastPathHint("", inlineDisabled)
 	inlineFastPathGeneric[int]("", inlineDisabled)
 	inlineSingleCall("")
+	inlineConstructor(1)
+	inlineConstructorWrapper(2)
+	inlineConstructorMulti(2)
+	inlineConstructorMultiWrapper(2)
+	inlineConstructorErrOnly(2)
+	inlineConstructorGeneric(2)
+	inlineConstructorHint(2)
+	inlineSliceConstructor(4)
+	inlineInterfaceConstructor(5)
+	inlineConstructorChecked(3)
+	inlineConstructorExpensive(4)
+	inlineNonAllocatingPointer(nil)
 	inlineComplexSlowPath("")
 	inlineTooExpensive("")
 	inlineRecursive(0)

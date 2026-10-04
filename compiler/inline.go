@@ -1,6 +1,10 @@
 package compiler
 
 import (
+	"go/ast"
+	"slices"
+	"strings"
+
 	"golang.org/x/tools/go/ssa"
 	"tinygo.org/x/go-llvm"
 )
@@ -25,6 +29,35 @@ type inlineCost struct {
 	decision inlineDecision
 }
 
+func hasNoInlinePragma(syntax ast.Node) bool {
+	decl, ok := syntax.(*ast.FuncDecl)
+	if !ok || decl.Doc == nil {
+		return false
+	}
+	inline := inlineDefault
+	for _, comment := range decl.Doc.List {
+		parts := strings.Fields(comment.Text)
+		if len(parts) == 0 {
+			continue
+		}
+		switch parts[0] {
+		case "//go:inline":
+			if len(parts) == 1 && decl.Body != nil {
+				inline = inlineHint
+			}
+		case "//go:noinline":
+			if len(parts) == 1 {
+				inline = inlineNone
+			}
+		case "//go:section":
+			if len(parts) == 2 && decl.Body != nil {
+				inline = inlineNone
+			}
+		}
+	}
+	return inline == inlineNone
+}
+
 func (c *context) inlineCost(fn *ssa.Function) inlineCost {
 	if cost, ok := c.inlineCosts[fn]; ok {
 		return cost
@@ -36,7 +69,7 @@ func (c *context) inlineCost(fn *ssa.Function) inlineCost {
 	if syntax == nil || (fn.Synthetic != "" && fn.Origin() == nil) || len(fn.Blocks) == 0 {
 		return inlineCost{decision: inlineUnknown}
 	}
-	if c.getFunctionInfo(fn).inline() == inlineNone {
+	if hasNoInlinePragma(syntax) {
 		result := inlineCost{decision: inlineDisallowed}
 		c.inlineCosts[fn] = result
 		return result
@@ -214,14 +247,64 @@ func hasInlineFastPath(fn *ssa.Function) bool {
 }
 
 func (b *builder) shouldInlineCall(fn *ssa.Function) bool {
-	if b.SpeedLevel < 2 || b.getFunctionInfo(fn).inline() == inlineNone {
+	if b.SpeedLevel < 2 {
 		return false
 	}
 	cost := b.inlineCost(fn)
 	if cost.decision != inlineAllowed || b.hasInlineCycle(fn) {
 		return false
 	}
-	return hasInlineFastPath(fn)
+	return hasInlineFastPath(fn) || slices.Contains(b.returnsInlineAllocations(fn), true)
+}
+
+func (c *context) returnsInlineAllocations(fn *ssa.Function) []bool {
+	if result, ok := c.inlineAllocReturns[fn]; ok {
+		return result
+	}
+	if fn == nil || c.inlineCost(fn).decision != inlineAllowed || c.hasInlineCycle(fn) {
+		c.inlineAllocReturns[fn] = nil
+		return nil
+	}
+	result := make([]bool, fn.Signature.Results().Len())
+	var allocated func(ssa.Value) bool
+	allocated = func(value ssa.Value) bool {
+		switch value := value.(type) {
+		case *ssa.Alloc:
+			return value.Heap
+		case *ssa.MakeSlice:
+			return true
+		case *ssa.ChangeType:
+			return allocated(value.X)
+		case *ssa.MakeInterface:
+			return allocated(value.X)
+		case *ssa.Call:
+			callee := value.Common().StaticCallee()
+			res := c.returnsInlineAllocations(callee)
+			return len(res) > 0 && res[0]
+		case *ssa.Extract:
+			call, ok := value.Tuple.(*ssa.Call)
+			if !ok {
+				return false
+			}
+			callee := call.Common().StaticCallee()
+			res := c.returnsInlineAllocations(callee)
+			return value.Index < len(res) && res[value.Index]
+		}
+		return false
+	}
+	for _, block := range fn.Blocks {
+		for _, instruction := range block.Instrs {
+			if ret, ok := instruction.(*ssa.Return); ok {
+				for i, value := range ret.Results {
+					if i < len(result) && allocated(value) {
+						result[i] = true
+					}
+				}
+			}
+		}
+	}
+	c.inlineAllocReturns[fn] = result
+	return result
 }
 
 func (b *builder) addInlineCallSiteAttribute(call llvm.Value, fn *ssa.Function) {
