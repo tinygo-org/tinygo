@@ -11,6 +11,10 @@
 // Signal handler in the runtime.
 void tinygo_signal_handler(int sig);
 
+// sigpipe_wanted is set while the program has asked for SIGPIPE through
+// os/signal, by Notify or Ignore.
+static volatile sig_atomic_t sigpipe_wanted;
+
 static int signal_owned_by_runtime(uint32_t sig) {
     struct sigaction cur = { 0 };
     if (sigaction(sig, NULL, &cur) != 0) {
@@ -23,6 +27,7 @@ static int signal_owned_by_runtime(uint32_t sig) {
 
 // Enable a signal from the runtime.
 void tinygo_signal_enable(uint32_t sig) {
+    if (sig == SIGPIPE) sigpipe_wanted = 1;
     if (signal_owned_by_runtime(sig)) {
         return;
     }
@@ -33,6 +38,7 @@ void tinygo_signal_enable(uint32_t sig) {
 }
 
 void tinygo_signal_ignore(uint32_t sig) {
+    if (sig == SIGPIPE) sigpipe_wanted = 1;
     if (signal_owned_by_runtime(sig)) {
         return;
     }
@@ -42,11 +48,13 @@ void tinygo_signal_ignore(uint32_t sig) {
 }
 
 void tinygo_signal_disable(uint32_t sig) {
+    if (sig == SIGPIPE) sigpipe_wanted = 0;
     if (signal_owned_by_runtime(sig)) {
         return;
     }
     struct sigaction act = { 0 };
-    act.sa_handler = SIG_DFL;
+    // SIGPIPE goes back to ignored, which is its state at start.
+    act.sa_handler = sig == SIGPIPE ? SIG_IGN : SIG_DFL;
     sigaction(sig, &act, NULL);
 }
 
@@ -56,4 +64,18 @@ int tinygo_signal_ignored(uint32_t sig) {
         return 0;
     }
     return act.sa_handler == SIG_IGN;
+}
+
+// Die by SIGPIPE after a failed write to stdout or stderr, as Go does, unless
+// the program asked for the signal.
+void tinygo_sigpipe(void) {
+    if (sigpipe_wanted) return;
+    struct sigaction act = { 0 };
+    act.sa_handler = SIG_DFL;
+    sigaction(SIGPIPE, &act, NULL);
+    sigset_t set;
+    sigemptyset(&set);
+    sigaddset(&set, SIGPIPE);
+    sigprocmask(SIG_UNBLOCK, &set, NULL);
+    raise(SIGPIPE);
 }
