@@ -55,7 +55,7 @@ func TestArtifactDir(t *testing.T) {
 }
 
 func TestTempDirInCleanup(t *testing.T) {
-	if runtime.GOOS == "wasip1" || runtime.GOOS == "wasip2" {
+	if runtime.GOOS == "wasip1" || runtime.GOOS == "wasip2" || runtime.GOOS == "wasip3" {
 		t.Log("Skipping.  TODO: implement RemoveAll for wasi")
 		return
 	}
@@ -79,7 +79,7 @@ func TestTempDirInCleanup(t *testing.T) {
 }
 
 func TestTempDirInBenchmark(t *testing.T) {
-	if runtime.GOOS == "wasip1" || runtime.GOOS == "wasip2" {
+	if runtime.GOOS == "wasip1" || runtime.GOOS == "wasip2" || runtime.GOOS == "wasip3" {
 		t.Log("Skipping.  TODO: implement RemoveAll for wasi")
 		return
 	}
@@ -97,7 +97,7 @@ func TestTempDirInBenchmark(t *testing.T) {
 }
 
 func TestTempDir(t *testing.T) {
-	if runtime.GOOS == "wasip1" || runtime.GOOS == "wasip2" {
+	if runtime.GOOS == "wasip1" || runtime.GOOS == "wasip2" || runtime.GOOS == "wasip3" {
 		t.Log("Skipping.  TODO: implement RemoveAll for wasi")
 		return
 	}
