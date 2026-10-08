@@ -523,7 +523,7 @@ func alloc(size uintptr, layout unsafe.Pointer) unsafe.Pointer {
 			break
 		}
 
-		if !ranGC {
+		if !ranGC && gcInhibit == 0 {
 			// Run the collector and try again.
 			freeBytes := runGC()
 			ranGC = true

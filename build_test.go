@@ -18,6 +18,7 @@ import (
 	"github.com/tinygo-org/tinygo/compileopts"
 	"github.com/tinygo-org/tinygo/diagnostics"
 	"github.com/tinygo-org/tinygo/goenv"
+	"tinygo.org/x/go-llvm"
 )
 
 func TestReflectMethodReferences(t *testing.T) {
@@ -655,6 +656,14 @@ func TestBuild(t *testing.T) {
 			runGCLivenessTest(optionsFromTarget("wasip2", sema), t)
 			runGCStackTests(t, optionsFromTarget("wasip2", sema))
 		})
+		t.Run("WASIp3", func(t *testing.T) {
+			if llvm.VersionMajor < 23 {
+				t.Skipf("wasip3 requires LLVM 23 or newer, have %s", llvm.Version)
+			}
+			t.Parallel()
+			runPlatTests(optionsFromTarget("wasip3", sema), tests, t)
+			runGCLivenessTest(optionsFromTarget("wasip3", sema), t)
+		})
 	}
 
 	// Linux CI also tests the other Linux architectures without -short, so
@@ -911,7 +920,7 @@ func runPlatTests(options compileopts.Options, tests []string, t *testing.T) {
 			default:
 			}
 		}
-		if options.Target == "wasip2" {
+		if options.Target == "wasip2" || options.Target == "wasip3" {
 			switch name {
 			case "cgo/":
 				// waisp2 use our own libc; cgo tests fail
@@ -971,7 +980,8 @@ func runPlatTests(options compileopts.Options, tests []string, t *testing.T) {
 			runTest("env.go", options, t, []string{"first", "second"}, []string{"ENV1=VALUE1", "ENV2=VALUE2"})
 		})
 	}
-	if isWebAssembly {
+	// wasip3 requires the threads scheduler.
+	if isWebAssembly && options.Target != "wasip3" {
 		t.Run("alias.go-scheduler-none", func(t *testing.T) {
 			t.Parallel()
 			options := compileopts.Options(options)
@@ -1007,7 +1017,7 @@ func runPlatTests(options compileopts.Options, tests []string, t *testing.T) {
 		t.Parallel()
 		runTest("recover.go", options, t, nil, nil)
 	})
-	if isWebAssembly {
+	if isWebAssembly && options.Target != "wasip3" {
 		t.Run("recover-explicit.go", func(t *testing.T) {
 			t.Parallel()
 			options := compileopts.Options(options)
