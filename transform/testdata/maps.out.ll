@@ -9,6 +9,10 @@ declare void @runtime.hashmapStringSet(ptr captures(none), ptr, i32, ptr readonl
 
 declare i1 @runtime.hashmapStringGet(ptr captures(none), ptr, i32, ptr captures(none))
 
+declare nonnull ptr @runtime.hashmapMakeGeneric(i32, i32, i32, ptr, ptr, ptr, ptr, ptr)
+
+declare void @runtime.hashmapGenericSet(ptr captures(none), ptr, ptr readonly captures(none))
+
 define void @testUnused() {
   ret void
 }
@@ -22,6 +26,14 @@ define i32 @testReadonly() {
   %commaOk = call i1 @runtime.hashmapStringGet(ptr %map, ptr @answer, i32 6, ptr %hashmap.value2)
   %loadedValue = load i32, ptr %hashmap.value2, align 4
   ret i32 %loadedValue
+}
+
+define void @testUnusedGeneric(ptr %key) {
+  %map = call ptr @runtime.hashmapMakeGeneric(i32 8, i32 4, i32 8, ptr null, ptr null, ptr null, ptr null, ptr null)
+  %hashmap.value = alloca i32, align 4
+  store i32 1, ptr %hashmap.value, align 4
+  call void @runtime.hashmapGenericSet(ptr %map, ptr %key, ptr %hashmap.value)
+  ret void
 }
 
 define ptr @testUsed() {
