@@ -1169,7 +1169,15 @@ func (v *rawValue) set(llvmValue llvm.Value, r *runner) bool {
 				}
 			}
 			ptrSize := r.pointerSize
-			ptrValue, err := r.getValue(ptr).asPointer(r)
+			base := r.getValue(ptr).asRawValue(r)
+			if !base.hasPointer() {
+				// GEP on a fixed address, for example memory-mapped I/O.
+				n, _ := base.Uint(r) // cannot fail, base has no pointer bytes
+				addr := makeLiteralInt(n+totalOffset, int(ptrSize)*8)
+				copy(v.buf[:ptrSize], addr.asRawValue(r).buf)
+				break
+			}
+			ptrValue, err := base.asPointer(r)
 			if err != nil {
 				panic(err)
 			}
