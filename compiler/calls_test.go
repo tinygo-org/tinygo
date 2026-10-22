@@ -57,7 +57,7 @@ func TestBinOpCallProperties(t *testing.T) {
 		if tc.mayUnwind {
 			want = callMayUnwind
 		}
-		if got := instructionCallProperties(instr); got != want {
+		if got := (&context{}).instructionCallProperties(instr); got != want {
 			t.Errorf("%s %s %s: got properties %d, want %d", tc.x, tc.op, tc.y, got, want)
 		}
 	}

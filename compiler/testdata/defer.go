@@ -1,5 +1,7 @@
 package main
 
+import "unsafe"
+
 func external()
 
 func deferSimple() {
@@ -70,4 +72,56 @@ func deferBetweenLoops() {
 	defer print(1)
 	for i := 0; i < 10; i++ {
 	}
+}
+
+type point struct {
+	x, y int
+}
+
+func storeAlloc(v int) int {
+	p := &point{}
+	p.x = v
+	return p.y
+}
+
+func deferStoreAlloc(v int) int {
+	defer func() {
+		print(9)
+	}()
+	return storeAlloc(v)
+}
+
+func loadZeroSize(p *struct{}) struct{} {
+	return *p
+}
+
+func deferLoadZeroSize(p *struct{}) {
+	defer func() {
+		print(10)
+	}()
+	loadZeroSize(p)
+}
+
+type namedPointer unsafe.Pointer
+
+func loadNamedUnsafePointer(p namedPointer) int {
+	return *(*int)(p)
+}
+
+func deferLoadNamedUnsafePointer(p namedPointer) int {
+	defer func() {
+		print(11)
+	}()
+	return loadNamedUnsafePointer(p)
+}
+
+func storeParam(p *int) {
+	*p = 1
+}
+
+func deferStoreParam(p *int) {
+	defer func() {
+		print(12)
+	}()
+	storeParam(p)
 }
