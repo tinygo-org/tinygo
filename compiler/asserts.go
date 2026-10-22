@@ -166,40 +166,46 @@ func (b *builder) createChanBoundsCheck(elementSize uint64, bufSize llvm.Value, 
 	b.createRuntimeAssert(bufSizeTooBig, "chan", "chanMakePanic")
 }
 
-// createNilCheck checks whether the given pointer is nil, and panics if it is.
-// It has no effect in well-behaved programs, but makes sure no uncaught nil
-// pointer dereferences exist in valid Go code.
-func (b *builder) createNilCheck(inst ssa.Value, ptr llvm.Value, blockPrefix string) {
-	// Check whether we need to emit this check at all.
-	if !ptr.IsAGlobalValue().IsNil() {
-		return
-	}
-
+// needsNilCheck reports whether a pointer needs a nil check. It does not when
+// the pointer cannot be nil or when it comes from unsafe code.
+func needsNilCheck(inst ssa.Value) bool {
 	switch inst := inst.(type) {
+	case *ssa.Global:
+		return false
 	case *ssa.Alloc:
 		// An alloc is never nil.
-		return
+		return false
 	case *ssa.FreeVar:
 		// A free variable is allocated in a parent function and is thus never
 		// nil.
-		return
+		return false
 	case *ssa.FieldAddr:
 		// The base struct pointer was already nil checked when evaluating the FieldAddr.
-		return
+		return false
 	case *ssa.IndexAddr:
 		// This pointer is the result of an index operation into a slice or
 		// array. Such slices/arrays are already bounds checked so the pointer
 		// must be a valid (non-nil) pointer. No nil checking is necessary.
-		return
+		return false
 	case *ssa.Convert:
 		// This is a pointer that comes from a conversion from unsafe.Pointer.
 		// Don't do nil checking because this is unsafe code and the code should
 		// know what it is doing.
 		// Note: all *ssa.Convert instructions that result in a pointer must
 		// come from unsafe.Pointer. Testing here for unsafe.Pointer to be sure.
-		if inst.X.Type() == types.Typ[types.UnsafePointer] {
-			return
-		}
+		return inst.X.Type().Underlying() != types.Typ[types.UnsafePointer]
+	default:
+		return true
+	}
+}
+
+// createNilCheck checks whether the given pointer is nil, and panics if it is.
+// It has no effect in well-behaved programs, but makes sure no uncaught nil
+// pointer dereferences exist in valid Go code.
+func (b *builder) createNilCheck(inst ssa.Value, ptr llvm.Value, blockPrefix string) {
+	// Check whether we need to emit this check at all.
+	if !ptr.IsAGlobalValue().IsNil() || !needsNilCheck(inst) {
+		return
 	}
 
 	b.createNilCheckPointer(ptr, blockPrefix)

@@ -405,7 +405,7 @@ func (b *builder) functionCallProperties(fn *ssa.Function) callProperties {
 			continue
 		}
 		for _, instruction := range block.Instrs {
-			properties |= instructionCallProperties(instruction)
+			properties |= b.instructionCallProperties(instruction)
 			call, ok := instruction.(ssa.CallInstruction)
 			if !ok {
 				continue
@@ -453,7 +453,7 @@ func (b *builder) functionMayUnwind(fn *ssa.Function) bool {
 	return b.functionCallProperties(fn)&callMayUnwind != 0
 }
 
-func instructionCallProperties(instruction ssa.Instruction) callProperties {
+func (c *context) instructionCallProperties(instruction ssa.Instruction) callProperties {
 	switch instruction := instruction.(type) {
 	case *ssa.Alloc, *ssa.Call, *ssa.ChangeInterface, *ssa.ChangeType,
 		*ssa.Convert, *ssa.DebugRef, *ssa.Defer, *ssa.Extract, *ssa.Field,
@@ -466,9 +466,19 @@ func instructionCallProperties(instruction ssa.Instruction) callProperties {
 		return callMaySuspend
 	case *ssa.Select:
 		return callMaySuspend | callMayUnwind
-	case *ssa.FieldAddr, *ssa.Index, *ssa.IndexAddr, *ssa.Lookup,
+	case *ssa.FieldAddr:
+		if needsNilCheck(instruction.X) {
+			return callMayUnwind
+		}
+		return 0
+	case *ssa.Store:
+		if needsNilCheck(instruction.Addr) {
+			return callMayUnwind
+		}
+		return 0
+	case *ssa.Index, *ssa.IndexAddr, *ssa.Lookup,
 		*ssa.MakeChan, *ssa.MakeSlice, *ssa.MapUpdate, *ssa.Panic,
-		*ssa.Slice, *ssa.SliceToArrayPointer, *ssa.Store, *ssa.TypeAssert:
+		*ssa.Slice, *ssa.SliceToArrayPointer, *ssa.TypeAssert:
 		return callMayUnwind
 	case *ssa.BinOp:
 		if binOpMayUnwind(instruction) {
@@ -480,7 +490,7 @@ func instructionCallProperties(instruction ssa.Instruction) callProperties {
 		if instruction.Op == token.ARROW {
 			properties |= callMaySuspend
 		}
-		if instruction.Op == token.MUL {
+		if instruction.Op == token.MUL && needsNilCheck(instruction.X) && !c.skipsLoad(instruction) {
 			properties |= callMayUnwind
 		}
 		return properties

@@ -4717,6 +4717,19 @@ func (b *builder) createConvert(typeFrom, typeTo types.Type, value llvm.Value, p
 	}
 }
 
+// skipsLoad reports whether the dereference unop loads no memory. This occurs
+// for zero-length data and for the operand of unsafe.Sizeof or unsafe.Alignof.
+func (c *context) skipsLoad(unop *ssa.UnOp) bool {
+	valueType := c.getLLVMType(unop.X.Type().Underlying().(*types.Pointer).Elem())
+	if c.targetData.TypeAllocSize(valueType) == 0 {
+		return true
+	}
+	// The operand of unsafe.Sizeof and unsafe.Alignof is never evaluated in
+	// Go, but SSA still emits the load (for example for generic code like
+	// unsafe.Sizeof(*(*T)(nil))). Don't load, so a nil pointer doesn't panic.
+	return onlyUsedForTypeInfo(unop)
+}
+
 // onlyUsedForTypeInfo returns whether the value is used exclusively as the
 // argument of unsafe.Sizeof or unsafe.Alignof, which only look at its type.
 func onlyUsedForTypeInfo(v ssa.Value) bool {
@@ -4785,10 +4798,7 @@ func (b *builder) createUnOp(unop *ssa.UnOp) (llvm.Value, error) {
 		}
 	case token.MUL: // *x, dereference pointer
 		valueType := b.getLLVMType(unop.X.Type().Underlying().(*types.Pointer).Elem())
-		if b.targetData.TypeAllocSize(valueType) == 0 {
-			// zero-length data
-			return llvm.ConstNull(valueType), nil
-		} else if strings.HasSuffix(unop.X.String(), "$funcaddr") {
+		if strings.HasSuffix(unop.X.String(), "$funcaddr") {
 			// CGo function pointer. The cgo part has rewritten CGo function
 			// pointers as stub global variables of the form:
 			//     var C.add unsafe.Pointer
@@ -4804,11 +4814,7 @@ func (b *builder) createUnOp(unop *ssa.UnOp) (llvm.Value, error) {
 				return llvm.Value{}, b.makeError(unop.Pos(), "cgo function not found: "+name)
 			}
 			return fn, nil
-		} else if onlyUsedForTypeInfo(unop) {
-			// The operand of unsafe.Sizeof and unsafe.Alignof is never
-			// evaluated in Go, but SSA still emits the load (for example for
-			// generic code like unsafe.Sizeof(*(*T)(nil))). Don't load, so a
-			// nil pointer doesn't panic.
+		} else if b.skipsLoad(unop) {
 			return llvm.ConstNull(valueType), nil
 		} else {
 			b.createNilCheck(unop.X, x, "deref")
