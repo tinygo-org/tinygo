@@ -268,7 +268,12 @@ func handleUSBReset() {
 	state := lockUSBRegs()
 	for ep := uint32(0); ep < otgNumEndpoints; ep++ {
 		otgOutEP(ep).CTL.SetBits(esp.USB_OUT_EP_DOEPCTL_SNAK)
-		otgInEP(ep).CTL.SetBits(esp.USB_IN_EP_DIEPCTL_SNAK)
+		in := otgInEP(ep)
+		if in.CTL.HasBits(esp.USB_IN_EP_DIEPCTL_EPENA) {
+			in.CTL.SetBits(esp.USB_IN_EP_DIEPCTL_SNAK | esp.USB_IN_EP_DIEPCTL_EPDIS)
+		} else {
+			in.CTL.SetBits(esp.USB_IN_EP_DIEPCTL_SNAK)
+		}
 		usbRxReady[ep] = false
 	}
 	unlockUSBRegs(state)
