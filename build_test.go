@@ -115,6 +115,7 @@ func TestBuild(t *testing.T) {
 	// wasm, wasip1 and wasip2 generate the same code for these programs.
 	oneWasmTarget := []string{"wasip1", "wasip3"}
 	tests := []platTest{
+		{name: "aggregate.go", wasmTargets: oneWasmTarget},
 		{name: "aggregatestorage.go", wasmTargets: oneWasmTarget},
 		{name: "alias.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
 		{name: "atomic.go", schedulers: allSchedulers, wasmTargets: oneWasmTarget},
