@@ -568,7 +568,7 @@ func TestAggregateFunctionABI(t *testing.T) {
 			if target != "wasm" {
 				options.Scheduler = "tasks"
 			}
-			mod, errs := testCompilePackage(t, options, "aggregate-abi.go")
+			mod, errs := testCompilePackageWithConfig(t, options, "aggregate-abi.go", false, true)
 			if len(errs) != 0 {
 				for _, err := range errs {
 					t.Error(err)
@@ -586,13 +586,17 @@ func TestAggregateFunctionABI(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			checkFunctionParamABI(t, mod, "main.readDirectAggregates", false, false)
-			checkFunctionParamABI(t, mod, "main.readLimitAggregates", false, false)
-			checkFunctionParamABI(t, mod, "main.readBoundaryAggregates", true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false)
+			// Only wasm has a large stack. There aggregates over 16 values that fit in
+			// MaxStackAlloc are also passed by pointer.
+			largeStack := target == "wasm"
+			checkFunctionParamABI(t, mod, "main.readLargeStackAggregates", false, largeStack)
+			checkFunctionParamABI(t, mod, "main.readDirectAggregates", largeStack, largeStack)
+			checkFunctionParamABI(t, mod, "main.readLimitAggregates", largeStack, largeStack)
+			checkFunctionParamABI(t, mod, "main.readBoundaryAggregates", true, largeStack, largeStack, largeStack, largeStack, largeStack, largeStack, largeStack, largeStack, largeStack, largeStack, largeStack, largeStack, largeStack, largeStack, largeStack)
 			checkFunctionParamABI(t, mod, "main.readAggregates", true, true)
 			checkFunctionParamABI(t, mod, "main.readSingleAggregate", true)
 			checkFunctionParamABI(t, mod, "main.readThreeAggregates", true, true, true)
-			checkFunctionParamABI(t, mod, "main.readResultBudget", false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, true)
+			checkFunctionParamABI(t, mod, "main.readResultBudget", largeStack, largeStack, largeStack, largeStack, largeStack, largeStack, largeStack, largeStack, largeStack, largeStack, largeStack, largeStack, largeStack, largeStack, largeStack, largeStack, largeStack, true)
 			checkFunctionParamABI(t, mod, "readAggregateExport", false)
 			if target == "wasm" {
 				if err := ValidateWasmFunctionParameters(mod); err != nil {
@@ -947,6 +951,12 @@ func testCompilePackage(t *testing.T, options *compileopts.Options, file string)
 }
 
 func testCompilePackageWithDebug(t *testing.T, options *compileopts.Options, file string, debug bool) (llvm.Module, []error) {
+	return testCompilePackageWithConfig(t, options, file, debug, false)
+}
+
+// testCompilePackageWithConfig sets MaxStackAlloc if stackAlloc is true, which
+// changes which aggregates are passed by pointer and moves Allocs to the stack.
+func testCompilePackageWithConfig(t *testing.T, options *compileopts.Options, file string, debug, stackAlloc bool) (llvm.Module, []error) {
 	target, err := compileopts.LoadTarget(options)
 	if err != nil {
 		t.Fatal("failed to load target:", err)
@@ -969,6 +979,9 @@ func testCompilePackageWithDebug(t *testing.T, options *compileopts.Options, fil
 		NeedsStackObjects:  config.NeedsStackObjects(),
 		PanicUnwind:        config.PanicUnwind(),
 		Debug:              debug,
+	}
+	if stackAlloc {
+		compilerConfig.MaxStackAlloc = config.MaxStackAlloc()
 	}
 	machine, err := NewTargetMachine(compilerConfig)
 	if err != nil {
