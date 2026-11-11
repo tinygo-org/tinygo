@@ -35,3 +35,5 @@ cortex-m-qemu            examples/size/init-config                z       3384  
 cortex-m-qemu            examples/size/init-config                2       7576      336        4     4180
 cortex-m-qemu            examples/size/init-strings               z      27202     2046      128     4176
 cortex-m-qemu            examples/size/init-strings               2      30944     1616      100     4180
+cortex-m-qemu            examples/size/fmt                        z      28625     8383     1460     4184
+cortex-m-qemu            examples/size/fmt                        2      15273     1735       68     4208
