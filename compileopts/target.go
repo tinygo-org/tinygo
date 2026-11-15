@@ -542,7 +542,9 @@ func defaultTarget(options *Options) (*TargetSpec, error) {
 			// shared libraries are never resolved.
 			spec.LDFlags = append(spec.LDFlags, "-L"+libDir, "-lc", "-lm", "-lpthread", "--dynamic-linker="+linker)
 		}
-		spec.LDFlags = append(spec.LDFlags, "--gc-sections")
+		// debuginfod, perf and systemd-coredump use the GNU build ID to locate debug info.
+		// A tinygo-built tinygo also uses it as its cache key, see builder.ReadBuildID.
+		spec.LDFlags = append(spec.LDFlags, "--gc-sections", "--build-id")
 		if options.GOARCH == "arm64" {
 			// Disable outline atomics. For details, see:
 			// https://cpufun.substack.com/p/atomics-in-aarch64
