@@ -46,20 +46,25 @@ func (s SizeType) String() string {
 	}
 }
 
+type stackSizeResult struct {
+	stackSize        uint64
+	stackSizeType    SizeType
+	missingFrameInfo *CallNode // the child function that is the cause for not being able to determine the stack size
+}
+
 // CallNode is a node in the call graph (that is, a function). Because this is
 // determined after linking, there may be multiple names for a single function
 // (due to aliases). It is also possible multiple functions have the same name
 // (but are in fact different), for example for static functions in C.
 type CallNode struct {
-	Names            []string
-	Address          uint64      // address at which the function is linked (without T bit on ARM)
-	Size             uint64      // symbol size, in bytes
-	Children         []*CallNode // functions this function calls
-	FrameSize        uint64      // frame size, if FrameSizeType is Bounded
-	FrameSizeType    SizeType    // can be Undefined or Bounded
-	stackSize        uint64
-	stackSizeType    SizeType
-	missingFrameInfo *CallNode // the child function that is the cause for not being able to determine the stack size
+	Names         []string
+	Address       uint64      // address at which the function is linked (without T bit on ARM)
+	Size          uint64      // symbol size, in bytes
+	Children      []*CallNode // functions this function calls
+	FrameSize     uint64      // frame size, if FrameSizeType is Bounded
+	FrameSizeType SizeType    // can be Undefined or Bounded
+	NonReentrant  bool        // traps on re-entry; can be entered at most once per call stack
+	results       [2]stackSizeResult
 }
 
 func (n *CallNode) String() string {
@@ -236,8 +241,8 @@ func CallGraph(f *elf.File, callsIndirectFunction []string) (map[string][]*CallN
 	// directly from ELF/DWARF information).
 	for _, name := range callsIndirectFunction {
 		for _, fn := range symbolNames[name] {
-			fn.stackSizeType = IndirectCall
-			fn.missingFrameInfo = fn
+			fn.results[0] = stackSizeResult{stackSizeType: IndirectCall, missingFrameInfo: fn}
+			fn.results[1] = stackSizeResult{stackSizeType: IndirectCall, missingFrameInfo: fn}
 		}
 	}
 
@@ -274,19 +279,32 @@ func findSymbol(symbolList []*CallNode, address uint64) *CallNode {
 // time and the call node responsible for failing to determine the maximum stack
 // usage. The stack size is only valid if sizeType is Bounded.
 func (node *CallNode) StackSize() (uint64, SizeType, *CallNode) {
-	if node.stackSizeType == Undefined {
-		node.determineStackSize(make(map[*CallNode]struct{}))
+	state := 0
+	if node.NonReentrant {
+		state = 1
 	}
-	return node.stackSize, node.stackSizeType, node.missingFrameInfo
+	if node.results[state].stackSizeType == Undefined {
+		node.determineStackSize(make(map[*CallNode]struct{}), node.NonReentrant)
+	}
+	res := node.results[state]
+	return res.stackSize, res.stackSizeType, res.missingFrameInfo
 }
 
 // determineStackSize tries to determine the maximum stack size for this
-// function, recursively.
-func (node *CallNode) determineStackSize(parents map[*CallNode]struct{}) {
+// function, recursively. When inNonReentrant is true, the call path has already
+// entered a NonReentrant function, so any further NonReentrant call traps
+// immediately without calling its children.
+func (node *CallNode) determineStackSize(parents map[*CallNode]struct{}, inNonReentrant bool) {
+	state := 0
+	if inNonReentrant {
+		state = 1
+	}
 	if _, ok := parents[node]; ok {
 		// The function calls itself (directly or indirectly).
-		node.stackSizeType = Recursive
-		node.missingFrameInfo = node
+		node.results[state] = stackSizeResult{
+			stackSizeType:    Recursive,
+			missingFrameInfo: node,
+		}
 		return
 	}
 	parents[node] = struct{}{}
@@ -298,27 +316,61 @@ func (node *CallNode) determineStackSize(parents map[*CallNode]struct{}) {
 		// Determine the stack size recursively.
 		childMaxStackSize := uint64(0)
 		for _, child := range node.Children {
-			if child.stackSizeType == Undefined {
-				child.determineStackSize(parents)
+			var childRes stackSizeResult
+			if child.NonReentrant {
+				if inNonReentrant {
+					// A second entry into a NonReentrant function traps before
+					// calling any children.
+					switch child.FrameSizeType {
+					case Bounded:
+						childRes = stackSizeResult{
+							stackSize:     child.FrameSize,
+							stackSizeType: Bounded,
+						}
+					case Undefined:
+						childRes = stackSizeResult{
+							stackSizeType:    Unknown,
+							missingFrameInfo: child,
+						}
+					default:
+						panic("unknown frame size type") // unreachable
+					}
+				} else {
+					if child.results[1].stackSizeType == Undefined {
+						child.determineStackSize(make(map[*CallNode]struct{}), true)
+					}
+					childRes = child.results[1]
+				}
+			} else {
+				if child.results[state].stackSizeType == Undefined {
+					child.determineStackSize(parents, inNonReentrant)
+				}
+				childRes = child.results[state]
 			}
-			switch child.stackSizeType {
+			switch childRes.stackSizeType {
 			case Bounded:
-				if child.stackSize > childMaxStackSize {
-					childMaxStackSize = child.stackSize
+				if childRes.stackSize > childMaxStackSize {
+					childMaxStackSize = childRes.stackSize
 				}
 			case Unknown, Recursive, IndirectCall:
-				node.stackSizeType = child.stackSizeType
-				node.missingFrameInfo = child.missingFrameInfo
+				node.results[state] = stackSizeResult{
+					stackSizeType:    childRes.stackSizeType,
+					missingFrameInfo: childRes.missingFrameInfo,
+				}
 				return
 			default:
 				panic("unknown child stack size type")
 			}
 		}
-		node.stackSize = node.FrameSize + childMaxStackSize
-		node.stackSizeType = Bounded
+		node.results[state] = stackSizeResult{
+			stackSize:     node.FrameSize + childMaxStackSize,
+			stackSizeType: Bounded,
+		}
 	case Undefined:
-		node.stackSizeType = Unknown
-		node.missingFrameInfo = node
+		node.results[state] = stackSizeResult{
+			stackSizeType:    Unknown,
+			missingFrameInfo: node,
+		}
 	default:
 		panic("unknown frame size type") // unreachable
 	}
