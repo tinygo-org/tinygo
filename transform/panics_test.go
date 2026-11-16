@@ -92,8 +92,10 @@ func TestUnwindOnlyPanics(t *testing.T) {
 
 	// Functions that end in Panic but are not helpers called by compiled code.
 	notHelpers := map[string]bool{
-		"runtime.rewindPanic":  true,
-		"runtime.runtimePanic": true,
+		"runtime.printPanic":        true,
+		"runtime.printRuntimePanic": true,
+		"runtime.rewindPanic":       true,
+		"runtime.runtimePanic":      true,
 	}
 	for fn := mod.FirstFunction(); !fn.IsNil(); fn = llvm.NextFunction(fn) {
 		name := fn.Name()

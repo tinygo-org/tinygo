@@ -231,7 +231,9 @@ func exit(code int) {
 }
 
 func abort() {
-	println("!!! ABORT !!!")
+	if !panicPrinting.Load() {
+		println("!!! ABORT !!!")
+	}
 
 	m := arm.DisableInterrupts()
 	arm.Asm("mov r12, #1")

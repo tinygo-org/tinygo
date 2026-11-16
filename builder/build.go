@@ -1678,6 +1678,13 @@ func determineStackSizes(mod llvm.Module, executable string) ([]string, map[stri
 	if err != nil {
 		return nil, nil, fmt.Errorf("could not parse executable for stack size analysis: %w", err)
 	}
+	// Terminal panic printers guard re-entry with an atomic flag and trap on a
+	// second call, so they can execute at most once per call stack.
+	for _, name := range []string{"runtime.runtimeFatal", "runtime.printRuntimePanic", "runtime.printPanic"} {
+		for _, fn := range functions[name] {
+			fn.NonReentrant = true
+		}
+	}
 
 	// Goroutines need to be started and finished and take up some stack space
 	// that way. This can be measured by measuring the stack size of
