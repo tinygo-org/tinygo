@@ -276,7 +276,11 @@ func TestAllocs2(t *testing.T) {
 	// Run functionattrs pass, which is necessary for escape analysis.
 	po := llvm.NewPassBuilderOptions()
 	defer po.Dispose()
-	err := mod.RunPasses("function(instcombine),function-attrs", llvm.TargetMachine{}, po)
+	passes := "function(instcombine),function-attrs"
+	if llvm.VersionMajor >= 18 {
+		passes = "function(instcombine<no-verify-fixpoint>),function-attrs"
+	}
+	err := mod.RunPasses(passes, llvm.TargetMachine{}, po)
 	if err != nil {
 		t.Error("failed to run passes:", err)
 	}
