@@ -68,6 +68,7 @@ func main() {
 	testHugeTicker()
 	testTimerStopReset()
 	testLazyTimers()
+	testHugeSleep()
 }
 
 func testTimerStopReset() {
@@ -149,4 +150,21 @@ func testLazyTimers() {
 	<-done
 	timer.Reset(time.Millisecond)
 	<-done
+}
+
+func testHugeSleep() {
+	started := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		close(started)
+		time.Sleep(math.MaxInt64)
+		close(done)
+	}()
+	<-started
+	time.Sleep(10 * time.Millisecond)
+	select {
+	case <-done:
+		panic("maximal-duration sleep woke early")
+	default:
+	}
 }
