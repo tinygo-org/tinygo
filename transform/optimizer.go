@@ -100,6 +100,7 @@ func Optimize(mod llvm.Module, config *compileopts.Config) []error {
 		// Run TinyGo-specific optimization passes.
 		OptimizeStringToBytes(mod)
 		OptimizeStringFromBytes(mod)
+		OptimizeStringFromBytesStack(mod)
 	}
 
 	if speedLevel > 0 {
