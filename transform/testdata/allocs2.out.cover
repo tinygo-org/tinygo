@@ -25,3 +25,8 @@ testdata/allocs2.go:311.1,311.58 1 0
 testdata/allocs2.go:312.1,312.58 1 0
 testdata/allocs2.go:317.1,317.48 1 0
 testdata/allocs2.go:364.1,364.56 1 0
+testdata/allocs2.go:379.1,379.48 1 0
+testdata/allocs2.go:385.1,385.53 1 0
+testdata/allocs2.go:386.1,386.53 1 0
+testdata/allocs2.go:393.1,393.49 1 0
+testdata/allocs2.go:429.1,429.48 1 0

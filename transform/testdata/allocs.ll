@@ -233,6 +233,315 @@ define i32 @testNoStackCapReturned() {
   ret i32 %value
 }
 
+; Test that storage whose pointer is stored in a local slot gets no lifetime
+; markers, because it is used again through the slot.
+define i32 @testNoStackCapStoredInSlot() {
+  %slot = call align 4 ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  %alloc = call align 4 ptr @runtime.alloc(i32 1024, ptr inttoptr (i32 3 to ptr)), !tinygo.nostackcap !0
+  store i32 5, ptr %alloc
+  store ptr %alloc, ptr %slot
+  call void @noescapeIntPtr(ptr null)
+  %p = load ptr, ptr %slot
+  %value = load i32, ptr %p
+  ret i32 %value
+}
+
+; Test that a slot that was already moved to the stack and zeroed with memset
+; still lets the stored object stay on the stack.
+define i32 @testSlotNoStackCapFirst() {
+  %slot = call align 4 ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr)), !tinygo.nostackcap !0
+  %alloc = call align 4 ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
+  store ptr %alloc, ptr %slot
+  %p = load ptr, ptr %slot
+  %value = load i32, ptr %p
+  ret i32 %value
+}
+
+define i32 @testSlotNoStackCapSecond() {
+  %alloc = call align 4 ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
+  %slot = call align 4 ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr)), !tinygo.nostackcap !0
+  store ptr %alloc, ptr %slot
+  %p = load ptr, ptr %slot
+  %value = load i32, ptr %p
+  ret i32 %value
+}
+
+@escapedInt = global i32 0
+@escapedPtr = global ptr null
+
+; Test that a pointer read back from a slot as an integer inside an aggregate
+; is still followed.
+define void @testSlotIntAggregate() {
+  %slot = call align 4 ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  %alloc = call align 4 ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
+  store ptr %alloc, ptr %slot
+  %agg = load [1 x i32], ptr %slot
+  %int = extractvalue [1 x i32] %agg, 0
+  store i32 %int, ptr @escapedInt
+  ret void
+}
+
+; The same, with the integer in an aggregate that also has a pointer.
+define void @testSlotMixedAggregate() {
+  %slot = call align 4 ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
+  %alloc = call align 4 ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
+  %field = getelementptr i8, ptr %slot, i32 4
+  store ptr %alloc, ptr %field
+  %agg = load { ptr, i32 }, ptr %slot
+  %int = extractvalue { ptr, i32 } %agg, 1
+  store i32 %int, ptr @escapedInt
+  ret void
+}
+
+; The same, with the integer moved into another aggregate first.
+define void @testSlotIntInserted() {
+  %slot = call align 4 ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  %alloc = call align 4 ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
+  store ptr %alloc, ptr %slot
+  %int = load i32, ptr %slot
+  %agg = insertvalue { ptr, i32 } zeroinitializer, i32 %int, 1
+  %int2 = extractvalue { ptr, i32 } %agg, 1
+  store i32 %int2, ptr @escapedInt
+  ret void
+}
+
+; Test that an integer field next to the pointer in a slot can be used freely.
+define void @testSlotIntField() {
+  %slot = call align 4 ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
+  %alloc = call align 4 ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
+  store ptr %alloc, ptr %slot
+  %field = getelementptr { ptr, i32 }, ptr %slot, i32 0, i32 1
+  %count = load i32, ptr %field
+  %next = add i32 %count, 1
+  store i32 %next, ptr @escapedInt
+  ret void
+}
+
+; The same, with the whole slot loaded as one aggregate.
+define void @testSlotIntFieldAggregate() {
+  %slot = call align 4 ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
+  %alloc = call align 4 ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
+  store ptr %alloc, ptr %slot
+  %agg = load { ptr, i32 }, ptr %slot
+  %count = extractvalue { ptr, i32 } %agg, 1
+  %next = add i32 %count, 1
+  store i32 %next, ptr @escapedInt
+  ret void
+}
+
+; Test that a store at an unknown offset makes every load count.
+define void @testSlotUnknownOffset(i32 %i) {
+  %slot = call align 4 ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
+  %alloc = call align 4 ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
+  %elem = getelementptr [2 x ptr], ptr %slot, i32 0, i32 %i
+  store ptr %alloc, ptr %elem
+  %field = getelementptr [2 x i32], ptr %slot, i32 0, i32 1
+  %int = load i32, ptr %field
+  store i32 %int, ptr @escapedInt
+  ret void
+}
+
+; Test that a load at an unknown offset counts.
+define void @testSlotUnknownLoadOffset(i32 %i) {
+  %slot = call align 4 ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
+  %alloc = call align 4 ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
+  store ptr %alloc, ptr %slot
+  %elem = getelementptr [2 x i32], ptr %slot, i32 0, i32 %i
+  %int = load i32, ptr %elem
+  store i32 %int, ptr @escapedInt
+  ret void
+}
+
+; Test that a load which overlaps the pointer by one byte counts.
+define void @testSlotPartialOverlap() {
+  %slot = call align 4 ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
+  %alloc = call align 4 ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
+  store ptr %alloc, ptr %slot
+  %field = getelementptr i8, ptr %slot, i32 3
+  %int = load i32, ptr %field
+  store i32 %int, ptr @escapedInt
+  ret void
+}
+
+; Test that a pointer copied to another place in the same slot is fine.
+define i32 @testSlotCopy() {
+  %slot = call align 4 ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
+  %alloc = call align 4 ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
+  store ptr %alloc, ptr %slot
+  %copy = load ptr, ptr %slot
+  %second = getelementptr [2 x ptr], ptr %slot, i32 0, i32 1
+  store ptr %copy, ptr %second
+  %p = load ptr, ptr %second
+  %value = load i32, ptr %p
+  ret i32 %value
+}
+
+; Test that the copy is followed to the place it was copied to.
+define void @testSlotCopyEscapes() {
+  %slot = call align 4 ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
+  %alloc = call align 4 ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
+  store ptr %alloc, ptr %slot
+  %copy = load ptr, ptr %slot
+  %second = getelementptr [2 x ptr], ptr %slot, i32 0, i32 1
+  store ptr %copy, ptr %second
+  %int = load i32, ptr %second
+  store i32 %int, ptr @escapedInt
+  ret void
+}
+
+; The same, with the load before the copy in the use list.
+define void @testSlotCopyEscapesEarlier() {
+  %slot = call align 4 ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
+  %alloc = call align 4 ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
+  %second = getelementptr [2 x ptr], ptr %slot, i32 0, i32 1
+  store ptr %alloc, ptr %slot
+  %copy = load ptr, ptr %slot
+  store ptr %copy, ptr %second
+  %third = getelementptr i8, ptr %slot, i32 4
+  %int = load i32, ptr %third
+  store i32 %int, ptr @escapedInt
+  ret void
+}
+
+; A recursive call stores into its own copy of a slot and returns what it
+; loads from it. The caller stores that result in a global.
+define void @testSlotRecursive(i32 %n) {
+  %alloc = call align 4 ptr @runtime.alloc(i32 16, ptr inttoptr (i32 3 to ptr))
+  %result = call ptr @slotRecursive(ptr %alloc, ptr null, i32 %n)
+  ret void
+}
+
+define ptr @slotRecursive(ptr %a, ptr %b, i32 %n) {
+entry:
+  %slot = alloca [2 x ptr], align 4
+  store ptr %a, ptr %slot
+  %second = getelementptr inbounds [2 x ptr], ptr %slot, i32 0, i32 1
+  store ptr %b, ptr %second
+  %index = and i32 %n, 1
+  %elem = getelementptr inbounds [2 x ptr], ptr %slot, i32 0, i32 %index
+  %value = load ptr, ptr %elem
+  %odd = icmp ne i32 %index, 0
+  br i1 %odd, label %base, label %recurse
+
+base:
+  ret ptr %value
+
+recurse:
+  %next = sub i32 %n, 1
+  %result = call ptr @slotRecursive(ptr null, ptr %value, i32 %next)
+  store ptr %result, ptr @escapedPtr
+  ret ptr null
+}
+
+; A pointer read back as an integer goes through a recursive call that
+; returns an integer. The result of the inner call is stored in a global.
+define void @testRawRecursive(i32 %n) {
+  %alloc = call align 4 ptr @runtime.alloc(i32 16, ptr inttoptr (i32 3 to ptr))
+  %slot = alloca ptr, align 4
+  store ptr %alloc, ptr %slot
+  %int = load i32, ptr %slot
+  %result = call i32 @rawRecursive(i32 %int, i32 %n)
+  ret void
+}
+
+define i32 @rawRecursive(i32 %value, i32 %n) {
+entry:
+  %done = icmp eq i32 %n, 0
+  br i1 %done, label %base, label %recurse
+
+base:
+  ret i32 %value
+
+recurse:
+  %next = sub i32 %n, 1
+  %result = call i32 @rawRecursive(i32 %value, i32 %next)
+  store i32 %result, ptr @escapedInt
+  ret i32 0
+}
+
+; The callee returns the pointer in the integer field of a {ptr, i32}.
+define void @testRawReturn() {
+  %alloc = call align 4 ptr @runtime.alloc(i32 16, ptr inttoptr (i32 3 to ptr))
+  %result = call { ptr, i32 } @rawReturn(ptr %alloc)
+  %int = extractvalue { ptr, i32 } %result, 1
+  store i32 %int, ptr @escapedInt
+  ret void
+}
+
+define { ptr, i32 } @rawReturn(ptr %ptr) {
+  %slot = alloca { ptr, i32 }, align 4
+  store ptr null, ptr %slot
+  %field = getelementptr inbounds i8, ptr %slot, i32 4
+  store ptr %ptr, ptr %field
+  %value = load { ptr, i32 }, ptr %slot
+  ret { ptr, i32 } %value
+}
+
+; The callee returns the pointer it read back from a slot next to a flag.
+; Only the flag reaches the global, so the allocation stays on the stack.
+define void @testRawReturnFlag() {
+  %alloc = call align 4 ptr @runtime.alloc(i32 16, ptr inttoptr (i32 3 to ptr))
+  %result = call { ptr, i1 } @rawReturnFlag(ptr %alloc)
+  %ok = extractvalue { ptr, i1 } %result, 1
+  %int = zext i1 %ok to i32
+  store i32 %int, ptr @escapedInt
+  ret void
+}
+
+define { ptr, i1 } @rawReturnFlag(ptr %ptr) {
+  %slot = alloca ptr, align 4
+  store ptr %ptr, ptr %slot
+  %value = load ptr, ptr %slot
+  %ok = icmp ne ptr %value, null
+  %first = insertvalue { ptr, i1 } zeroinitializer, ptr %value, 0
+  %second = insertvalue { ptr, i1 } %first, i1 %ok, 1
+  ret { ptr, i1 } %second
+}
+
+; A pointer read back as an integer goes through a PHI into a global.
+define void @testRawPhi(i1 %cond) {
+entry:
+  %alloc = call align 4 ptr @runtime.alloc(i32 16, ptr inttoptr (i32 3 to ptr))
+  %slot = alloca ptr, align 4
+  store ptr %alloc, ptr %slot
+  %int = load i32, ptr %slot
+  br i1 %cond, label %other, label %join
+
+other:
+  br label %join
+
+join:
+  %merged = phi i32 [ 0, %other ], [ %int, %entry ]
+  store i32 %merged, ptr @escapedInt
+  ret void
+}
+
+; A plain pointer goes into a recursive call. The callee reads it back as an
+; integer from a slot and returns it, and the inner result is stored globally.
+define void @testRecursiveIntReturn() {
+  %alloc = call align 4 ptr @runtime.alloc(i32 16, ptr inttoptr (i32 3 to ptr))
+  %result = call i32 @recursiveIntReturn(ptr %alloc, i32 2)
+  ret void
+}
+
+define i32 @recursiveIntReturn(ptr %ptr, i32 %n) {
+entry:
+  %done = icmp eq i32 %n, 0
+  br i1 %done, label %base, label %recurse
+
+base:
+  %slot = alloca ptr, align 4
+  store ptr %ptr, ptr %slot
+  %int = load i32, ptr %slot
+  ret i32 %int
+
+recurse:
+  %next = sub i32 %n, 1
+  %result = call i32 @recursiveIntReturn(ptr %ptr, i32 %next)
+  store i32 %result, ptr @escapedInt
+  ret i32 0
+}
+
 declare ptr @escapeIntPtr(ptr)
 
 declare ptr @noescapeIntPtr(ptr nocapture)

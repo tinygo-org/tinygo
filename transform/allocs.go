@@ -94,7 +94,7 @@ func OptimizeAllocs(mod llvm.Module, printAllocs *regexp.Regexp, maxStackAlloc u
 			continue
 		}
 
-		if at := valueEscapesAt(heapalloc); !at.IsNil() {
+		if at := valueEscapesAt(heapalloc, targetData); !at.IsNil() {
 			if logAllocs {
 				atPos := getPosition(at)
 				msg := "escapes at unknown line"
@@ -182,7 +182,12 @@ func lastUseInBlock(ptr llvm.Value) llvm.Value {
 			}
 			users[user] = struct{}{}
 			switch user.InstructionOpcode() {
-			case llvm.Load, llvm.Store:
+			case llvm.Load:
+			case llvm.Store:
+				if user.Operand(0) == v {
+					// The pointer is used again through the stored copy.
+					return llvm.Value{}
+				}
 			case llvm.Call:
 				if typeHasPointers(user.Type()) && callMayReturnArg(user, v) {
 					work = append(work, user)
@@ -283,12 +288,16 @@ func FormatAllocCover(pos token.Position) string {
 
 // valueEscapesAt returns the instruction where the given value may escape and a
 // nil llvm.Value if it definitely doesn't. The value must be an instruction.
-func valueEscapesAt(value llvm.Value) llvm.Value {
+func valueEscapesAt(value llvm.Value, targetData llvm.TargetData) llvm.Value {
 	analysis := escapeAnalysis{
-		visiting: make(map[llvm.Value]visit),
-		results:  make(map[escapeKey]escapeResult),
-		cutAt:    noCut,
-		originFn: value.InstructionParent().Parent(),
+		targetData: targetData,
+		visiting:   make(map[llvm.Value]visit),
+		results:    make(map[escapeKey]escapeResult),
+		raw:        make(map[llvm.Value]byteRange),
+		slots:      make(map[llvm.Value]*slotState),
+		skipped:    make(map[llvm.Value][]skippedCall),
+		cutAt:      noCut,
+		originFn:   value.InstructionParent().Parent(),
 		// An allocation that runs more than once per call reuses its stack
 		// slot, so older objects must not stay reachable through a PHI.
 		originInCycle: value.InstructionParent().InCycle(),
@@ -318,6 +327,22 @@ type escapeAnalysis struct {
 	// while it was still being checked, in the values checked since the
 	// current value was reached. It is noCut if there was none.
 	cutAt int
+
+	// raw holds values read back from a slot, and values built from them,
+	// with the bytes of the value that can hold the pointer.
+	raw map[llvm.Value]byteRange
+
+	// slots holds the slots that are being checked right now.
+	slots map[llvm.Value]*slotState
+
+	// assumed counts the stores that relied on a slot check still in progress.
+	assumed int
+
+	// skipped holds the recursive calls whose parameter was being checked,
+	// by parameter. Their results are followed when that check is done.
+	skipped map[llvm.Value][]skippedCall
+
+	targetData llvm.TargetData
 }
 
 // noCut is the value of escapeAnalysis.cutAt when no PHI was reached again.
@@ -329,6 +354,123 @@ type visit struct {
 	pos   int // position on the current path
 }
 
+// skippedCall is a recursive call that was not followed into.
+type skippedCall struct {
+	call  llvm.Value
+	depth int  // escapeAnalysis.depth at the call
+	raw   bool // the argument was raw
+}
+
+// slotState is the state of one slot check in progress.
+type slotState struct {
+	stored byteRange // bytes of the slot that can hold the pointer
+	grew   bool      // stored grew, so the loads must be checked again
+	depth  int       // escapeAnalysis.depth at the time
+}
+
+// byteRange is a range of byte offsets. The end is exclusive.
+type byteRange struct{ lo, hi int64 }
+
+// allBytes is used when an offset is not known.
+var allBytes = byteRange{math.MinInt64, math.MaxInt64}
+
+func (r byteRange) empty() bool { return r.lo >= r.hi }
+
+func (r byteRange) union(o byteRange) byteRange {
+	if r.empty() {
+		return o
+	}
+	if o.empty() {
+		return r
+	}
+	return byteRange{min(r.lo, o.lo), max(r.hi, o.hi)}
+}
+
+func (r byteRange) overlap(o byteRange) (byteRange, bool) {
+	lo, hi := max(r.lo, o.lo), min(r.hi, o.hi)
+	return byteRange{lo, hi}, lo < hi
+}
+
+// rawBytes returns which bytes of v can hold the pointer in a part that does
+// not have a pointer type. It reports false when there are none.
+func (a *escapeAnalysis) rawBytes(v llvm.Value) (byteRange, bool) {
+	if r, ok := a.raw[v]; ok {
+		return r, true
+	}
+	return allBytes, !typeHasPointers(v.Type())
+}
+
+// markRaw records that bytes r of v can hold the pointer. Results cached for
+// a smaller range are dropped.
+func (a *escapeAnalysis) markRaw(v llvm.Value, r byteRange) {
+	if old, ok := a.raw[v]; ok {
+		if old.lo <= r.lo && r.hi <= old.hi {
+			return
+		}
+		r = byteRange{min(old.lo, r.lo), max(old.hi, r.hi)}
+	}
+	a.raw[v] = r
+	delete(a.results, escapeKey{v, false})
+	delete(a.results, escapeKey{v, true})
+}
+
+// gepOffset returns the constant byte offset that gep adds to its base pointer.
+func (a *escapeAnalysis) gepOffset(gep llvm.Value) (int64, bool) {
+	typ := gep.GEPSourceElementType()
+	var offset int64
+	for i := 1; i < gep.OperandsCount(); i++ {
+		index := gep.Operand(i)
+		if index.IsAConstantInt().IsNil() {
+			return 0, false
+		}
+		n := index.SExtValue()
+		switch {
+		case i == 1:
+			offset += n * int64(a.targetData.TypeAllocSize(typ))
+		case typ.TypeKind() == llvm.StructTypeKind:
+			offset += int64(a.targetData.ElementOffset(typ, int(n)))
+			typ = typ.StructElementTypes()[n]
+		case typ.TypeKind() == llvm.ArrayTypeKind:
+			typ = typ.ElementType()
+			offset += n * int64(a.targetData.TypeAllocSize(typ))
+		default:
+			return 0, false
+		}
+	}
+	return offset, true
+}
+
+// fieldBytes returns the bytes that the element at indices takes up in typ.
+func (a *escapeAnalysis) fieldBytes(typ llvm.Type, indices []uint32) byteRange {
+	var offset int64
+	for _, n := range indices {
+		if typ.TypeKind() == llvm.StructTypeKind {
+			offset += int64(a.targetData.ElementOffset(typ, int(n)))
+			typ = typ.StructElementTypes()[n]
+		} else {
+			typ = typ.ElementType()
+			offset += int64(n) * int64(a.targetData.TypeAllocSize(typ))
+		}
+	}
+	return byteRange{offset, offset + int64(a.targetData.TypeStoreSize(typ))}
+}
+
+// storedBytes returns the bytes of slot that store writes.
+func (a *escapeAnalysis) storedBytes(store, slot llvm.Value) byteRange {
+	var offset int64
+	for ptr := store.Operand(1); ptr != slot; ptr = ptr.Operand(0) {
+		if ptr.IsAGetElementPtrInst().IsNil() {
+			return allBytes
+		}
+		n, ok := a.gepOffset(ptr)
+		if !ok {
+			return allBytes
+		}
+		offset += n
+	}
+	return byteRange{offset, offset + int64(a.targetData.TypeStoreSize(store.Operand(0).Type()))}
+}
+
 type escapeResult struct {
 	escapeAt llvm.Value
 
@@ -337,6 +479,10 @@ type escapeResult struct {
 	// but a slice data pointer returned inside {ptr, len, cap} is only visible
 	// after walking insertvalue/ret uses in the callee.
 	returned bool
+
+	// returnedRaw holds the bytes of the returned value that can hold the
+	// pointer in a part that does not have a pointer type. Empty if none.
+	returnedRaw byteRange
 }
 
 func (r *escapeResult) merge(other escapeResult) bool {
@@ -345,6 +491,7 @@ func (r *escapeResult) merge(other escapeResult) bool {
 		return false
 	}
 	r.returned = r.returned || other.returned
+	r.returnedRaw = r.returnedRaw.union(other.returnedRaw)
 	return true
 }
 
@@ -374,6 +521,7 @@ func (a *escapeAnalysis) valueEscapesAt(value llvm.Value, allowReturn bool) (res
 	a.visiting[value] = visit{depth: a.depth, pos: pos}
 	outerCut := a.cutAt
 	a.cutAt = noCut
+	assumed := a.assumed
 	defer func() {
 		delete(a.visiting, value)
 		a.pathLen--
@@ -381,8 +529,9 @@ func (a *escapeAnalysis) valueEscapesAt(value llvm.Value, allowReturn bool) (res
 		// being checked, misses what that PHI reaches, such as a return. It
 		// is only right for this path, so don't reuse it. A stop at this
 		// value or at a PHI below it is complete, because the first visit of
-		// that PHI checked all its uses.
-		if a.cutAt >= pos {
+		// that PHI checked all its uses. A result that relied on a slot check
+		// in progress is not complete either.
+		if a.cutAt >= pos && a.assumed == assumed {
 			a.results[key] = result
 		}
 		a.cutAt = min(outerCut, a.cutAt)
@@ -406,18 +555,45 @@ func (a *escapeAnalysis) valueEscapesAt(value llvm.Value, allowReturn bool) (res
 			}
 			fallthrough
 		case llvm.BitCast, llvm.Select:
+			if _, raw := a.rawBytes(value); raw {
+				a.markRaw(use, allBytes)
+			}
 			if !result.merge(a.valueEscapesAt(use, allowReturn)) {
 				return result
 			}
 		case llvm.InsertValue:
+			if r, raw := a.rawBytes(value); raw {
+				var part byteRange
+				if use.Operand(0) == value {
+					part = r
+				}
+				if use.Operand(1) == value {
+					// Move the bytes to where the element goes.
+					field := a.fieldBytes(use.Type(), use.Indices())
+					if r != allBytes {
+						field = byteRange{field.lo + r.lo, field.lo + r.hi}
+					}
+					part = part.union(field)
+				}
+				a.markRaw(use, part)
+			}
 			if !result.merge(a.valueEscapesAt(use, allowReturn)) {
 				return result
 			}
 		case llvm.ExtractValue:
-			if typeHasPointers(use.Type()) {
-				if !result.merge(a.valueEscapesAt(use, allowReturn)) {
-					return result
+			if r, raw := a.rawBytes(value); raw {
+				// Only follow elements that share bytes with the pointer.
+				field := a.fieldBytes(value.Type(), use.Indices())
+				part, ok := r.overlap(field)
+				if !ok {
+					break
 				}
+				a.markRaw(use, byteRange{part.lo - field.lo, part.hi - field.lo})
+			} else if !typeHasPointers(use.Type()) {
+				break
+			}
+			if !result.merge(a.valueEscapesAt(use, allowReturn)) {
+				return result
 			}
 		case llvm.Load:
 			// Load does not escape.
@@ -425,6 +601,15 @@ func (a *escapeAnalysis) valueEscapesAt(value llvm.Value, allowReturn bool) (res
 			// Store only escapes when the value is stored to, not when the
 			// value is stored into another value.
 			if use.Operand(0) == value {
+				// A store into a local object is fine if the object and the
+				// values loaded from it do not escape. Not done in loops, where
+				// an older object could stay reachable through the slot.
+				if slot := localSlot(use); !slot.IsNil() && !a.originInCycle {
+					if !result.merge(a.slotEscapesAt(slot, a.storedBytes(use, slot), allowReturn)) {
+						return result
+					}
+					break
+				}
 				return escapeResult{escapeAt: use}
 			}
 		case llvm.Call:
@@ -439,6 +624,9 @@ func (a *escapeAnalysis) valueEscapesAt(value llvm.Value, allowReturn bool) (res
 				return escapeResult{escapeAt: use}
 			}
 			result.returned = true
+			if r, raw := a.rawBytes(value); raw {
+				result.returnedRaw = result.returnedRaw.union(r)
+			}
 		default:
 			// Unknown instruction, might escape.
 			return escapeResult{escapeAt: use}
@@ -447,6 +635,125 @@ func (a *escapeAnalysis) valueEscapesAt(value llvm.Value, allowReturn bool) (res
 
 	// Checked all uses, and none let the pointer value escape.
 	return result
+}
+
+// localSlot returns the alloca or heap allocation that store writes into, if it
+// is in the same function. Otherwise it returns nil.
+func localSlot(store llvm.Value) llvm.Value {
+	slot := store.Operand(1).UnderlyingObject()
+	if slot.IsAInstruction().IsNil() || slot.InstructionParent().Parent() != store.InstructionParent().Parent() {
+		return llvm.Value{}
+	}
+	if !slot.IsAAllocaInst().IsNil() {
+		return slot
+	}
+	if !slot.IsACallInst().IsNil() {
+		switch slot.CalledValue().Name() {
+		case "runtime.alloc", "runtime.alloc_noheap":
+			return slot
+		}
+	}
+	return llvm.Value{}
+}
+
+// slotEscapesAt reports whether a value stored in the given bytes of slot can
+// escape. The slot must stay local and loads of those bytes must not escape.
+func (a *escapeAnalysis) slotEscapesAt(slot llvm.Value, stored byteRange, allowReturn bool) escapeResult {
+	if _, ok := a.visiting[slot]; ok {
+		return escapeResult{escapeAt: slot}
+	}
+	if state, ok := a.slots[slot]; ok {
+		if state.depth != a.depth {
+			// A recursive call stores into its own copy of the slot, and its
+			// loads return to a place the check in progress does not follow.
+			return escapeResult{escapeAt: slot}
+		}
+		// A value read from the slot is stored back into it. The check in
+		// progress covers these bytes too, and runs again if they are new.
+		if stored.lo < state.stored.lo || stored.hi > state.stored.hi {
+			state.stored = byteRange{min(state.stored.lo, stored.lo), max(state.stored.hi, stored.hi)}
+			state.grew = true
+		}
+		a.assumed++
+		return escapeResult{}
+	}
+	state := &slotState{stored: stored, depth: a.depth}
+	a.slots[slot] = state
+	defer delete(a.slots, slot)
+
+	// offset is the position of ptr in the slot, if known.
+	var check func(ptr llvm.Value, offset int64, known bool) escapeResult
+	check = func(ptr llvm.Value, offset int64, known bool) escapeResult {
+		var res escapeResult
+		for use := range llvmutil.Uses(ptr) {
+			switch use.InstructionOpcode() {
+			case llvm.GetElementPtr:
+				n, ok := a.gepOffset(use)
+				if !res.merge(check(use, offset+n, known && ok)) {
+					return res
+				}
+			case llvm.Store:
+				if use.Operand(0) == ptr {
+					return escapeResult{escapeAt: use}
+				}
+			case llvm.Load:
+				// Follow loads of any type that read the stored bytes. InstCombine
+				// can turn a small copy into an integer load and store.
+				part := allBytes
+				if known {
+					loaded := byteRange{offset, offset + int64(a.targetData.TypeStoreSize(use.Type()))}
+					overlap, ok := state.stored.overlap(loaded)
+					if !ok {
+						continue
+					}
+					if state.stored != allBytes {
+						part = byteRange{overlap.lo - offset, overlap.hi - offset}
+					}
+				}
+				a.markRaw(use, part)
+				if !res.merge(a.valueEscapesAt(use, allowReturn)) {
+					return res
+				}
+			case llvm.Call:
+				// Lifetime markers and zeroing do not read the slot.
+				if !isLifetimeOrMemsetOf(use, ptr) {
+					return escapeResult{escapeAt: use}
+				}
+			default:
+				return escapeResult{escapeAt: use}
+			}
+		}
+		return res
+	}
+	for {
+		state.grew = false
+		res := check(slot, 0, true)
+		if !res.escapeAt.IsNil() || !state.grew {
+			return res
+		}
+	}
+}
+
+// isLifetimeOrMemsetOf reports whether call is a lifetime marker for ptr or a
+// memset that only uses ptr as its destination.
+func isLifetimeOrMemsetOf(call, ptr llvm.Value) bool {
+	callee := call.CalledValue()
+	if callee.IsAFunction().IsNil() {
+		return false
+	}
+	name := callee.Name()
+	if strings.HasPrefix(name, "llvm.lifetime.") {
+		return true
+	}
+	if !strings.HasPrefix(name, "llvm.memset.") || call.Operand(0) != ptr {
+		return false
+	}
+	for i := 1; i < call.OperandsCount()-1; i++ {
+		if call.Operand(i) == ptr {
+			return false
+		}
+	}
+	return true
 }
 
 // callValueEscapesAt returns whether value escapes through this call. It also
@@ -478,12 +785,21 @@ func (a *escapeAnalysis) callValueEscapesAt(call, value llvm.Value, allowReturn 
 		if called.IsDeclaration() {
 			return escapeResult{escapeAt: call}
 		}
-		if _, recursive := a.visiting[called.Param(i)]; recursive && !typeHasPointers(call.Type()) {
+		param := called.Param(i)
+		r, raw := a.rawBytes(value)
+		if _, recursive := a.visiting[param]; recursive && !typeHasPointers(call.Type()) && a.rawCovered(param, r, raw) {
 			// valueEscapesAt is already checking this parameter's other uses.
+			// The result can hold the pointer, so followSkipped checks it.
+			a.skipped[param] = append(a.skipped[param], skippedCall{call, a.depth, raw})
+			a.assumed++
 			continue
 		}
+		if raw {
+			a.markRaw(param, allBytes)
+		}
 		a.depth++
-		paramResult := a.valueEscapesAt(called.Param(i), true)
+		paramResult := a.valueEscapesAt(param, true)
+		paramResult = a.followSkipped(param, paramResult)
 		a.depth--
 		if !result.merge(paramResult) {
 			return result
@@ -498,9 +814,54 @@ func (a *escapeAnalysis) callValueEscapesAt(call, value llvm.Value, allowReturn 
 		return escapeResult{}
 	}
 	if result.returned {
+		if _, raw := a.rawBytes(value); raw {
+			a.markRaw(call, allBytes)
+		} else if !result.returnedRaw.empty() {
+			a.markRaw(call, result.returnedRaw)
+		}
 		return a.valueEscapesAt(call, allowReturn)
 	}
 	return escapeResult{}
+}
+
+// followSkipped follows the results of the recursive calls skipped while
+// param was checked, until result stops changing.
+func (a *escapeAnalysis) followSkipped(param llvm.Value, result escapeResult) escapeResult {
+	calls := a.skipped[param]
+	delete(a.skipped, param)
+	if !result.escapeAt.IsNil() || !result.returned || len(calls) == 0 {
+		return result
+	}
+	for {
+		before := result
+		for _, c := range calls {
+			if c.raw {
+				a.markRaw(c.call, allBytes)
+			} else if !result.returnedRaw.empty() {
+				a.markRaw(c.call, result.returnedRaw)
+			}
+			depth := a.depth
+			a.depth = c.depth
+			res := a.valueEscapesAt(c.call, true)
+			a.depth = depth
+			if !result.merge(res) {
+				return result
+			}
+		}
+		if result == before {
+			return result
+		}
+	}
+}
+
+// rawCovered reports whether the check of v already follows bytes r, when
+// raw is set.
+func (a *escapeAnalysis) rawCovered(v llvm.Value, r byteRange, raw bool) bool {
+	if !raw {
+		return true
+	}
+	have, ok := a.rawBytes(v)
+	return ok && have.lo <= r.lo && r.hi <= have.hi
 }
 
 func lineLengthAt(filename string, lineNumber int) int {
