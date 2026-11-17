@@ -466,6 +466,7 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	}
 	if opts.mode == modeFull && !opts.bench && hosted && !wasi {
 		r.includePackage("./testdata/escapeallocs")
+		r.includePackage("./testdata/stackbuffer")
 	}
 	if hosted && !opts.bench {
 		r.includePackage("machine")
@@ -604,7 +605,7 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	)
 	r.skipTests("slices", "TestGrow", "TestInsert", "TestConcat")
 	r.skipTests("sort", "TestSearchWrappersDontAlloc")
-	r.skipTests("strconv", "TestCountMallocs", "TestAllocationsFromBytes")
+	r.skipTests("strconv", "TestCountMallocs")
 	r.skipTests("strings",
 		"TestBuilderAllocs",
 		"TestBuilderGrow",
