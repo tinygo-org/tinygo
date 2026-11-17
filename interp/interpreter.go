@@ -1467,13 +1467,7 @@ func (r *runner) runAtRuntime(fn *function, inst instruction, locals []value, me
 			return r.errorAt(inst, err)
 		}
 		result = r.builder.CreateLoad(inst.llvmInst.Type(), operands[0], inst.name)
-		result.SetAlignment(inst.llvmInst.Alignment())
-		if inst.llvmInst.IsVolatile() {
-			result.SetVolatile(true)
-		}
-		if ordering := inst.llvmInst.Ordering(); ordering != llvm.AtomicOrderingNotAtomic {
-			result.SetOrdering(ordering)
-		}
+		copyMemoryAccess(result, inst.llvmInst)
 	case llvm.Store:
 		// Runtime code can read objects through the stored value.
 		for _, op := range operands {
@@ -1483,13 +1477,7 @@ func (r *runner) runAtRuntime(fn *function, inst instruction, locals []value, me
 			}
 		}
 		result = r.builder.CreateStore(operands[0], operands[1])
-		result.SetAlignment(inst.llvmInst.Alignment())
-		if inst.llvmInst.IsVolatile() {
-			result.SetVolatile(true)
-		}
-		if ordering := inst.llvmInst.Ordering(); ordering != llvm.AtomicOrderingNotAtomic {
-			result.SetOrdering(ordering)
-		}
+		copyMemoryAccess(result, inst.llvmInst)
 	case llvm.AtomicRMW, llvm.AtomicCmpXchg:
 		for _, op := range operands {
 			err := mem.markExternalStore(op)
@@ -1601,4 +1589,12 @@ func intPredicateString(predicate llvm.IntPredicate) string {
 // debugf prints a debug line indented by the call depth.
 func (r *runner) debugf(format string, args ...any) {
 	fmt.Fprintf(os.Stderr, strings.Repeat("    ", r.depth)+format+"\n", args...)
+}
+
+// copyMemoryAccess copies the alignment, volatile flag and atomic ordering of
+// the load or store src to dst.
+func copyMemoryAccess(dst, src llvm.Value) {
+	dst.SetAlignment(src.Alignment())
+	dst.SetVolatile(src.IsVolatile())
+	dst.SetOrdering(src.Ordering())
 }
