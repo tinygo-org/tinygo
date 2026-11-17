@@ -409,6 +409,9 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	if opts.bench || (opts.mode != modeFull && !wasi) {
 		r.skipPackage("io/fs")
 	}
+	if opts.mode == modeFull && !opts.bench && hosted && !wasi {
+		r.includePackage("./tests/escapeallocs")
+	}
 	if !opts.bench && (wasip1 || (wasip2 && opts.mode == modeFast)) {
 		r.includePackage("./tests/runtime_wasi")
 	}
@@ -500,7 +503,7 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	r.skipTests("fmt", "TestCountMallocs")
 	r.skipTests("math/big", "TestNewIntAllocs")
 	r.skipTests("mime", "TestLookupMallocs")
-	if opts.mode == modeFull || opts.mode == modeFast || wasm {
+	if (opts.mode == modeFull && !(hosted && !wasi)) || opts.mode == modeFast || wasm {
 		r.skipTests("net/netip", "TestAddrStringAllocs")
 		r.skipTest("net/netip", `^TestNoAllocs$/^(Addr.IsGlobalUnicast|Addr.IsInterfaceLocalMulticast|Addr.IsLinkLocalMulticast|Addr.IsLinkLocalUnicast|Addr.IsPrivate)$|^TestNoAllocs$/^Addr\.Zone$/^6zone$`)
 	}
