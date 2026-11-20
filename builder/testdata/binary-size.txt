@@ -25,8 +25,8 @@ cortex-m-qemu            examples/size/init-recover               z       2782  
 cortex-m-qemu            examples/size/init-recover               2       6346      318        4     4180
 pico2                    examples/size/init-regexp                z      12861    11003      908     5856
 pico2                    examples/size/init-regexp                2      23853    10763      904     5828
-cortex-m-qemu            examples/size/init-crc                   z       3961      767        4     4432
-cortex-m-qemu            examples/size/init-crc                   2       7882      318        4     4436
+cortex-m-qemu            examples/size/init-crc                   z       2798      762        4     4176
+cortex-m-qemu            examples/size/init-crc                   2       6362      318        4     4180
 cortex-m-qemu            examples/size/init-map                   z       3035      813      148     4176
 cortex-m-qemu            examples/size/init-map                   2       7431      369      148     4180
 cortex-m-qemu            examples/size/init-errors                z       2875      869       28     4176
