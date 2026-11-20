@@ -140,7 +140,7 @@ blocks:
 				if err := r.evaluateGEP(inst, operands, locals); err != nil {
 					return nil, mem, err
 				}
-			case llvm.BitCast, llvm.IntToPtr, llvm.PtrToInt:
+			case llvm.BitCast, llvm.IntToPtr, llvm.PtrToInt, llvmutil.PtrToAddr:
 				if err := r.evaluateBitCast(fn, inst, operands, locals, mem); err != nil {
 					return nil, mem, err
 				}
@@ -718,7 +718,7 @@ func (r *runner) evaluateBitCast(fn *function, inst instruction, operands []valu
 	// identity operations.
 	if inst.opcode != llvm.BitCast {
 		bits := int(r.pointerSize * 8)
-		if inst.opcode == llvm.PtrToInt {
+		if inst.opcode == llvm.PtrToInt || inst.opcode == llvmutil.PtrToAddr {
 			bits = inst.llvmInst.Type().IntTypeWidth()
 		}
 		if int(operands[0].len(r)*8) != bits {
@@ -1507,6 +1507,8 @@ func (r *runner) runAtRuntime(fn *function, inst instruction, locals []value, me
 		result = r.builder.CreateBitCast(operands[0], inst.llvmInst.Type(), inst.name)
 	case llvm.PtrToInt:
 		result = r.builder.CreatePtrToInt(operands[0], inst.llvmInst.Type(), inst.name)
+	case llvmutil.PtrToAddr:
+		result = r.builder.CreateCast(operands[0], llvmutil.PtrToAddr, inst.llvmInst.Type(), inst.name)
 	case llvm.IntToPtr:
 		result = r.builder.CreateIntToPtr(operands[0], inst.llvmInst.Type(), inst.name)
 	case llvm.ExtractValue:
