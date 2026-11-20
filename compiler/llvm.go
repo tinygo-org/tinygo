@@ -187,6 +187,25 @@ func (b *builder) storeAggNoPadding(ptr, val llvm.Value) {
 	}
 }
 
+// unpacksIntByAddr reports whether unpackInt can read an integer of type typ
+// that emitPointerPack stored in the pointer itself. A narrower integer sits in
+// the low bits only on little-endian targets.
+func (b *builder) unpacksIntByAddr(typ llvm.Type) bool {
+	return llvmutil.HasPtrToAddr() && typ.TypeKind() == llvm.IntegerTypeKind &&
+		(typ.IntTypeWidth() == b.uintptrType.IntTypeWidth() || b.targetData.ByteOrder() == llvm.LittleEndian)
+}
+
+// unpackInt reads such an integer with ptrtoaddr, which unlike ptrtoint does
+// not capture the context. See packedAsInt in capture.go.
+func (b *builder) unpackInt(ptr llvm.Value, typ llvm.Type) llvm.Value {
+	// The result of ptrtoaddr must have the width of the pointer index.
+	addr := b.CreateCast(ptr, llvmutil.PtrToAddr, b.uintptrType, "unpack.addr")
+	if typ.IntTypeWidth() == b.uintptrType.IntTypeWidth() {
+		return addr
+	}
+	return b.CreateTrunc(addr, typ, "unpack.int")
+}
+
 // emitPointerUnpack extracts a list of values packed using emitPointerPack.
 func (b *builder) emitPointerUnpack(ptr llvm.Value, valueTypes []llvm.Type) []llvm.Value {
 	packedType := b.ctx.StructType(valueTypes, false)
@@ -202,6 +221,9 @@ func (b *builder) emitPointerUnpack(ptr llvm.Value, valueTypes []llvm.Type) []ll
 		return []llvm.Value{ptr}
 	} else if size <= uint64(b.ptrBits)/8 {
 		// Packed data stored directly in pointer.
+		if len(valueTypes) == 1 && b.unpacksIntByAddr(valueTypes[0]) {
+			return []llvm.Value{b.unpackInt(ptr, valueTypes[0])}
+		}
 		packedAlloc, _ = b.createTemporaryAlloca(b.dataPtrType, "unpack.raw.alloc")
 		b.CreateStore(ptr, packedAlloc)
 		needsLifetimeEnd = true
