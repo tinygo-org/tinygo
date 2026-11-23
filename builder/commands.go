@@ -24,6 +24,9 @@ func init() {
 	commands["ld.lld"] = []string{"ld.lld-" + llvmMajor, "ld.lld"}
 	commands["wasm-ld"] = []string{"wasm-ld-" + llvmMajor, "wasm-ld"}
 	commands["lldb"] = []string{"lldb-" + llvmMajor, "lldb"}
+	// No bare "dsymutil": on macOS /usr/bin/dsymutil may be a shim that opens
+	// a dialog to install the command line tools. See findDsymutil in main.go.
+	commands["dsymutil"] = []string{"dsymutil-" + llvmMajor}
 	// Add the path to a Homebrew-installed LLVM for ease of use (no need to
 	// manually set $PATH).
 	if runtime.GOOS == "darwin" {
@@ -45,6 +48,7 @@ func init() {
 		commands["ld.lld"] = append(commands["ld.lld"], prefix+"ld.lld", unversionedPrefix+"ld.lld")
 		commands["wasm-ld"] = append(commands["wasm-ld"], prefix+"wasm-ld", unversionedPrefix+"wasm-ld")
 		commands["lldb"] = append(commands["lldb"], prefix+"lldb", unversionedPrefix+"lldb")
+		commands["dsymutil"] = append(commands["dsymutil"], prefix+"dsymutil", unversionedPrefix+"dsymutil")
 	}
 	// Add the path for when LLVM was installed with the installer from
 	// llvm.org, which by default doesn't add LLVM to the $PATH environment

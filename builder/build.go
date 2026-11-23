@@ -74,6 +74,14 @@ type BuildResult struct {
 	// Map from path to package name. It is needed to attribute binary size to
 	// the right Go package.
 	PackagePathMap map[string]string
+
+	// Whether the program imports runtime/pprof, so that it may write
+	// profiles that need debug information.
+	ImportsPprof bool
+
+	// Whether the LTO output was kept in tmpdir for dsymutil, with object
+	// paths relative to tmpdir.
+	KeepsLTO bool
 }
 
 // packageAction is the struct that is serialized to JSON and hashed, to work as
@@ -316,10 +324,14 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 	result.PackagePathMap = make(map[string]string, len(lprogram.Packages))
 	for _, pkg := range lprogram.Sorted() {
 		result.PackagePathMap[pkg.OriginalDir()] = pkg.Pkg.Path()
+		if pkg.Pkg.Path() == "runtime/pprof" {
+			result.ImportsPprof = true
+		}
 		if config.TrimPath() {
 			result.PackagePathMap[filepath.FromSlash(pkg.RecordedDir())] = pkg.Pkg.Path()
 		}
 	}
+	result.KeepsLTO = config.GOOS() == "darwin" && config.Debug() && result.ImportsPprof
 
 	// Strip default initializers for -X globals from the type info before
 	// building SSA. This prevents go/ssa from emitting init stores for them,
@@ -988,7 +1000,12 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 				if !config.TrimPath() || llvm.VersionMajor >= 16 {
 					ldflags = append(ldflags, "-cache_path_lto", filepath.Join(cacheDir, "thinlto"))
 				}
-				if config.TrimPath() {
+				if result.KeepsLTO {
+					// Keep the LTO output, which holds the DWARF, for dsymutil.
+					ldflags = append(ldflags, "-object_path_lto", filepath.Join(tmpdir, "lto"))
+				}
+				if config.TrimPath() || result.KeepsLTO {
+					// Without this, the random tmpdir ends up in the binary.
 					ldflags = append(ldflags, "-oso_prefix", tmpdir+string(filepath.Separator))
 				}
 			case "gnu":

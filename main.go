@@ -195,6 +195,7 @@ func Build(pkgName, outpath string, config *compileopts.Config) error {
 			}
 			outpath = filepath.Join(outpath, name)
 		}
+		removeDSYM(outpath, config)
 		if err := os.Rename(result.Binary, outpath); err != nil {
 			// Moving failed. Do a file copy.
 			inf, err := os.Open(result.Binary)
@@ -214,12 +215,63 @@ func Build(pkgName, outpath string, config *compileopts.Config) error {
 			}
 
 			// Check whether file writing was successful.
-			return outf.Close()
+			if err := outf.Close(); err != nil {
+				return err
+			}
+		}
+		if result.KeepsLTO {
+			writeDSYM(outpath, tmpdir)
 		}
 	}
 
-	// Move was successful.
 	return nil
+}
+
+// removeDSYM removes the .dSYM bundle of an earlier build, which no longer
+// matches the executable about to be written.
+func removeDSYM(outpath string, config *compileopts.Config) {
+	if config.GOOS() == "darwin" {
+		os.RemoveAll(outpath + ".dSYM")
+	}
+}
+
+// writeDSYM creates a .dSYM bundle with the DWARF of a macOS executable, as
+// it is otherwise lost with the temporary object files in tmpdir.
+func writeDSYM(outpath, tmpdir string) {
+	dsymutil := findDsymutil()
+	if dsymutil == "" {
+		return
+	}
+	// The object paths are relative to tmpdir, see -oso_prefix.
+	cmd := exec.Command(dsymutil, "-o", outpath+".dSYM", "--oso-prepend-path", tmpdir, outpath)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: dsymutil failed: %v\n%s", err, out)
+	}
+}
+
+// findDsymutil returns a dsymutil that can be run without user interaction,
+// or "" if there is none.
+func findDsymutil() string {
+	if cmd, err := builder.LookupCommand("dsymutil"); err == nil {
+		return cmd
+	}
+	path, err := exec.LookPath("dsymutil")
+	if err != nil {
+		return ""
+	}
+	if runtime.GOOS != "darwin" || path != "/usr/bin/dsymutil" {
+		return path
+	}
+	// /usr/bin/dsymutil runs the one in the developer directory. Without one
+	// it asks to install the command line tools, so check first.
+	out, err := exec.Command("xcode-select", "-p").Output()
+	if err != nil {
+		return ""
+	}
+	if _, err := os.Stat(strings.TrimSpace(string(out))); err != nil {
+		return ""
+	}
+	return path
 }
 
 // Test runs the tests in the given package. Returns whether the test passed and
@@ -315,8 +367,12 @@ func Test(pkgName string, standardPackage bool, stdout, stderr io.Writer, option
 				// This matches the behavior of go test.
 				outpath = filepath.Base(result.MainDir) + ".test"
 			}
+			removeDSYM(outpath, config)
 			if err := copyFile(result.Binary, outpath); err != nil {
 				return err
+			}
+			if result.KeepsLTO {
+				writeDSYM(outpath, filepath.Dir(result.Executable))
 			}
 		}
 		if testConfig.CompileOnly {
