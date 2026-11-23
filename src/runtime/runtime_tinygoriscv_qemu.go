@@ -288,7 +288,7 @@ func signalHart(hart uint32) {
 }
 
 // The virt machine UART0 is an NS16550A, see stdio_qemu.go.
-const qemuPL011 = false
+const qemuCMSDKUART = false
 
 func abort() {
 	exit(1)

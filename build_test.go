@@ -899,13 +899,9 @@ func runPlatTests(options compileopts.Options, tests []string, t *testing.T) {
 			// Generic methods need Go 1.27.
 			continue
 		}
-		if options.Target == "cortex-m-qemu" && goMinor >= 27 && name == "json.go" {
-			// Go 1.27 jsonv2 exceeds the LM3S6965's 256KiB flash. json.go
-			// is still covered by larger targets such as riscv-qemu.
-			continue
-		}
 		if options.Target == "cortex-m-qemu" && name == "gcstacks.go" {
-			// Too many goroutines for the LM3S6965's RAM.
+			// stacksize misses the direct recursion in panicDeep. A local bl has
+			// no relocation.
 			continue
 		}
 		if options.Target == "riscv-qemu" && name == "gcstacks.go" && scheduler == "tasks" {
