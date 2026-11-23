@@ -2,7 +2,7 @@
 
 package runtime
 
-// This file implements the Stellaris LM3S6965 Cortex-M3 chip as implemented by
+// This file implements the Arm MPS2 AN385 Cortex-M3 board as implemented by
 // QEMU.
 
 import "device/arm"
@@ -11,20 +11,20 @@ import "device/arm"
 func main() {
 	preinit()
 	initSysTick()
+	initStdio()
 	run()
 
 	// Signal successful exit.
 	exit(0)
 }
 
-// QEMU clocks the LM3S6965 at 200 MHz / (SYSDIV + 1) = 12.5 MHz from its reset RCC.
-// See ssys_calculate_system_clock in QEMU hw/arm/stellaris.c.
+// QEMU clocks the MPS2 boards at 25 MHz. See SYSCLK_FRQ in QEMU hw/arm/mps2.c.
 func sysTickFrequency() uint32 {
-	return 12_500_000
+	return 25_000_000
 }
 
-// The LM3S6965 UART0 is a PL011, see stdio_qemu.go.
-const qemuPL011 = true
+// The MPS2 AN385 UART0 is a CMSDK APB UART, see stdio_qemu.go.
+const qemuCMSDKUART = true
 
 func abort() {
 	exit(1)
