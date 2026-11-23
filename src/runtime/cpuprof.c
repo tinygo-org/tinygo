@@ -9,6 +9,9 @@
 #include <sys/resource.h>
 #include "cpuprof.h"
 
+// Linux has CPU profiling only on these architectures.
+#if defined(__aarch64__) || defined(__x86_64__)
+
 uintptr_t cpuprof_walk(uintptr_t pc, uintptr_t fp, uintptr_t lo, uintptr_t hi, uintptr_t *pcs) {
     uintptr_t n = 0;
     pcs[n++] = pc & CPUPROF_ADDR_MASK;
@@ -210,3 +213,5 @@ void tinygo_cpuprof_unsampled(uint64_t *unattributed_ns, uint64_t *sampler_ns, u
     *dropped = __atomic_load_n(&cpuprof_dropped, __ATOMIC_RELAXED);
     *dropped_ns = lost;
 }
+
+#endif
