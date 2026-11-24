@@ -66,6 +66,7 @@ errors
 fmt
 internal/abi
 internal/bytealg
+internal/byteorder
 internal/fmtsort
 internal/gclayout
 internal/itoa
@@ -106,6 +107,7 @@ unsafe
 device/avr
 errors
 internal/abi
+internal/byteorder
 internal/gclayout
 internal/itoa
 internal/reflectlite
@@ -127,6 +129,7 @@ unsafe
 device/arm
 errors
 internal/abi
+internal/byteorder
 internal/gclayout
 internal/itoa
 internal/reflectlite
@@ -247,6 +250,7 @@ unsafe
 device/riscv
 errors
 internal/abi
+internal/byteorder
 internal/gclayout
 internal/itoa
 internal/reflectlite
@@ -267,6 +271,7 @@ unsafe
 
 # examples/empty -target=wasm
 internal/abi
+internal/byteorder
 internal/gclayout
 internal/itoa
 internal/reflectlite
@@ -313,6 +318,7 @@ cmp
 errors
 internal/abi
 internal/bytealg
+internal/byteorder
 internal/gclayout
 internal/itoa
 internal/race
@@ -742,6 +748,7 @@ embed
 errors
 internal/abi
 internal/bytealg
+internal/byteorder
 internal/gclayout
 internal/itoa
 internal/oserror
@@ -805,6 +812,7 @@ device/gba
 errors
 image/color
 internal/abi
+internal/byteorder
 internal/gclayout
 internal/itoa
 internal/reflectlite
@@ -825,6 +833,7 @@ cmp
 errors
 internal/abi
 internal/bytealg
+internal/byteorder
 internal/gclayout
 internal/itoa
 internal/oserror
@@ -1122,6 +1131,7 @@ device/avr
 errors
 internal/abi
 internal/bytealg
+internal/byteorder
 internal/gclayout
 internal/itoa
 internal/reflectlite
@@ -1338,6 +1348,7 @@ device/avr
 errors
 internal/abi
 internal/bytealg
+internal/byteorder
 internal/gclayout
 internal/itoa
 internal/reflectlite
@@ -1393,6 +1404,7 @@ unsafe
 device/avr
 errors
 internal/abi
+internal/byteorder
 internal/gclayout
 internal/itoa
 internal/reflectlite
@@ -1826,6 +1838,7 @@ unsafe
 errors
 internal/abi
 internal/bytealg
+internal/byteorder
 internal/gclayout
 internal/itoa
 internal/reflectlite
@@ -1848,6 +1861,7 @@ unsafe
 
 # examples/wasm/main -target=wasm
 internal/abi
+internal/byteorder
 internal/gclayout
 internal/itoa
 internal/reflectlite
