@@ -511,6 +511,7 @@ func alloc(size uintptr, layout unsafe.Pointer) unsafe.Pointer {
 	// Update the total allocation counters.
 	gcTotalAlloc += uint64(rawSize)
 	gcMallocs++
+	sampled := memProfileEnabled && layout != memProfileTableLayout && memProfileCount(rawSize)
 
 	// Acquire a range of free blocks.
 	var ranGC bool
@@ -585,6 +586,11 @@ func alloc(size uintptr, layout unsafe.Pointer) unsafe.Pointer {
 	// Clear the allocation body.
 	memzero(pointer, size)
 
+	if sampled {
+		// The stack walk in memProfileAlloc relies on this direct call.
+		memProfileAlloc(pointer, rawSize)
+	}
+
 	// Return a pointer to this allocation.
 	return pointer
 }
@@ -636,6 +642,9 @@ func free(ptr unsafe.Pointer) {
 		gcLock.Unlock()
 		runtimeFatal("free: invalid pointer")
 	}
+	if memProfileSampled(lastBlock) {
+		memProfileFree(lastBlock)
+	}
 	setBlockStates(firstBlock, lastBlock+1, 0)
 	insertFreeRange(firstBlock.pointer(), uintptr(lastBlock-firstBlock+1))
 	gcLock.Unlock()
@@ -650,6 +659,9 @@ func freeTaskStack(addr uintptr) {
 		runtimeFatal("gc: freeing pointer inside allocation")
 	}
 	lastBlock := firstBlock.findHead()
+	if memProfileSampled(lastBlock) {
+		memProfileFree(lastBlock)
+	}
 	setBlockStates(firstBlock, lastBlock+1, 0)
 	insertFreeRange(ptr, uintptr(lastBlock-firstBlock+1))
 	gcLock.Unlock()
@@ -725,6 +737,10 @@ func runGC() (freeBytes uintptr) {
 	// Sweep phase: free all non-marked objects and unmark marked objects for
 	// the next collection cycle. This also rebuilds the free ranges list.
 	freeBytes = sweep()
+
+	if memProfileEnabled {
+		memProfileFlush()
+	}
 
 	if gcDebugVerbose {
 		dumpHeap()
@@ -895,6 +911,13 @@ func sweep() uintptr {
 			if block%blocksPerStateByte == 0 {
 				p := (*uint8)(unsafe.Add(metadataStart, (block-1)/blocksPerStateByte))
 				if !stateByteHasMark(*p) {
+					if memProfileEnabled && memProfileLive != 0 {
+						for b := block - blocksPerStateByte; b < block; b++ {
+							if memProfileSampled(b) && b.state() == blockStateHead {
+								memProfileFree(b)
+							}
+						}
+					}
 					*p = 0
 					block -= blocksPerStateByte
 					continue
@@ -904,6 +927,9 @@ func sweep() uintptr {
 				break
 			}
 			block--
+			if memProfileSampled(block) && block.state() == blockStateHead {
+				memProfileFree(block)
+			}
 			block.free()
 		}
 
