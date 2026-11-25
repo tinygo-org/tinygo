@@ -609,8 +609,6 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	if hasTag("gc.boehm") || darwin {
 		r.skipTests("internal/synctest", "TestWaitGroupManyBubbles")
 	}
-	// Concurrent FuncOf and StructOf creation times out.
-	r.skipTests("internal/synctest", "TestReflectFuncOf")
 	// Bubble ownership checks start subprocesses.
 	if !linux {
 		r.skipTests("internal/synctest",
