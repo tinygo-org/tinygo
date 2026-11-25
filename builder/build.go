@@ -1380,6 +1380,8 @@ func createEmbedObjectFile(data, hexSum, sourceFile, sourceDir, tmpdir string, c
 	dibuilder.Finalize()
 	dibuilder.Destroy()
 
+	compilerConfig.AddTargetABIFlag(mod)
+
 	// Write this LLVM module out as an object file.
 	machine, err := compiler.NewTargetMachine(compilerConfig)
 	if err != nil {

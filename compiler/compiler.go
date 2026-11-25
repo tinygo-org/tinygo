@@ -278,6 +278,22 @@ type phiNode struct {
 	llvm llvm.Value
 }
 
+// AddTargetABIFlag adds the "target-abi" flag, which is necessary on RISC-V
+// otherwise it will pick one that doesn't match the -mabi Clang flag.
+func (c *Config) AddTargetABIFlag(mod llvm.Module) {
+	if c.ABI == "" {
+		return
+	}
+	ctx := mod.Context()
+	mod.AddNamedMetadataOperand("llvm.module.flags",
+		ctx.MDNode([]llvm.Metadata{
+			llvm.ConstInt(ctx.Int32Type(), 1, false).ConstantAsMetadata(), // Error on mismatch
+			ctx.MDString("target-abi"),
+			ctx.MDString(c.ABI),
+		}),
+	)
+}
+
 // NewTargetMachine returns a new llvm.TargetMachine based on the passed-in
 // configuration. It is used by the compiler and is needed for machine code
 // emission.
@@ -418,17 +434,7 @@ func CompilePackage(moduleName string, pkg *loader.Package, ssaPkg *ssa.Package,
 		c.dibuilder.Destroy()
 	}
 
-	// Add the "target-abi" flag, which is necessary on RISC-V otherwise it will
-	// pick one that doesn't match the -mabi Clang flag.
-	if c.ABI != "" {
-		c.mod.AddNamedMetadataOperand("llvm.module.flags",
-			c.ctx.MDNode([]llvm.Metadata{
-				llvm.ConstInt(c.i32, 1, false).ConstantAsMetadata(), // Error on mismatch
-				c.ctx.MDString("target-abi"),
-				c.ctx.MDString(c.ABI),
-			}),
-		)
-	}
+	c.AddTargetABIFlag(c.mod)
 
 	return c.mod, c.diagnostics
 }
