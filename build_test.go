@@ -319,6 +319,7 @@ func TestBuild(t *testing.T) {
 		"string.go",
 		"stringfrombytes.go",
 		"stringfrombytes_stress.go",
+		"structpad.go",
 		"structs.go",
 		"sync-contention.go",
 		"testing.go",
