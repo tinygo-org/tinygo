@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"internal/reflectlite"
 	"sync/atomic"
 	"unsafe"
 )
@@ -104,24 +105,30 @@ func UnlockOSThread() {
 // point of the call.
 func KeepAlive(x interface{})
 
-// AddCleanup is a dummy cleanup implementation. It doesn't do any cleaning up.
-//
-// We base this on the following loophole in the official runtime.AddCleanup
-// documentation:
-//
-// > The cleanup(arg) call is not always guaranteed to run; in particular it is
-// > not guaranteed to run before program exit.
-//
-// So it's technically correct (the best kind of correct) to not run any
-// cleanups. But of course, this can lead to resource leaks so cleanups may need
-// to be implemented eventually.
-func AddCleanup[T, S any](ptr *T, cleanup func(S), arg S) Cleanup {
-	return Cleanup{}
+type Cleanup struct {
+	entry *cleanupEntry
 }
 
-type Cleanup struct{}
+func (c Cleanup) Stop() {
+	if c.entry == nil {
+		return
+	}
+	stopCleanup(c.entry)
+}
 
-func (c Cleanup) Stop() {}
+func AddCleanup[T, S any](ptr *T, cleanup func(S), arg S) Cleanup {
+	if ptr == nil {
+		panic("runtime.AddCleanup: ptr is nil")
+	}
+	if argVal := reflectlite.ValueOf(arg); argVal.Kind() == reflectlite.Pointer || argVal.Kind() == reflectlite.UnsafePointer {
+		if unsafe.Pointer(ptr) == *(*unsafe.Pointer)(unsafe.Pointer(&arg)) {
+			panic("runtime.AddCleanup: ptr is equal to arg, cleanup will never run")
+		}
+	}
+	return registerCleanup(unsafe.Pointer(ptr), func() {
+		cleanup(arg)
+	})
+}
 
 var godebugDefault string // set by the builder
 var godebugStartup string
