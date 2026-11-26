@@ -1868,6 +1868,7 @@ func (b *builder) createFunction() {
 
 	// Find loops that zero a slice, to be replaced with a memset.
 	clearLoops := findClearLoops(b.fn)
+	ignoredAsmInstructions := b.omittedInlineAsmInstructions()
 
 	isPkgInitFn := b.fn.Synthetic == "package initializer"
 	var initCalls []*ssa.Call
@@ -1899,6 +1900,9 @@ func (b *builder) createFunction() {
 			instrs = append(instrs[:n:n], instrs[len(instrs)-1])
 		}
 		for _, instr := range instrs {
+			if ignoredAsmInstructions[instr] {
+				continue
+			}
 			if instr, ok := instr.(*ssa.DebugRef); ok {
 				if b.Debug {
 					b.createDebugRef(instr)
@@ -3127,7 +3131,7 @@ func (b *builder) createFunctionCall(instr *ssa.CallCommon) (llvm.Value, error) 
 		switch {
 		case name == "device.Asm" || name == "device/arm.Asm" || name == "device/arm64.Asm" || name == "device/avr.Asm" || name == "device/riscv.Asm":
 			return b.createInlineAsm(instr.Args)
-		case name == "device.AsmFull" || name == "device/arm.AsmFull" || name == "device/arm64.AsmFull" || name == "device/avr.AsmFull" || name == "device/riscv.AsmFull":
+		case isInlineAsmFull(name):
 			return b.createInlineAsmFull(instr)
 		case strings.HasPrefix(name, "device/arm.SVCall"):
 			return b.emitSVCall(instr.Args, getPos(instr), "r", 3)
