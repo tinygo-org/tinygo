@@ -1964,14 +1964,14 @@ func (b *builder) createReturn(results []ssa.Value, pos token.Pos) {
 	}
 }
 
-func (b *builder) isOversizedAggregate(typ types.Type) bool {
-	if !b.isAggregateValue(typ) {
+func (c *context) isOversizedAggregate(typ types.Type) bool {
+	if !c.isAggregateValue(typ) {
 		return false
 	}
-	return b.isIndirectAggregate(b.getLLVMType(typ))
+	return c.isIndirectAggregate(c.getLLVMType(typ))
 }
 
-func (b *builder) isAggregateValue(typ types.Type) bool {
+func (c *context) isAggregateValue(typ types.Type) bool {
 	if tuple, ok := typ.(*types.Tuple); ok {
 		for v := range tuple.Variables() {
 			if !isLLVMValueType(v.Type()) {
@@ -2012,7 +2012,10 @@ func isUntypedNil(v ssa.Value) bool {
 }
 
 func (c *context) isMemComparison(expr *ssa.BinOp) bool {
-	return (expr.Op == token.EQL || expr.Op == token.NEQ) && directEqualCost(expr.X.Type()) > maxDirectEqualCost
+	if expr.Op != token.EQL && expr.Op != token.NEQ {
+		return false
+	}
+	return directEqualCost(expr.X.Type()) > maxDirectEqualCost || c.isOversizedAggregate(expr.X.Type())
 }
 
 func directEqualCost(t types.Type) uint64 {
@@ -2072,7 +2075,19 @@ func (c *context) canUseDereferencePointer(unop *ssa.UnOp) bool {
 		return false
 	}
 	comparison := adjacentComparison(unop, isDereference)
-	return comparison != nil && c.isMemComparison(comparison)
+	if comparison == nil || !c.isMemComparison(comparison) {
+		return false
+	}
+	if c.isOversizedAggregate(unop.Type()) {
+		for _, referrer := range *unop.Referrers() {
+			if dbg, ok := referrer.(*ssa.DebugRef); ok && !dbg.IsAddr {
+				if _, ok := dbg.Object().(*types.Var); ok {
+					return false
+				}
+			}
+		}
+	}
+	return true
 }
 
 func isDereference(value ssa.Value) bool {
@@ -3017,10 +3032,24 @@ func (b *builder) createExpr(expr ssa.Value) (llvm.Value, error) {
 		if b.isMemComparison(expr) {
 			innerType := expr.X.Type()
 			pattern := b.memCmpPattern(innerType)
-			x := b.getValuePointer(expr.X)
-			y := b.getValuePointer(expr.Y)
 			align := b.targetData.ABITypeAlignment(b.getLLVMType(innerType))
-			result := b.memCmpWithPattern(pattern, x, y, uint64(align), "")
+			xZero := isZeroConst(expr.X)
+			yZero := isZeroConst(expr.Y)
+			var result llvm.Value
+			switch {
+			case xZero && yZero:
+				result = b.i1True
+			case yZero:
+				x := b.getValuePointer(expr.X)
+				result = b.memIsZeroWithPattern(b.Builder, pattern, x, uint64(align), "")
+			case xZero:
+				y := b.getValuePointer(expr.Y)
+				result = b.memIsZeroWithPattern(b.Builder, pattern, y, uint64(align), "")
+			default:
+				x := b.getValuePointer(expr.X)
+				y := b.getValuePointer(expr.Y)
+				result = b.memCmpWithPattern(pattern, x, y, uint64(align), "")
+			}
 			if expr.Op == token.NEQ {
 				result = b.CreateNot(result, "")
 			}

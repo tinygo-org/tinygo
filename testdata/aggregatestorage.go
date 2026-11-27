@@ -1,8 +1,22 @@
 package main
 
+import "math"
+
 type storageValue struct {
 	data [4096]byte
 	ptr  *byte
+}
+
+type blankOversized struct {
+	_ [4096]byte
+	x int
+}
+
+type mixedZero struct {
+	s string
+	f float64
+	a any
+	b [4]int
 }
 
 func resetStorage(value *storageValue) {
@@ -64,4 +78,19 @@ func main() {
 	var a, b [4096]byte
 	a[1], b[1] = 5, 5
 	println("compare:", compareArray(&a, &b), a[0])
+
+	println("zero storage:", dst == storageValue{}, src == storageValue{})
+
+	negZero := [8]float64{math.Copysign(0, -1)}
+	nanArr := [8]float64{math.NaN()}
+	println("zero floats:", negZero == [8]float64{}, nanArr == [8]float64{})
+
+	s := "abc"
+	mz := mixedZero{s: s[:0], f: math.Copysign(0, -1)}
+	mzNonNil := mixedZero{a: []int{1}}
+	println("zero mixed:", mz == mixedZero{}, mzNonNil == mixedZero{})
+
+	var bo1, bo2 blankOversized
+	bo1.x, bo2.x = 3, 3
+	println("blank oversized:", bo1 == bo2, bo1 == blankOversized{})
 }

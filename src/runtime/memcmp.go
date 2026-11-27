@@ -36,3 +36,38 @@ func memCompareString(x, y *string, size uintptr) bool {
 func memCompareInterface(x, y *interface{}, size uintptr) bool {
 	return *x == *y
 }
+
+func memIsZeroNop(x unsafe.Pointer, size uintptr) bool {
+	return true
+}
+
+//go:nobounds
+func memIsZeroBytes(x unsafe.Pointer, size uintptr) bool {
+	for size > 0 {
+		size--
+		if *(*byte)(unsafe.Add(x, size)) != 0 {
+			return false
+		}
+	}
+	return true
+}
+
+//go:nobounds
+func memIsZeroFloat32(x *float32, size uintptr) bool {
+	return *x == 0
+}
+
+//go:nobounds
+func memIsZeroFloat64(x *float64, size uintptr) bool {
+	return *x == 0
+}
+
+//go:nobounds
+func memIsZeroString(x *string, size uintptr) bool {
+	return len(*x) == 0
+}
+
+//go:nobounds
+func memIsZeroInterface(x *interface{}, size uintptr) bool {
+	return *x == nil
+}

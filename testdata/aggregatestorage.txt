@@ -3,3 +3,7 @@ reset: true true 42 9
 reset array: true
 reset small array: true
 compare: true 42
+zero storage: true false
+zero floats: true false
+zero mixed: true false
+blank oversized: true false
