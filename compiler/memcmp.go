@@ -455,6 +455,192 @@ func (c *context) defineMemCmpFunc(name string) llvm.Value {
 	return fn
 }
 
+// memIsZeroWithPattern checks whether a value in memory equals the zero value
+// of its type.
+func (c *context) memIsZeroWithPattern(b llvm.Builder, pattern memCmpPattern, x llvm.Value, align uint64, name string) llvm.Value {
+	fn := c.memIsZeroFunc(pattern)
+
+	size := pattern.size()
+	call := b.CreateCall(fn.GlobalValueType(), fn, []llvm.Value{
+		x,
+		llvm.ConstInt(c.uintptrType, size, false),
+		c.dataPtrUndef,
+	}, name)
+
+	if size > 0 {
+		dereferenceableAttr := c.ctx.CreateEnumAttribute(llvm.AttributeKindID("dereferenceable"), size)
+		call.AddCallSiteAttribute(1, dereferenceableAttr)
+	}
+	if align > 1 {
+		alignAttr := c.ctx.CreateEnumAttribute(llvm.AttributeKindID("align"), align)
+		call.AddCallSiteAttribute(1, alignAttr)
+	}
+
+	return call
+}
+
+// memIsZeroFunc finds or creates a function to check whether a value in memory
+// is zero.
+func (c *context) memIsZeroFunc(pattern memCmpPattern) llvm.Value {
+	switch pattern := pattern.(type) {
+	case memCmpBasic:
+		_, fn := c.getRuntimeFunction(memIsZeroPrimitiveFuncs[pattern&memCmpKindMask])
+		return fn
+
+	case memCmpArray:
+		return c.memIsZeroArrayFunc(pattern.element)
+
+	case *memCmpStruct:
+		return c.memIsZeroStructFunc(pattern)
+
+	default:
+		panic("invalid node")
+	}
+}
+
+var memIsZeroPrimitiveFuncs = [...]string{
+	memCmpKindNop:       "memIsZeroNop",
+	memCmpKindByte:      "memIsZeroBytes",
+	memCmpKindFloat32:   "memIsZeroFloat32",
+	memCmpKindFloat64:   "memIsZeroFloat64",
+	memCmpKindString:    "memIsZeroString",
+	memCmpKindInterface: "memIsZeroInterface",
+}
+
+// memIsZeroArrayFunc finds or creates a function to check whether an array in
+// memory is zero.
+func (c *context) memIsZeroArrayFunc(pattern memCmpPattern) llvm.Value {
+	switch pattern {
+	case memCmpNop:
+		_, fn := c.getRuntimeFunction("memIsZeroNop")
+		return fn
+	case memCmpByte:
+		_, fn := c.getRuntimeFunction("memIsZeroBytes")
+		return fn
+	}
+
+	funcName := string(pattern.appendName([]byte("_tinygo_array_iszero_")))
+	if fn := c.mod.NamedFunction(funcName); !fn.IsNil() {
+		return fn
+	}
+
+	fn := c.defineMemIsZeroFunc(funcName)
+	xPtr := fn.Param(0)
+	size := fn.Param(1)
+	c.memCmpPatternArraySizeAttr(fn, 2, pattern)
+
+	entryBlock := c.ctx.AddBasicBlock(fn, "entry")
+	b := c.ctx.NewBuilder()
+	defer b.Dispose()
+	b.SetInsertPointAtEnd(entryBlock)
+	loopBlock := c.ctx.AddBasicBlock(fn, "loop")
+	b.CreateBr(loopBlock)
+	b.SetInsertPointAtEnd(loopBlock)
+
+	offset := b.CreatePHI(c.uintptrType, "offset")
+	xElem := b.CreateInBoundsGEP(c.i8, xPtr, []llvm.Value{offset}, "x.elem")
+	elemZero := c.memIsZeroWithPattern(b, pattern, xElem, 1, "zero.elem")
+
+	nextBlock := c.ctx.AddBasicBlock(fn, "next")
+	retBlock := c.ctx.AddBasicBlock(fn, "ret")
+	b.CreateCondBr(elemZero, nextBlock, retBlock)
+
+	b.SetInsertPointAtEnd(nextBlock)
+	nextOffset := b.CreateNSWAdd(offset, llvm.ConstInt(c.uintptrType, pattern.size(), false), "offset.next")
+	done := b.CreateICmp(llvm.IntEQ, nextOffset, size, "done")
+	b.CreateCondBr(done, retBlock, loopBlock)
+	offset.AddIncoming(
+		[]llvm.Value{c.uintptrZero, nextOffset},
+		[]llvm.BasicBlock{entryBlock, nextBlock},
+	)
+
+	b.SetInsertPointAtEnd(retBlock)
+	eq := b.CreatePHI(c.i1, "eq")
+	eq.AddIncoming(
+		[]llvm.Value{c.i1False, c.i1True},
+		[]llvm.BasicBlock{loopBlock, nextBlock},
+	)
+	b.CreateRet(eq)
+
+	return fn
+}
+
+// memIsZeroStructFunc finds or creates a function to check whether a struct in
+// memory is zero.
+func (c *context) memIsZeroStructFunc(pattern *memCmpStruct) llvm.Value {
+	funcName := string(pattern.appendName([]byte("_tinygo_iszero_")))
+	if fn := c.mod.NamedFunction(funcName); !fn.IsNil() {
+		return fn
+	}
+
+	fn := c.defineMemIsZeroFunc(funcName)
+	xPtr := fn.Param(0)
+	curBlock := c.ctx.AddBasicBlock(fn, "")
+	b := c.ctx.NewBuilder()
+	defer b.Dispose()
+	b.SetInsertPointAtEnd(curBlock)
+
+	var curZero llvm.Value
+	var earlyBlocks []llvm.BasicBlock
+	var retBlock llvm.BasicBlock
+	for _, field := range pattern.fields {
+		if !curZero.IsNil() {
+			if retBlock.IsNil() {
+				retBlock = c.ctx.AddBasicBlock(fn, "return")
+			}
+			earlyBlocks = append(earlyBlocks, curBlock)
+			nextBlock := c.ctx.InsertBasicBlock(retBlock, "")
+			b.CreateCondBr(curZero, nextBlock, retBlock)
+			b.SetInsertPointAtEnd(nextBlock)
+			curBlock = nextBlock
+		}
+
+		offset := []llvm.Value{llvm.ConstInt(c.uintptrType, field.offset, false)}
+		xField := b.CreateInBoundsGEP(c.i8, xPtr, offset, "x.field")
+		curZero = c.memIsZeroWithPattern(b, field.element, xField, 1, "field.zero")
+	}
+
+	if retBlock.IsNil() {
+		b.CreateRet(curZero)
+		return fn
+	}
+
+	b.CreateBr(retBlock)
+	b.SetInsertPointAtEnd(retBlock)
+	phi := b.CreatePHI(c.i1, "eq")
+	incomingValues := make([]llvm.Value, len(earlyBlocks)+1)
+	for i := range earlyBlocks {
+		incomingValues[i] = c.i1False
+	}
+	incomingValues[len(earlyBlocks)] = curZero
+	phi.AddIncoming(incomingValues, append(earlyBlocks, curBlock))
+	b.CreateRet(phi)
+
+	return fn
+}
+
+func (c *context) defineMemIsZeroFunc(name string) llvm.Value {
+	fnType := llvm.FunctionType(c.i1, []llvm.Type{
+		c.dataPtrType, c.uintptrType, c.dataPtrType,
+	}, false)
+
+	fn := llvm.AddFunction(c.mod, name, fnType)
+	fn.SetLinkage(llvm.LinkOnceODRLinkage)
+	fn.SetUnnamedAddr(true)
+	c.addStandardAttributes(fn)
+
+	fn.Param(0).SetName("x")
+	fn.Param(1).SetName("size")
+	fn.Param(2).SetName("context")
+
+	fn.AddAttributeAtIndex(1, c.nocapture)
+
+	readonlyAttr := c.ctx.CreateEnumAttribute(llvm.AttributeKindID("readonly"), 0)
+	fn.AddAttributeAtIndex(1, readonlyAttr)
+
+	return fn
+}
+
 // isByteComparable reports whether t can be compared with
 // runtime.memCompareBytes.
 func (c *context) isByteComparable(t types.Type) bool {
