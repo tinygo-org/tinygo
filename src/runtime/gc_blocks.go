@@ -220,6 +220,38 @@ func (b gcBlock) setState(newState blockState) {
 	}
 }
 
+// setBlockStates sets the blocks from start to end (exclusive) to the state
+// repeated in stateByte: 0 frees them, blockStateByteAllTails makes them tails.
+func setBlockStates(start, end gcBlock, stateByte byte) {
+	if start >= end {
+		return
+	}
+	first := uintptr(start / blocksPerStateByte)
+	last := uintptr((end - 1) / blocksPerStateByte)
+	// The blocks of the first and last state bytes that are in the range.
+	firstMask := byte(blockStateEach<<(start%blocksPerStateByte)) & blockStateEach
+	lastMask := byte(blockStateEach >> (blocksPerStateByte - 1 - (end-1)%blocksPerStateByte))
+	if first == last {
+		firstMask &= lastMask
+	}
+	setStateBits(first, firstMask, stateByte)
+	if first == last {
+		return
+	}
+	for i := first + 1; i < last; i++ {
+		*(*uint8)(unsafe.Add(metadataStart, i)) = stateByte
+	}
+	setStateBits(last, lastMask, stateByte)
+}
+
+// setStateBits sets the blocks in mask of state byte i to the state repeated
+// in stateByte.
+func setStateBits(i uintptr, mask, stateByte byte) {
+	mask |= mask << blocksPerStateByte
+	p := (*uint8)(unsafe.Add(metadataStart, i))
+	*p = *p&^mask | stateByte&mask
+}
+
 // unmark changes the state of b from blockStateMark to blockStateHead.
 func (b gcBlock) unmark() {
 	if gcAsserts && b.state() != blockStateMark {
@@ -531,12 +563,9 @@ func alloc(size uintptr, layout unsafe.Pointer) unsafe.Pointer {
 
 	// Set the block states.
 	block := blockFromAddr(uintptr(pointer))
-	i := block + gcBlock(neededBlocks) - 1
-	i.setState(blockStateHead)
-	for i != block {
-		i--
-		i.setState(blockStateTail)
-	}
+	head := block + gcBlock(neededBlocks) - 1
+	setBlockStates(block, head, blockStateByteAllTails)
+	head.setState(blockStateHead)
 
 	// Create the object header.
 	size -= unsafe.Sizeof(objHeader{})
@@ -610,9 +639,7 @@ func free(ptr unsafe.Pointer) {
 		gcLock.Unlock()
 		runtimeFatal("free: invalid pointer")
 	}
-	for block := firstBlock; block <= lastBlock; block++ {
-		block.free()
-	}
+	setBlockStates(firstBlock, lastBlock+1, 0)
 	insertFreeRange(firstBlock.pointer(), uintptr(lastBlock-firstBlock+1))
 	gcLock.Unlock()
 }
@@ -626,9 +653,7 @@ func freeTaskStack(addr uintptr) {
 		runtimeFatal("gc: freeing pointer inside allocation")
 	}
 	lastBlock := firstBlock.findHead()
-	for block := firstBlock; block <= lastBlock; block++ {
-		block.free()
-	}
+	setBlockStates(firstBlock, lastBlock+1, 0)
 	insertFreeRange(ptr, uintptr(lastBlock-firstBlock+1))
 	gcLock.Unlock()
 }
