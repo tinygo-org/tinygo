@@ -10,6 +10,7 @@ runs:
       shell: pwsh
       run: |
         scoop config use_external_7zip true
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         scoop install ninja binaryen
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     - name: Install Go
