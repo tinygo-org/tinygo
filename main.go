@@ -290,19 +290,34 @@ func Test(pkgName string, standardPackage bool, stdout, stderr io.Writer, option
 		output = os.Stdout
 	}
 
+	// The -o extension picks the format with -c. Otherwise the binary must be runnable.
+	buildOutpath := ""
+	if testConfig.CompileOnly {
+		buildOutpath = outpath
+	} else if outpath != "" {
+		ext := filepath.Ext(outpath)
+		_, emulatorExt := config.EmulatorFormat()
+		if ext != emulatorExt && (config.BinaryFormat(ext) != "elf" || ext == ".o" || ext == ".bc" || ext == ".ll") {
+			return false, fmt.Errorf("cannot run a test binary in %s format, use -c to only compile it", ext)
+		}
+	}
+
 	passed := false
 	var duration time.Duration
 	var importPath string
-	_, err = buildAndRun(pkgName, config, output, flags, nil, 0, func(cmd *exec.Cmd, result *builder.BuildResult) error {
+	_, err = buildAndRunTo(pkgName, buildOutpath, config, output, flags, nil, 0, func(cmd *exec.Cmd, result *builder.BuildResult) error {
 		importPath = strings.TrimSuffix(result.ImportPath, ".test")
-		if testConfig.CompileOnly || outpath != "" {
+		if (testConfig.CompileOnly || outpath != "") && result.Binary != "" {
 			// Write test binary to the specified file name.
+			// An empty result.Binary means a .o, .bc or .ll file was already written.
 			if outpath == "" {
 				// No -o path was given, so create one now.
 				// This matches the behavior of go test.
 				outpath = filepath.Base(result.MainDir) + ".test"
 			}
-			copyFile(result.Binary, outpath)
+			if err := copyFile(result.Binary, outpath); err != nil {
+				return err
+			}
 		}
 		if testConfig.CompileOnly {
 			// Do not run the test.
@@ -915,6 +930,12 @@ func Run(pkgName string, options *compileopts.Options, cmdArgs []string) error {
 // passes command line arguments and environment variables in a way appropriate
 // for the given emulator.
 func buildAndRun(pkgName string, config *compileopts.Config, stdout io.Writer, cmdArgs, environmentVars []string, timeout time.Duration, run func(cmd *exec.Cmd, result *builder.BuildResult) error) (*builder.BuildResult, error) {
+	return buildAndRunTo(pkgName, "", config, stdout, cmdArgs, environmentVars, timeout, run)
+}
+
+// buildAndRunTo is like buildAndRun, but a non-empty outpath extension picks
+// the output format instead of the emulator.
+func buildAndRunTo(pkgName, outpath string, config *compileopts.Config, stdout io.Writer, cmdArgs, environmentVars []string, timeout time.Duration, run func(cmd *exec.Cmd, result *builder.BuildResult) error) (*builder.BuildResult, error) {
 	// Determine whether we're on a system that supports environment variables
 	// and command line parameters (operating systems, WASI) or not (baremetal,
 	// WebAssembly in the browser). If we're on a system without an environment,
@@ -968,7 +989,10 @@ func buildAndRun(pkgName string, config *compileopts.Config, stdout io.Writer, c
 
 	// Build the binary to be run.
 	format, fileExt := config.EmulatorFormat()
-	result, err := builder.Build(pkgName, fileExt, tmpdir, config)
+	if outpath == "" {
+		outpath = fileExt
+	}
+	result, err := builder.Build(pkgName, outpath, tmpdir, config)
 	if err != nil {
 		return nil, err
 	}
