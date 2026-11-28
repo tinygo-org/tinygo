@@ -95,6 +95,12 @@ const blockStateEach = 1<<blocksPerStateByte - 1
 // The byte value of a block where every block is a 'tail' block.
 const blockStateByteAllTails = byte(blockStateTail) * blockStateEach
 
+// stateByteHasMark reports whether any block in a state byte is marked, that
+// is, has both its head and its tail bit set.
+func stateByteHasMark(stateByte byte) bool {
+	return stateByte&(stateByte>>blocksPerStateByte) != 0
+}
+
 // String returns a human-readable version of the block state, for debugging.
 func (s blockState) String() string {
 	switch s {
@@ -860,9 +866,21 @@ func sweep() uintptr {
 	var freeBlocks uintptr
 	for {
 		// Scan backwards until we find a marked head.
-		// Free the blocks as we go.
+		// Free the blocks as we go, a whole state byte at a time if it holds
+		// no marked block.
 		freeEnd := block
-		for block > 0 && (block-1).state() != blockStateMark {
+		for block > 0 {
+			if block%blocksPerStateByte == 0 {
+				p := (*uint8)(unsafe.Add(metadataStart, (block-1)/blocksPerStateByte))
+				if !stateByteHasMark(*p) {
+					*p = 0
+					block -= blocksPerStateByte
+					continue
+				}
+			}
+			if (block - 1).state() == blockStateMark {
+				break
+			}
 			block--
 			block.free()
 		}
@@ -886,9 +904,7 @@ func sweep() uintptr {
 		}
 
 		// Skip the tail.
-		for block > 0 && (block-1).state() == blockStateTail {
-			block--
-		}
+		block = block.findStart()
 	}
 
 	if gcDebugVerbose {
