@@ -13,3 +13,27 @@ all:a files (should include .hidden):
 - a/b/.hidden
 - a/b/bar.txt
 - a/b/foo.txt
+sorted files: .
+- api true
+- api-v2 true
+- root.txt false
+- v1 true
+- v1.1 true
+sorted files: api
+- index.html false
+sorted files: api-v2
+- index.html false
+sorted files: v1
+- a.txt false
+sorted files: v1.1
+- b.txt false
+ReadFile: api/index.html api
+Open: api/index.html api
+ReadFile: api-v2/index.html api-v2
+Open: api-v2/index.html api-v2
+ReadFile: v1/a.txt v1
+Open: v1/a.txt v1
+ReadFile: v1.1/b.txt v1.1
+Open: v1.1/b.txt v1.1
+ReadFile: root.txt root
+Open: root.txt root
