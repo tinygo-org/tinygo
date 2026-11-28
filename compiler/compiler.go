@@ -1114,9 +1114,18 @@ func (c *context) createEmbedGlobal(member *ssa.Global, global llvm.Value, files
 				})
 			}
 		}
+		// Match the (dir, elem) ordering used by embed.FS in the standard library.
+		splitName := func(name string) (dir, elem string) {
+			name = strings.TrimSuffix(name, "/")
+			i := strings.LastIndexByte(name, '/')
+			if i < 0 {
+				return ".", name
+			}
+			return name[:i], name[i+1:]
+		}
 		sort.Slice(allFiles, func(i, j int) bool {
-			dir1, name1 := path.Split(path.Clean(allFiles[i].Name))
-			dir2, name2 := path.Split(path.Clean(allFiles[j].Name))
+			dir1, name1 := splitName(allFiles[i].Name)
+			dir2, name2 := splitName(allFiles[j].Name)
 			if dir1 != dir2 {
 				return dir1 < dir2
 			}
