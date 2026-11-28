@@ -1064,3 +1064,35 @@ func TestReflectMethodRetentionMarkers(t *testing.T) {
 		t.Fatal("no reflection wrappers were compiled")
 	}
 }
+
+// TestRawSyscallNoError checks that unix.RawSyscallNoError is not lowered like
+// unix.RawSyscall, which would add errno handling and change r1.
+func TestRawSyscallNoError(t *testing.T) {
+	t.Parallel()
+
+	options := &compileopts.Options{GOOS: "linux", GOARCH: "amd64"}
+	mod, errs := testCompilePackage(t, options, "syscall-noerror.go")
+	if len(errs) != 0 {
+		for _, err := range errs {
+			t.Error(err)
+		}
+		return
+	}
+	defer mod.Dispose()
+
+	if err := llvm.VerifyModule(mod, llvm.ReturnStatusAction); err != nil {
+		t.Fatal(err)
+	}
+
+	fn := mod.NamedFunction("main.main")
+	if fn.IsNil() {
+		t.Fatal("main.main not found")
+	}
+	ir := fn.String()
+	if !strings.Contains(ir, `inteldialect "syscall"`) {
+		t.Error("RawSyscallNoError was not lowered to an inline syscall")
+	}
+	if strings.Contains(ir, "syscallError") {
+		t.Error("RawSyscallNoError was lowered with errno handling")
+	}
+}
