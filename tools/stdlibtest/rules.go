@@ -533,7 +533,6 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 		"TestTypeFieldReadOnly",
 		"TestTypelinksSorted",
 		"TestTypeOfTypeOf",
-		"TestValue_Comparable",
 		"TestValuePointerAndUnsafePointer",
 		"TestValueSeq",
 	)
