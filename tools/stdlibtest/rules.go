@@ -534,7 +534,6 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 		"TestTypelinksSorted",
 		"TestTypeOfTypeOf",
 		"TestValuePointerAndUnsafePointer",
-		"TestValueSeq",
 	)
 	r.skipTests("slices", "TestGrow", "TestInsert", "TestConcat")
 	r.skipTests("sort", "TestSearchWrappersDontAlloc")
