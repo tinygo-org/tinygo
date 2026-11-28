@@ -23,3 +23,5 @@ const (
 	I2S_DIN   = GPIO11
 	AMP_EN    = GPIO53
 )
+
+const AMP_EN_ACTIVE_HIGH = true

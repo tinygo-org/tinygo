@@ -660,10 +660,13 @@ smoketest-riscv: | build/smoke
 	@$(MD5SUM) $(SMOKE_OUT).bin
 
 	# esp32p4-nano
-	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=esp32p4-nano	examples/i2s-tone
+	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=esp32p4-nano	examples/esp32p4-i2s
+	@$(MD5SUM) $(SMOKE_OUT).bin
+	# esp32p4-module-devkit
+	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=esp32p4-module-devkit	examples/esp32p4-i2s
 	@$(MD5SUM) $(SMOKE_OUT).bin
 	# crowpanel-esp32p4-10-1
-	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=crowpanel-esp32p4-10-1	examples/i2s-tone
+	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=crowpanel-esp32p4-10-1	examples/esp32p4-i2s
 	@$(MD5SUM) $(SMOKE_OUT).bin
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=hifive1b            examples/blinky1
 	@$(MD5SUM) $(SMOKE_OUT).hex
