@@ -512,7 +512,6 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 		// Upstream reflect tests that depend on gc internals or unsupported reflect features.
 		"TestArrayOfDirectIface",
 		"TestCallReturnsEmpty",
-		"TestConvert",
 		"TestEmbeddedMethods",
 		"TestExported",
 		"TestFuncLayout",
