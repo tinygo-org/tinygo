@@ -769,12 +769,15 @@ endif
 # A representative board for each processor architecture. This answers the
 # question "can TinyGo build a binary for each architecture" at a fraction of
 # the cost of the full smoke test, which runs separately on Linux.
+SMOKE_EXTRA ?= 1
+
 .PHONY: smoketest-quick
 smoketest-quick: SMOKE_OUT = build/smoke/quick
 smoketest-quick: smoketest-host | build/smoke
 	# nrf51, Cortex-M0
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=microbit            examples/microbit-blink
 	@$(MD5SUM) $(SMOKE_OUT).hex
+ifeq ($(SMOKE_EXTRA), 1)
 	# nrf52840 with SoftDevice, which uses a different memory layout
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=pca10056-s140v7     examples/blinky1
 	@$(MD5SUM) $(SMOKE_OUT).hex
@@ -787,31 +790,38 @@ smoketest-quick: smoketest-host | build/smoke
 	# same5x, which adds CAN
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=atsame54-xpro       examples/blinky1
 	@$(MD5SUM) $(SMOKE_OUT).hex
+endif
 	# rp2040, dual Cortex-M0+ with a second stage bootloader
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=pico                examples/blinky1
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	# rp2350, Cortex-M33
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=pico2               examples/blinky1
 	@$(MD5SUM) $(SMOKE_OUT).hex
+ifeq ($(SMOKE_EXTRA), 1)
 	# i.MX RT1062, Cortex-M7
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=teensy41            examples/blinky1
 	@$(MD5SUM) $(SMOKE_OUT).hex
+endif
 	# ARM7TDMI, the only target that is not Thumb-2
 	$(TINYGO) build -size short -o $(SMOKE_OUT).gba -target=gameboy-advance     examples/gba-display
 	@$(MD5SUM) $(SMOKE_OUT).gba
 	# AVR, ATmega328p
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=arduino-uno         examples/blinky1
 	@$(MD5SUM) $(SMOKE_OUT).hex
+ifeq ($(SMOKE_EXTRA), 1)
 	# AVR, ATtiny85, which has a smaller instruction set than the ATmega
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=digispark           examples/blinky1
 	@$(MD5SUM) $(SMOKE_OUT).hex
+endif
 	# RISC-V 32 bit, esp32c3. Not behind the XTENSA flag, so the compatibility
 	# test also builds it.
 	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=esp32c3-supermini   examples/blinky1
 	@$(MD5SUM) $(SMOKE_OUT).bin
+ifeq ($(SMOKE_EXTRA), 1)
 	# RISC-V 32 bit, SiFive E31
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=hifive1b            examples/blinky1
 	@$(MD5SUM) $(SMOKE_OUT).hex
+endif
 	# RISC-V 64 bit, the only 64 bit baremetal target
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=maixbit             examples/blinky1
 	@$(MD5SUM) $(SMOKE_OUT).hex
@@ -823,6 +833,7 @@ smoketest-quick: smoketest-host | build/smoke
 	@$(MD5SUM) $(SMOKE_OUT).nro
 	# cross compilation with cgo
 	GOOS=linux GOARCH=arm $(TINYGO) build -size short -o $(SMOKE_OUT).elf       ./testdata/cgo
+ifeq ($(SMOKE_EXTRA), 1)
 ifneq ($(STM32), 0)
 	# STM32F1, Cortex-M3
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=bluepill            examples/blinky1
@@ -830,6 +841,7 @@ ifneq ($(STM32), 0)
 	# STM32F4, Cortex-M4 with hardware floating point
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=stm32f4disco        examples/blinky1
 	@$(MD5SUM) $(SMOKE_OUT).hex
+endif
 endif
 ifneq ($(XTENSA), 0)
 	# Xtensa LX6

@@ -109,7 +109,7 @@ jobs:
       - name: Smoke test representative targets
         run: |
           make tinygo
-          make smoketest-quick XTENSA=0 TINYGO="$PWD/build/tinygo"
+          make smoketest-quick SMOKE_EXTRA=0 XTENSA=0 TINYGO="$PWD/build/tinygo"
       - name: Build ESP32, ESP32-S3, and ESP8266 firmware
         run: |
           build/tinygo build -o /tmp/esp32.bin -target=esp32-generic examples/machinetest
