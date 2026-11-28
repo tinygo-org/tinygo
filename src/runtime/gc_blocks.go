@@ -171,6 +171,23 @@ func (b gcBlock) findHead() gcBlock {
 	return b
 }
 
+// findStart returns the first block of the object whose head is b. Like
+// findHead, it skips a whole state byte of tails at a time.
+func (b gcBlock) findStart() gcBlock {
+	for b > 0 {
+		prev := b - 1
+		if prev%blocksPerStateByte == blocksPerStateByte-1 && prev.stateByte() == blockStateByteAllTails {
+			b -= blocksPerStateByte
+			continue
+		}
+		if prev.state() != blockStateTail {
+			break
+		}
+		b--
+	}
+	return b
+}
+
 func (b gcBlock) stateByte() byte {
 	return *(*uint8)(unsafe.Add(metadataStart, b/blocksPerStateByte))
 }
@@ -789,10 +806,7 @@ func finishMark() {
 		lastBlock := blockFromAddr(uintptr(unsafe.Pointer(obj)))
 
 		// Find the first block in the allocation.
-		firstBlock := lastBlock
-		for firstBlock > 0 && (firstBlock-1).state() == blockStateTail {
-			firstBlock--
-		}
+		firstBlock := lastBlock.findStart()
 
 		// Compute the size of the allocation.
 		bodySize := uintptr(lastBlock-firstBlock)*bytesPerBlock + (bytesPerBlock - unsafe.Sizeof(objHeader{}))
