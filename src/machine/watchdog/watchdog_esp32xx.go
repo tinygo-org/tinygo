@@ -1,18 +1,15 @@
 //go:build esp32 || esp32c3 || esp32c6 || esp32s3
 
-package machine
+package watchdog
 
-import (
-	"device/esp"
-)
+import "device/esp"
 
-// Watchdog uses the timer group 1 watchdog (MWDT1). At reset the chip only enables
+// The watchdog uses the timer group 1 watchdog (MWDT1). At reset the chip only enables
 // the TIMG0 and RTC watchdogs, see ESP32 TRM v5.9 section 11.3.4.
-var Watchdog = &watchdogImpl{}
 
 const (
-	// WatchdogMaxTimeout in milliseconds (about 24.8 days).
-	WatchdogMaxTimeout = 0xffffffff / 2
+	// MaxTimeout in milliseconds (about 24.8 days).
+	MaxTimeout = 0xffffffff / 2
 
 	wdtWriteKey = 0x50D83AA1
 
@@ -26,15 +23,13 @@ const (
 	wdtResetLength      = 7
 )
 
-type watchdogImpl struct{}
-
 // Configure configures the watchdog.
 //
-// This method should not be called after the watchdog is started.
-func (wd *watchdogImpl) Configure(config WatchdogConfig) error {
+// This function should not be called after the watchdog is started.
+func Configure(config Config) error {
 	ms := config.TimeoutMillis
-	if ms > WatchdogMaxTimeout {
-		ms = WatchdogMaxTimeout
+	if ms > MaxTimeout {
+		ms = MaxTimeout
 	}
 
 	wdtClockInit()
@@ -50,7 +45,7 @@ func (wd *watchdogImpl) Configure(config WatchdogConfig) error {
 }
 
 // Start starts the watchdog timer.
-func (wd *watchdogImpl) Start() error {
+func Start() error {
 	esp.TIMG1.WDTWPROTECT.Set(wdtWriteKey)
 	esp.TIMG1.WDTFEED.Set(1)
 	esp.TIMG1.SetWDTCONFIG0_WDT_STG0(wdtStageResetSystem)
@@ -61,7 +56,7 @@ func (wd *watchdogImpl) Start() error {
 }
 
 // Update updates the watchdog to indicate it is healthy.
-func (wd *watchdogImpl) Update() {
+func Update() {
 	esp.TIMG1.WDTWPROTECT.Set(wdtWriteKey)
 	esp.TIMG1.WDTFEED.Set(1)
 	esp.TIMG1.WDTWPROTECT.Set(0)
