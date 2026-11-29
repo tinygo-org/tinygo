@@ -2,38 +2,56 @@
 
 package runtime
 
-// This memory manager is a textbook mark/sweep implementation, heavily inspired
-// by the MicroPython garbage collector.
+// The -gc=conservative and -gc=precise memory managers are mark/sweep
+// collectors over a single flat range of memory, heapStart..heapEnd.
 //
-// The memory manager internally uses blocks of 4 pointers big (see
-// bytesPerBlock). Every allocation first rounds up to this size to align every
-// block. It will first try to find a chain of blocks that is big enough to
-// satisfy the allocation. If it finds one, it marks the last one as the "head"
-// and the preceding ones (if any) as the "tail" (see below). If it cannot find
-// any free space, it will perform a garbage collection cycle and try again. If
-// it still cannot find any free space, it gives up.
+// calculateHeapAddresses splits this range into 3 regions:
+//   - The blocks, at heapStart..endsBitmap. Every allocation is a run of blocks
+//     of 4 pointers each (see bytesPerBlock), so every object is aligned.
+//   - The ends bitmap, one bit per block.
+//   - The visited bitmap, one bit per block.
 //
-// Every block has some metadata, which is stored at the end of the heap.
-// The four states are "free", "head", "tail", and "mark". During normal
-// operation, there are no marked blocks. Every allocated object ends with a
-// "head" and is preceded by "tail" blocks. The reason for this distinction is
-// that this way, the start and end of every object can be found easily.
+// Every block belongs to exactly one object or one free range. The last block
+// of an object is its "end" and holds an objHeader in its last bytes. Outside a
+// collection, the ends bitmap holds the end of every allocated object and
+// nothing else. In particular, the ends of free ranges are never in it.
 //
-// Metadata is stored in a special area at the end of the heap, in the area
-// metadataStart..heapEnd. The actual blocks are stored in
-// heapStart..metadataStart.
+// The allocator takes the shortest free range that is long enough (see
+// freeRanges) and puts any leftover blocks back on the list. It then sets the
+// end bit of the new object and initializes the header.
 //
-// More information:
-// https://aykevl.nl/2020/09/gc-tinygo
-// https://github.com/micropython/micropython/wiki/Memory-Manager
-// https://github.com/micropython/micropython/blob/master/py/gc.c
-// "The Garbage Collection Handbook" by Richard Jones, Antony Hosking, Eliot
-// Moss.
+// If no range is long enough, a collection runs. It first clears the visited
+// bitmap and adds the ends of all free ranges to both bitmaps, so the ends
+// bitmap now has an end for every block run. Marking a pointer then works as
+// follows:
+//  1. Find the block holding the address. Addresses outside the blocks are
+//     ignored.
+//  2. Set visited bits from that block up to the next end. Stop early if one of
+//     them was already visited: the pointer is then into a marked object or a
+//     free range, whose ends were visited up front.
+//  3. Otherwise put the header of the end block on scanList.
+//
+// Each bitmap word is crossed at most once per collection, so marking is linear
+// in the heap size even with many pointers into one large object. finishMark
+// scans every object on scanList, finding its first block by searching the ends
+// bitmap backwards.
+//
+// The sweep then removes the free range ends from the ends bitmap and splits
+// the object ends into the live (visited) ends, which stay in the ends bitmap,
+// and the dead ends, which replace the visited bitmap together with the free
+// range ends. Manual allocations stay live
+// until free even when they were not visited. buildFreeRanges then rebuilds the
+// free list: every run of blocks between a live end and the dead or free end
+// above it is free.
+//
+// If there is still not enough free space, the heap is grown when possible (see
+// setHeapEnd), and otherwise the allocation fails with "out of memory".
 
 import (
 	"internal/gclayout"
 	"internal/reflectlite"
 	"internal/task"
+	"math/bits"
 	"runtime/interrupt"
 	"unsafe"
 )
@@ -46,21 +64,24 @@ const needsStaticHeap = true
 // Some globals + constants for the entire GC.
 
 const (
-	wordsPerBlock      = 4 // number of pointers in an allocated block
-	bytesPerBlock      = wordsPerBlock * unsafe.Sizeof(heapStart)
-	stateBits          = 2 // how many bits a block state takes (see blockState type)
-	blocksPerStateByte = 8 / stateBits
+	wordsPerBlock = 4 // number of pointers in an allocated block
+	bytesPerBlock = wordsPerBlock * unsafe.Sizeof(heapStart)
+	maskSizeBytes = unsafe.Sizeof(gcMask(0)) // size of a bitmap word in bytes
+	maskSizeBits  = 8 * maskSizeBytes        // size of a bitmap word in bits
 )
 
 var (
-	metadataStart unsafe.Pointer // pointer to the start of the heap metadata
-	scanList      *objHeader     // scanList is a singly linked list of heap objects that have been marked but not scanned
-	freeRanges    *freeRange     // freeRanges is a linked list of free block ranges
-	endBlock      gcBlock        // the block just past the end of the available space
-	gcTotalAlloc  uint64         // total number of bytes allocated
-	gcMallocs     uint64         // total number of allocations
-	gcNumGC       uint32         // total number of completed collection cycles
-	gcLock        task.PMutex    // lock to avoid race conditions on multicore systems
+	endsBitmap    uintptr     // start of the ends bitmap, just past the last block
+	visitedBitmap uintptr     // start of the visited bitmap
+	bitmapSize    uintptr     // size of each bitmap in bytes
+	scanList      *objHeader  // scanList is a singly linked list of heap objects that have been marked but not scanned
+	freeRanges    *freeRange  // freeRanges is a linked list of free block ranges
+	endBlock      gcBlock     // the block just past the end of the available space
+	gcManual      uintptr     // number of live manual allocations
+	gcTotalAlloc  uint64      // total number of bytes allocated
+	gcMallocs     uint64      // total number of allocations
+	gcNumGC       uint32      // total number of completed collection cycles
+	gcLock        task.PMutex // lock to avoid race conditions on multicore systems
 )
 
 // markedTaskQueue holds the tasks that runGC has already marked while scanning
@@ -70,55 +91,13 @@ var (
 // single shared queue is safe.
 var markedTaskQueue task.Queue
 
-// Provide some abstraction over heap blocks.
-
-// blockState stores the four states in which a block can be.
-// It holds 1 bit in each nibble.
-// When stored into a state byte, each bit in a nibble corresponds to a different block.
-// For blocks A-D, a state byte would be laid out as 0bDCBA_DCBA.
-type blockState uint8
-
-const (
-	blockStateLow  blockState = 1
-	blockStateHigh blockState = 1 << blocksPerStateByte
-
-	blockStateFree blockState = 0
-	blockStateHead blockState = blockStateLow
-	blockStateTail blockState = blockStateHigh
-	blockStateMark blockState = blockStateLow | blockStateHigh
-	blockStateMask blockState = blockStateLow | blockStateHigh
-)
-
-// blockStateEach is a mask that can be used to extract a nibble from the block state.
-const blockStateEach = 1<<blocksPerStateByte - 1
-
-// The byte value of a block where every block is a 'tail' block.
-const blockStateByteAllTails = byte(blockStateTail) * blockStateEach
-
-// String returns a human-readable version of the block state, for debugging.
-func (s blockState) String() string {
-	switch s {
-	case blockStateFree:
-		return "free"
-	case blockStateHead:
-		return "head"
-	case blockStateTail:
-		return "tail"
-	case blockStateMark:
-		return "mark"
-	default:
-		// must never happen
-		return "!err"
-	}
-}
-
 // The block number in the pool.
 type gcBlock uintptr
 
 // blockFromAddr returns a block given an address somewhere in the heap (which
 // might not be heap-aligned).
 func blockFromAddr(addr uintptr) gcBlock {
-	if gcAsserts && (addr < heapStart || addr >= uintptr(metadataStart)) {
+	if gcAsserts && (addr < heapStart || addr >= endsBitmap) {
 		runtimeFatal("gc: trying to get block from invalid address")
 	}
 	return gcBlock((addr - heapStart) / bytesPerBlock)
@@ -132,94 +111,117 @@ func (b gcBlock) pointer() unsafe.Pointer {
 // Return the address of the start of the allocated object.
 func (b gcBlock) address() uintptr {
 	addr := heapStart + uintptr(b)*bytesPerBlock
-	if gcAsserts && addr > uintptr(metadataStart) {
+	if gcAsserts && addr > endsBitmap {
 		runtimeFatal("gc: block pointing inside metadata")
 	}
 	return addr
 }
 
-// findHead returns the head (last block) of an object, assuming the block
-// points to an allocated object. It returns the same block if this block
-// already points to the head.
-func (b gcBlock) findHead() gcBlock {
-	for {
-		// Optimization: check whether the current block state byte (which
-		// contains the state of multiple blocks) is composed entirely of tail
-		// blocks. If so, we can skip back to the last block in the previous
-		// state byte.
-		// This optimization speeds up findHead for pointers that point into a
-		// large allocation.
-		stateByte := b.stateByte()
-		if stateByte == blockStateByteAllTails {
-			b += blocksPerStateByte - (b % blocksPerStateByte)
-			continue
+// header returns the object header, which sits at the end of an end block.
+func (b gcBlock) header() *objHeader {
+	return (*objHeader)(unsafe.Pointer(b.address() + bytesPerBlock - unsafe.Sizeof(objHeader{})))
+}
+
+// bitmapWord returns the word of the bitmap at base that holds the bit for b.
+func bitmapWord(base uintptr, b gcBlock) *gcMask {
+	return (*gcMask)(unsafe.Pointer(base + maskSizeBytes*(uintptr(b)/maskSizeBits)))
+}
+
+// blockBit returns the bit for b within its bitmap word.
+func blockBit(b gcBlock) gcMask {
+	return 1 << (uintptr(b) % maskSizeBits)
+}
+
+// isVisited returns whether b is set in the visited bitmap.
+func (b gcBlock) isVisited() bool {
+	return *bitmapWord(visitedBitmap, b)&blockBit(b) != 0
+}
+
+// findEnd returns the end block of the object or free range containing b.
+// Outside a collection free ranges have no end, so b must be allocated.
+// It returns endBlock if there is no end at or after b.
+func (b gcBlock) findEnd() gcBlock {
+	word := bitmapWord(endsBitmap, b)
+	mask := *word &^ (blockBit(b) - 1)
+	for mask == 0 {
+		b = (b | gcBlock(maskSizeBits-1)) + 1
+		if b >= endBlock {
+			return endBlock
 		}
+		word = (*gcMask)(unsafe.Add(unsafe.Pointer(word), maskSizeBytes))
+		mask = *word
+	}
+	return b&^gcBlock(maskSizeBits-1) + gcBlock(lowestBit(mask))
+}
 
-		// Check whether we've found a non-tail block, which means we found the
-		// head.
-		state := b.stateFromByte(stateByte)
-		if state != blockStateTail {
-			break
+// lowestBit returns the index of the lowest set bit in a nonzero mask.
+func lowestBit(mask gcMask) uintptr {
+	if hasFastCLZ {
+		return uintptr(bits.TrailingZeros64(uint64(mask)))
+	}
+	var i uintptr
+	for mask&1 == 0 {
+		mask >>= 1
+		i++
+	}
+	return i
+}
+
+// highestBit returns the index of the highest set bit in a nonzero mask.
+func highestBit(mask gcMask) uintptr {
+	if hasFastCLZ {
+		return 63 - uintptr(bits.LeadingZeros64(uint64(mask)))
+	}
+	var i uintptr
+	for mask > 1 {
+		mask >>= 1
+		i++
+	}
+	return i
+}
+
+// bitmapScanBackwards returns the highest index below idx that is set in the
+// bitmap at base. It returns ^uintptr(0) if there is none.
+func bitmapScanBackwards(base uintptr, idx uintptr) uintptr {
+	idx--
+	if idx == ^uintptr(0) {
+		return idx
+	}
+
+	// Shift the bits above idx out of its word, so idx is the top bit.
+	maskAddr := base + maskSizeBytes*(idx/maskSizeBits)
+	mask := *(*gcMask)(unsafe.Pointer(maskAddr)) << ((maskSizeBits - 1) - idx%maskSizeBits)
+	if mask == 0 {
+		// Skip back to the next nonzero word, with idx at its top bit.
+		idx |= maskSizeBits - 1
+		for {
+			idx -= maskSizeBits
+			if idx == ^uintptr(0) {
+				return idx
+			}
+			maskAddr -= maskSizeBytes
+			mask = *(*gcMask)(unsafe.Pointer(maskAddr))
+			if mask != 0 {
+				break
+			}
 		}
-		b++
 	}
-	if gcAsserts {
-		if b.state() != blockStateHead && b.state() != blockStateMark {
-			runtimeFatal("gc: found tail without head")
-		}
-	}
-	return b
-}
-
-func (b gcBlock) stateByte() byte {
-	return *(*uint8)(unsafe.Add(metadataStart, b/blocksPerStateByte))
-}
-
-// Return the block state given a state byte. The state byte must have been
-// obtained using b.stateByte(), otherwise the result is incorrect.
-func (b gcBlock) stateFromByte(stateByte byte) blockState {
-	return blockState(stateByte>>(b%blocksPerStateByte)) & blockStateMask
-}
-
-// State returns the current block state.
-func (b gcBlock) state() blockState {
-	return b.stateFromByte(b.stateByte())
-}
-
-// setState sets the current block to the given state, which must contain more
-// bits than the current state. Allowed transitions: from free to any state and
-// from head to mark.
-func (b gcBlock) setState(newState blockState) {
-	stateBytePtr := (*uint8)(unsafe.Add(metadataStart, b/blocksPerStateByte))
-	*stateBytePtr |= uint8(newState << (b % blocksPerStateByte))
-	if gcAsserts && b.state() != newState {
-		runtimeFatal("gc: setState() was not successful")
-	}
-}
-
-// unmark changes the state of b from blockStateMark to blockStateHead.
-func (b gcBlock) unmark() {
-	if gcAsserts && b.state() != blockStateMark {
-		runtimeFatal("gc: block not marked")
-	}
-	stateBytePtr := (*uint8)(unsafe.Add(metadataStart, b/blocksPerStateByte))
-	*stateBytePtr ^= uint8(blockStateMark^blockStateHead) << (b % blocksPerStateByte)
-}
-
-// free changes the state of b to blockStateFree.
-func (b gcBlock) free() {
-	stateBytePtr := (*uint8)(unsafe.Add(metadataStart, b/blocksPerStateByte))
-	*stateBytePtr &^= uint8(blockStateMask) << (b % blocksPerStateByte)
+	return idx - (maskSizeBits - 1 - highestBit(mask))
 }
 
 // objHeader is a structure appended to every heap object to hold metadata.
 type objHeader struct {
-	// next links the GC scan list. Manual allocations remain permanently marked
-	// and use the otherwise invalid value 1 as an until-free marker.
+	// next links the GC scan list. Manual allocations set the low bit, which a
+	// header address never has, and store their length in blocks above it.
 	next uintptr
 
 	// layout holds the layout bitmap used to find pointers in the object.
 	layout gcLayout
+}
+
+// isManual returns whether the header belongs to a manual allocation.
+func (h *objHeader) isManual() bool {
+	return h.next&1 != 0
 }
 
 // freeRange is a node on the outer list of range lengths.
@@ -315,8 +317,38 @@ func popFreeRange(len uintptr) unsafe.Pointer {
 	return ptr
 }
 
+// toggleFree flips the bit of every free range end in the bitmap at base.
+func toggleFree(base uintptr) {
+	for r := freeRanges; r != nil; r = r.nextLen {
+		last := gcBlock(r.len - 1)
+		b := blockFromAddr(uintptr(unsafe.Pointer(r))) + last
+		*bitmapWord(base, b) ^= blockBit(b)
+		for m := r.nextWithLen; m != nil; m = m.next {
+			b := blockFromAddr(uintptr(unsafe.Pointer(m))) + last
+			*bitmapWord(base, b) ^= blockBit(b)
+		}
+	}
+}
+
+// inFreeRange returns whether addr is inside a free range. It walks the whole
+// free list, so it is only meant for assertions.
+func inFreeRange(addr uintptr) bool {
+	for r := freeRanges; r != nil; r = r.nextLen {
+		size := r.len * bytesPerBlock
+		if addr-uintptr(unsafe.Pointer(r)) < size {
+			return true
+		}
+		for m := r.nextWithLen; m != nil; m = m.next {
+			if addr-uintptr(unsafe.Pointer(m)) < size {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func isOnHeap(ptr uintptr) bool {
-	return ptr >= heapStart && ptr < uintptr(metadataStart)
+	return ptr >= heapStart && ptr < endsBitmap
 }
 
 // Initialize the memory allocator.
@@ -326,9 +358,8 @@ func isOnHeap(ptr uintptr) bool {
 func initHeap() {
 	calculateHeapAddresses()
 
-	// Set all block states to 'free'.
-	metadataSize := heapEnd - uintptr(metadataStart)
-	memzero(unsafe.Pointer(metadataStart), metadataSize)
+	// Clear the ends bitmap: there are no objects yet.
+	memzero(unsafe.Pointer(endsBitmap), bitmapSize)
 
 	// Create the initial free range.
 	if endBlock > 0 {
@@ -346,64 +377,61 @@ func setHeapEnd(newHeapEnd uintptr) {
 		runtimeFatal("gc: setHeapEnd didn't grow the heap")
 	}
 
-	// Save some old variables we need later.
-	oldMetadataStart := metadataStart
-	oldMetadataSize := heapEnd - uintptr(metadataStart)
-
-	// Increase the heap. After setting the new heapEnd, calculateHeapAddresses
-	// will update metadataStart and the memcpy will copy the metadata to the
-	// new location.
-	// The new metadata will be bigger than the old metadata, but a simple
-	// memcpy is fine as it only copies the old metadata and the new memory will
-	// have been zero initialized.
-	heapEnd = newHeapEnd
+	// Move the ends bitmap to its new location and clear the new part.
+	oldEndsBitmap := endsBitmap
+	oldBitmapSize := bitmapSize
 	oldEndBlock := endBlock
+	heapEnd = newHeapEnd
 	calculateHeapAddresses()
-	memcpy(metadataStart, oldMetadataStart, oldMetadataSize)
-
-	// Note: the memcpy above assumes the heap grows enough so that the new
-	// metadata does not overlap the old metadata. If that isn't true, memmove
-	// should be used to avoid corruption.
-	// This assert checks whether that's true.
-	if gcAsserts && uintptr(metadataStart) < uintptr(oldMetadataStart)+oldMetadataSize {
-		runtimeFatal("gc: heap did not grow enough at once")
+	memmove(unsafe.Pointer(endsBitmap), unsafe.Pointer(oldEndsBitmap), oldBitmapSize)
+	memzero(unsafe.Pointer(endsBitmap+oldBitmapSize), bitmapSize-oldBitmapSize)
+	if endBlock == oldEndBlock {
+		// The heap grew by less than a block.
+		return
 	}
 
-	// Insert the new free range. This range will be separate from any previous
-	// free space at the end of the heap. This may result in more heap growth
-	// than strictly necessary when an allocation requests more memory than the
-	// previous heap size. Otherwise this will only result in slightly more
-	// memory fragmentation than necessary. We cannot easily remove the old
-	// range and adding a special free-list rebuild function for this edge case
-	// would not be worthwhile in terms of binary size or code maintenance.
-	insertFreeRange(oldEndBlock.pointer(), uintptr(endBlock-oldEndBlock))
+	// Put the ends of all free ranges, including the new one, in the visited
+	// bitmap. Rebuilding the list merges the new range with free space below it.
+	memzero(unsafe.Pointer(visitedBitmap), bitmapSize)
+	last := endBlock - 1
+	*bitmapWord(visitedBitmap, last) = blockBit(last)
+	toggleFree(visitedBitmap)
+	buildFreeRanges()
 }
 
-// calculateHeapAddresses initializes variables such as metadataStart and
-// numBlock based on heapStart and heapEnd.
+// calculateHeapAddresses initializes the heap layout variables based on
+// heapStart and heapEnd.
 //
 // This function can be called again when the heap size increases. The caller is
-// responsible for copying the metadata to the new location.
+// responsible for moving the ends bitmap to the new location.
 func calculateHeapAddresses() {
 	totalSize := heapEnd - heapStart
 
-	// Allocate some memory to keep 2 bits of information about every block.
-	metadataSize := (totalSize + blocksPerStateByte*bytesPerBlock) / (1 + blocksPerStateByte*bytesPerBlock)
-	metadataStart = unsafe.Pointer(heapEnd - metadataSize)
-
-	// Use the rest of the available memory as heap.
-	numBlocks := (uintptr(metadataStart) - heapStart) / bytesPerBlock
-	endBlock = gcBlock(numBlocks)
-	if gcDebug {
-		println("heapStart:        ", heapStart)
-		println("heapEnd:          ", heapEnd)
-		println("total size:       ", totalSize)
-		println("metadata size:    ", metadataSize)
-		println("metadataStart:    ", metadataStart)
-		println("# of blocks:      ", numBlocks)
-		println("# of block states:", metadataSize*blocksPerStateByte)
+	// Every bitmap word covers maskSizeBits blocks and needs a word in both
+	// bitmaps. Size the bitmaps to exactly cover the blocks, so that no bit
+	// past the last block is ever set.
+	const groupSize = maskSizeBits*bytesPerBlock + 2*maskSizeBytes
+	words := totalSize / groupSize
+	numBlocks := words * maskSizeBits
+	if rest := totalSize % groupSize; rest >= bytesPerBlock+2*maskSizeBytes {
+		numBlocks += (rest - 2*maskSizeBytes) / bytesPerBlock
+		words++
 	}
-	if gcAsserts && metadataSize*blocksPerStateByte < numBlocks {
+	endBlock = gcBlock(numBlocks)
+	bitmapSize = words * maskSizeBytes
+	endsBitmap = heapStart + numBlocks*bytesPerBlock
+	visitedBitmap = endsBitmap + bitmapSize
+
+	if gcDebug {
+		println("heapStart:     ", heapStart)
+		println("heapEnd:       ", heapEnd)
+		println("total size:    ", totalSize)
+		println("bitmap size:   ", bitmapSize)
+		println("endsBitmap:    ", endsBitmap)
+		println("visitedBitmap: ", visitedBitmap)
+		println("# of blocks:   ", numBlocks)
+	}
+	if gcAsserts && (bitmapSize*8 < numBlocks || visitedBitmap+bitmapSize > heapEnd) {
 		// sanity check
 		runtimeFatal("gc: metadata array is too small")
 	}
@@ -455,7 +483,7 @@ func alloc(size uintptr, layout unsafe.Pointer) unsafe.Pointer {
 			// Run the collector and try again.
 			freeBytes := runGC()
 			ranGC = true
-			heapSize := uintptr(metadataStart) - heapStart
+			heapSize := endsBitmap - heapStart
 			if freeBytes < heapSize/2 {
 				// Keep at least half the heap free, so a program can allocate
 				// about as much as its live data between collections.
@@ -490,14 +518,9 @@ func alloc(size uintptr, layout unsafe.Pointer) unsafe.Pointer {
 		runtimeFatal("out of memory")
 	}
 
-	// Set the block states.
-	block := blockFromAddr(uintptr(pointer))
-	i := block + gcBlock(neededBlocks) - 1
-	i.setState(blockStateHead)
-	for i != block {
-		i--
-		i.setState(blockStateTail)
-	}
+	// Mark the end of the object.
+	last := blockFromAddr(uintptr(pointer)) + gcBlock(neededBlocks) - 1
+	*bitmapWord(endsBitmap, last) |= blockBit(last)
 
 	// Create the object header.
 	size -= unsafe.Sizeof(objHeader{})
@@ -529,10 +552,10 @@ func allocManual(size uintptr) unsafe.Pointer {
 	ptr := alloc(size, gclayout.NoPtrs.AsPtr())
 
 	gcLock.Lock()
-	head := blockFromAddr(uintptr(ptr)).findHead()
-	head.setState(blockStateMark)
-	header := (*objHeader)(unsafe.Add(head.pointer(), bytesPerBlock-unsafe.Sizeof(objHeader{})))
-	header.next = 1
+	first := blockFromAddr(uintptr(ptr))
+	last := first.findEnd()
+	last.header().next = uintptr(last-first+1)<<1 | 1
+	gcManual++
 	gcLock.Unlock()
 	return ptr
 }
@@ -549,32 +572,23 @@ func free(ptr unsafe.Pointer) {
 		runtimeFatal("free: invalid pointer")
 	}
 
-	firstBlock := blockFromAddr(addr)
-	state := firstBlock.state()
-	if state != blockStateTail && state != blockStateHead && state != blockStateMark {
+	// The header of a manual allocation records its length, which rejects
+	// pointers into the middle of it.
+	first := blockFromAddr(addr)
+	last := first.findEnd()
+	if last == endBlock {
 		gcLock.Unlock()
 		runtimeFatal("free: invalid pointer")
 	}
-
-	allocationStart := firstBlock
-	for allocationStart != 0 && (allocationStart-1).state() == blockStateTail {
-		allocationStart--
-	}
-	if allocationStart != firstBlock {
+	header := last.header()
+	length := uintptr(last - first + 1)
+	if header.next != length<<1|1 {
 		gcLock.Unlock()
 		runtimeFatal("free: invalid pointer")
 	}
-
-	lastBlock := firstBlock.findHead()
-	header := (*objHeader)(unsafe.Add(lastBlock.pointer(), bytesPerBlock-unsafe.Sizeof(objHeader{})))
-	if header.next != 1 {
-		gcLock.Unlock()
-		runtimeFatal("free: invalid pointer")
-	}
-	for block := firstBlock; block <= lastBlock; block++ {
-		block.free()
-	}
-	insertFreeRange(firstBlock.pointer(), uintptr(lastBlock-firstBlock+1))
+	*bitmapWord(endsBitmap, last) &^= blockBit(last)
+	gcManual--
+	insertFreeRange(ptr, length)
 	gcLock.Unlock()
 }
 
@@ -582,15 +596,13 @@ func free(ptr unsafe.Pointer) {
 func freeTaskStack(addr uintptr) {
 	ptr := unsafe.Pointer(addr)
 	gcLock.Lock()
-	firstBlock := blockFromAddr(addr)
-	if gcAsserts && firstBlock.pointer() != ptr {
+	first := blockFromAddr(addr)
+	if gcAsserts && first.pointer() != ptr {
 		runtimeFatal("gc: freeing pointer inside allocation")
 	}
-	lastBlock := firstBlock.findHead()
-	for block := firstBlock; block <= lastBlock; block++ {
-		block.free()
-	}
-	insertFreeRange(ptr, uintptr(lastBlock-firstBlock+1))
+	last := first.findEnd()
+	*bitmapWord(endsBitmap, last) &^= blockBit(last)
+	insertFreeRange(ptr, uintptr(last-first+1))
 	gcLock.Unlock()
 }
 
@@ -616,6 +628,11 @@ func runGC() (freeBytes uintptr) {
 	if gcDebug {
 		println("running collection cycle...")
 	}
+
+	// Add the free range ends to both bitmaps, so that marking stops at them.
+	memzero(unsafe.Pointer(visitedBitmap), bitmapSize)
+	toggleFree(endsBitmap)
+	toggleFree(visitedBitmap)
 
 	// Mark phase: mark all reachable objects, recursively.
 	gcMarkReachable()
@@ -661,8 +678,7 @@ func runGC() (freeBytes uintptr) {
 	// sweep.
 	gcResumeWorld()
 
-	// Sweep phase: free all non-marked objects and unmark marked objects for
-	// the next collection cycle. This also rebuilds the free ranges list.
+	// Sweep phase: free all unvisited objects and rebuild the free ranges list.
 	freeBytes = sweep()
 
 	if gcDebugVerbose {
@@ -738,8 +754,11 @@ func stackBodySize(size uintptr) uintptr {
 // later calls on this stack overwrite the registers pushed by scanCurrentStack.
 func markLiveStack(sp uintptr) {
 	if isOnHeap(sp) {
-		last := blockFromAddr(sp).findHead()
-		end := last.address() + bytesPerBlock - unsafe.Sizeof(objHeader{})
+		last := blockFromAddr(sp).findEnd()
+		if last == endBlock {
+			return
+		}
+		end := uintptr(unsafe.Pointer(last.header()))
 		if end > sp {
 			scanConservative(sp, end-sp)
 		}
@@ -768,21 +787,15 @@ func finishMark() {
 			continue
 		}
 
-		// Find the last block in the object.
-		// This block contains the header.
-		lastBlock := blockFromAddr(uintptr(unsafe.Pointer(obj)))
-
-		// Find the first block in the allocation.
-		firstBlock := lastBlock
-		for firstBlock > 0 && (firstBlock-1).state() == blockStateTail {
-			firstBlock--
-		}
-
-		// Compute the size of the allocation.
-		bodySize := uintptr(lastBlock-firstBlock)*bytesPerBlock + (bytesPerBlock - unsafe.Sizeof(objHeader{}))
+		// The object starts after the previous end, which belongs to the
+		// previous object or free range.
+		end := uintptr(unsafe.Pointer(obj))
+		lastBlock := uintptr(blockFromAddr(end))
+		firstBlock := gcBlock(bitmapScanBackwards(endsBitmap, lastBlock) + 1)
+		start := firstBlock.address()
 
 		// Scan the object.
-		obj.layout.scan(firstBlock.address(), bodySize)
+		obj.layout.scan(start, end-start)
 	}
 }
 
@@ -793,77 +806,130 @@ func markRoot(addr, root uintptr) {
 		// This is not a heap pointer.
 		return
 	}
-	block := blockFromAddr(root)
+	block := uintptr(blockFromAddr(root))
 
-	// Find the head of the corresponding object.
-	if block.state() == blockStateFree {
-		// The to-be-marked object doesn't actually exist.
-		// This could either be a dangling pointer (oops!) but most likely
-		// just a false positive.
-		return
+	// Visit blocks up to the next end, a bitmap word at a time.
+	ends := endsBitmap
+	visited := visitedBitmap
+	for {
+		wordOffset := maskSizeBytes * (block / maskSizeBits)
+		bit := gcMask(1) << (block % maskSizeBits)
+
+		// Subtracting bit clears the next end at or above it and sets all bits
+		// in between. The xor gives the blocks from bit up to that end.
+		endMask := *(*gcMask)(unsafe.Pointer(ends + wordOffset))
+		newVisit := (endMask - bit) ^ endMask
+
+		visitedPtr := (*gcMask)(unsafe.Pointer(visited + wordOffset))
+		oldVisit := *visitedPtr
+		*visitedPtr = oldVisit | newVisit
+		if oldVisit&newVisit != 0 {
+			// This object or free range was already visited.
+			return
+		}
+
+		if newVisit&endMask != 0 {
+			// Found the end, which is the highest visited bit.
+			block = block&^(maskSizeBits-1) + highestBit(newVisit)
+			break
+		}
+
+		// Continue with the next bitmap word.
+		block = (block | (maskSizeBits - 1)) + 1
+		if gcAsserts && block >= uintptr(endBlock) {
+			runtimeFatal("gc: heap block without an end")
+		}
 	}
-	head := block.findHead()
 
-	// Mark the object.
-	if head.state() == blockStateMark {
-		// This object is already marked.
+	header := gcBlock(block).header()
+	if header.isManual() {
+		// Manual allocations are pointer-free and live until free.
 		return
 	}
 	if gcDebug {
 		println("found unmarked pointer", root, "at address", addr)
 	}
-	head.setState(blockStateMark)
 
 	// Add the object to the scan list.
-	header := (*objHeader)(unsafe.Add(head.pointer(), bytesPerBlock-unsafe.Sizeof(objHeader{})))
 	header.next = uintptr(unsafe.Pointer(scanList))
 	scanList = header
 }
 
-// Sweep goes through all memory and frees unmarked memory.
+// isMarked returns whether the object containing addr was visited by the
+// current collection. It must only be called between marking and sweep.
+func isMarked(addr uintptr) bool {
+	end := blockFromAddr(addr).findEnd()
+	return end != endBlock && end.isVisited()
+}
+
+// sweep frees all unvisited objects and rebuilds the free list.
 func sweep() uintptr {
-	// Discard the old free ranges list.
-	freeRanges = nil
+	// Remove the free range ends from the ends bitmap, leaving object ends only.
+	toggleFree(endsBitmap)
 
-	// Scan backwards through the block metadata.
-	block := endBlock
-	var freeBlocks uintptr
-	for {
-		// Scan backwards until we find a marked head.
-		// Free the blocks as we go.
-		freeEnd := block
-		for block > 0 && (block-1).state() != blockStateMark {
-			block--
-			block.free()
+	// Keep the visited ends in the ends bitmap, and move the dead ends to the
+	// visited bitmap.
+	ends := endsBitmap
+	visited := visitedBitmap
+	for offset := uintptr(0); offset < bitmapSize; offset += maskSizeBytes {
+		endsPtr := (*gcMask)(unsafe.Pointer(ends + offset))
+		visitedPtr := (*gcMask)(unsafe.Pointer(visited + offset))
+		endMask := *endsPtr
+		live := endMask & *visitedPtr
+		dead := endMask &^ live
+		if gcManual != 0 {
+			// Keep manual allocations, which are never visited.
+			base := gcBlock(offset / maskSizeBytes * maskSizeBits)
+			for m := dead; m != 0; m &= m - 1 {
+				i := lowestBit(m)
+				if (base + gcBlock(i)).header().isManual() {
+					live |= 1 << i
+				}
+			}
+			dead = endMask &^ live
 		}
-
-		if freeLen := uintptr(freeEnd - block); freeLen > 0 {
-			// Insert the freed blocks.
-			freeBlocks += freeLen
-			insertFreeRange(block.pointer(), freeLen)
-		}
-
-		if block == 0 {
-			// There are no more blocks to sweep.
-			break
-		}
-
-		// Unmark the next head.
-		block--
-		header := (*objHeader)(unsafe.Add(block.pointer(), bytesPerBlock-unsafe.Sizeof(objHeader{})))
-		if header.next != 1 {
-			block.unmark()
-		}
-
-		// Skip the tail.
-		for block > 0 && (block-1).state() == blockStateTail {
-			block--
-		}
+		*endsPtr = live
+		*visitedPtr = dead
 	}
+
+	// The free ranges are free again after the collection.
+	toggleFree(visitedBitmap)
+	freeBytes := buildFreeRanges()
 
 	if gcDebugVerbose {
 		println("free ranges after sweep:")
 		freeRangeStats(true)
+	}
+
+	return freeBytes
+}
+
+// buildFreeRanges discards and rebuilds the free ranges list. It expects the
+// visited bitmap to hold the end of every free range and dead object, and the
+// ends bitmap to hold the end of every live object.
+func buildFreeRanges() uintptr {
+	freeRanges = nil
+
+	// Loop backwards over the heap. The blocks between a dead or free end and
+	// the live end below it are free.
+	var freeBlocks uintptr
+	block := uintptr(endBlock)
+	for {
+		freeEnd := bitmapScanBackwards(visitedBitmap, block)
+		if freeEnd == ^uintptr(0) {
+			// There is no more free space.
+			break
+		}
+		block = bitmapScanBackwards(endsBitmap, freeEnd)
+
+		// This also works when block is ^uintptr(0), the start of the heap.
+		freeLen := freeEnd - block
+		freeBlocks += freeLen
+		insertFreeRange(gcBlock(block+1).pointer(), freeLen)
+
+		if block == ^uintptr(0) {
+			break
+		}
 	}
 
 	return freeBlocks * bytesPerBlock
@@ -896,20 +962,15 @@ func fragmentation(free, largest uintptr) uint {
 	return uint(100 - largest*100/free)
 }
 
-// dumpHeap can be used for debugging purposes. It dumps the state of each heap
-// block to standard output.
+// dumpHeap can be used for debugging purposes. It prints a '*' for each end
+// block and a '-' for every other block, so free blocks are not shown.
 func dumpHeap() {
 	println("heap:")
 	for block := gcBlock(0); block < endBlock; block++ {
-		switch block.state() {
-		case blockStateHead:
+		if *bitmapWord(endsBitmap, block)&blockBit(block) != 0 {
 			print("*")
-		case blockStateTail:
+		} else {
 			print("-")
-		case blockStateMark:
-			print("#")
-		default: // free
-			print("·")
 		}
 		if block%64 == 63 || block+1 == endBlock {
 			println()
@@ -927,36 +988,29 @@ func ReadMemStats(m *MemStats) {
 	// Calculate the raw size of the heap.
 	heapEnd := heapEnd
 	heapStart := heapStart
+	endsBitmap := endsBitmap
 	m.Sys = uint64(heapEnd - heapStart)
-	m.HeapSys = uint64(uintptr(metadataStart) - heapStart)
-	metadataStart := metadataStart
+	m.HeapSys = uint64(endsBitmap - heapStart)
 	// TODO: should GCSys include objHeaders?
-	m.GCSys = uint64(heapEnd - uintptr(metadataStart))
+	m.GCSys = uint64(heapEnd - endsBitmap)
 	m.HeapReleased = 0 // always 0, we don't currently release memory back to the OS.
 
-	// Count live heads and tails.
-	var liveHeads, liveTails uintptr
-	endBlock := endBlock
-	metadataEnd := unsafe.Add(metadataStart, (endBlock+(blocksPerStateByte-1))/blocksPerStateByte)
-	for meta := metadataStart; meta != metadataEnd; meta = unsafe.Add(meta, 1) {
-		// Since we are outside of a GC, nothing is marked.
-		// A bit in the low nibble implies a head.
-		// A bit in the high nibble implies a tail.
-		stateByte := *(*byte)(unsafe.Pointer(meta))
-		liveHeads += uintptr(count4LUT[stateByte&blockStateEach])
-		liveTails += uintptr(count4LUT[stateByte>>blocksPerStateByte])
+	// Every allocated object has exactly one end bit.
+	var liveObjects uintptr
+	for offset := uintptr(0); offset < bitmapSize; offset += maskSizeBytes {
+		for mask := *(*gcMask)(unsafe.Pointer(endsBitmap + offset)); mask != 0; mask &= mask - 1 {
+			liveObjects++
+		}
 	}
 
-	// Add heads and tails to count live blocks.
-	liveBlocks := liveHeads + liveTails
+	// Every block that is not free is allocated.
+	freeBlocks, _ := freeRangeStats(false)
+	liveBlocks := uintptr(endBlock) - freeBlocks
 	liveBytes := uint64(liveBlocks * bytesPerBlock)
 	m.HeapInuse = liveBytes
 	m.HeapAlloc = liveBytes
-	m.HeapObjects = uint64(liveHeads)
+	m.HeapObjects = uint64(liveObjects)
 	m.Alloc = liveBytes
-
-	// Subtract live blocks from total blocks to count free blocks.
-	freeBlocks := uintptr(endBlock) - liveBlocks
 	m.HeapIdle = uint64(freeBlocks * bytesPerBlock)
 
 	// Record the number of allocated objects.
@@ -964,7 +1018,7 @@ func ReadMemStats(m *MemStats) {
 	m.Mallocs = gcMallocs
 
 	// Subtract live objects from allocated objects to count freed objects.
-	m.Frees = gcMallocs - uint64(liveHeads)
+	m.Frees = gcMallocs - uint64(liveObjects)
 
 	// Record the total allocated bytes.
 	m.TotalAlloc = gcTotalAlloc
@@ -980,27 +1034,6 @@ func mallocs() uint64 {
 	mallocs := gcMallocs
 	gcLock.Unlock()
 	return mallocs
-}
-
-// count4LUT is a lookup table used to count set bits in a 4-bit mask.
-// TODO: replace with popcnt when available
-var count4LUT = [16]uint8{
-	0b0000: 0,
-	0b0001: 1,
-	0b0010: 1,
-	0b0011: 2,
-	0b0100: 1,
-	0b0101: 2,
-	0b0110: 2,
-	0b0111: 3,
-	0b1000: 1,
-	0b1001: 2,
-	0b1010: 2,
-	0b1011: 3,
-	0b1100: 2,
-	0b1101: 3,
-	0b1110: 3,
-	0b1111: 4,
 }
 
 func SetFinalizer(obj interface{}, finalizer interface{}) {
@@ -1027,9 +1060,9 @@ func SetFinalizer(obj interface{}, finalizer interface{}) {
 	addr := uintptr(objPtr)
 	manual := false
 	if isOnHeap(addr) {
-		head := blockFromAddr(addr).findHead()
-		header := (*objHeader)(unsafe.Add(head.pointer(), bytesPerBlock-unsafe.Sizeof(objHeader{})))
-		manual = header.next == 1
+		if last := blockFromAddr(addr).findEnd(); last != endBlock {
+			manual = last.header().isManual()
+		}
 	}
 	gcLock.Unlock()
 	if manual && finalizer != nil {

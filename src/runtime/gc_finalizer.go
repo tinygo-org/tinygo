@@ -255,7 +255,7 @@ func scanFinalizers() {
 			prev = &n.next
 			continue
 		}
-		if blockFromAddr(addr).findHead().state() == blockStateMark {
+		if isMarked(addr) {
 			// Still reachable; keep the finalizer for a later cycle.
 			prev = &n.next
 			continue
@@ -296,9 +296,7 @@ func scanFinalizers() {
 			// Verify that every pending object survived resurrection.
 			// Otherwise callFinalizer can use memory that sweep freed.
 			for n := finalizerPending; n != nil; n = n.next {
-				// Inside the collection, so the resurrected object is expected
-				// to carry the mark state rather than plain head.
-				if blockFromAddr(decodeFinalizerPtr(n.obj)).findHead().state() != blockStateMark {
+				if !isMarked(decodeFinalizerPtr(n.obj)) {
 					runtimeFatal("gc: pending finalizer object was not resurrected")
 				}
 			}
@@ -353,8 +351,7 @@ func dequeueFinalizer() (*finalizerEntry, unsafe.Pointer) {
 				runtimeFatal("gc: dequeued finalizer for an object off the heap")
 			}
 			// A pending object must remain allocated until its finalizer runs.
-			// Check the block state because this runs after marks become heads.
-			if blockFromAddr(addr).state() == blockStateFree {
+			if inFreeRange(addr) {
 				runtimeFatal("gc: dequeued finalizer for a freed object")
 			}
 		}
