@@ -485,7 +485,7 @@ func (c *context) makeLLVMType(goType types.Type) llvm.Type {
 			return c.getLLVMRuntimeType("_string")
 		case types.Uintptr:
 			return c.uintptrType
-		case types.UnsafePointer, types.UntypedNil:
+		case types.UnsafePointer:
 			return c.dataPtrType
 		default:
 			panic("unknown basic type: " + typ.String())
@@ -1879,6 +1879,19 @@ func (b *builder) getValuePointer(value ssa.Value) llvm.Value {
 	return ptr
 }
 
+// isUntypedNil reports whether v is a constant of type untyped nil.
+func isUntypedNil(v ssa.Value) bool {
+	basic, ok := v.Type().(*types.Basic)
+	return ok && basic.Kind() == types.UntypedNil
+}
+
+func boolToUint64(b bool) uint64 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
 func isMemequalArrayComparison(expr *ssa.BinOp) bool {
 	typ, ok := expr.X.Type().Underlying().(*types.Array)
 	return ok &&
@@ -2853,6 +2866,10 @@ func (b *builder) createExpr(expr ssa.Value) (llvm.Value, error) {
 			return buf, nil
 		}
 	case *ssa.BinOp:
+		if isUntypedNil(expr.X) && isUntypedNil(expr.Y) {
+			// go/ssa gives a constant nil compared against nil the type untyped nil.
+			return llvm.ConstInt(b.ctx.Int1Type(), boolToUint64(expr.Op == token.EQL), false), nil
+		}
 		if isMemequalArrayComparison(expr) {
 			typ := expr.X.Type().Underlying().(*types.Array)
 			x := b.getValuePointer(expr.X)
@@ -3656,7 +3673,7 @@ func (b *builder) createBinOp(op token.Token, typ, ytyp types.Type, x, y llvm.Va
 			default:
 				panic("binop on bool: " + op.String())
 			}
-		} else if typ.Kind() == types.UnsafePointer || typ.Kind() == types.UntypedNil {
+		} else if typ.Kind() == types.UnsafePointer {
 			// Operations on pointers
 			switch op {
 			case token.EQL: // ==
@@ -3882,9 +3899,6 @@ func (c *context) createConst(expr *ssa.Const, pos token.Pos) llvm.Value {
 				value, _ := constant.Uint64Val(constant.ToInt(expr.Value))
 				return llvm.ConstIntToPtr(llvm.ConstInt(c.uintptrType, value, false), c.dataPtrType)
 			}
-			return c.dataPtrNull
-		} else if typ.Kind() == types.UntypedNil {
-			// go/ssa emits this when a constant nil is compared against nil.
 			return c.dataPtrNull
 		} else if typ.Info()&types.IsUnsigned != 0 {
 			n, _ := constant.Uint64Val(constant.ToInt(expr.Value))

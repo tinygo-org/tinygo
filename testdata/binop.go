@@ -1,5 +1,7 @@
 package main
 
+import "unsafe"
+
 func main() {
 	println("string equality")
 	println(a == "a")
@@ -111,6 +113,18 @@ func main() {
 		println("slice: nil")
 	default:
 		println("slice: not nil")
+	}
+	switch (func())(nil) {
+	case nil:
+		println("func: nil")
+	default:
+		println("func: not nil")
+	}
+	switch unsafe.Pointer(nil) {
+	case nil:
+		println("unsafe.Pointer: nil")
+	default:
+		println("unsafe.Pointer: not nil")
 	}
 	println((*int)(nil) == nil)
 	println(map[int]int(nil) != nil)
