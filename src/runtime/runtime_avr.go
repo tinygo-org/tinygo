@@ -108,8 +108,8 @@ func abort() {
 	}
 }
 
-var ticksCount int64                // nanoseconds since start
-var nanosecondsInTick int64 = 16000 // nanoseconds per each tick
+var ticksCount int64                                                    // nanoseconds since start
+var nanosecondsInTick int64 = 256 * 1e9 / int64(machine.CPUFrequency()) // nanoseconds per each tick
 
 func initMonotonicTimer() {
 	ticksCount = 0
