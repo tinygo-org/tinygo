@@ -12,8 +12,10 @@ package machine
 // Timer1 is recommended for PWM as it provides more flexible frequency control.
 
 // Return the current CPU frequency in hertz.
+// Micronucleus tunes the internal oscillator to 16.5 MHz for software USB,
+// see firmware/configuration/t85_default/Makefile.inc in micronucleus.
 func CPUFrequency() uint32 {
-	return 16000000
+	return 16.5 * MHz
 }
 
 const (

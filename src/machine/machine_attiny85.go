@@ -85,8 +85,7 @@ func (pwm PWM) Configure(config PWMConfig) error {
 			// Use a top appropriate for LEDs.
 			top = 0xff
 		} else {
-			// Calculate top value: top = period * (CPUFrequency / 1e9)
-			top = config.Period * (uint64(CPUFrequency()) / 1000000) / 1000
+			top = config.Period * uint64(CPUFrequency()/KHz) / MHz
 		}
 
 		// Timer1 prescaler values: 1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384
@@ -174,7 +173,7 @@ func (pwm PWM) SetPeriod(period uint64) error {
 	if period == 0 {
 		top = 0xff
 	} else {
-		top = period * (uint64(CPUFrequency()) / 1000000) / 1000
+		top = period * uint64(CPUFrequency()/KHz) / MHz
 	}
 
 	// Get current prescaler
@@ -249,7 +248,7 @@ func (pwm PWM) Period() uint64 {
 		}
 	}
 	top := uint64(pwm.Top())
-	return prescaler * top * 1000 / uint64(CPUFrequency()/1e6)
+	return prescaler * top * MHz * KHz / uint64(CPUFrequency())
 }
 
 // Channel returns a PWM channel for the given pin.
