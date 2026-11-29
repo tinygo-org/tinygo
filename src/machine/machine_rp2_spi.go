@@ -368,13 +368,14 @@ func (spi *SPI) rx(rx []byte, txrepeat byte) error {
 	plen := len(rx)
 	const fifoDepth = 8 // see txrx
 	var rxleft, txleft = plen, plen
+	bus := spi.Bus
 	for txleft != 0 || rxleft != 0 {
-		if txleft != 0 && spi.isWritable() && rxleft < txleft+fifoDepth {
-			spi.Bus.SSPDR.Set(uint32(txrepeat))
+		if txleft != 0 && bus.SSPSR.HasBits(rp.SPI0_SSPSR_TNF) && rxleft < txleft+fifoDepth {
+			bus.SSPDR.Set(uint32(txrepeat))
 			txleft--
 		}
-		if rxleft != 0 && spi.isReadable() {
-			rx[plen-rxleft] = uint8(spi.Bus.SSPDR.Get())
+		if rxleft != 0 && bus.SSPSR.HasBits(rp.SPI0_SSPSR_RNE) {
+			rx[plen-rxleft] = uint8(bus.SSPDR.Get())
 			rxleft--
 			continue
 		}
@@ -396,13 +397,14 @@ func (spi *SPI) txrx(tx, rx []byte) error {
 	// else FIFO will overflow if this code is heavily interrupted.
 	const fifoDepth = 8
 	var rxleft, txleft = plen, plen
+	bus := spi.Bus
 	for txleft != 0 || rxleft != 0 {
-		if txleft != 0 && spi.isWritable() && rxleft < txleft+fifoDepth {
-			spi.Bus.SSPDR.Set(uint32(tx[plen-txleft]))
+		if txleft != 0 && bus.SSPSR.HasBits(rp.SPI0_SSPSR_TNF) && rxleft < txleft+fifoDepth {
+			bus.SSPDR.Set(uint32(tx[plen-txleft]))
 			txleft--
 		}
-		if rxleft != 0 && spi.isReadable() {
-			rx[plen-rxleft] = uint8(spi.Bus.SSPDR.Get())
+		if rxleft != 0 && bus.SSPSR.HasBits(rp.SPI0_SSPSR_RNE) {
+			rx[plen-rxleft] = uint8(bus.SSPDR.Get())
 			rxleft--
 		}
 	}
