@@ -1,4 +1,4 @@
-//go:build digispark || arduino_leonardo || (avr && atmega328p) || arduino_uno || arduino_nano || (avr && atmega328pb) || arduino_mega1280 || arduino_mega2560
+//go:build arduino_leonardo || (avr && atmega328p) || arduino_uno || arduino_nano || (avr && atmega328pb) || arduino_mega1280 || arduino_mega2560
 
 package runtime
 
