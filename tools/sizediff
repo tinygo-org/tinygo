@@ -92,7 +92,7 @@ def main():
     geomean = totalProduct ** (1.0 / float(len(comparisons)))
     geomeanRam = totalRamProduct ** (1.0 / float(len(comparisons)))
     suffix = ' (%d unchanged)' % unchanged if unchanged else ''
-    print('%7d %7d %6d %6.2f%% %7d %7d %6d %6.2f%%%s' % (totalFlash0, totalFlash1, totalDiff, geomean - 1, totalRam0, totalRam1, totalRamDiff, geomeanRam - 1, suffix))
+    print('%7d %7d %6d %6.2f%% %7d %7d %6d %6.2f%%%s' % (totalFlash0, totalFlash1, totalDiff, (geomean - 1) * 100, totalRam0, totalRam1, totalRamDiff, (geomeanRam - 1) * 100, suffix))
 
 
 if __name__ == '__main__':
