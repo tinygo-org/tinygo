@@ -69,8 +69,9 @@ const (
 // Tx does a single I2C transaction at the specified address.
 // It clocks out the given address, writes the bytes in w, reads back len(r)
 // bytes and stores them in r, and generates a stop condition on the bus.
+// If w and r are both empty, it only sends the address to probe for an ACK.
 func (i2c *I2C) Tx(addr uint16, w, r []byte) error {
-	if len(w) != 0 {
+	if len(w) != 0 || len(r) == 0 {
 		if err := i2c.start(uint8(addr), true); err != nil { // start transmission for writing
 			i2c.stop()
 			return err
@@ -91,10 +92,7 @@ func (i2c *I2C) Tx(addr uint16, w, r []byte) error {
 			r[i] = i2c.readByte()
 		}
 	}
-	if len(w) != 0 || len(r) != 0 {
-		// Stop the transmission after it has been started.
-		i2c.stop()
-	}
+	i2c.stop()
 	return nil
 }
 
