@@ -7,6 +7,14 @@ inputs:
     required: false
     default: "true"
 
+outputs:
+  go-cache-hit:
+    description: Whether the Go cache was restored with an exact key match
+    value: ${{ steps.cache-go.outputs.cache-hit }}
+  go-cache-key:
+    description: Key to save the Go cache under
+    value: ${{ steps.cache-go.outputs.cache-primary-key }}
+
 runs:
   using: composite
   steps:
@@ -73,8 +81,9 @@ runs:
       with:
         key: ${{ steps.cache-llvm-build.outputs.cache-primary-key }}
         path: llvm-build
-    - name: Cache Go cache
-      uses: actions/cache@v5
+    - name: Restore cached Go cache
+      uses: actions/cache/restore@v5
+      id: cache-go
       with:
         key: go-cache-windows-v3-${{ hashFiles('go.mod') }}
         path: |

@@ -25,6 +25,7 @@ jobs:
         shell: bash
         run: ./.github/workflows/tinygo-extract-version.sh | tee -a "$GITHUB_OUTPUT"
       - uses: ./.github/actions/setup-windows-build
+        id: setup
       - name: make gen-device
         run: make -j3 gen-device
       - name: Test TinyGo
@@ -43,6 +44,14 @@ jobs:
           name: tinygo${{ steps.version.outputs.version }}.windows-amd64.zip
           path: build/release/tinygo${{ steps.version.outputs.version }}.windows-amd64.zip
           archive: false
+      - name: Save cached Go cache
+        uses: actions/cache/save@v5
+        if: steps.setup.outputs.go-cache-hit != 'true'
+        with:
+          key: ${{ steps.setup.outputs.go-cache-key }}
+          path: |
+            C:/Users/runneradmin/AppData/Local/go-build
+            C:/Users/runneradmin/go/pkg/mod
 
   smoke-test-windows:
     runs-on: windows-2022
