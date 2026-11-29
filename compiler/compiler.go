@@ -485,7 +485,7 @@ func (c *context) makeLLVMType(goType types.Type) llvm.Type {
 			return c.getLLVMRuntimeType("_string")
 		case types.Uintptr:
 			return c.uintptrType
-		case types.UnsafePointer:
+		case types.UnsafePointer, types.UntypedNil:
 			return c.dataPtrType
 		default:
 			panic("unknown basic type: " + typ.String())
@@ -3656,7 +3656,7 @@ func (b *builder) createBinOp(op token.Token, typ, ytyp types.Type, x, y llvm.Va
 			default:
 				panic("binop on bool: " + op.String())
 			}
-		} else if typ.Kind() == types.UnsafePointer {
+		} else if typ.Kind() == types.UnsafePointer || typ.Kind() == types.UntypedNil {
 			// Operations on pointers
 			switch op {
 			case token.EQL: // ==
@@ -3882,6 +3882,9 @@ func (c *context) createConst(expr *ssa.Const, pos token.Pos) llvm.Value {
 				value, _ := constant.Uint64Val(constant.ToInt(expr.Value))
 				return llvm.ConstIntToPtr(llvm.ConstInt(c.uintptrType, value, false), c.dataPtrType)
 			}
+			return c.dataPtrNull
+		} else if typ.Kind() == types.UntypedNil {
+			// go/ssa emits this when a constant nil is compared against nil.
 			return c.dataPtrNull
 		} else if typ.Info()&types.IsUnsigned != 0 {
 			n, _ := constant.Uint64Val(constant.ToInt(expr.Value))

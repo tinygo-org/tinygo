@@ -74,3 +74,8 @@ constant number
 interface equality
 a==b false
 b==b2 true
+constant nil comparison
+pointer: nil
+slice: nil
+true
+false
