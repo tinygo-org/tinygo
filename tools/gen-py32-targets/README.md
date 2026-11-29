@@ -57,3 +57,33 @@ not expose the M0+ `ICSCR.HSI_FS` selector, so the runtime preserves their reset
 clock configuration and initially reports the vendor-defined 8 MHz reset
 frequency. Custom clock HALs must update TinyGo's internal clock state, then
 reconfigure SysTick and frequency-dependent peripherals.
+
+## PY32F403 native USB
+
+The `py32f403_usb` tag enables the native indexed-FIFO USB driver.
+Applications supply a clock configuration that provides 48 MHz to USB.
+The port defines no board pins or assigned USB identity.
+
+Set the `machine/usb` identity globals, descriptors, and endpoint handlers before
+calling `machine.USBDev.Configure`.
+The vendor ID must be nonzero.
+Each data endpoint has one shared 64-byte FIFO.
+Use different endpoint numbers for IN and OUT data.
+The driver supports control transfers and bulk/interrupt data endpoints.
+It does not enable CDC automatically.
+
+`SendUSBInPacket` copies one packet and returns false while its endpoint is busy.
+`DelayRxHandler` can retain an OUT packet until `AckUsbOutTransfer` releases it.
+USB callbacks run in interrupt context.
+Queue application work instead of processing it in the callback.
+Use `USBConfigurationGeneration` to discard work after reset or reconfiguration.
+
+The driver currently requires a 12 MHz HSE and a 72 MHz PLL configuration.
+Clock initialization is a prerequisite, not part of this USB driver.
+
+USB support is compile-tested, not hardware-validated.
+The driver uses the documented USB clock/reset sequence from reference manual
+chapter 23 and the vendor SDK.
+Those sources do not specify a D+ attach pull-up control.
+Verify USB attachment, clock accuracy, enumeration, reset recovery, and transfer
+timing on the application hardware.
