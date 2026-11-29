@@ -37,7 +37,7 @@ func (t *Task) Resume() {
 	t.state.resume()
 	t.gcData.swap()
 	currentTask = nil
-	if t.Exited {
+	if hasReleasableStack && t.Exited {
 		// Back on the scheduler stack, so the goroutine stack can be freed.
 		// Clear the pointers first. A conservative GC scans the task object.
 		stack := t.state.canaryPtr

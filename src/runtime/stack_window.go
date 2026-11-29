@@ -7,97 +7,86 @@ import (
 	"unsafe"
 )
 
-// Goroutine stacks do not come out of the GC heap. AVR leaves only a few
-// kilobytes of heap, and timer objects split it into holes smaller than one
-// stack. This window is reserved at the top of RAM before the heap metadata
-// is laid out.
+// Goroutine stacks do not come out of the GC heap when there is room for a
+// window. AVR leaves only a few kilobytes of heap, and timer objects split it
+// into holes smaller than one stack. The window is reserved at the top of RAM
+// before the heap metadata is laid out.
+//
+// The number of slots depends on RAM. A chip that cannot spare one slot and
+// still keep stackWindowMinHeap of heap (an Uno or a Leonardo) gets no window.
+// A stack that does not fit a slot, or that arrives when all slots are taken,
+// comes from the heap as before. freeTaskStackAlloc tells the two apart by
+// address.
 //
 // Slots are fixed size. A shrinking free-span update was miscompiled by the
 // AVR backend: the address advanced and the size store was dropped, so the
 // next stack was placed at the end of RAM and the following task switch hung.
 const (
-	stackSlotSize   = 512
-	stackSlotCount  = 5
-	stackWindowSize = stackSlotSize * stackSlotCount
+	stackSlotSize      = 512
+	stackSlotMax       = 5
+	stackWindowMinHeap = 1536
 )
 
-type stackSpan struct {
-	addr uintptr
-	size uintptr
-}
-
 var (
-	stackWindowBase uintptr
-	stackWindowEnd  uintptr
-	stackSlotUsed   [stackSlotCount]bool
-	stackLive       [stackSlotCount]stackSpan
-	stackLiveN      int
+	stackWindowBase  uintptr
+	stackWindowEnd   uintptr
+	stackWindowSlots int
+	// Zero means the slot is free. Otherwise it is how many bytes from the
+	// slot base the GC should scan. The rest of the slot is not a stack.
+	stackSlotLive [stackSlotMax]uintptr
 )
 
 func reserveStackWindow() {
-	size := uintptr(stackWindowSize)
-	if heapEnd < heapStart+size+1536 {
-		runtimeFatal("ram too small for goroutine stacks")
+	if heapEnd < heapStart+stackWindowMinHeap+stackSlotSize {
+		return
 	}
+	slots := int((heapEnd - heapStart - stackWindowMinHeap) / stackSlotSize)
+	if slots > stackSlotMax {
+		slots = stackSlotMax
+	}
+	stackWindowSlots = slots
 	stackWindowEnd = heapEnd
-	heapEnd -= size
+	heapEnd -= uintptr(slots) * stackSlotSize
 	stackWindowBase = heapEnd
 }
 
 //go:noinline
 func allocTaskStack(need uintptr) unsafe.Pointer {
-	if stackWindowBase == 0 {
-		return alloc(need, gclayout.Conservative.AsPtr())
-	}
-	if need > stackSlotSize {
-		runtimeFatal("goroutine stack too big")
-	}
-	for i := 0; i < stackSlotCount; i++ {
-		if stackSlotUsed[i] {
-			continue
+	if need <= stackSlotSize {
+		for i := 0; i < stackWindowSlots; i++ {
+			if stackSlotLive[i] != 0 {
+				continue
+			}
+			addr := stackWindowBase + uintptr(i)*stackSlotSize
+			// Publish the size only after the bytes the GC will scan are clear.
+			memzero(unsafe.Pointer(addr), need)
+			stackSlotLive[i] = need
+			return unsafe.Pointer(addr)
 		}
-		stackSlotUsed[i] = true
-		addr := stackWindowBase + uintptr(i)*stackSlotSize
-		if stackLiveN >= len(stackLive) {
-			runtimeFatal("too many goroutine stacks")
-		}
-		stackLive[stackLiveN] = stackSpan{addr: addr, size: stackSlotSize}
-		stackLiveN++
-		memzero(unsafe.Pointer(addr), stackSlotSize)
-		return unsafe.Pointer(addr)
 	}
-	runtimeFatal("goroutine stack window exhausted")
-	return nil
+	return alloc(need, gclayout.Conservative.AsPtr())
 }
 
 //go:noinline
 func freeTaskStackAlloc(addr uintptr) {
-	if stackWindowBase == 0 || addr < stackWindowBase || addr >= stackWindowEnd {
+	if stackWindowSlots == 0 || addr < stackWindowBase || addr >= stackWindowEnd {
 		freeTaskStack(addr)
 		return
 	}
 	slot := int((addr - stackWindowBase) / stackSlotSize)
-	if slot < 0 || slot >= stackSlotCount || stackWindowBase+uintptr(slot)*stackSlotSize != addr {
+	if stackWindowBase+uintptr(slot)*stackSlotSize != addr || stackSlotLive[slot] == 0 {
 		runtimeFatal("free of unknown goroutine stack")
 	}
-	stackSlotUsed[slot] = false
-	for i := 0; i < stackLiveN; i++ {
-		if stackLive[i].addr != addr {
-			continue
-		}
-		stackLiveN--
-		stackLive[i] = stackLive[stackLiveN]
-		stackLive[stackLiveN] = stackSpan{}
-		return
-	}
+	stackSlotLive[slot] = 0
 }
 
 func scanStackWindow() {
-	for i := 0; i < stackLiveN; i++ {
-		r := stackLive[i]
-		if r.size < unsafe.Sizeof(uintptr(0)) {
+	for i := 0; i < stackWindowSlots; i++ {
+		n := stackSlotLive[i]
+		if n < unsafe.Sizeof(uintptr(0)) {
 			continue
 		}
-		markRoots(r.addr, r.addr+r.size)
+		addr := stackWindowBase + uintptr(i)*stackSlotSize
+		markRoots(addr, addr+n)
 	}
 }
