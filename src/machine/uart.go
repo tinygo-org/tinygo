@@ -73,10 +73,12 @@ func (uart *UART) WriteByte(c byte) error {
 // Write data over the UART's Tx.
 // This function blocks until the data is finished being sent.
 func (uart *UART) Write(data []byte) (n int, err error) {
-	for i, v := range data {
-		err = uart.writeByte(v)
+	// The Go spec defines the range index as int, which is 32 bits on AVR.
+	// Reslicing keeps the loop counter as uintptr, https://go.dev/ref/spec#For_range.
+	for rest := data; len(rest) > 0; rest = rest[1:] {
+		err = uart.writeByte(rest[0])
 		if err != nil {
-			return i, err
+			return len(data) - len(rest), err
 		}
 	}
 	uart.flush() // flush() blocks until all data has been transmitted.
