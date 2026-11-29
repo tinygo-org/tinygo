@@ -324,6 +324,7 @@ func isOnHeap(ptr uintptr) bool {
 // any packages the runtime depends upon may not allocate memory during package
 // initialization.
 func initHeap() {
+	reserveStackWindow()
 	calculateHeapAddresses()
 
 	// Set all block states to 'free'.

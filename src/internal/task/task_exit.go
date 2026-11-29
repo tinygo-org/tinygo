@@ -37,9 +37,10 @@ func CoroExit(next *Task) {
 
 func exit(goexit bool, next *Task) {
 	t := Current()
-	if hasReleasableStack {
-		t.Exited = true
-	}
+	// The stack is released after Resume returns to the scheduler. Asyncify
+	// already did this. The tasks scheduler must too: each goroutine stack is
+	// a heap allocation, and AVR has only a few kilobytes of heap.
+	t.Exited = true
 	if next != nil {
 		synctestTaskWake(next)
 	}

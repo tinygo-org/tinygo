@@ -2,7 +2,10 @@
 
 package task
 
-import "runtime/interrupt"
+import (
+	"runtime/interrupt"
+	"unsafe"
+)
 
 // currentTask is the current running task, or nil if currently in the scheduler.
 var currentTask *Task
@@ -34,4 +37,16 @@ func (t *Task) Resume() {
 	t.state.resume()
 	t.gcData.swap()
 	currentTask = nil
+	if t.Exited {
+		// Back on the scheduler stack, so the goroutine stack can be freed.
+		// Clear the pointers first. A conservative GC scans the task object.
+		stack := t.state.canaryPtr
+		t.state.canaryPtr = nil
+		t.state.sp = 0
+		t.DeferFrame = nil
+		t.Exited = false
+		if stack != nil {
+			freeTaskStackAlloc(uintptr(unsafe.Pointer(stack)))
+		}
+	}
 }
