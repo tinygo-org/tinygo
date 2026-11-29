@@ -39,10 +39,10 @@ func ticks() timeUnit {
 	// A latch from the other core between the LO and HI reads would mix two
 	// captures, so the latch and the reads are done under lockTicks.
 	mask := lockTicks()
-	// Latch the counter into LO and HI, and wait until the latch is done.
-	// See timer_ll_trigger_soft_capture in ESP-IDF esp_hal_timg.
-	esp.TIMG0.T0UPDATE.Set(1)
-	for esp.TIMG0.T0UPDATE.Get() != 0 {
+	// Latch the counter into LO and HI with bit 31 and wait for it to clear.
+	// Request the timer latch the counter into HI/LO. Wait for the copy to finish.
+	esp.TIMG0.T0UPDATE.Set(1 << 31)
+	for esp.TIMG0.T0UPDATE.Get()&(1<<31) != 0 {
 	}
 	// Then read the two 32-bit parts of the timer.
 	t := timeUnit(uint64(esp.TIMG0.T0LO.Get()) | uint64(esp.TIMG0.T0HI.Get())<<32)
