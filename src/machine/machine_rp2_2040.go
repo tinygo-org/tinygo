@@ -30,8 +30,6 @@ const (
 		rp.RESETS_RESET_PLL_SYS
 	padEnableMask = rp.PADS_BANK0_GPIO0_IE_Msk |
 		rp.PADS_BANK0_GPIO0_OD_Msk
-	// The watchdog counts down twice per tick, see errata RP2040-E1.
-	watchdogXFactor = 2
 )
 
 const (
@@ -228,11 +226,11 @@ func (clks *clocksType) initRTC() {
 
 func (clks *clocksType) initTicks() {} // No ticks on RP2040
 
-// startTick starts the watchdog tick.
+// startWatchdogTick starts the watchdog tick.
 // cycles needs to be a divider that when applied to the xosc input,
 // produces a 1MHz clock. So if the xosc frequency is 12MHz,
 // this will need to be 12.
-func (wd *watchdogImpl) startTick(cycles uint32) {
+func startWatchdogTick(cycles uint32) {
 	rp.WATCHDOG.TICK.Set(cycles | rp.WATCHDOG_TICK_ENABLE)
 }
 

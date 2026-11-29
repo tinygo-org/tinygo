@@ -1,19 +1,15 @@
 //go:build stm32
 
-package machine
+package watchdog
 
 import "device/stm32"
 
-var (
-	Watchdog = &watchdogImpl{}
-)
-
 const (
-	// WatchdogMaxTimeout in milliseconds (32.768s)
+	// MaxTimeout in milliseconds (32.768s)
 	//
 	// Timeout is based on 12-bit counter with /256 divider on
 	// 32.768kHz clock.  See 21.3.3 of RM0090 for table.
-	WatchdogMaxTimeout = ((0xfff + 1) * 256 * 1024) / 32768
+	MaxTimeout = ((0xfff + 1) * 256 * 1024) / 32768
 )
 
 const (
@@ -27,15 +23,12 @@ const (
 	iwdgDiv256 = 6
 )
 
-type watchdogImpl struct {
-}
-
 // Configure the watchdog.
 //
-// This method should not be called after the watchdog is started and on
+// This function should not be called after the watchdog is started and on
 // some platforms attempting to reconfigure after starting the watchdog
 // is explicitly forbidden / will not work.
-func (wd *watchdogImpl) Configure(config WatchdogConfig) error {
+func Configure(config Config) error {
 
 	// Enable configuration of IWDG
 	stm32.IWDG.KR.Set(iwdgKeyEnable)
@@ -45,8 +38,8 @@ func (wd *watchdogImpl) Configure(config WatchdogConfig) error {
 	stm32.IWDG.PR.Set(iwdgDiv256)
 
 	timeout := config.TimeoutMillis
-	if timeout > WatchdogMaxTimeout {
-		timeout = WatchdogMaxTimeout
+	if timeout > MaxTimeout {
+		timeout = MaxTimeout
 	}
 
 	// Set reload value based on /256 divider
@@ -54,13 +47,13 @@ func (wd *watchdogImpl) Configure(config WatchdogConfig) error {
 	return nil
 }
 
-// Starts the watchdog.
-func (wd *watchdogImpl) Start() error {
+// Start starts the watchdog.
+func Start() error {
 	stm32.IWDG.KR.Set(iwdgKeyStart)
 	return nil
 }
 
-// Update the watchdog, indicating that `source` is healthy.
-func (wd *watchdogImpl) Update() {
+// Update the watchdog, indicating that the app is healthy.
+func Update() {
 	stm32.IWDG.KR.Set(iwdgKeyReset)
 }

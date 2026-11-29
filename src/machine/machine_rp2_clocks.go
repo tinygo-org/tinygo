@@ -160,7 +160,7 @@ func init() {
 // Must be called before any other clock function.
 func (clks *clocksType) init() {
 	// Start the watchdog tick
-	Watchdog.startTick(xoscFreq)
+	startWatchdogTick(xoscFreq)
 
 	// Disable resus that may be enabled from previous software
 	rp.CLOCKS.SetCLK_SYS_RESUS_CTRL_CLEAR(0)

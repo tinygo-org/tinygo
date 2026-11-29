@@ -2,33 +2,42 @@
 
 package machine
 
+import "machine/watchdog"
+
 // WatchdogConfig holds configuration for the watchdog timer.
-type WatchdogConfig struct {
-	// The timeout (in milliseconds) before the watchdog fires.
-	//
-	// If the requested timeout exceeds `MaxTimeout` it will be rounded
-	// down.
-	TimeoutMillis uint32
+//
+// Deprecated: use watchdog.Config from the machine/watchdog package.
+type WatchdogConfig = watchdog.Config
+
+// WatchdogMaxTimeout is the maximum watchdog timeout in milliseconds.
+//
+// Deprecated: use watchdog.MaxTimeout from the machine/watchdog package.
+const WatchdogMaxTimeout = watchdog.MaxTimeout
+
+// Watchdog provides access to the hardware watchdog.
+//
+// Deprecated: use the machine/watchdog package.
+var Watchdog = &watchdogImpl{}
+
+type watchdogImpl struct{}
+
+// Configure the watchdog.
+//
+// Deprecated: use watchdog.Configure from the machine/watchdog package.
+func (wd *watchdogImpl) Configure(config WatchdogConfig) error {
+	return watchdog.Configure(config)
 }
 
-// watchdog must be implemented by any platform supporting watchdog functionality
-type watchdog interface {
-	// Configure the watchdog.
-	//
-	// This method should not be called after the watchdog is started and on
-	// some platforms attempting to reconfigure after starting the watchdog
-	// is explicitly forbidden / will not work.
-	Configure(config WatchdogConfig) error
-
-	// Starts the watchdog.
-	Start() error
-
-	// Update the watchdog, indicating that the app is healthy.
-	Update()
+// Start starts the watchdog.
+//
+// Deprecated: use watchdog.Start from the machine/watchdog package.
+func (wd *watchdogImpl) Start() error {
+	return watchdog.Start()
 }
 
-// Ensure required public symbols var exists and meets interface spec
-var _ = watchdog(Watchdog)
-
-// Ensure required public constants exist
-const _ = WatchdogMaxTimeout
+// Update the watchdog, indicating that the app is healthy.
+//
+// Deprecated: use watchdog.Update from the machine/watchdog package.
+func (wd *watchdogImpl) Update() {
+	watchdog.Update()
+}
