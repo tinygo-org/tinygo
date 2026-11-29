@@ -1,7 +1,6 @@
 name: Linux
 
 on:
-  pull_request:
   push:
     branches:
       - dev
@@ -12,48 +11,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  lint:
-    runs-on: ubuntu-slim
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-        with:
-          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
-      # go mod tidy needs src/net/http/response.go for golang.org/x/net.
-      # The other submodules do not affect go.mod or go.sum.
-      - name: Checkout net submodule
-        run: git submodule update --init --depth 1 src/net
-      - name: Install Go
-        uses: actions/setup-go@v6
-        with:
-          go-version: stable
-          cache: true
-      - name: Check commit authors
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        env:
-          BASE_REF: ${{ github.base_ref }}
-        run: |
-          commits=$(git log --format='%h %ae %ce %(trailers:key=Co-authored-by,valueonly,separator=%x20)' "origin/$BASE_REF..HEAD")
-          if printf '%s\n' "$commits" | grep -iE 'noreply@anthropic\.com|copilot@users\.noreply\.github\.com'; then
-            echo "::error::Commits must not be authored, committed or co-authored by Claude or Copilot."
-            exit 1
-          fi
-      - name: Check go.mod and go.sum are up to date
-        if: ${{ !cancelled() }}
-        run: |
-          go mod tidy
-          git diff --exit-code
-      - name: Run linter
-        if: ${{ !cancelled() }}
-        run: make lint
-      - name: Run spellcheck
-        if: ${{ !cancelled() }}
-        run: make spell
-      - name: Check Go code formatting
-        if: ${{ !cancelled() }}
-        run: make fmt-check
-
   build-linux:
+    if: github.repository == 'tinygo-org/tinygo'
     # Build Linux binaries, ready for release.
     # This runs inside an Alpine Linux container so we can more easily create a
     # statically linked binary.
@@ -249,6 +208,7 @@ jobs:
           ln -s ~/lib/tinygo/bin/tinygo ~/go/bin/tinygo
       - run: make testchdir ${{ matrix.group }}
   assert-test-linux:
+    if: github.repository == 'tinygo-org/tinygo'
     # Run all tests that can run on Linux, with LLVM assertions enabled to catch
     # potential bugs.
     runs-on: ubuntu-24.04
@@ -342,6 +302,7 @@ jobs:
         run: make fmt-check
 
   assert-build-linux:
+    if: github.repository == 'tinygo-org/tinygo'
     # Build TinyGo with LLVM assertions enabled and publish it for the jobs
     # below, so that they do not have to build it again. The tarball is not a
     # release file, thus its name does not hold the version.
@@ -500,8 +461,6 @@ jobs:
           - goarch: arm
             toolchain: arm-linux-gnueabihf
             libc: armhf
-    # Pull requests skip the arm and arm64 release builds to save runners.
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-22.04-arm # note: use the oldest image available! (see above)
     needs: build-linux
     steps:

@@ -1,0 +1,122 @@
+name: Upstream PR checks
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    if: github.repository == 'tinygo-org/tinygo'
+    runs-on: ubuntu-slim
+    outputs:
+      llvm: ${{ steps.select.outputs.llvm }}
+      llvm-image-changed: ${{ steps.select.outputs.llvm-image-changed }}
+      macos: ${{ steps.select.outputs.macos }}
+      windows: ${{ steps.select.outputs.windows }}
+      compat: ${{ steps.select.outputs.compat }}
+      nix: ${{ steps.select.outputs.nix }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Select checks
+        id: select
+        run: |
+          bash .github/workflows/pr-checks.sh >> "$GITHUB_OUTPUT"
+          changed=$(sh tools/llvm-image-tag.sh --changed HEAD^1)
+          echo "llvm-image-changed=$changed" >> "$GITHUB_OUTPUT"
+
+  test-llvm-pr:
+    needs: changes
+    if: needs.changes.outputs.llvm == 'true' || needs.changes.outputs.llvm-image-changed == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/submodules
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.1'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Install Binaryen
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y binaryen
+      - uses: ./.github/actions/setup-llvm
+        with:
+          rebuild: ${{ needs.changes.outputs.llvm-image-changed }}
+          save-cache: "false"
+      - uses: ./.github/actions/gen-device
+      - name: Test compiler packages with assertions
+        run: |
+          make ASSERT=1 test GOTESTFLAGS="-short" \
+            GOTESTPKGS="./builder ./cgo ./compiler ./compileopts ./interp ./loader ./transform"
+      - name: Check golden IR
+        run: make ASSERT=1 golden-check
+
+  smoke-test-macos:
+    needs: changes
+    if: needs.changes.outputs.macos == 'true'
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/submodules
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.1'
+      - name: Install Binaryen
+        run: HOMEBREW_NO_AUTO_UPDATE=1 brew install binaryen
+      - uses: ./.github/actions/setup-llvm-macos
+        with:
+          os: macos-15
+          save-cache: "false"
+      - uses: ./.github/actions/gen-device
+        with:
+          jobs: "3"
+      - name: Build and smoke test TinyGo
+        run: |
+          make tinygo
+          make smoketest-host TINYGO="$PWD/build/tinygo"
+
+  smoke-test-windows:
+    needs: changes
+    if: needs.changes.outputs.windows == 'true'
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/submodules
+      - uses: ./.github/actions/setup-windows-build
+        with:
+          save-cache: "false"
+      - uses: ./.github/actions/gen-device
+        with:
+          jobs: "3"
+      - name: Build and smoke test TinyGo
+        shell: bash
+        run: |
+          make tinygo
+          make smoketest-host TINYGO="$PWD/build/tinygo.exe"
+
+  test-compat:
+    needs: changes
+    if: needs.changes.outputs.compat == 'true'
+    uses: ./.github/workflows/compat.yml
+
+  nix-test:
+    needs: changes
+    if: needs.changes.outputs.nix == 'true'
+    uses: ./.github/workflows/nix.yml

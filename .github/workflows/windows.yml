@@ -1,7 +1,6 @@
 name: Windows
 
 on:
-  pull_request:
   push:
     branches:
       - dev
@@ -13,6 +12,7 @@ concurrency:
 
 jobs:
   build-windows:
+    if: github.repository == 'tinygo-org/tinygo'
     runs-on: windows-2022
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -83,8 +83,6 @@ jobs:
         run: make smoketest-quick TINYGO=$(PWD)/build/tinygo/bin/tinygo
 
   stdlib-test-windows:
-    # Pull requests skip the stdlib tests to save Windows runners.
-    if: github.event_name != 'pull_request'
     runs-on: windows-2022
     needs: build-windows
     strategy:
@@ -109,7 +107,6 @@ jobs:
         run: make tinygo-test TINYGO=$(PWD)/build/tinygo/bin/tinygo STDLIB_TEST_FLAGS="-shard=${{ matrix.shard }}"
 
   stdlib-wasi-test-windows:
-    if: github.event_name != 'pull_request'
     runs-on: windows-2022
     needs: build-windows
     strategy:

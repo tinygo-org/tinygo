@@ -131,6 +131,18 @@ source tree, and `make llvm-image-tag` does the same. CI uses that script, so
 the tag agrees. If the registry does not hold that tag, or you are not able to
 pull it, build the LLVM image with `make docker-llvm`.
 
+Quick Linux uses the published image to build ESP32, ESP32-S3, and ESP8266
+firmware on every run.
+
+## Fork CI caches
+
+If `dev` is your fork's default branch, ordinary pushes to `dev` run
+`test-linux-quick` and warm its Go and generated device caches.
+
+After the quick job succeeds on `dev`, push a fresh `ci/<topic>` branch with
+the same cache inputs. Check the quick job log for hits in Go setup and
+device generation.
+
 ## Make a release tarball
 
 Now that we have a working static build, it's time to make a release tarball:

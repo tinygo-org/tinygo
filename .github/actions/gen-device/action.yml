@@ -6,6 +6,10 @@ inputs:
     description: Number of parallel make jobs
     required: false
     default: "4"
+  checkout-inputs:
+    description: Check out the generator submodules only on a cache miss
+    required: false
+    default: "false"
 
 runs:
   using: composite
@@ -14,8 +18,10 @@ runs:
       id: inputs
       shell: bash
       run: |
+        submodules=(lib/avr lib/cmsis-svd lib/nrfx lib/stm32-svd lib/py32-svd)
         echo "go_version=$(go env GOVERSION)" >> "$GITHUB_OUTPUT"
-        echo "submodules=$(git ls-tree HEAD lib/avr lib/cmsis-svd lib/nrfx lib/stm32-svd lib/py32-svd | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
+        echo "submodule_paths=${submodules[*]}" >> "$GITHUB_OUTPUT"
+        echo "submodules=$(git ls-tree HEAD "${submodules[@]}" | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
         echo "device=$(git rev-parse HEAD:src/device)" >> "$GITHUB_OUTPUT"
     - name: Restore device files
       id: restore
@@ -23,6 +29,14 @@ runs:
       with:
         path: src/device
         key: gen-device-v1-${{ runner.os }}-${{ steps.inputs.outputs.go_version }}-${{ steps.inputs.outputs.submodules }}-${{ steps.inputs.outputs.device }}-${{ hashFiles('make/gen-device.mk', 'tools/gen-device-avr/**', 'tools/gen-device-svd/**') }}
+    - name: Check out generator inputs
+      if: inputs.checkout-inputs == 'true' && steps.restore.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        SUBMODULE_PATHS: ${{ steps.inputs.outputs.submodule_paths }}
+      run: |
+        read -ra submodules <<< "$SUBMODULE_PATHS"
+        git submodule update --init --depth=1 --jobs=4 -- "${submodules[@]}"
     - name: Generate device files
       if: steps.restore.outputs.cache-hit != 'true'
       shell: bash

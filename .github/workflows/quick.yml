@@ -1,0 +1,142 @@
+name: Quick CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - dev
+      # Forks can run the quick checks without opening a PR.
+      - 'ci/**'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    if: github.event_name == 'pull_request' || github.event.repository.fork
+    runs-on: ubuntu-slim
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+      # go mod tidy needs src/net/http/response.go for golang.org/x/net.
+      # The other submodules do not affect go.mod or go.sum.
+      - name: Checkout net submodule
+        run: git submodule update --init --depth 1 src/net
+      - name: Install Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache: true
+      - name: Check commit authors
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && github.repository == 'tinygo-org/tinygo' }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          commits=$(git log --format='%h %ae %ce %(trailers:key=Co-authored-by,valueonly,separator=%x20)' "origin/$BASE_REF..HEAD")
+          if printf '%s\n' "$commits" | grep -iE 'noreply@anthropic\.com|copilot@users\.noreply\.github\.com'; then
+            echo "::error::Commits must not be authored, committed or co-authored by Claude or Copilot."
+            exit 1
+          fi
+      - name: Check go.mod and go.sum are up to date
+        if: ${{ !cancelled() }}
+        run: |
+          go mod tidy
+          git diff --exit-code
+      - name: Run linter
+        if: ${{ !cancelled() }}
+        run: make lint
+      - name: Run spellcheck
+        if: ${{ !cancelled() }}
+        run: make spell
+      - name: Check Go code formatting
+        if: ${{ !cancelled() }}
+        run: make fmt-check
+
+  test-linux-quick:
+    needs: select-quick
+    if: needs.select-quick.outputs.image != ''
+    runs-on: ubuntu-24.04
+    container:
+      image: ${{ needs.select-quick.outputs.image }}
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check out build dependencies
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git submodule update --init --depth=1 --jobs=4 \
+            lib/CMSIS lib/bdwgc lib/musl lib/nrfx lib/picolibc lib/wasi-libc src/net
+      - name: Set up LLVM paths and install build tools
+        run: |
+          ln -s /tinygo/llvm-build /tinygo/llvm-project .
+          apt-get update
+          apt-get install --no-install-recommends -y binaryen zstd
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.1'
+          cache-dependency-path: |
+            go.sum
+            llvm-version.txt
+            GNUmakefile
+            make/config.mk
+            make/llvm.mk
+            Dockerfile.llvm
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - uses: ./.github/actions/gen-device
+        with:
+          checkout-inputs: "true"
+      - name: Test compiler packages
+        run: |
+          make test GOTESTPKGS=./builder GOTESTFLAGS=-short
+          make test GOTESTPKGS='./cgo ./compiler ./compileopts ./interp ./loader ./transform' \
+            GOTESTFLAGS='-short -skip ^TestCompiler$$'
+      - name: Test native and WebAssembly programs
+        run: |
+          make test GOTESTPKGS=. GOTESTFLAGS="-run '^TestBuild\$\$/^Host\$\$'"
+          make test GOTESTPKGS='. -args -target=wasm' GOTESTFLAGS="-run '^TestBuild\$\$/^(print|channel|gc)\.go\$\$'"
+      - name: Smoke test representative targets
+        run: |
+          make tinygo
+          make smoketest-quick XTENSA=0 TINYGO="$PWD/build/tinygo"
+      - name: Build ESP32, ESP32-S3, and ESP8266 firmware
+        run: |
+          build/tinygo build -o /tmp/esp32.bin -target=esp32-generic examples/machinetest
+          build/tinygo build -o /tmp/esp32s3.bin -target=esp32s3-generic -scheduler=cores examples/machinetest
+          build/tinygo build -o /tmp/esp8266.bin -target=nodemcu examples/blinky1
+
+  select-quick:
+    if: github.event_name == 'pull_request' || github.event.repository.fork
+    runs-on: ubuntu-slim
+    permissions:
+      contents: read
+    outputs:
+      image: ${{ steps.image.outputs.image }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && '2' || '1' }}
+          persist-credentials: false
+      - name: Select the pinned LLVM image
+        id: image
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && "$GITHUB_REPOSITORY" == tinygo-org/tinygo ]]; then
+            changed=$(sh tools/llvm-image-tag.sh --changed HEAD^1)
+            if [[ "$changed" == true ]]; then
+              echo 'LLVM build inputs changed; upstream PR checks will build LLVM.'
+              exit 0
+            fi
+          fi
+          tag=$(sh tools/llvm-image-tag.sh)
+          echo "image=ghcr.io/tinygo-org/llvm-22:$tag" >> "$GITHUB_OUTPUT"

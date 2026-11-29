@@ -1,18 +1,21 @@
 name: Nix
 
 on:
-  pull_request:
+  workflow_call:
   push:
     branches:
       - dev
       - release
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: nix-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   nix-test:
+    if: github.repository == 'tinygo-org/tinygo'
+    permissions:
+      contents: read
     runs-on: ubuntu-24.04
     steps:
       - name: Uninstall system LLVM

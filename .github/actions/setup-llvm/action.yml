@@ -2,6 +2,10 @@ name: Set up LLVM
 description: Restore or build LLVM with assertions enabled
 
 inputs:
+  rebuild:
+    description: Build LLVM even if a cached build is available
+    required: false
+    default: "false"
   save-cache:
     description: Save LLVM caches after a cache miss
     required: false
@@ -37,6 +41,7 @@ runs:
           llvm-project/lld/include
           llvm-project/llvm/include
     - name: Restore LLVM build cache
+      if: inputs.rebuild != 'true'
       uses: actions/cache/restore@v5
       id: cache-llvm-build
       with:
