@@ -7,20 +7,8 @@ import (
 	"unsafe"
 )
 
-// Goroutine stacks do not come out of the GC heap when there is room for a
-// window. AVR leaves only a few kilobytes of heap, and timer objects split it
-// into holes smaller than one stack. The window is reserved at the top of RAM
-// before the heap metadata is laid out.
-//
-// The number of slots depends on RAM. A chip that cannot spare one slot and
-// still keep stackWindowMinHeap of heap (an Uno or a Leonardo) gets no window.
-// A stack that does not fit a slot, or that arrives when all slots are taken,
-// comes from the heap as before. freeTaskStackAlloc tells the two apart by
-// address.
-//
-// Slots are fixed size. A shrinking free-span update was miscompiled by the
-// AVR backend: the address advanced and the size store was dropped, so the
-// next stack was placed at the end of RAM and the following task switch hung.
+// Goroutine stacks come from fixed slots at the top of RAM when RAM can spare them.
+// Timer objects otherwise split the small AVR heap into holes smaller than one stack.
 const (
 	stackSlotSize      = 512
 	stackSlotMax       = 5
@@ -31,8 +19,7 @@ var (
 	stackWindowBase  uintptr
 	stackWindowEnd   uintptr
 	stackWindowSlots int
-	// Zero means the slot is free. Otherwise it is how many bytes from the
-	// slot base the GC should scan. The rest of the slot is not a stack.
+	// Bytes from the slot base that the GC scans. Zero means the slot is free.
 	stackSlotLive [stackSlotMax]uintptr
 )
 

@@ -41,8 +41,7 @@ func taskExit() {
 
 // initialize the state and prepare to call the specified function with the specified argument bundle.
 func (s *state) initialize(fn uintptr, args unsafe.Pointer, stackSize uintptr) {
-	// Create a stack from the scheduler's stack window on AVR. Other targets
-	// still allocate it on the heap.
+	// On AVR this may come from the stack window. Other targets use the heap.
 	stack := allocTaskStack(stackSize)
 
 	// Set up the stack canary, a random number that should be checked when

@@ -39,7 +39,7 @@ func (t *Task) Resume() {
 	currentTask = nil
 	if hasReleasableStack && t.Exited {
 		// Back on the scheduler stack, so the goroutine stack can be freed.
-		// Clear the pointers first. A conservative GC scans the task object.
+		// Clear the pointers first because a conservative GC scans the task.
 		stack := t.state.canaryPtr
 		t.state.canaryPtr = nil
 		t.state.sp = 0
