@@ -45,6 +45,28 @@ The system and interrupt stack is sized from available RAM: targets with up to
 4 KiB. This linker-defined stack is distinct from goroutine fallback stacks
 selected by TinyGo's `--stack-size` option.
 
+## PY32F403 clock and timing profiles
+
+Application-owned custom targets can select these optional profiles.
+They do not define a board, GPIO aliases, or USB identity.
+
+The `py32f403_hse12_72mhz` tag selects a 12 MHz HSE and a 72 MHz system clock.
+It configures the PLL, flash latency, and peripheral clocks.
+It supplies a 48 MHz USB clock through PLL division.
+Startup checks have bounded waits and report failures through panic.
+
+The `py32f403_highres` tag selects 16-bit TIM2 at 1 MHz for microsecond timing.
+It requires 72 MHz HCLK and APB1 and reserves TIM2.
+Use this profile with `scheduler=none`.
+It rounds positive sleeps up to microseconds and waits with interrupts enabled.
+Do not change TIM2 or mask interrupts for 65.536 ms or longer.
+Other PY32 targets retain their existing clock and shared SysTick implementation.
+
+These profiles are compile-tested, not hardware-validated.
+Verify crystal startup, clock accuracy, and timer behavior on the application hardware.
+PY32F403 reference manual p26, RCC pp75-90, and chapter 14 define the relevant
+flash, clock, and timer settings.
+
 ## Machine support status
 
 A minimal program compiles for all 87 concrete targets. GPIO, RCC, runtime
