@@ -135,7 +135,20 @@ var SPI0 = &SPI{
 	spcr: avr.SPCR,
 	spdr: avr.SPDR,
 	spsr: avr.SPSR,
-	sck:  PB1,
-	sdo:  PB2,
-	sdi:  PB3,
-	cs:   PB0}
+
+	spcrR0:   avr.SPCR_SPR0,
+	spcrR1:   avr.SPCR_SPR1,
+	spcrCPHA: avr.SPCR_CPHA,
+	spcrCPOL: avr.SPCR_CPOL,
+	spcrDORD: avr.SPCR_DORD,
+	spcrSPE:  avr.SPCR_SPE,
+	spcrMSTR: avr.SPCR_MSTR,
+
+	spsrI2X:  avr.SPSR_SPI2X,
+	spsrSPIF: avr.SPSR_SPIF,
+
+	sck: PB1,
+	sdo: PB2,
+	sdi: PB3,
+	cs:  PB0,
+}
