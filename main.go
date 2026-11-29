@@ -1617,9 +1617,8 @@ parameters may need to be overridden using the following flags:
 			Windows, the port will be something like COM1 or COM31.
 
 	-baudrate={rate}:
-			The default baud rate is 115200. Boards using the AVR
-			processor (e.g. Arduino Nano, Arduino Mega 2560) use 9600
-			instead.
+			The default baud rate is 115200. ATmega boards use 9600 when
+			-target names one. Without -target, set -baudrate=9600 for them.
 
 	-target={name}:
 			If you have more than one microcontrollers attached, you can
@@ -1921,7 +1920,7 @@ func main() {
 	llvmFeatures := flag.String("llvm-features", "", "comma separated LLVM features to enable")
 	cpuprofile := flag.String("cpuprofile", "", "cpuprofile output")
 	monitor := flag.Bool("monitor", false, "enable serial monitor")
-	baudrate := flag.Int("baudrate", 115200, "baudrate of serial monitor")
+	baudrate := flag.Int("baudrate", 0, "baudrate of serial monitor (default 115200, 9600 for ATmega targets)")
 	gocompatibility := flag.Bool("go-compatibility", true, "enable to check for Go versions compatibility, you can also configure this by setting the TINYGO_GOCOMPATIBILITY environment variable")
 
 	// Internal flags, that are only intended for TinyGo development.

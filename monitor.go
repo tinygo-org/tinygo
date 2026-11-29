@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -153,6 +154,10 @@ func Monitor(executable, port string, config *compileopts.Config) error {
 		br := config.Options.BaudRate
 		if br <= 0 {
 			br = 115200
+			// UART.Configure in machine_atmega.go defaults to 9600.
+			if slices.Contains(config.BuildTags(), "atmega") {
+				br = 9600
+			}
 		}
 
 		wait = 300
