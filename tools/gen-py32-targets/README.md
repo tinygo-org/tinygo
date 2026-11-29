@@ -79,3 +79,4 @@ not expose the M0+ `ICSCR.HSI_FS` selector, so the runtime preserves their reset
 clock configuration and initially reports the vendor-defined 8 MHz reset
 frequency. Custom clock HALs must update TinyGo's internal clock state, then
 reconfigure SysTick and frequency-dependent peripherals.
+
