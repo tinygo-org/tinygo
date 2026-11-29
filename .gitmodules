@@ -1,16 +1,20 @@
+# gen-device marks submodules used by make gen-device.
 [submodule "lib/nrfx"]
 	path = lib/nrfx
 	url = https://github.com/NordicSemiconductor/nrfx.git
+	gen-device = true
 [submodule "lib/CMSIS"]
 	path = lib/CMSIS
 	url = https://github.com/ARM-software/CMSIS.git
 [submodule "lib/avr"]
 	path = lib/avr
 	url = https://github.com/avr-rust/avr-mcu.git
+	gen-device = true
 [submodule "lib/cmsis-svd"]
 	path = lib/cmsis-svd
 	url = https://github.com/cmsis-svd/cmsis-svd-data.git
 	branch = main
+	gen-device = true
 [submodule "lib/wasi-libc"]
 	path = lib/wasi-libc
 	url = https://github.com/WebAssembly/wasi-libc
@@ -20,6 +24,7 @@
 [submodule "lib/stm32-svd"]
 	path = lib/stm32-svd
 	url = https://github.com/tinygo-org/stm32-svd
+	gen-device = true
 [submodule "lib/musl"]
 	path = lib/musl
 	url = https://github.com/tinygo-org/musl-libc.git
@@ -41,6 +46,8 @@
 [submodule "lib/py32-svd"]
 	path = lib/py32-svd
 	url = https://github.com/tinygo-org/py32-svd.git
+	gen-device = true
 [submodule "lib/esp32-svd"]
 	path = lib/esp32-svd
 	url = https://github.com/tinygo-org/esp32-svd
+	gen-device = true

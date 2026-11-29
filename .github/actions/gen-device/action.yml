@@ -18,7 +18,15 @@ runs:
       id: inputs
       shell: bash
       run: |
-        submodules=(lib/avr lib/cmsis-svd lib/nrfx lib/stm32-svd lib/py32-svd)
+        if ! keys=$(git config --file .gitmodules --name-only --get-regexp '^submodule\..*\.gen-device$' '^true$'); then
+          echo "::error::Could not read gen-device inputs from .gitmodules."
+          exit 1
+        fi
+        submodules=()
+        while IFS= read -r key; do
+          path=$(git config --file .gitmodules --get "${key%.gen-device}.path")
+          submodules+=("$path")
+        done <<< "$keys"
         echo "go_version=$(go env GOVERSION)" >> "$GITHUB_OUTPUT"
         echo "submodules=$(git ls-tree HEAD -- "${submodules[@]}" | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
         printf '%s\n' 'submodule_paths<<EOF' "${submodules[@]}" EOF >> "$GITHUB_OUTPUT"
