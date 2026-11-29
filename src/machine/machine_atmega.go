@@ -60,19 +60,34 @@ func (i2c *I2C) SetBaudRate(br uint32) error {
 	return nil
 }
 
+const (
+	i2cStatusWriteAddressNACK = 0x20
+	i2cStatusDataNACK         = 0x30
+	i2cStatusReadAddressNACK  = 0x48
+)
+
 // Tx does a single I2C transaction at the specified address.
 // It clocks out the given address, writes the bytes in w, reads back len(r)
 // bytes and stores them in r, and generates a stop condition on the bus.
 func (i2c *I2C) Tx(addr uint16, w, r []byte) error {
 	if len(w) != 0 {
-		i2c.start(uint8(addr), true) // start transmission for writing
+		if err := i2c.start(uint8(addr), true); err != nil { // start transmission for writing
+			i2c.stop()
+			return err
+		}
 		for _, b := range w {
-			i2c.writeByte(b)
+			if err := i2c.writeByte(b); err != nil {
+				i2c.stop()
+				return err
+			}
 		}
 	}
 	if len(r) != 0 {
-		i2c.start(uint8(addr), false) // re-start transmission for reading
-		for i := range r {            // read each char
+		if err := i2c.start(uint8(addr), false); err != nil { // re-start transmission for reading
+			i2c.stop()
+			return err
+		}
+		for i := range r { // read each char
 			r[i] = i2c.readByte()
 		}
 	}
@@ -84,7 +99,7 @@ func (i2c *I2C) Tx(addr uint16, w, r []byte) error {
 }
 
 // start starts an I2C communication session.
-func (i2c *I2C) start(address uint8, write bool) {
+func (i2c *I2C) start(address uint8, write bool) error {
 	// Clear TWI interrupt flag, put start condition on SDA, and enable TWI.
 	i2c.crReg.Set((i2c.crINT | i2c.crSTA | i2c.crEN))
 
@@ -97,7 +112,19 @@ func (i2c *I2C) start(address uint8, write bool) {
 	if !write {
 		address |= 1 // set read flag
 	}
-	i2c.writeByte(address)
+	if err := i2c.writeByte(address); err != nil {
+		return err
+	}
+
+	status := i2c.status()
+	if write && status == i2cStatusWriteAddressNACK || !write && status == i2cStatusReadAddressNACK {
+		return errI2CAckExpected
+	}
+	return nil
+}
+
+func (i2c *I2C) status() uint8 {
+	return i2c.srReg.Get() &^ (i2c.srPS0 | i2c.srPS1)
 }
 
 // stop ends an I2C communication session.
@@ -120,6 +147,9 @@ func (i2c *I2C) writeByte(data byte) error {
 
 	// Wait till data is transmitted.
 	for !i2c.crReg.HasBits(i2c.crINT) {
+	}
+	if i2c.status() == i2cStatusDataNACK {
+		return errI2CAckExpected
 	}
 	return nil
 }
