@@ -47,18 +47,7 @@ selected by TinyGo's `--stack-size` option.
 
 ## Machine support status
 
-A minimal program compiles for all 87 concrete targets. GPIO, RCC, runtime
-clock setup, and the default serial block are selected according to each SVD's
-register layout. This is compile-time coverage, not hardware validation for
-every device. In particular, PY32F410 SVD interrupt metadata stops before the
-serial interrupts, so its default USART is configured without receive
-interrupts rather than assigning an unverified IRQ number. The M4 SVDs also do
-not expose the M0+ `ICSCR.HSI_FS` selector, so the runtime preserves their reset
-clock configuration and initially reports the vendor-defined 8 MHz reset
-frequency. Custom clock HALs must update TinyGo's internal clock state, then
-reconfigure SysTick and frequency-dependent peripherals.
-
-## PY32F403 native USB
+### PY32F403 native USB
 
 The `py32f403_usb` tag enables the native indexed-FIFO USB driver.
 Applications supply a clock configuration that provides 48 MHz to USB.
@@ -87,3 +76,16 @@ chapter 23 and the vendor SDK.
 Those sources do not specify a D+ attach pull-up control.
 Verify USB attachment, clock accuracy, enumeration, reset recovery, and transfer
 timing on the application hardware.
+
+### Other peripherals and targets
+
+A minimal program compiles for all 87 concrete targets. GPIO, RCC, runtime
+clock setup, and the default serial block are selected according to each SVD's
+register layout. This is compile-time coverage, not hardware validation for
+every device. In particular, PY32F410 SVD interrupt metadata stops before the
+serial interrupts, so its default USART is configured without receive
+interrupts rather than assigning an unverified IRQ number. The M4 SVDs also do
+not expose the M0+ `ICSCR.HSI_FS` selector, so the runtime preserves their reset
+clock configuration and initially reports the vendor-defined 8 MHz reset
+frequency. Custom clock HALs must update TinyGo's internal clock state, then
+reconfigure SysTick and frequency-dependent peripherals.
