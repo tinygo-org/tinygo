@@ -70,12 +70,12 @@ func (p Pin) getPortMask() (*volatile.Register8, uint8) {
 	}
 }
 
-// SPI configuration
-var SPI0 = &SPI{
-	spcr: avr.SPCR,
-	spsr: avr.SPSR,
-	spdr: avr.SPDR,
-	sck:  PB7,
-	sdo:  PB5,
-	sdi:  PB6,
-	cs:   PB4}
+// SPI0 and I2C0 pins.
+const (
+	spi0SCK = PB7
+	spi0SDO = PB5
+	spi0SDI = PB6
+	spi0CS  = PB4
+	i2c0SDA = PC1
+	i2c0SCL = PC0
+)

@@ -23,6 +23,9 @@ type I2C struct {
 	crSTO byte
 	crEA  byte
 	crSTA byte
+
+	sda Pin
+	scl Pin
 }
 
 // I2C0 is the TWI peripheral. The atmega328pb also has I2C1.
@@ -38,6 +41,8 @@ var I2C0 = &I2C{
 	crSTO: avr.TWCR_TWSTO,
 	crEA:  avr.TWCR_TWEA,
 	crSTA: avr.TWCR_TWSTA,
+	sda:   i2c0SDA,
+	scl:   i2c0SCL,
 }
 
 // I2CConfig is used to store config info for I2C.
@@ -52,8 +57,9 @@ func (i2c *I2C) Configure(config I2CConfig) error {
 		config.Frequency = 100 * KHz
 	}
 
-	// Activate internal pullups for twi.
-	avr.PORTC.SetBits((avr.DIDR0_ADC4D | avr.DIDR0_ADC5D))
+	// Activate the internal pull-ups on this bus's TWI pins.
+	i2c.sda.Configure(PinConfig{Mode: PinInputPullup})
+	i2c.scl.Configure(PinConfig{Mode: PinInputPullup})
 
 	return i2c.SetBaudRate(config.Frequency)
 }
@@ -297,6 +303,29 @@ type SPI struct {
 	sdi Pin
 	sdo Pin
 	cs  Pin
+}
+
+// SPI0 is the SPI peripheral. The atmega328pb also has SPI1.
+var SPI0 = &SPI{
+	spcr: avr.SPCR,
+	spdr: avr.SPDR,
+	spsr: avr.SPSR,
+
+	spcrR0:   avr.SPCR_SPR0,
+	spcrR1:   avr.SPCR_SPR1,
+	spcrCPHA: avr.SPCR_CPHA,
+	spcrCPOL: avr.SPCR_CPOL,
+	spcrDORD: avr.SPCR_DORD,
+	spcrSPE:  avr.SPCR_SPE,
+	spcrMSTR: avr.SPCR_MSTR,
+
+	spsrI2X:  avr.SPSR_SPI2X,
+	spsrSPIF: avr.SPSR_SPIF,
+
+	sck: spi0SCK,
+	sdo: spi0SDO,
+	sdi: spi0SDI,
+	cs:  spi0CS,
 }
 
 // Configure is intended to setup the SPI interface.
