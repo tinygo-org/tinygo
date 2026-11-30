@@ -1,4 +1,5 @@
 {
+	"inheritable-only": true,
 	"build-tags": ["nrf52840_reset_uf2", "softdevice", "s140v6"],
 	"linkerscript": "targets/nrf52840-s140v6-uf2.ld",
 	"serial": "usb",
