@@ -450,6 +450,8 @@ ifneq ($(STM32), 0)
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=arduino-uno-q       examples/i2c-scan
 	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=nucleo-g0b1re       examples/blinky1
+	@$(MD5SUM) $(SMOKE_OUT).hex
 endif
 
 smoketest-py32: SMOKE_OUT = build/smoke/py32
