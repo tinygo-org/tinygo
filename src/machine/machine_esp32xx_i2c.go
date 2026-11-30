@@ -236,10 +236,11 @@ func nanotime() int64
 const i2cIntMask = esp.I2C_INT_STATUS_END_DETECT_INT_ST_Msk | esp.I2C_INT_STATUS_TRANS_COMPLETE_INT_ST_Msk | esp.I2C_INT_STATUS_TIME_OUT_INT_ST_Msk | esp.I2C_INT_STATUS_NACK_INT_ST_Msk
 
 func (i2c *I2C) transmit(addr uint16, cmd []i2cCommand, timeoutMS int) error {
+	bus := i2c.Bus
 	// After a NACK the controller keeps the bus busy for some microseconds.
 	// A start in this time does not complete and gives a timeout.
 	end := nanotime() + int64(timeoutMS)*1000000
-	for i2c.Bus.GetSR_BUS_BUSY() != 0 {
+	for bus.GetSR_BUS_BUSY() != 0 {
 		if nanotime() > end {
 			// Reset the FSM so a later call can recover, same as ESP-IDF
 			// https://github.com/espressif/esp-idf/blob/v4.4.8/components/driver/i2c.c#L1451
@@ -253,27 +254,28 @@ func (i2c *I2C) transmit(addr uint16, cmd []i2cCommand, timeoutMS int) error {
 	// never sent (e.g. data bytes following a NACKed address byte).  Without
 	// this flush, those stale bytes are prepended to the next transaction,
 	// corrupting the first byte(s) sent on the bus.
-	i2c.Bus.SetFIFO_CONF_TX_FIFO_RST(1)
-	i2c.Bus.SetFIFO_CONF_TX_FIFO_RST(0)
-	i2c.Bus.SetFIFO_CONF_RX_FIFO_RST(1)
-	i2c.Bus.SetFIFO_CONF_RX_FIFO_RST(0)
-	i2c.Bus.INT_CLR.SetBits(i2cIntMask)
-	i2c.Bus.INT_ENA.SetBits(i2cIntMask)
-	i2c.Bus.SetCTR_CONF_UPGATE(1)
+	bus.SetFIFO_CONF_TX_FIFO_RST(1)
+	bus.SetFIFO_CONF_TX_FIFO_RST(0)
+	bus.SetFIFO_CONF_RX_FIFO_RST(1)
+	bus.SetFIFO_CONF_RX_FIFO_RST(0)
+	bus.INT_CLR.SetBits(i2cIntMask)
+	bus.INT_ENA.SetBits(i2cIntMask)
+	bus.SetCTR_CONF_UPGATE(1)
 
 	// No defer here, since a deferred closure allocates on every transaction.
 	err := i2c.runCommands(addr, cmd, timeoutMS)
-	i2c.Bus.INT_CLR.SetBits(i2cIntMask)
-	i2c.Bus.INT_ENA.ClearBits(i2cIntMask)
+	bus.INT_CLR.SetBits(i2cIntMask)
+	bus.INT_ENA.ClearBits(i2cIntMask)
 	return err
 }
 
 func (i2c *I2C) runCommands(addr uint16, cmd []i2cCommand, timeoutMS int) error {
+	bus := i2c.Bus
 	timeoutNS := int64(timeoutMS) * 1000000
 	needAddress := true
 	needRestart := false
 	var readTo []byte
-	for cmdIdx, reg := 0, &i2c.Bus.COMD0; cmdIdx < len(cmd); {
+	for cmdIdx, reg := 0, &bus.COMD0; cmdIdx < len(cmd); {
 		c := &cmd[cmdIdx]
 
 		switch c.cmd {
@@ -288,9 +290,9 @@ func (i2c *I2C) runCommands(addr uint16, cmd []i2cCommand, timeoutMS int) error 
 				// Own WRITE plus END for the address, else an address NACK hangs the controller.
 				// Same as ESP-IDF https://github.com/espressif/esp-idf/blob/v4.4.8/components/driver/i2c.c#L1296
 				needAddress = false
-				i2c.Bus.DATA.Set((uint32(addr) & 0x7f) << 1)
+				bus.DATA.Set((uint32(addr) & 0x7f) << 1)
 				count--
-				i2c.Bus.SLAVE_ADDR.Set(uint32(addr))
+				bus.SLAVE_ADDR.Set(uint32(addr))
 				reg.Set(i2cCMD_WRITE | 1)
 				reg = nextAddress(reg)
 				reg.Set(i2cCMD_END)
@@ -302,7 +304,7 @@ func (i2c *I2C) runCommands(addr uint16, cmd []i2cCommand, timeoutMS int) error 
 				break
 			}
 			for ; count > 0 && c.head < len(c.data); count, c.head = count-1, c.head+1 {
-				i2c.Bus.DATA.Set(uint32(c.data[c.head]))
+				bus.DATA.Set(uint32(c.data[c.head]))
 			}
 			reg.Set(i2cCMD_WRITE | uint32(32-count))
 			reg = nextAddress(reg)
@@ -319,8 +321,8 @@ func (i2c *I2C) runCommands(addr uint16, cmd []i2cCommand, timeoutMS int) error 
 			if needAddress {
 				// Own WRITE plus END for the address, see i2cCMD_WRITE above.
 				needAddress = false
-				i2c.Bus.DATA.Set((uint32(addr)&0x7f)<<1 | 1)
-				i2c.Bus.SLAVE_ADDR.Set(uint32(addr))
+				bus.DATA.Set((uint32(addr)&0x7f)<<1 | 1)
+				bus.SLAVE_ADDR.Set(uint32(addr))
 				reg.Set(i2cCMD_WRITE | 1)
 				reg = nextAddress(reg)
 				reg.Set(i2cCMD_END)
@@ -335,7 +337,7 @@ func (i2c *I2C) runCommands(addr uint16, cmd []i2cCommand, timeoutMS int) error 
 				reg.Set(i2cCMD_WRITE | 1)
 
 				reg = nextAddress(reg)
-				i2c.Bus.DATA.Set((uint32(addr)&0x7f)<<1 | 1)
+				bus.DATA.Set((uint32(addr)&0x7f)<<1 | 1)
 				needRestart = false
 			}
 			count := 32
@@ -380,11 +382,11 @@ func (i2c *I2C) runCommands(addr uint16, cmd []i2cCommand, timeoutMS int) error 
 		}
 		if reg == nil {
 			// transmit now
-			i2c.Bus.SetCTR_CONF_UPGATE(1)
-			i2c.Bus.SetCTR_TRANS_START(1)
+			bus.SetCTR_CONF_UPGATE(1)
+			bus.SetCTR_TRANS_START(1)
 			end := nanotime() + timeoutNS
 			var mask uint32
-			for mask = i2c.Bus.INT_STATUS.Get(); mask&i2cIntMask == 0; mask = i2c.Bus.INT_STATUS.Get() {
+			for mask = bus.INT_STATUS.Get(); mask&i2cIntMask == 0; mask = bus.INT_STATUS.Get() {
 				if nanotime() > end {
 					if readTo != nil {
 						return errI2CReadTimeout
@@ -409,13 +411,13 @@ func (i2c *I2C) runCommands(addr uint16, cmd []i2cCommand, timeoutMS int) error 
 				}
 				return errI2CWriteTimeout
 			}
-			i2c.Bus.INT_CLR.SetBits(i2cIntMask)
+			bus.INT_CLR.SetBits(i2cIntMask)
 			for i := 0; i < len(readTo); i++ {
-				readTo[i] = byte(i2c.Bus.GetDATA_FIFO_RDATA() & 0xff)
+				readTo[i] = byte(bus.GetDATA_FIFO_RDATA() & 0xff)
 				c.head++
 			}
 			readTo = nil
-			reg = &i2c.Bus.COMD0
+			reg = &bus.COMD0
 		}
 	}
 	return nil
