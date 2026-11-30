@@ -309,8 +309,24 @@ func popFreeRange(len uintptr) unsafe.Pointer {
 	}
 
 	if removedLen > len {
-		// Insert the leftover range.
-		insertFreeRange(unsafe.Add(ptr, len*bytesPerBlock), removedLen-len)
+		leftover := unsafe.Add(ptr, len*bytesPerBlock)
+		leftoverLen := removedLen - len
+		if leftoverLen >= len {
+			// Ranges before remDst are shorter than len and the one at remDst is
+			// longer than leftoverLen, so the leftover goes right here.
+			if gcAsserts && *remDst != nil && (*remDst).len <= leftoverLen {
+				runtimeFatal("gc: leftover range out of order")
+			}
+			newRange := (*freeRange)(leftover)
+			*newRange = freeRange{
+				len:         leftoverLen,
+				nextLen:     *remDst,
+				nextWithLen: nil,
+			}
+			*remDst = newRange
+		} else {
+			insertFreeRange(leftover, leftoverLen)
+		}
 	}
 	return ptr
 }
