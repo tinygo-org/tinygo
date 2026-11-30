@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>@@TITLE@@</title>
+<style>
+:root {
+  color-scheme: light;
+  --surface: #ffffff; --text: #191919; --text2: #666666;
+  --grid: #e6e6e6; --line: #c4c4c4; --hi: #257de0; --col: rgba(37,125,224,0.08);
+  --up: #c62828; --down: #2e7d32;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --surface: #191919; --text: #efefef; --text2: #9c9c9c;
+    --grid: #2c2c2c; --line: #707070; --hi: #338ced; --col: rgba(51,140,237,0.14);
+    --up: #ef6c6c; --down: #66bb6a;
+  }
+}
+body { margin: 24px; background: var(--surface); color: var(--text);
+       font: 13px system-ui, sans-serif; }
+h1 { font-size: 18px; margin: 0 0 4px; }
+h2 { font-size: 15px; margin: 28px 0 8px; }
+p.note { color: var(--text2); margin: 0 0 12px; }
+.chart { display: flex; gap: 16px; align-items: flex-start; }
+svg { flex: none; overflow: visible; }
+svg text { fill: var(--text2); font-size: 11px; }
+svg a text { fill: var(--hi); }
+svg a:hover text { text-decoration: underline; }
+.grid line { stroke: var(--grid); }
+.zero { stroke: var(--text2); stroke-width: 1; }
+.series path { fill: none; stroke: var(--line); stroke-width: 1.5; }
+.series circle { fill: var(--line); }
+.series.hi path { stroke: var(--hi); stroke-width: 2.5; }
+.series.hi circle { fill: var(--hi); stroke: var(--surface); stroke-width: 2; }
+.colband { fill: transparent; cursor: pointer; }
+.colband.on { fill: var(--col); }
+.legend { list-style: none; margin: 0; padding: 0; max-height: 560px; overflow-y: auto;
+          font-size: 12px; min-width: 260px; }
+.legend li { padding: 2px 6px; cursor: pointer; border-radius: 3px; white-space: nowrap; }
+.legend li:hover, .legend li.hi { background: var(--col); color: var(--hi); }
+.legend li.pinned { font-weight: 600; }
+#tip { position: fixed; pointer-events: none; display: none; background: var(--surface);
+       border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px;
+       box-shadow: 0 2px 10px rgba(0,0,0,0.2); font-size: 12px; max-width: 520px; z-index: 10; }
+#tip .head { font-weight: 600; margin-bottom: 2px; }
+#tip .sub { color: var(--text2); margin-bottom: 6px; }
+#tip table { border-collapse: collapse; }
+#tip td { padding: 0 6px 0 0; white-space: nowrap; }
+#tip td.n { text-align: right; font-variant-numeric: tabular-nums; }
+#tip tr.hi td { color: var(--hi); font-weight: 600; }
+#tip .up { color: var(--up); } #tip .down { color: var(--down); }
+</style>
+</head>
+<body>
+<h1>@@TITLE@@</h1>
+<p class="note">One column per commit that changed builder/testdata/binary-size.txt.
+Click a column or its label to open the commit. Hover or click a series name to highlight it.</p>
+<div id="charts"></div>
+<div id="tip"></div>
+<script id="data" type="application/json">@@DATA@@</script>
+<script>
+"use strict";
+const D = JSON.parse(document.getElementById("data").textContent);
+const NS = "http://www.w3.org/2000/svg";
+const tip = document.getElementById("tip");
+const n = D.commits.length;
+
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function h(tag, text, parent, cls) {
+  const e = document.createElement(tag);
+  if (text !== undefined) e.textContent = text;
+  if (cls) e.className = cls;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function fmtBytes(v) { return v.toLocaleString("en-US"); }
+function fmtPct(v) { return (v > 0 ? "+" : "") + v.toFixed(2) + "%"; }
+function fmtDelta(v) { return (v > 0 ? "+" : "") + v.toLocaleString("en-US"); }
+function niceTicks(lo, hi, count) {
+  const span = hi - lo || 1;
+  const step0 = span / count, mag = Math.pow(10, Math.floor(Math.log10(step0)));
+  const step = [1, 2, 5, 10].map(m => m * mag).find(s => span / s <= count) || 10 * mag;
+  const out = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-9; v += step) out.push(+v.toFixed(10));
+  return out;
+}
+
+for (const opt of Object.keys(D.opts).sort()) {
+  const raw = D.opts[opt];
+  const names = Object.keys(raw).sort();
+  // Per-series y values: percent relative to the series' first present value,
+  // or raw bytes with --absolute.
+  const ys = {};
+  for (const name of names) {
+    const r = raw[name];
+    const ref = r.find(v => v !== null) || 1;
+    ys[name] = r.map(v => v === null ? null : D.absolute ? v : (v - ref) * 100 / ref);
+  }
+  let lo = Infinity, hi = -Infinity;
+  for (const name of names) for (const v of ys[name]) if (v !== null) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  if (!D.absolute) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+  const pad = (hi - lo) * 0.05 || 1; lo -= pad; hi += pad;
+
+  const colW = Math.max(18, Math.min(60, 1100 / n));
+  const M = { l: 70, r: 10, t: 10, b: 90 };
+  const W = M.l + M.r + colW * n, H = 480 + M.t + M.b;
+  const x = i => M.l + colW * (i + 0.5);
+  const y = v => M.t + (hi - v) / (hi - lo) * 480;
+
+  h("h2", "-opt=" + opt, document.getElementById("charts"));
+  const wrap = h("div", undefined, document.getElementById("charts"), "chart");
+  const svg = el("svg", { width: W, height: H, role: "img",
+    "aria-label": "binary size per commit, -opt=" + opt }, wrap);
+
+  const grid = el("g", { class: "grid" }, svg);
+  for (const t of niceTicks(lo, hi, 8)) {
+    el("line", { x1: M.l, x2: W - M.r, y1: y(t), y2: y(t) }, grid);
+    el("text", { x: M.l - 6, y: y(t) + 4, "text-anchor": "end" }, svg).textContent =
+      D.absolute ? fmtBytes(t) : t.toFixed(Math.abs(t) < 1 && t !== 0 ? 2 : 1) + "%";
+  }
+  if (!D.absolute) el("line", { class: "zero", x1: M.l, x2: W - M.r, y1: y(0), y2: y(0) }, svg);
+  el("text", { x: 14, y: M.t + 240, transform: `rotate(-90 14 ${M.t + 240})`, "text-anchor": "middle" }, svg)
+    .textContent = D.absolute ? D.metric + " bytes" : "% change in " + D.metric;
+
+  // Clickable column bands, one per commit, behind the lines.
+  const bands = el("g", {}, svg);
+  const bandEls = D.commits.map((c, i) => {
+    const a = el("a", { href: D.url + "/commit/" + c.sha, target: "_blank" }, bands);
+    const r = el("rect", { class: "colband", x: M.l + colW * i, y: M.t, width: colW, height: 480 }, a);
+    a.addEventListener("pointerenter", () => { r.classList.add("on"); });
+    a.addEventListener("pointermove", ev => showTip(ev, i));
+    a.addEventListener("pointerleave", () => { r.classList.remove("on"); tip.style.display = "none"; });
+    return r;
+  });
+
+  // Commit labels on the x axis, each a link.
+  const step = Math.ceil(14 / colW);
+  D.commits.forEach((c, i) => {
+    if (i % step) return;
+    const a = el("a", { href: D.url + "/commit/" + c.sha, target: "_blank" }, svg);
+    const tx = x(i), ty = M.t + 480 + 8;
+    el("text", { x: tx, y: ty, transform: `rotate(60 ${tx} ${ty})`,
+      style: "font-family: ui-monospace, monospace" }, a).textContent = c.sha.slice(0, 8);
+    el("title", {}, a).textContent = c.subject;
+  });
+
+  const lines = el("g", { "pointer-events": "none" }, svg);
+  const seriesEls = {};
+  for (const name of names) {
+    const g = el("g", { class: "series" }, lines);
+    let d = "", pen = false;
+    ys[name].forEach((v, i) => {
+      if (v === null) { pen = false; return; }
+      d += (pen ? "L" : "M") + x(i).toFixed(1) + "," + y(v).toFixed(1);
+      pen = true;
+    });
+    el("path", { d }, g);
+    ys[name].forEach((v, i) => { if (v !== null) el("circle", { cx: x(i), cy: y(v), r: 2.5 }, g); });
+    seriesEls[name] = g;
+  }
+
+  const legend = h("ul", undefined, wrap, "legend");
+  const legendEls = {};
+  let pinned = null, hover = null;
+  function refresh() {
+    for (const name of names) {
+      const on = name === hover || name === pinned;
+      seriesEls[name].classList.toggle("hi", on);
+      legendEls[name].classList.toggle("hi", on);
+      legendEls[name].classList.toggle("pinned", name === pinned);
+      if (on) lines.appendChild(seriesEls[name]);
+    }
+  }
+  for (const name of names) {
+    const li = h("li", name, legend);
+    li.addEventListener("pointerenter", () => { hover = name; refresh(); });
+    li.addEventListener("pointerleave", () => { hover = null; refresh(); });
+    li.addEventListener("click", () => { pinned = pinned === name ? null : name; refresh(); });
+    legendEls[name] = li;
+  }
+
+  function showTip(ev, i) {
+    const c = D.commits[i];
+    tip.textContent = "";
+    h("div", c.sha.slice(0, 10) + "  " + c.subject, tip, "head");
+    h("div", new Date(c.ts * 1000).toISOString().slice(0, 10) + " — click to open on GitHub", tip, "sub");
+    const rows = names.filter(nm => raw[nm][i] !== null).map(nm => {
+      let prev = null;
+      for (let j = i - 1; j >= 0; j--) if (raw[nm][j] !== null) { prev = raw[nm][j]; break; }
+      return { nm, v: raw[nm][i], y: ys[nm][i], d: prev === null ? null : raw[nm][i] - prev };
+    });
+    // Biggest change from the previous commit first.
+    rows.sort((a, b) => Math.abs(b.d || 0) - Math.abs(a.d || 0) || a.nm.localeCompare(b.nm));
+    const t = h("table", undefined, tip);
+    for (const r of rows) {
+      const tr = h("tr", undefined, t);
+      if (r.nm === pinned || r.nm === hover) tr.className = "hi";
+      h("td", r.nm, tr);
+      h("td", fmtBytes(r.v), tr, "n");
+      if (!D.absolute) h("td", fmtPct(r.y), tr, "n");
+      h("td", r.d === null ? "" : r.d === 0 ? "±0" : fmtDelta(r.d), tr,
+        "n" + (r.d > 0 ? " up" : r.d < 0 ? " down" : ""));
+    }
+    tip.style.display = "block";
+    const tw = tip.offsetWidth, th = tip.offsetHeight;
+    let left = ev.clientX + 16, top = ev.clientY + 16;
+    if (left + tw > innerWidth - 8) left = ev.clientX - tw - 16;
+    if (top + th > innerHeight - 8) top = Math.max(8, innerHeight - th - 8);
+    tip.style.left = left + "px"; tip.style.top = top + "px";
+  }
+}
+</script>
+</body>
+</html>
