@@ -942,6 +942,10 @@ func testCompilePackage(t *testing.T, options *compileopts.Options, file string)
 }
 
 func testCompilePackageWithDebug(t *testing.T, options *compileopts.Options, file string, debug bool) (llvm.Module, []error) {
+	return testCompilePackageWithStackLimit(t, options, file, debug, 0)
+}
+
+func testCompilePackageWithStackLimit(t *testing.T, options *compileopts.Options, file string, debug bool, maxStackAlloc uint64) (llvm.Module, []error) {
 	target, err := compileopts.LoadTarget(options)
 	if err != nil {
 		t.Fatal("failed to load target:", err)
@@ -961,6 +965,7 @@ func testCompilePackageWithDebug(t *testing.T, options *compileopts.Options, fil
 		Scheduler:          config.Scheduler(),
 		AutomaticStackSize: config.AutomaticStackSize(),
 		DefaultStackSize:   config.StackSize(),
+		MaxStackAlloc:      maxStackAlloc,
 		NeedsStackObjects:  config.NeedsStackObjects(),
 		PanicUnwind:        config.PanicUnwind(),
 		Debug:              debug,

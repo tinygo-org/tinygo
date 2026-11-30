@@ -186,6 +186,8 @@ func newContext(moduleName string, machine llvm.TargetMachine, config *Config, d
 
 // builder contains all information relevant to build a single function.
 type builder struct {
+	ssaPromotedStackBytes uint64
+
 	*context
 	llvm.Builder
 	fn                 *ssa.Function
@@ -2832,8 +2834,9 @@ func (b *builder) createExpr(expr ssa.Value) (llvm.Value, error) {
 	case *ssa.Alloc:
 		typ := b.getLLVMType(expr.Type().Underlying().(*types.Pointer).Elem())
 		size := b.targetData.TypeAllocSize(typ)
-		// Move all "large" allocations to the heap.
-		if expr.Heap || size > b.MaxStackAlloc {
+		// Move large allocations to the heap.
+		// Reconsider conservative SSA escape decisions for local scalar arrays.
+		if size > b.MaxStackAlloc || (expr.Heap && !b.canPromoteLocalScalarArray(expr, size)) {
 			// Calculate ^uintptr(0)
 			maxSize := (uint64(1) << b.ptrBits) - 1
 			if size > maxSize {
