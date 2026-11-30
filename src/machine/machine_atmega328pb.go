@@ -30,21 +30,6 @@ func init() {
 	interrupt.New(irq_USART1_RX, _UART1.handleInterrupt)
 }
 
-// I2C0 is the only I2C interface on most AVRs.
-var I2C0 = &I2C{
-	srReg: avr.TWSR0,
-	brReg: avr.TWBR0,
-	crReg: avr.TWCR0,
-	drReg: avr.TWDR0,
-	srPS0: avr.TWSR0_TWPS0,
-	srPS1: avr.TWSR0_TWPS1,
-	crEN:  avr.TWCR0_TWEN,
-	crINT: avr.TWCR0_TWINT,
-	crSTO: avr.TWCR0_TWSTO,
-	crEA:  avr.TWCR0_TWEA,
-	crSTA: avr.TWCR0_TWSTA,
-}
-
 var I2C1 = &I2C{
 	srReg: avr.TWSR1,
 	brReg: avr.TWBR1,
