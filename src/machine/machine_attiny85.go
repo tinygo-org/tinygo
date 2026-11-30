@@ -466,9 +466,7 @@ func (s *SPI) Configure(config SPIConfig) error {
 		)
 		if cyclesPerHalfPeriod >= transferOverheadCycles {
 			delayCycles := (cyclesPerHalfPeriod - transferOverheadCycles + delayLoopIterationCycles/2) / delayLoopIterationCycles
-			if delayCycles == 0 {
-				delayCycles = 1
-			}
+			delayCycles = max(delayCycles, 1)
 			s.delayCycles = uint16(delayCycles)
 		} else {
 			s.delayCycles = 0
