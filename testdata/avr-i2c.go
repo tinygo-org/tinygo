@@ -14,7 +14,6 @@ func main() {
 	for i := 0; i < 2; i++ {
 		if err := machine.I2C0.Tx(0x3d, []byte{0x5a}, nil); err != nil {
 			println("tx:", err.Error())
-			return
 		}
 		if avr.TWCR.HasBits(avr.TWCR_TWSTO) {
 			println("stop still pending")

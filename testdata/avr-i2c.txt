@@ -1,1 +1,3 @@
+tx: i2c: error: expected ACK not NACK
+tx: i2c: error: expected ACK not NACK
 pass
