@@ -1,7 +1,6 @@
 package builder
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -228,17 +227,12 @@ var windowsARM64Builtins = []string{
 //
 // For more information, see: https://compiler-rt.llvm.org/
 var libCompilerRT = Library{
-	name: "compiler-rt",
+	name:        "compiler-rt",
+	versionFile: ".revision",
 	cflags: func(target, headerPath string) []string {
 		return []string{"-Werror", "-Wall", "-std=c11", "-nostdlibinc"}
 	},
 	sourceDir: func() string {
-		llvmDir := filepath.Join(goenv.Get("TINYGOROOT"), "llvm-project/compiler-rt/lib/builtins")
-		if _, err := os.Stat(llvmDir); err == nil {
-			// Release build.
-			return llvmDir
-		}
-		// Development build.
 		return filepath.Join(goenv.Get("TINYGOROOT"), "lib/compiler-rt-builtins")
 	},
 	librarySources: func(target string, _ bool) ([]string, error) {

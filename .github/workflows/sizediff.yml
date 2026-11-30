@@ -30,6 +30,7 @@ jobs:
       - uses: ./.github/actions/setup-llvm
         with:
           save-cache: "false"
+      - run: make compiler-rt-source
       - name: Cache Go
         uses: actions/cache@v5
         with:
@@ -43,9 +44,9 @@ jobs:
       - name: Save PR configuration
         id: pr
         run: |
-          # Keep the actions available after checking out the base commit.
-          cp -r .github/actions/setup-llvm .github/actions/setup-llvm-base
+          # Keep the PR's submodule action and fetch script after the base checkout.
           cp -r .github/actions/submodules .github/actions/submodules-base
+          cp tools/fetch-compiler-rt.sh "$RUNNER_TEMP/"
           echo "base_sha=$(git rev-parse HEAD^1)" >> "$GITHUB_OUTPUT"
           echo "llvm_version=$(cat llvm-version.txt)" >> "$GITHUB_OUTPUT"
 
@@ -75,7 +76,7 @@ jobs:
         id: dev
         if: steps.base-cache.outputs.cache-hit != 'true'
         run: |
-          rm -rf build
+          rm -rf build lib/compiler-rt-builtins
           git clean -fdX src/device
           export GOCACHE="$RUNNER_TEMP/go-build-base"
           export XDG_CACHE_HOME="$RUNNER_TEMP/cache-base"
@@ -88,10 +89,16 @@ jobs:
         if: steps.base-cache.outputs.cache-hit != 'true' && steps.pr.outputs.llvm_version != steps.dev.outputs.llvm_version
         run: rm -rf llvm-build llvm-project
       - name: Set up LLVM for the dev branch
-        uses: ./.github/actions/setup-llvm-base
+        uses: ./.github/actions/setup-llvm
         if: steps.base-cache.outputs.cache-hit != 'true' && steps.pr.outputs.llvm_version != steps.dev.outputs.llvm_version
         with:
           save-cache: "false"
+      # Once the baseline has compiler-rt-version.txt, drop the fallback and keep only make compiler-rt-source on cache misses.
+      - run: make compiler-rt-source
+        if: steps.base-cache.outputs.cache-hit != 'true' && hashFiles('compiler-rt-version.txt') != ''
+      - name: Fetch builtins for a base commit without a compiler-rt pin
+        if: steps.base-cache.outputs.cache-hit != 'true' && hashFiles('compiler-rt-version.txt') == ''
+        run: sh "$RUNNER_TEMP/fetch-compiler-rt.sh" "$(cat llvm-version.txt)"
       - name: Build tinygo binary for the dev branch
         if: steps.base-cache.outputs.cache-hit != 'true'
         run: make tinygo

@@ -127,8 +127,7 @@ endif
 	@cp -rp lib/wasi-libc-lockfile-stub.c                           build/release/tinygo/lib
 	@cp -rp lib/wasi-libc/wasi/p2/wit                                build/release/tinygo/lib/wasi-libc/wasi/p2
 	@cp -rp lib/xtensa/include                                      build/release/tinygo/lib/xtensa
-	@cp -rp ${LLVM_PROJECTDIR}/compiler-rt/lib/builtins build/release/tinygo/lib/compiler-rt-builtins
-	@cp -rp ${LLVM_PROJECTDIR}/compiler-rt/LICENSE.TXT  build/release/tinygo/lib/compiler-rt-builtins
+	@cp -rp lib/compiler-rt-builtins                                build/release/tinygo/lib
 	@cp -rp src                          build/release/tinygo/
 	@cp -rp targets                      build/release/tinygo/
 

@@ -47,6 +47,7 @@ jobs:
       - uses: ./.github/actions/setup-llvm-macos
         with:
           os: ${{ matrix.os }}
+      - run: make compiler-rt-source
       - name: Build TinyGo release tarball
         run: make release -j3
       - name: Make release artifact
@@ -82,6 +83,7 @@ jobs:
         with:
           os: macos-15
           save-cache: "false"
+      - run: make compiler-rt-source
       - uses: ./.github/actions/gen-device
         with:
           jobs: "3"
@@ -199,21 +201,7 @@ jobs:
       - name: Pull wasi-libc, macos-minimal-sdk, bdwgc
         run: |
           git submodule update --init lib/wasi-libc lib/macos-minimal-sdk lib/bdwgc
-      - name: Restore LLVM source cache
-        uses: actions/cache/restore@v5
-        id: cache-llvm-source
-        with:
-          key: llvm-source-22-macos-homebrew-${{ hashFiles('llvm-version.txt') }}
-          path: llvm-project/compiler-rt
-      - name: Download LLVM source
-        if: steps.cache-llvm-source.outputs.cache-hit != 'true'
-        run: make llvm-source
-      - name: Save LLVM source cache
-        uses: actions/cache/save@v5
-        if: steps.cache-llvm-source.outputs.cache-hit != 'true'
-        with:
-          key: ${{ steps.cache-llvm-source.outputs.cache-primary-key }}
-          path: llvm-project/compiler-rt
+      - run: make compiler-rt-source
       - name: Install Go
         uses: actions/setup-go@v6
         with:

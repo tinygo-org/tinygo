@@ -1,6 +1,6 @@
 # LLVM and Binaryen: component lists, link flags, source checkout, and build.
 
-.PHONY: llvm-source $(LLVM_BUILDDIR)
+.PHONY: llvm-source llvm-toolchain-source compiler-rt-source $(LLVM_BUILDDIR)
 
 LLVM_COMPONENTS = all-targets analysis asmparser asmprinter bitreader bitwriter codegen core coroutines coverage debuginfodwarf debuginfopdb dtlto executionengine frontenddriver frontendhlsl frontendopenmp instrumentation interpreter ipo irreader libdriver linker lto mc mcjit objcarcopts option profiledata scalaropts support target windowsdriver windowsmanifest
 
@@ -78,7 +78,9 @@ endif
 # Pinned in llvm-version.txt. Branch tinygo_22.x of tinygo-org/llvm-project.
 LLVM_REVISION = $(shell cat llvm-version.txt)
 
-llvm-source: ## Get or update LLVM sources
+llvm-source: llvm-toolchain-source compiler-rt-source ## Get or update LLVM and compiler-rt sources
+
+llvm-toolchain-source: ## Get or update the host LLVM toolchain sources
 	@if [ ! -e "$(LLVM_PROJECTDIR)/.git" ]; then \
 	  git init $(LLVM_PROJECTDIR); \
 	fi
@@ -90,6 +92,9 @@ llvm-source: ## Get or update LLVM sources
 	    git fetch --depth=1 origin $(LLVM_REVISION); \
 	  fi && \
 	  git checkout $(LLVM_REVISION)
+
+compiler-rt-source: ## Get or update compiler-rt builtins
+	sh tools/fetch-compiler-rt.sh "$$(cat compiler-rt-version.txt)"
 
 # Configure LLVM.
 TINYGO_SOURCE_DIR=$(shell pwd)

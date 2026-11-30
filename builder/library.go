@@ -1,7 +1,9 @@
 package builder
 
 import (
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -38,6 +40,9 @@ type Library struct {
 	// The source directory.
 	sourceDir func() string
 
+	// Optional source revision file used to version the cached archive.
+	versionFile string
+
 	// The source files, relative to sourceDir.
 	librarySources func(target string, libcNeedsMalloc bool) ([]string, error)
 
@@ -56,6 +61,13 @@ type Library struct {
 func (l *Library) load(config *compileopts.Config, tmpdir string) (job *compileJob, abortLock func(), err error) {
 	outdir := config.LibraryPath(l.name)
 	archiveFilePath := filepath.Join(outdir, "lib.a")
+	if l.versionFile != "" {
+		version, err := os.ReadFile(filepath.Join(l.sourceDir(), l.versionFile))
+		if err != nil {
+			return nil, nil, err
+		}
+		archiveFilePath = filepath.Join(outdir, fmt.Sprintf("lib-%x.a", sha256.Sum256(version)))
+	}
 
 	// Create a lock on the output (if supported).
 	// This is a bit messy, but avoids a deadlock because it is ordered consistently with other library loads within a build.
@@ -183,7 +195,7 @@ func (l *Library) load(config *compileopts.Config, tmpdir string) (job *compileJ
 	var objs []string
 	job = &compileJob{
 		description: "ar " + l.name + "/lib.a",
-		result:      filepath.Join(goenv.Get("GOCACHE"), outname, "lib.a"),
+		result:      archiveFilePath,
 		run: func(*compileJob) error {
 			defer once.Do(unlock)
 

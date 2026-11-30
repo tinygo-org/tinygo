@@ -92,12 +92,11 @@ jobs:
           path: |
             llvm-project/clang/lib/Headers
             llvm-project/clang/include
-            llvm-project/compiler-rt
             llvm-project/lld/include
             llvm-project/llvm/include
       - name: Download LLVM source
         if: steps.cache-llvm-source.outputs.cache-hit != 'true'
-        run: make llvm-source
+        run: make llvm-toolchain-source
       - name: Save LLVM source cache
         uses: actions/cache/save@v5
         if: steps.cache-llvm-source.outputs.cache-hit != 'true'
@@ -106,7 +105,6 @@ jobs:
           path: |
             llvm-project/clang/lib/Headers
             llvm-project/clang/include
-            llvm-project/compiler-rt
             llvm-project/lld/include
             llvm-project/llvm/include
       - name: Restore LLVM build cache
@@ -120,7 +118,7 @@ jobs:
         run: |
           # fetch LLVM source
           rm -rf llvm-project
-          make llvm-source
+          make llvm-toolchain-source
           # install dependencies
           apk add cmake samurai python3
           # build!
@@ -133,6 +131,7 @@ jobs:
         with:
           key: ${{ steps.cache-llvm-build.outputs.cache-primary-key }}
           path: llvm-build
+      - run: make compiler-rt-source
       - name: Get Binaryen revision
         id: binaryen-revision
         run: echo "revision=$(git rev-parse HEAD:lib/binaryen)" >> "$GITHUB_OUTPUT"
@@ -303,6 +302,7 @@ jobs:
       - uses: ./.github/actions/setup-llvm
         with:
           save-cache: ${{ matrix.shard == 'host' }}
+      - run: make compiler-rt-source
       - name: Get Binaryen revision
         id: binaryen-revision
         run: echo "revision=$(git rev-parse HEAD:lib/binaryen)" >> "$GITHUB_OUTPUT"
@@ -360,6 +360,7 @@ jobs:
           # assert-test-linux saves the cache. This job only reads it, so that
           # the two jobs do not write the same key.
           save-cache: "false"
+      - run: make compiler-rt-source
       - name: Get Binaryen revision
         id: binaryen-revision
         run: echo "revision=$(git rev-parse HEAD:lib/binaryen)" >> "$GITHUB_OUTPUT"
@@ -532,12 +533,11 @@ jobs:
           path: |
             llvm-project/clang/lib/Headers
             llvm-project/clang/include
-            llvm-project/compiler-rt
             llvm-project/lld/include
             llvm-project/llvm/include
       - name: Download LLVM source
         if: steps.cache-llvm-source.outputs.cache-hit != 'true'
-        run: make llvm-source
+        run: make llvm-toolchain-source
       - name: Save LLVM source cache
         uses: actions/cache/save@v5
         if: steps.cache-llvm-source.outputs.cache-hit != 'true'
@@ -546,7 +546,6 @@ jobs:
           path: |
             llvm-project/clang/lib/Headers
             llvm-project/clang/include
-            llvm-project/compiler-rt
             llvm-project/lld/include
             llvm-project/llvm/include
       - name: Restore LLVM build cache
@@ -560,7 +559,7 @@ jobs:
         run: |
           # fetch LLVM source
           rm -rf llvm-project
-          make llvm-source
+          make llvm-toolchain-source
           # Install build dependencies.
           sudo apt-get install --no-install-recommends ninja-build
           # build!

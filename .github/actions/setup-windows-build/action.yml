@@ -40,13 +40,12 @@ runs:
         path: |
           llvm-project/clang/lib/Headers
           llvm-project/clang/include
-          llvm-project/compiler-rt
           llvm-project/lld/include
           llvm-project/llvm/include
     - name: Download LLVM source
       if: steps.cache-llvm-source.outputs.cache-hit != 'true'
       shell: pwsh
-      run: make llvm-source
+      run: make llvm-toolchain-source
     - name: Save cached LLVM source
       uses: actions/cache/save@v5
       if: inputs.save-cache == 'true' && steps.cache-llvm-source.outputs.cache-hit != 'true'
@@ -55,7 +54,6 @@ runs:
         path: |
           llvm-project/clang/lib/Headers
           llvm-project/clang/include
-          llvm-project/compiler-rt
           llvm-project/lld/include
           llvm-project/llvm/include
     - name: Restore cached LLVM build
@@ -70,7 +68,7 @@ runs:
       run: |
         # fetch LLVM source
         rm -rf llvm-project
-        make llvm-source
+        make llvm-toolchain-source
         # build!
         make llvm-build CCACHE=OFF
         # Remove unnecessary object files (to reduce cache size).

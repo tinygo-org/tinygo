@@ -18,13 +18,12 @@ runs:
         path: |
           llvm-project/clang/lib/Headers
           llvm-project/clang/include
-          llvm-project/compiler-rt
           llvm-project/lld/include
           llvm-project/llvm/include
     - name: Download LLVM source
       if: steps.cache-llvm-source.outputs.cache-hit != 'true'
       shell: bash
-      run: make llvm-source
+      run: make llvm-toolchain-source
     - name: Save LLVM source cache
       uses: actions/cache/save@v5
       if: inputs.save-cache == 'true' && steps.cache-llvm-source.outputs.cache-hit != 'true'
@@ -33,7 +32,6 @@ runs:
         path: |
           llvm-project/clang/lib/Headers
           llvm-project/clang/include
-          llvm-project/compiler-rt
           llvm-project/lld/include
           llvm-project/llvm/include
     - name: Restore LLVM build cache
@@ -53,7 +51,7 @@ runs:
       shell: bash
       run: |
         rm -rf llvm-project
-        make llvm-source
+        make llvm-toolchain-source
         make llvm-build ASSERT=1
         find llvm-build -name CMakeFiles -prune -exec rm -r '{}' \;
     - name: Save LLVM build cache
