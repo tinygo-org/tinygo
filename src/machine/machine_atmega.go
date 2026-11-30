@@ -104,7 +104,7 @@ func (i2c *I2C) Tx(addr uint16, w, r []byte) error {
 			return err
 		}
 		for i := range r { // read each char
-			r[i] = i2c.readByte()
+			r[i] = i2c.readByte(i < len(r)-1)
 		}
 	}
 	i2c.stop()
@@ -168,9 +168,14 @@ func (i2c *I2C) writeByte(data byte) error {
 }
 
 // readByte reads a single byte from the I2C bus.
-func (i2c *I2C) readByte() byte {
+// Per I2C spec UM10204 section 3.1.6, the last byte must be NACKed.
+func (i2c *I2C) readByte(ack bool) byte {
 	// Clear TWI interrupt flag and enable TWI.
-	i2c.crReg.Set(i2c.crEN | i2c.crINT | i2c.crEA)
+	cr := i2c.crEN | i2c.crINT
+	if ack {
+		cr |= i2c.crEA
+	}
+	i2c.crReg.Set(cr)
 
 	// Wait till read request is transmitted.
 	for !i2c.crReg.HasBits(i2c.crINT) {
