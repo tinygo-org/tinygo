@@ -1,4 +1,5 @@
 {
+	"inheritable-only": true,
 	"build-tags": ["cortexm", "baremetal", "linux", "arm"],
 	"goos": "linux",
 	"goarch": "arm",

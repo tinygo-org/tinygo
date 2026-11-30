@@ -1,5 +1,6 @@
 {
 	"inherits": ["cortex-m4"],
+	"inheritable-only": true,
 	"build-tags": ["nrf52833", "nrf", "machine.uart", "machine.spi", "machine.i2c", "machine.watchdog"],
 	"cflags": [
 		"-DNRF52833_XXAA",

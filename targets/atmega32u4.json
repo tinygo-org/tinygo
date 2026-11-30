@@ -1,5 +1,6 @@
 {
 	"inherits": ["avr"],
+	"inheritable-only": true,
 	"cpu": "atmega32u4",
 	"build-tags": ["atmega32u4"],
 	"serial": "none",

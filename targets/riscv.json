@@ -1,4 +1,5 @@
 {
+	"inheritable-only": true,
 	"goos": "linux",
 	"goarch": "arm",
 	"build-tags": ["tinygo.riscv", "baremetal", "linux", "arm"],

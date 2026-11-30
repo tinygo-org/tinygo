@@ -2,6 +2,7 @@
 	"inherits": [
 		"riscv32"
 	],
+	"inheritable-only": true,
 	"cpu": "sifive-e31",
 	"features": "+32bit,+a,+c,+m,+zaamo,+zalrsc,+zmmul,-relax",
 	"build-tags": [

@@ -2,6 +2,7 @@
 	"inherits": [
 		"riscv64"
 	],
+	"inheritable-only": true,
 	"features": "+64bit,+a,+c,+d,+f,+m,+zaamo,+zalrsc,+zicsr,+zifencei,+zmmul,-relax",
 	"build-tags": [
 		"k210",

@@ -1,5 +1,6 @@
 {
     "inherits": ["stm32wlx"],
+    "inheritable-only": true,
     "build-tags": ["stm32wle5"],
     "extra-files": [
       "src/device/stm32/stm32wle5.s"
