@@ -43,7 +43,7 @@ func Configure(config Config) error {
 	}
 
 	// Set reload value based on /256 divider
-	stm32.IWDG.RLR.Set(((config.TimeoutMillis*32768 + (256 * 1024) - 1) / (256 * 1024)) - 1)
+	stm32.IWDG.RLR.Set(((timeout*32768 + (256 * 1024) - 1) / (256 * 1024)) - 1)
 	return nil
 }
 
