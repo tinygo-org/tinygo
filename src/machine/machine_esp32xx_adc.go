@@ -56,9 +56,8 @@ const (
 	// adcCalOffsetRange is the binary search upper bound (12-bit full scale).
 	adcCalOffsetRange = uint32(4096)
 
-	// adcCalMaxIterations is the maximum number of calibration iterations
-	// supported by calibrateBinarySearch. Must be >= max(S3=10, C3=15).
-	adcCalMaxIterations = 16
+	// adcCalTimes is ADC_HAL_CAL_TIMES in ESP-IDF hal/adc_hal_common.c.
+	adcCalTimes = 10
 )
 
 // calibrationInit sets the DREF reference for the selected ADC unit to
@@ -110,21 +109,18 @@ func (r regI2C) setCalibrationParam(adcN uint8, param uint32) {
 }
 
 // calibrateBinarySearch runs the ADC self-calibration binary search loop.
-// It performs 'iterations' rounds of binary search to find the optimal offset
+// It performs adcCalTimes rounds of binary search to find the optimal offset
 // code, drops the min/max outliers, and returns the rounded mean of the
 // remaining values. This matches adc_hal_self_calibration() in ESP-IDF.
 //
 // The readADC callback must perform a single conversion using the target's
 // oneshot path (SENS or APB_SARADC) and return the raw 12-bit result.
 // During calibration, ENCAL_GND is active so the ADC reads its internal ground.
-func (r regI2C) calibrateBinarySearch(adcN uint8, iterations int, readADC func() uint32) uint32 {
-	if iterations > adcCalMaxIterations {
-		iterations = adcCalMaxIterations
-	}
-	var codeList [adcCalMaxIterations]uint32
+func (r regI2C) calibrateBinarySearch(adcN uint8, readADC func() uint32) uint32 {
+	var codeList [adcCalTimes]uint32
 	var codeSum uint32
 
-	for rpt := 0; rpt < iterations; rpt++ {
+	for rpt := 0; rpt < adcCalTimes; rpt++ {
 		codeH := adcCalOffsetRange
 		codeL := uint32(0)
 		chkCode := (codeH + codeL) / 2
@@ -153,7 +149,7 @@ func (r regI2C) calibrateBinarySearch(adcN uint8, iterations int, readADC func()
 	// Drop min and max outliers, then average with IDF-style rounding.
 	codeMin := codeList[0]
 	codeMax := codeList[0]
-	for i := 0; i < iterations; i++ {
+	for i := 0; i < adcCalTimes; i++ {
 		if codeList[i] < codeMin {
 			codeMin = codeList[i]
 		}
@@ -162,9 +158,8 @@ func (r regI2C) calibrateBinarySearch(adcN uint8, iterations int, readADC func()
 		}
 	}
 	remaining := codeSum - codeMax - codeMin
-	divisor := uint32(iterations - 2)
-	finalCode := remaining / divisor
-	if remaining%divisor >= 4 {
+	finalCode := remaining / (adcCalTimes - 2)
+	if remaining%(adcCalTimes-2) >= 4 {
 		finalCode++
 	}
 

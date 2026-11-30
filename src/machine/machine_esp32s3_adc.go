@@ -209,7 +209,6 @@ func (a ADC) GetVoltage() (raw uint32, v float64) {
 //   - eFuse V1: init_code and digi_ref are taken from eFuse — same idea as Arduino/IDF.
 
 const (
-	adcCalTimes     = 10
 	adcCalRtcMagic  = uint32(0xADC1C401)
 	adcCalInitMin   = uint32(2000)
 	adcCalInitMax   = uint32(3900)
@@ -244,7 +243,7 @@ func adcSelfCalibrate() {
 		return
 	}
 
-	finalCode := reg.calibrateBinarySearch(0, adcCalTimes, readADC1)
+	finalCode := reg.calibrateBinarySearch(0, readADC1)
 	saveToRTC(finalCode)
 	adc1CalibrateHigh(reg, finalCode)
 }

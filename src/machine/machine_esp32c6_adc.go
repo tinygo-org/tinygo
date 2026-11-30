@@ -176,7 +176,6 @@ func (r regI2C) writeMask(regAddr, msb, lsb, data uint8) {
 // ── Self-calibration ──────────────────────────────────────────────────────────
 
 const (
-	adcCalTimesC6    = 15
 	adcCalRtcMagicC6 = uint32(0xADC1C601) // magic distinguishes C6 from C3
 	adcCalInitMinC6  = uint32(1000)
 	adcCalInitMaxC6  = uint32(4096)
@@ -196,7 +195,7 @@ func adcSelfCalibrate() {
 		c6CalSetupADC1()
 		reg.calibrationInit(0)
 		reg.calibrationPrepare(0)
-		adc1Code = reg.calibrateBinarySearch(0, adcCalTimesC6, readADC1)
+		adc1Code = reg.calibrateBinarySearch(0, readADC1)
 		if adc1Code < adcCalInitMinC6 {
 			adc1Code = adcCalInitMinC6
 		}

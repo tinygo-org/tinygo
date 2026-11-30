@@ -88,7 +88,6 @@ func (a ADC) Get() uint16 {
 
 // adcSelfCalibration
 const (
-	adcCalTimesC3    = 15
 	adcCalRtcMagicC3 = uint32(0xADC1C401)
 	adcCalInitMinC3  = uint32(1000)
 	adcCalInitMaxC3  = uint32(4096)
@@ -107,7 +106,7 @@ func adcSelfCalibrate() {
 		calSetupADC1()
 		reg.calibrationInit(0)
 		reg.calibrationPrepare(0)
-		adc1Code = reg.calibrateBinarySearch(0, adcCalTimesC3, readADC1)
+		adc1Code = reg.calibrateBinarySearch(0, readADC1)
 		if adc1Code < adcCalInitMinC3 {
 			adc1Code = adcCalInitMinC3
 		}
