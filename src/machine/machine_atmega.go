@@ -25,6 +25,21 @@ type I2C struct {
 	crSTA byte
 }
 
+// I2C0 is the TWI peripheral. The atmega328pb also has I2C1.
+var I2C0 = &I2C{
+	srReg: avr.TWSR,
+	brReg: avr.TWBR,
+	crReg: avr.TWCR,
+	drReg: avr.TWDR,
+	srPS0: avr.TWSR_TWPS0,
+	srPS1: avr.TWSR_TWPS1,
+	crEN:  avr.TWCR_TWEN,
+	crINT: avr.TWCR_TWINT,
+	crSTO: avr.TWCR_TWSTO,
+	crEA:  avr.TWCR_TWEA,
+	crSTA: avr.TWCR_TWSTA,
+}
+
 // I2CConfig is used to store config info for I2C.
 type I2CConfig struct {
 	Frequency uint32
