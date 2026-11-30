@@ -58,7 +58,7 @@ jobs:
           set -o pipefail
           export PATH="$PWD/build:$PATH"
           (cd drivers; make smoke-test | tee sizes-pr.txt)
-          make sizediff TINYGO=tinygo | tee -a drivers/sizes-pr.txt
+          make sizediff TINYGO=tinygo | tee sizes-pr.txt
 
       # Compute sizes for the dev branch
       - name: Restore dev sizes
@@ -102,7 +102,7 @@ jobs:
           set -o pipefail
           export PATH="$PWD/build:$PATH"
           (cd drivers; make smoke-test | tee sizes-dev.txt)
-          make sizediff TINYGO=tinygo | tee -a drivers/sizes-dev.txt
+          make sizediff TINYGO=tinygo | tee sizes-dev.txt
 
       # Create comment
       # TODO: add a summary, something like:
@@ -111,17 +111,26 @@ jobs:
       - name: Calculate size diff
         run: |
           set -o pipefail
-          ./tools/sizediff drivers/sizes-dev.txt drivers/sizes-pr.txt | tee sizediff.txt
+          ./tools/sizediff sizes-dev.txt sizes-pr.txt | tee sizediff-tinygo.txt
+          ./tools/sizediff drivers/sizes-dev.txt drivers/sizes-pr.txt | tee sizediff-drivers.txt
       - name: Create comment
         run: |
-          if [ "$(wc -l < sizediff.txt)" -le 1 ]; then
-            cat sizediff.txt > comment.txt
+          section() {
+            if [ "$(wc -l < "$2")" -le 1 ]; then
+              echo "$1: $(cat "$2")"
+            else
+              echo "$1:"
+              echo "<pre>"
+              cat "$2"
+              echo "</pre>"
+            fi
+          }
+          tinygo="$(section "TinyGo examples" sizediff-tinygo.txt)"
+          drivers="$(section "Drivers smoke test" sizediff-drivers.txt)"
+          if [ "$(cat sizediff-tinygo.txt sizediff-drivers.txt | wc -l)" -le 2 ]; then
+            echo "$tinygo $drivers" > comment.txt
           else
-            echo "Size difference with the dev branch:" > comment.txt
-            echo "<details><summary>Binary size difference</summary>" >> comment.txt
-            echo "<pre>" >> comment.txt
-            cat sizediff.txt >> comment.txt
-            echo "</pre></details>" >> comment.txt
+            printf 'Size difference with the dev branch:\n%s\n%s\n' "$tinygo" "$drivers" > comment.txt
           fi
       - name: Comment contents
         run: |
