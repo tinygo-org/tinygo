@@ -1,5 +1,4 @@
 # Programs that the binary size workflow compares between dev and a PR.
-# The list matches TestBinarySize in builder/sizes_test.go.
 
 SIZEDIFF_OUT = build/sizediff.elf
 
