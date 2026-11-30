@@ -13,6 +13,7 @@
 		"machine.i2c",
 		"machine.watchdog",
 		"machine.flash",
+		"machine.i2s",
 		"espradio"
 	],
 	"serial": "usb",
