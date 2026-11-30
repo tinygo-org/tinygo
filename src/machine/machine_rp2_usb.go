@@ -116,7 +116,9 @@ func ReceiveUSBControlPacket() ([cdcLineInfoSize]byte, error) {
 	_usbDPSRAM.EPxBufferControl[ep].Out.Set(usbBufferLen & usbBuf0CtrlLenMask)
 	sz := ctrl & usbBuf0CtrlLenMask
 
-	copy(b[:], _usbDPSRAM.EPxBuffer[ep].Buffer0[:sz])
+	for i := 0; i < len(b) && i < int(sz); i++ {
+		b[i] = _usbDPSRAM.EPxBuffer[ep].Buffer0[i]
+	}
 
 	_usbDPSRAM.EPxBufferControl[ep].Out.SetBits(usbBuf0CtrlData1Pid)
 	_usbDPSRAM.EPxBufferControl[ep].Out.SetBits(usbBuf0CtrlAvail)

@@ -234,7 +234,7 @@ func cdcSetup(setup usb.Setup) bool {
 				return false
 			}
 
-			usbLineInfo.dwDTERate = byteorder.LEUint32(b[:])
+			usbLineInfo.dwDTERate = uint32(b[0]) | uint32(b[1])<<8 | uint32(b[2])<<16 | uint32(b[3])<<24
 			usbLineInfo.bCharFormat = b[4]
 			usbLineInfo.bParityType = b[5]
 			usbLineInfo.bDataBits = b[6]
