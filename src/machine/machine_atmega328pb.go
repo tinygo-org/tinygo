@@ -11,6 +11,11 @@ import (
 const irq_USART0_RX = avr.IRQ_USART0_RX
 const irq_USART1_RX = avr.IRQ_USART1_RX
 
+const (
+	twi0SDA = PC4
+	twi0SCL = PC5
+)
+
 var (
 	UART1  = &_UART1
 	_UART1 = UART{
@@ -42,6 +47,8 @@ var I2C1 = &I2C{
 	crSTO: avr.TWCR1_TWSTO1,
 	crEA:  avr.TWCR1_TWEA1,
 	crSTA: avr.TWCR1_TWSTA1,
+	sda:   PE0,
+	scl:   PE1,
 }
 
 // SPI configuration

@@ -9,6 +9,11 @@ import (
 
 const irq_USART0_RX = avr.IRQ_USART_RX
 
+const (
+	twi0SDA = PC4
+	twi0SCL = PC5
+)
+
 // SPI configuration
 var SPI0 = &SPI{
 	spcr: avr.SPCR,

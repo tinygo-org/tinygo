@@ -23,6 +23,9 @@ type I2C struct {
 	crSTO byte
 	crEA  byte
 	crSTA byte
+
+	sda Pin
+	scl Pin
 }
 
 // I2C0 is the TWI peripheral. The atmega328pb also has I2C1.
@@ -38,6 +41,8 @@ var I2C0 = &I2C{
 	crSTO: avr.TWCR_TWSTO,
 	crEA:  avr.TWCR_TWEA,
 	crSTA: avr.TWCR_TWSTA,
+	sda:   twi0SDA,
+	scl:   twi0SCL,
 }
 
 // I2CConfig is used to store config info for I2C.
@@ -53,7 +58,8 @@ func (i2c *I2C) Configure(config I2CConfig) error {
 	}
 
 	// Activate internal pullups for twi.
-	avr.PORTC.SetBits((avr.DIDR0_ADC4D | avr.DIDR0_ADC5D))
+	i2c.sda.Configure(PinConfig{Mode: PinInputPullup})
+	i2c.scl.Configure(PinConfig{Mode: PinInputPullup})
 
 	return i2c.SetBaudRate(config.Frequency)
 }

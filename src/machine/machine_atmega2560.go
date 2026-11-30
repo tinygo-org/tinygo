@@ -13,6 +13,11 @@ const irq_USART2_RX = avr.IRQ_USART2_RX
 const irq_USART3_RX = avr.IRQ_USART3_RX
 
 const (
+	twi0SDA = PD1
+	twi0SCL = PD0
+)
+
+const (
 	portA Pin = iota * 8
 	portB
 	portC
