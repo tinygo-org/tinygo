@@ -172,7 +172,6 @@ func (r regI2C) writeMask(regAddr, msb, lsb, data uint8) {
 }
 
 const (
-	adcCalTimes    = 15
 	adcCalRtcMagic = uint32(0xADC1C501)
 	adcCalInitMin  = uint32(1000)
 	adcCalInitMax  = uint32(4096)
@@ -193,7 +192,7 @@ func adcSelfCalibrate() {
 	reg.calibrationInit(0)
 	reg.calibrationPrepare(0)
 	if !ok {
-		code = reg.calibrateBinarySearch(0, adcCalTimes, readADC1)
+		code = reg.calibrateBinarySearch(0, readADC1)
 		code = min(max(code, adcCalInitMin), adcCalInitMax)
 		esp.LP_AON.SetSTORE0(adcCalRtcMagic)
 		esp.LP_AON.SetSTORE1(code)
