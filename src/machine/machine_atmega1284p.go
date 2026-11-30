@@ -9,6 +9,11 @@ import (
 
 const irq_USART0_RX = avr.IRQ_USART0_RX
 
+const (
+	twi0SDA = PC1
+	twi0SCL = PC0
+)
+
 // Return the current CPU frequency in hertz.
 func CPUFrequency() uint32 {
 	return 20000000

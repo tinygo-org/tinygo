@@ -11,6 +11,11 @@ import (
 const irq_USART0_RX = avr.IRQ_USART0_RX
 
 const (
+	twi0SDA = PD1
+	twi0SCL = PD0
+)
+
+const (
 	portA Pin = iota * 8
 	portB
 	portC
