@@ -343,7 +343,7 @@ func (s *SPI) Configure(config SPIConfig) error {
 	case Mode1:
 		s.spcr.SetBits(s.spcrCPHA)
 	case Mode2:
-		s.spcr.SetBits(s.spcrCPHA)
+		s.spcr.SetBits(s.spcrCPOL)
 	case Mode3:
 		s.spcr.SetBits(s.spcrCPHA | s.spcrCPOL)
 	default: // default is mode 0
