@@ -1,4 +1,4 @@
-//go:build py32 && py32_usart_unnumbered
+//go:build py32 && py32_usart_unnumbered && machine.uart
 
 package machine
 

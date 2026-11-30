@@ -1,4 +1,4 @@
-//go:build py32
+//go:build py32 && machine.uart
 
 package machine
 

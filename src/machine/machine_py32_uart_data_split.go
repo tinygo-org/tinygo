@@ -1,4 +1,4 @@
-//go:build py32 && py32_usart_split_data
+//go:build py32 && py32_usart_split_data && machine.uart
 
 package machine
 

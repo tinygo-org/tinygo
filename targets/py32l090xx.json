@@ -2,10 +2,12 @@
     "inherits": [
         "py32"
     ],
+    "serial": "uart",
     "build-tags": [
         "py32l090xx",
         "py32_gpio_ospdder",
-        "py32_hsi_fs_op"
+        "py32_hsi_fs_op",
+        "machine.uart"
     ],
     "extra-files": [
         "src/device/py32/py32l090xx.s"

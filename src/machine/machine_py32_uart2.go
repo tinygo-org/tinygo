@@ -1,4 +1,4 @@
-//go:build py32 && (py32f003xx || py32f030xx || py32f040xx)
+//go:build py32 && (py32f003xx || py32f030xx || py32f040xx) && machine.uart
 
 package machine
 
