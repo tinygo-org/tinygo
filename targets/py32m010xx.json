@@ -2,9 +2,11 @@
     "inherits": [
         "py32"
     ],
+    "serial": "uart",
     "build-tags": [
         "py32m010xx",
-        "py32_no_gpio_afrh"
+        "py32_no_gpio_afrh",
+        "machine.uart"
     ],
     "extra-files": [
         "src/device/py32/py32m010xx.s"

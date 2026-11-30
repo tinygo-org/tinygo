@@ -29,6 +29,7 @@ type device struct {
 
 type target struct {
 	Inherits     []string `json:"inherits"`
+	Serial       string   `json:"serial,omitempty"`
 	BuildTags    []string `json:"build-tags,omitempty"`
 	LinkerScript string   `json:"linkerscript,omitempty"`
 	ExtraFiles   []string `json:"extra-files,omitempty"`
@@ -59,9 +60,12 @@ var noHSIFS = familySet("py32e407xx", "py32f403xx", "py32f410xx")
 var uartType = familySet("py32t020xx")
 var usartSplitData = familySet("py32e407xx")
 var usartUnnumbered = familySet("py32f410xx")
-var usart1ClockLiteral = familySet("py32f001cxx", "py32f001xx")
+var usart1ClockLiteral = familySet("py32f001cxx")
 var uartClockAPB2 = familySet("py32e407xx", "py32f403xx", "py32f410xx")
 var uartNoInterrupt = familySet("py32f410xx")
+
+// The PY32F001xx SVD has no USART peripheral.
+var noUART = familySet("py32f001xx")
 
 func familySet(names ...string) map[string]bool {
 	set := make(map[string]bool, len(names))
@@ -94,6 +98,9 @@ func familyBuildTags(family string) []string {
 		if feature.set[family] {
 			tags = append(tags, feature.name)
 		}
+	}
+	if !noUART[family] {
+		tags = append(tags, "machine.uart")
 	}
 	return tags
 }
@@ -218,6 +225,9 @@ func generate(out string, devices []device) error {
 			Inherits:   []string{base},
 			BuildTags:  familyBuildTags(family),
 			ExtraFiles: []string{"src/device/py32/" + family + ".s"},
+		}
+		if !noUART[family] {
+			spec.Serial = "uart"
 		}
 		if err := writeJSON(filepath.Join(out, family+".json"), spec); err != nil {
 			return err

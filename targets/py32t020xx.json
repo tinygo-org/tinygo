@@ -2,9 +2,11 @@
     "inherits": [
         "py32"
     ],
+    "serial": "uart",
     "build-tags": [
         "py32t020xx",
-        "py32_uart_type"
+        "py32_uart_type",
+        "machine.uart"
     ],
     "extra-files": [
         "src/device/py32/py32t020xx.s"

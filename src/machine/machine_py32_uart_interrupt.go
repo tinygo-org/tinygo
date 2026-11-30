@@ -1,4 +1,4 @@
-//go:build py32 && !py32_uart_type && !py32_uart_no_interrupt
+//go:build py32 && !py32_uart_type && !py32_uart_no_interrupt && machine.uart
 
 package machine
 

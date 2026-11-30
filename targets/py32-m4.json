@@ -4,9 +4,7 @@
     ],
     "scheduler": "none",
     "gc": "none",
-    "serial": "uart",
     "build-tags": [
-        "py32",
-        "machine.uart"
+        "py32"
     ]
 }
