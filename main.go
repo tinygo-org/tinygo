@@ -1839,6 +1839,51 @@ func parseGoLinkFlag(flagsString string) (map[string]map[string]string, []string
 	return map[string]map[string]string(globalVarValues), externalFlags, nil
 }
 
+// goFileArgs returns the positional arguments as a list of .go files if they
+// all name .go files, and nil otherwise. Like go build, such a list is a single
+// package.
+func goFileArgs(args []string) []string {
+	if len(args) == 0 {
+		return nil
+	}
+	for _, arg := range args {
+		if !strings.HasSuffix(arg, ".go") {
+			return nil
+		}
+	}
+	return args
+}
+
+// runGoFileArgs splits the arguments of tinygo run like go run does: all
+// leading .go files form the package and the rest are passed to the program.
+// It returns nil files if the first argument is not a .go file.
+func runGoFileArgs(args []string) (goFiles, cmdArgs []string) {
+	n := 0
+	for n < len(args) && strings.HasSuffix(args[n], ".go") {
+		n++
+	}
+	if n == 0 {
+		return nil, args
+	}
+	return args[:n], args[n:]
+}
+
+// setGoFiles sets the .go files to build as one package (go list loads them as
+// command-line-arguments) and returns the name to build them under: the first
+// file that is not a test file, which also names the output binary.
+func setGoFiles(options *compileopts.Options, goFiles []string) string {
+	options.GoFiles = make([]string, len(goFiles))
+	for i, file := range goFiles {
+		options.GoFiles[i] = filepath.ToSlash(file)
+	}
+	for _, file := range options.GoFiles {
+		if !strings.HasSuffix(file, "_test.go") {
+			return file
+		}
+	}
+	return options.GoFiles[0]
+}
+
 // getListOfPackages returns a standard list of packages for a given list that might
 // include wildards using `go list`.
 func getListOfPackages(pkgs []string, options *compileopts.Options) ([]loader.PackageJSON, error) {
@@ -2108,10 +2153,12 @@ func main() {
 	switch command {
 	case "build":
 		pkgName := "."
-		if flag.NArg() == 1 {
+		if goFiles := goFileArgs(flag.Args()); goFiles != nil {
+			pkgName = setGoFiles(options, goFiles)
+		} else if flag.NArg() == 1 {
 			pkgName = filepath.ToSlash(flag.Arg(0))
 		} else if flag.NArg() > 1 {
-			fmt.Fprintln(os.Stderr, "build only accepts a single positional argument: package name, but multiple were specified")
+			fmt.Fprintln(os.Stderr, "build only accepts a single package or a list of .go files")
 			usage(command)
 			os.Exit(1)
 		}
@@ -2126,6 +2173,9 @@ func main() {
 		printBuildOutput(err, *flagJSON)
 	case "flash", "gdb", "lldb":
 		pkgName := filepath.ToSlash(flag.Arg(0))
+		if goFiles := goFileArgs(flag.Args()); goFiles != nil {
+			pkgName = setGoFiles(options, goFiles)
+		}
 		if command == "flash" {
 			err := Flash(pkgName, *port, outpath, options)
 			printBuildOutput(err, *flagJSON)
@@ -2145,7 +2195,18 @@ func main() {
 			os.Exit(1)
 		}
 		pkgName := filepath.ToSlash(flag.Arg(0))
-		err := Run(pkgName, options, flag.Args()[1:])
+		cmdArgs := flag.Args()[1:]
+		if goFiles, args := runGoFileArgs(flag.Args()); goFiles != nil {
+			for _, file := range goFiles {
+				if strings.HasSuffix(file, "_test.go") {
+					fmt.Fprintf(os.Stderr, "cannot run *_test.go files (%s)\n", file)
+					os.Exit(1)
+				}
+			}
+			pkgName = setGoFiles(options, goFiles)
+			cmdArgs = args
+		}
+		err := Run(pkgName, options, cmdArgs)
 		printBuildOutput(err, *flagJSON)
 	case "test":
 		var pkgNames []string

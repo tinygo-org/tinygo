@@ -90,6 +90,130 @@ func TestBuildOutputDirectoryWithFirmwareSuffix(t *testing.T) {
 	}
 }
 
+func TestGoFileArgs(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want []string
+	}{
+		{nil, nil},
+		{[]string{"."}, nil},
+		{[]string{"main.go"}, []string{"main.go"}},
+		{[]string{"main.go", "message.go"}, []string{"main.go", "message.go"}},
+		{[]string{"main.go", "."}, nil},
+	} {
+		if got := goFileArgs(tc.args); !slices.Equal(got, tc.want) {
+			t.Errorf("goFileArgs(%q) = %q, want %q", tc.args, got, tc.want)
+		}
+	}
+
+	for _, tc := range []struct {
+		args        []string
+		wantFiles   []string
+		wantCmdArgs []string
+	}{
+		{[]string{"main.go"}, []string{"main.go"}, []string{}},
+		{[]string{"main.go", "message.go", "arg"}, []string{"main.go", "message.go"}, []string{"arg"}},
+		{[]string{"main.go", "-v", "other.go"}, []string{"main.go"}, []string{"-v", "other.go"}},
+		{[]string{".", "main.go"}, nil, []string{".", "main.go"}},
+	} {
+		files, cmdArgs := runGoFileArgs(tc.args)
+		if !slices.Equal(files, tc.wantFiles) || !slices.Equal(cmdArgs, tc.wantCmdArgs) {
+			t.Errorf("runGoFileArgs(%q) = %q, %q, want %q, %q", tc.args, files, cmdArgs, tc.wantFiles, tc.wantCmdArgs)
+		}
+	}
+
+	options := &compileopts.Options{}
+	if got := setGoFiles(options, []string{"main_test.go", "main.go"}); got != "main.go" {
+		t.Errorf("setGoFiles named the output after %q, want main.go", got)
+	}
+	if !slices.Equal(options.GoFiles, []string{"main_test.go", "main.go"}) {
+		t.Errorf("setGoFiles set GoFiles to %q", options.GoFiles)
+	}
+}
+
+func TestMultipleFiles(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	files := map[string]string{
+		"main.go":       "package main\n\nimport \"os\"\n\nfunc main() {\n\tprintln(message, os.Args[1])\n}\n",
+		"message.go":    "package main\n\nconst message = \"hello from both files\"\n",
+		"main_test.go":  "package main\n",
+		"sub/second.go": "package main\n",
+	}
+	for name, data := range files {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	outpath := filepath.Join(dir, "out")
+	cmd := trimPathCommand(t, dir, "build", "-o", outpath, "main.go", "message.go")
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build failed: %v\n%s", err, output)
+	}
+	if _, err := os.Stat(outpath); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd = trimPathCommand(t, dir, "run", "message.go", "main.go", "arg")
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("run failed: %v\n%s", err, output)
+	}
+	if got, want := strings.TrimSpace(string(output)), "hello from both files arg"; got != want {
+		t.Errorf("run output = %q, want %q", got, want)
+	}
+
+	// Without -o, or with -o naming a directory, the binary is named after
+	// the first file that is not a test file.
+	options := optionsFromTarget(*testTarget, sema)
+	config, err := builder.NewConfig(&options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ext := config.DefaultBinaryExtension()
+	cmd = trimPathCommand(t, dir, "build", "main_test.go", "message.go", "main.go")
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build without -o failed: %v\n%s", err, output)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "message"+ext)); err != nil {
+		t.Error(err)
+	}
+	outdir := filepath.Join(dir, "outdir")
+	if err := os.Mkdir(outdir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd = trimPathCommand(t, dir, "build", "-o", outdir, "main.go", "message.go")
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build -o dir failed: %v\n%s", err, output)
+	}
+	if _, err := os.Stat(filepath.Join(outdir, "main"+ext)); err != nil {
+		t.Error(err)
+	}
+
+	// As with go build, the files must be in one directory and go run
+	// rejects test files.
+	cmd = trimPathCommand(t, dir, "build", "-o", outpath, "main.go", "sub/second.go")
+	output, err = cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(output), "named files must all be in one directory") {
+		t.Errorf("build of files in two directories: err = %v, output:\n%s", err, output)
+	}
+	cmd = trimPathCommand(t, dir, "run", "main.go", "message.go", "main_test.go")
+	output, err = cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(output), "cannot run *_test.go files (main_test.go)") {
+		t.Errorf("run with a test file: err = %v, output:\n%s", err, output)
+	}
+	cmd = trimPathCommand(t, dir, "build", "main.go", ".")
+	output, err = cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(output), "build only accepts a single package or a list of .go files") {
+		t.Errorf("build of a file and a package: err = %v, output:\n%s", err, output)
+	}
+}
+
 var supportedLinuxArches = map[string]string{
 	"AMD64Linux": "linux/amd64",
 	"X86Linux":   "linux/386",
