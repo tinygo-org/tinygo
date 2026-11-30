@@ -10,6 +10,7 @@
 		"machine.uart",
 		"machine.spi",
 		"machine.i2c",
+		"machine.watchdog",
 		"espradio"
 	],
 	"serial": "usb",

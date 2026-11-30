@@ -1,4 +1,4 @@
-//go:build nrf52840 || nrf52833 || rp2040 || rp2350 || atsamd21 || atsamd51 || atsame5x || stm32 || esp32 || esp32c3 || esp32c6 || esp32s3
+//go:build machine.watchdog
 
 package machine
 
@@ -7,11 +7,15 @@ import "machine/watchdog"
 // WatchdogConfig holds configuration for the watchdog timer.
 //
 // Deprecated: use watchdog.Config from the machine/watchdog package.
+//
+//go:fix inline
 type WatchdogConfig = watchdog.Config
 
 // WatchdogMaxTimeout is the maximum watchdog timeout in milliseconds.
 //
 // Deprecated: use watchdog.MaxTimeout from the machine/watchdog package.
+//
+//go:fix inline
 const WatchdogMaxTimeout = watchdog.MaxTimeout
 
 // Watchdog provides access to the hardware watchdog.
