@@ -286,6 +286,21 @@ type SPI struct {
 	cs  Pin
 }
 
+// spiModeBits returns which CPOL/CPHA bits an SPI mode needs.
+// Modes follow the AVR datasheet: mode 2 is CPOL=1, CPHA=0.
+func spiModeBits(mode uint8) (cpol, cpha bool) {
+	switch mode {
+	case Mode1:
+		return false, true
+	case Mode2:
+		return true, false
+	case Mode3:
+		return true, true
+	default: // mode 0
+		return false, false
+	}
+}
+
 // Configure is intended to setup the SPI interface.
 func (s *SPI) Configure(config SPIConfig) error {
 
@@ -339,14 +354,12 @@ func (s *SPI) Configure(config SPIConfig) error {
 		s.spsr.SetBits(s.spsrI2X)
 	}
 
-	switch config.Mode {
-	case Mode1:
+	cpol, cpha := spiModeBits(config.Mode)
+	if cpha {
 		s.spcr.SetBits(s.spcrCPHA)
-	case Mode2:
-		s.spcr.SetBits(s.spcrCPHA)
-	case Mode3:
-		s.spcr.SetBits(s.spcrCPHA | s.spcrCPOL)
-	default: // default is mode 0
+	}
+	if cpol {
+		s.spcr.SetBits(s.spcrCPOL)
 	}
 
 	if config.LSBFirst {
