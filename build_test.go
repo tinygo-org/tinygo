@@ -505,6 +505,10 @@ func TestBuild(t *testing.T) {
 		t.Run("AVR", func(t *testing.T) {
 			t.Parallel()
 			runPlatTests(optionsFromTarget("simavr", sema), tests, t)
+			t.Run("avr-i2c.go", func(t *testing.T) {
+				t.Parallel()
+				runTest("avr-i2c.go", optionsFromTarget("arduino-uno", sema), t, nil, nil)
+			})
 		})
 
 		t.Run("WebAssembly", func(t *testing.T) {

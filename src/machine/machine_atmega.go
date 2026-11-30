@@ -146,7 +146,7 @@ func (i2c *I2C) stop() {
 	i2c.crReg.Set(i2c.crEN | i2c.crINT | i2c.crSTO)
 
 	// Wait for stop condition to be executed on bus.
-	for !i2c.crReg.HasBits(i2c.crSTO) {
+	for i2c.crReg.HasBits(i2c.crSTO) {
 	}
 }
 
