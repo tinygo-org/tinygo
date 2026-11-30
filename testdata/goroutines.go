@@ -84,7 +84,7 @@ func main() {
 
 	testGoOnBuiltins()
 
-	testGoOnInterface(Foo(0))
+	testGoOnInterface(Foo(""))
 
 	testIssue1790()
 
