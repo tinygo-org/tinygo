@@ -269,6 +269,10 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	if windows && hasTag("scheduler.tasks") {
 		r.skipTest("context", `^TestContextErrDoneRace$`)
 	}
+	// Flaky with threads, see https://github.com/tinygo-org/tinygo/issues/6749.
+	if hasTag("scheduler.threads") {
+		r.skipTest("iter", `^TestPull2?$`)
+	}
 	if baremetal {
 		r.skipTest("image/draw", `TestPaletted`)
 	} else if browser {
