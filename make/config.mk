@@ -77,6 +77,9 @@ ifeq (1, $(STATIC))
     # For details, see:
     # https://github.com/WebAssembly/binaryen/blob/version_102/.github/workflows/ci.yml#L181
     BINARYEN_OPTION += -DCMAKE_CXX_FLAGS="-static" -DCMAKE_C_FLAGS="-static"
+    # Give wasm-opt threads an 8MB stack like Binaryen's own Alpine release.
+    # https://github.com/WebAssembly/binaryen/issues/8594
+    BINARYEN_OPTION += -DCMAKE_EXE_LINKER_FLAGS="-Wl,-z,stack-size=8388608"
 endif
 
 # Optimize the binary size for Linux.
