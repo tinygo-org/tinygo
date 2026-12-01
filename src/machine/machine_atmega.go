@@ -310,6 +310,29 @@ type SPI struct {
 	cs  Pin
 }
 
+// SPI0 is the SPI peripheral. The atmega328pb also has SPI1.
+var SPI0 = &SPI{
+	spcr: avr.SPCR,
+	spdr: avr.SPDR,
+	spsr: avr.SPSR,
+
+	spcrR0:   avr.SPCR_SPR0,
+	spcrR1:   avr.SPCR_SPR1,
+	spcrCPHA: avr.SPCR_CPHA,
+	spcrCPOL: avr.SPCR_CPOL,
+	spcrDORD: avr.SPCR_DORD,
+	spcrSPE:  avr.SPCR_SPE,
+	spcrMSTR: avr.SPCR_MSTR,
+
+	spsrI2X:  avr.SPSR_SPI2X,
+	spsrSPIF: avr.SPSR_SPIF,
+
+	sck: spi0SCK,
+	sdo: spi0SDO,
+	sdi: spi0SDI,
+	cs:  spi0CS,
+}
+
 // Configure is intended to setup the SPI interface.
 func (s *SPI) Configure(config SPIConfig) error {
 

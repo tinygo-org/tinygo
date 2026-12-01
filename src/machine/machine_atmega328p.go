@@ -12,30 +12,11 @@ const irq_USART0_RX = avr.IRQ_USART_RX
 const (
 	twi0SDA = PC4
 	twi0SCL = PC5
+	spi0SCK = PB5
+	spi0SDO = PB3
+	spi0SDI = PB4
+	spi0CS  = PB2
 )
-
-// SPI configuration
-var SPI0 = &SPI{
-	spcr: avr.SPCR,
-	spdr: avr.SPDR,
-	spsr: avr.SPSR,
-
-	spcrR0:   avr.SPCR_SPR0,
-	spcrR1:   avr.SPCR_SPR1,
-	spcrCPHA: avr.SPCR_CPHA,
-	spcrCPOL: avr.SPCR_CPOL,
-	spcrDORD: avr.SPCR_DORD,
-	spcrSPE:  avr.SPCR_SPE,
-	spcrMSTR: avr.SPCR_MSTR,
-
-	spsrI2X:  avr.SPSR_SPI2X,
-	spsrSPIF: avr.SPSR_SPIF,
-
-	sck: PB5,
-	sdo: PB3,
-	sdi: PB4,
-	cs:  PB2,
-}
 
 // getPortMask returns the PORTx register and mask for the pin.
 func (p Pin) getPortMask() (*volatile.Register8, uint8) {

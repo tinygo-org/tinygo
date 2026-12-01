@@ -12,6 +12,10 @@ const irq_USART0_RX = avr.IRQ_USART0_RX
 const (
 	twi0SDA = PC1
 	twi0SCL = PC0
+	spi0SCK = PB7
+	spi0SDO = PB5
+	spi0SDI = PB6
+	spi0CS  = PB4
 )
 
 // Return the current CPU frequency in hertz.
@@ -74,13 +78,3 @@ func (p Pin) getPortMask() (*volatile.Register8, uint8) {
 		return avr.PORTD, 1 << uint8(p-portD)
 	}
 }
-
-// SPI configuration
-var SPI0 = &SPI{
-	spcr: avr.SPCR,
-	spsr: avr.SPSR,
-	spdr: avr.SPDR,
-	sck:  PB7,
-	sdo:  PB5,
-	sdi:  PB6,
-	cs:   PB4}

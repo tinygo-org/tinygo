@@ -15,6 +15,10 @@ const irq_USART3_RX = avr.IRQ_USART3_RX
 const (
 	twi0SDA = PD1
 	twi0SCL = PD0
+	spi0SCK = PB1
+	spi0SDO = PB2
+	spi0SDI = PB3
+	spi0CS  = PB0
 )
 
 const (
@@ -134,13 +138,3 @@ func (p Pin) getPortMask() (*volatile.Register8, uint8) {
 		return avr.PORTA, 255
 	}
 }
-
-// SPI configuration
-var SPI0 = &SPI{
-	spcr: avr.SPCR,
-	spdr: avr.SPDR,
-	spsr: avr.SPSR,
-	sck:  PB1,
-	sdo:  PB2,
-	sdi:  PB3,
-	cs:   PB0}
