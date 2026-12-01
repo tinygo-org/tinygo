@@ -5,6 +5,7 @@
 package runtime
 
 import (
+	"device/riscv"
 	"device/tkey"
 	"machine"
 	"runtime/volatile"
@@ -29,6 +30,16 @@ func initPeripherals() {
 
 var timestamp volatile.Register32
 
+// ticksToNanoseconds converts ticks (at 18MHz) to 10 µs.
+func ticksToNanoseconds(ticks timeUnit) int64 {
+	return int64(ticks) * 10000
+}
+
+// nanosecondsToTicks converts 10 µs to ticks (at 18MHz).
+func nanosecondsToTicks(ns int64) timeUnit {
+	return timeUnit(ns / 10000)
+}
+
 // ticks returns the current value of the timer in ticks.
 func ticks() timeUnit {
 	return timeUnit(timestamp.Get())
@@ -43,4 +54,13 @@ func sleepTicks(d timeUnit) {
 	for tkey.TIMER.STATUS.Get() != 0 {
 	}
 	timestamp.Set(target)
+}
+
+func exit(code int) {
+	abort()
+}
+
+func abort() {
+	// Force illegal instruction to halt CPU
+	riscv.Asm("unimp")
 }
