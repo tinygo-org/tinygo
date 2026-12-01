@@ -34,7 +34,7 @@ func initTimerInterrupt() {
 
 	// Map the TIMG0 T0 peripheral interrupt to a CPU interrupt line
 	// via the DPORT interrupt matrix.
-	esp.DPORT.PRO_TG_T0_LEVEL_INT_MAP.Set(timerAlarmCPUInterrupt)
+	interruptMapCore0(esp.IRQ_TG0_T0_LEVEL).Set(timerAlarmCPUInterrupt)
 
 	// Register the interrupt handler and enable it once.
 	timerAlarmInterrupt = interrupt.New(timerAlarmCPUInterrupt, timerAlarmHandler)

@@ -257,7 +257,7 @@ func (dev *USBDevice) Configure(config UARTConfig) {
 	esp.USB0.DOEPMSK.Set(depintXFRC | depintSTUP)
 	esp.USB0.GAHBCFG.SetBits(gahbcfgGINT)
 
-	esp.INTERRUPT_CORE0.SetUSB_INTR_MAP(cpuInterruptFromUSB)
+	interruptMapCore0(esp.IRQ_USB).Set(cpuInterruptFromUSB)
 	interrupt.New(cpuInterruptFromUSB, handleUSBIRQ).Enable()
 
 	dev.Attach()
