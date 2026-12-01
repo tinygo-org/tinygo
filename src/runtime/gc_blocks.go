@@ -624,11 +624,8 @@ func free(ptr unsafe.Pointer) {
 		runtimeFatal("free: invalid pointer")
 	}
 
-	allocationStart := firstBlock
-	for allocationStart != 0 && (allocationStart-1).state() == blockStateTail {
-		allocationStart--
-	}
-	if allocationStart != firstBlock {
+	// ptr must be the start of the object, so the block before it is no tail.
+	if firstBlock != 0 && (firstBlock-1).state() == blockStateTail {
 		gcLock.Unlock()
 		runtimeFatal("free: invalid pointer")
 	}
