@@ -1,4 +1,4 @@
-//go:build !llvm15 && !llvm16 && !llvm17 && !llvm18 && !llvm19 && !llvm22 && !llvm23
+//go:build llvm20 || llvm21
 
 package compileopts
 
