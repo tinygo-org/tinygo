@@ -13,9 +13,9 @@ import (
 // Set (1) or clear (0) the FROM_CPU interrupt of the given core.
 func signalCore(core, value uint32) {
 	if core == 0 {
-		esp.SYSTEM.CPU_INTR_FROM_CPU_0.Set(value)
+		esp.SYSTEM.CPU_INTR_FROM_CPU0.Set(value)
 	} else {
-		esp.SYSTEM.CPU_INTR_FROM_CPU_1.Set(value)
+		esp.SYSTEM.CPU_INTR_FROM_CPU1.Set(value)
 	}
 }
 
@@ -90,5 +90,5 @@ func esp32s3ExitFlashSafeSection(state interrupt.State, multicore bool) {
 // interruptMapCore1 returns the interrupt matrix register of core 1 for
 // interrupt source irq.
 func interruptMapCore1(irq int) *volatile.Register32 {
-	return (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.INTERRUPT_CORE1.APP_MAC_INTR_MAP), irq*4))
+	return (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.INTERRUPT_CORE1.CORE_1_INTR_MAP[0]), irq*4))
 }

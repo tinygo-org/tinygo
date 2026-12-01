@@ -15,7 +15,7 @@ import (
 const (
 	timerDivider = 2
 	nsPerTick    = 25
-	timerConfig  = esp.TIMG_TCONFIG_EN | esp.TIMG_TCONFIG_INCREASE | timerDivider<<esp.TIMG_TCONFIG_DIVIDER_Pos
+	timerConfig  = esp.TIMG_T_CONFIG_EN | esp.TIMG_T_CONFIG_INCREASE | timerDivider<<esp.TIMG_T_CONFIG_DIVIDER_Pos
 )
 
 const numCPU = 2
@@ -160,15 +160,15 @@ var timerAlarmInterrupt interrupt.Interrupt
 // timerAlarmHandler clears the timer interrupt at the peripheral level
 // and disables INT_ENA to prevent level-triggered re-assertion.
 func timerAlarmHandler(interrupt.Interrupt) {
-	esp.TIMG0.INT_ENA_TIMERS.ClearBits(1)
-	esp.TIMG0.INT_CLR_TIMERS.Set(1)
+	esp.TIMG0.INT_ENA.ClearBits(1)
+	esp.TIMG0.INT_CLR.Set(1)
 }
 
 // initTimerInterrupt routes the TIMG0 timer 0 alarm interrupt to a CPU
 // interrupt and registers a handler that clears the alarm flag.
 func initTimerInterrupt() {
 	// Clear any stale timer interrupt before enabling.
-	esp.TIMG0.INT_CLR_TIMERS.Set(1)
+	esp.TIMG0.INT_CLR.Set(1)
 
 	// Map the TIMG0 T0 peripheral interrupt to a CPU interrupt line.
 	interruptMapCore0(esp.IRQ_TG0_T0_LEVEL).Set(timerAlarmCPUInterrupt)
@@ -190,15 +190,15 @@ func sleepTicks(d timeUnit) {
 		// Set the alarm to fire at the target tick count.
 		interruptPending[core].Set(0)
 
-		esp.TIMG0.T0ALARMLO.Set(uint32(target))
-		esp.TIMG0.T0ALARMHI.Set(uint32(target >> 32))
+		esp.TIMG0.T[0].ALARMLO.Set(uint32(target))
+		esp.TIMG0.T[0].ALARMHI.Set(uint32(target >> 32))
 
 		// Enable the alarm (auto-clears when alarm fires).
-		esp.TIMG0.T0CONFIG.SetBits(esp.TIMG_TCONFIG_ALARM_EN)
+		esp.TIMG0.T[0].CONFIG.SetBits(esp.TIMG_T_CONFIG_ALARM_EN)
 
 		// Re-enable the timer interrupt (handler disables INT_ENA).
-		esp.TIMG0.INT_CLR_TIMERS.Set(1)
-		esp.TIMG0.INT_ENA_TIMERS.SetBits(1)
+		esp.TIMG0.INT_CLR.Set(1)
+		esp.TIMG0.INT_ENA.SetBits(1)
 
 		// Wait for any interrupt (timer alarm or other) or timeout.
 		for interruptPending[core].Get() == 0 {
