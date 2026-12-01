@@ -5,10 +5,31 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 )
+
+func TestLoadTarget_Opt(t *testing.T) {
+	for _, tc := range []struct {
+		json string
+		want string
+	}{
+		{`{"llvm-target": "x86_64"}`, "opt is not set"},
+		{`{"llvm-target": "x86_64", "opt": "3"}`, `invalid opt "3"`},
+	} {
+		path := filepath.Join(t.TempDir(), "custom.json")
+		if err := os.WriteFile(path, []byte(tc.json), 0o666); err != nil {
+			t.Fatal(err)
+		}
+		_, err := LoadTarget(&Options{Target: path})
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("LoadTarget(%s) = %v, want %q", tc.json, err, tc.want)
+		}
+	}
+}
 
 func TestEmulator(t *testing.T) {
 	for _, test := range []bool{false, true} {

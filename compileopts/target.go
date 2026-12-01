@@ -35,6 +35,7 @@ type TargetSpec struct {
 	SoftFloat        bool     // used for non-baremetal systems (GOMIPS=softfloat etc)
 	BuildTags        []string `json:"build-tags,omitempty"`
 	BuildMode        string   `json:"buildmode,omitempty"` // default build mode (if nothing specified)
+	Opt              string   `json:"opt,omitempty"`       // default optimization level: 0, 1, 2, s or z
 	GC               string   `json:"gc,omitempty"`
 	PanicUnwind      string   `json:"panic-unwind,omitempty"`
 	Scheduler        string   `json:"scheduler,omitempty"`
@@ -249,6 +250,15 @@ func loadTarget(options *Options) (*TargetSpec, error) {
 	default:
 		return nil, fmt.Errorf("%s: invalid panic-unwind option %q", options.Target, spec.PanicUnwind)
 	}
+	switch spec.Opt {
+	case "0", "1", "2", "s", "z":
+	case "":
+		if !spec.InheritableOnly {
+			return nil, fmt.Errorf("%s: opt is not set", options.Target)
+		}
+	default:
+		return nil, fmt.Errorf("%s: invalid opt %q", options.Target, spec.Opt)
+	}
 	for _, flag := range spec.CFlags {
 		if strings.HasPrefix(flag, "-march=") {
 			return nil, fmt.Errorf("%s: use the arch property instead of %s in cflags", options.Target, flag)
@@ -359,6 +369,7 @@ func defaultTarget(options *Options) (*TargetSpec, error) {
 		BuildTags:        []string{options.GOOS, options.GOARCH},
 		Linker:           "cc",
 		DefaultStackSize: 1024 * 64, // 64kB
+		Opt:              "z",
 		GDB:              []string{"gdb"},
 		PortReset:        "false",
 	}

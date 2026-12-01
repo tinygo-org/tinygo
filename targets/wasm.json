@@ -8,6 +8,7 @@
 	"linker":        "wasm-ld",
 	"libc":          "wasi-libc",
 	"rtlib":         "compiler-rt",
+	"opt":           "z",
 	"gc":            "precise",
 	"scheduler":     "asyncify",
 	"default-stack-size": 65536,

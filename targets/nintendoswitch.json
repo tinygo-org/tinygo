@@ -9,6 +9,7 @@
   "linker": "ld.lld",
   "rtlib": "compiler-rt",
   "libc": "picolibc",
+  "opt": "z",
   "gc": "conservative",
   "relocation-model": "pic",
   "default-stack-size": 2048,

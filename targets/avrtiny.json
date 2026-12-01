@@ -3,6 +3,7 @@
 	"build-tags": ["avr", "avrtiny", "baremetal", "linux", "arm"],
 	"goos": "linux",
 	"goarch": "arm",
+	"opt": "z",
 	"gc": "conservative",
 	"linker": "ld.lld",
 	"scheduler": "none",

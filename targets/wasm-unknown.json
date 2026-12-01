@@ -10,6 +10,7 @@
 	"rtlib":         "compiler-rt",
 	"libc":          "wasmbuiltins",
 	"scheduler":     "none",
+	"opt":           "z",
 	"gc":            "leaking",
 	"default-stack-size": 4096,
 	"cflags": [

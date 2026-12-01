@@ -2,6 +2,7 @@
 	"goos": "linux",
 	"goarch": "arm",
 	"build-tags": ["tinygo.riscv", "baremetal", "linux", "arm"],
+	"opt": "z",
 	"gc": "conservative",
 	"linker": "ld.lld",
 	"rtlib": "compiler-rt",
