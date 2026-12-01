@@ -20,8 +20,8 @@ func crossCoreChipHandler(core uint32) {
 }
 
 func initCore1() {
-	esp.DPORT.PRO_CPU_INTR_FROM_CPU_0_MAP.Set(crossCoreCPUInterrupt)
-	esp.DPORT.APP_CPU_INTR_FROM_CPU_1_MAP.Set(crossCoreCPUInterrupt)
+	interruptMapCore0(esp.IRQ_FROM_CPU_INTR0).Set(crossCoreCPUInterrupt)
+	interruptMapCore1(esp.IRQ_FROM_CPU_INTR1).Set(crossCoreCPUInterrupt)
 	initCore1Cache()
 }
 

@@ -270,7 +270,7 @@ var (
 )
 
 func setupPinInterrupt() error {
-	esp.INTERRUPT_CORE0.GPIO_INTERRUPT_PRO_MAP.Set(cpuInterruptFromPin)
+	interruptMapCore0(esp.IRQ_GPIO).Set(cpuInterruptFromPin)
 	return interrupt.New(cpuInterruptFromPin, func(interrupt.Interrupt) {
 		status := esp.GPIO.STATUS.Get()
 		// Clear before processing so new edges during callbacks are not lost.
@@ -315,13 +315,13 @@ func busFor(bus *esp.UART_Type) registerSet {
 	case esp.UART0:
 		return registerSet{
 			cpuInterrupt:     cpuInterruptFromUART0,
-			interruptMapReg:  &esp.INTERRUPT_CORE0.UART0_INTR_MAP,
+			interruptMapReg:  interruptMapCore0(esp.IRQ_UART0),
 			gpioMatrixSignal: 6,
 		}
 	case esp.UART1:
 		return registerSet{
 			cpuInterrupt:     cpuInterruptFromUART1,
-			interruptMapReg:  &esp.INTERRUPT_CORE0.UART1_INTR_MAP,
+			interruptMapReg:  interruptMapCore0(esp.IRQ_UART1),
 			gpioMatrixSignal: 9,
 		}
 	default:

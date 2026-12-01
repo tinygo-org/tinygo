@@ -7,7 +7,9 @@ import (
 	"device/riscv"
 	"internal/task"
 	"runtime/interrupt"
+	"runtime/volatile"
 	"sync/atomic"
+	"unsafe"
 )
 
 // CPU interrupt line for the FROM_CPU software interrupts, on both cores.
@@ -67,9 +69,9 @@ func interruptEnableLocal(num uint32)
 func initCrossCoreInterrupt(core uint32) {
 	// The interrupt matrix takes the CLIC source number.
 	if core == 0 {
-		esp.INTERRUPT_CORE0.CPU_INT_FROM_CPU_0_MAP.Set(crossCoreCPUInterrupt + clicExtIntrNumOffset)
+		interruptMapCore0(irqFromCPUIntr0).Set(crossCoreCPUInterrupt + clicExtIntrNumOffset)
 	} else {
-		esp.INTERRUPT_CORE1.CPU_INT_FROM_CPU_1_MAP.Set(crossCoreCPUInterrupt + clicExtIntrNumOffset)
+		interruptMapCore1(irqFromCPUIntr1).Set(crossCoreCPUInterrupt + clicExtIntrNumOffset)
 	}
 	signalCore(core, 0)
 	if core == 0 {
@@ -145,4 +147,17 @@ func gcInterruptHandler(core uint32) {
 
 	// Signal we received the signal and are going to exit the interrupt.
 	gcScanState.Add(1)
+}
+
+// Interrupt sources of the FROM_CPU interrupts, from ETS_FROM_CPU_INTR0_SOURCE
+// in ESP-IDF components/soc/esp32p4/include/soc/interrupts.h.
+const (
+	irqFromCPUIntr0 = 79
+	irqFromCPUIntr1 = 80
+)
+
+// interruptMapCore1 returns the interrupt matrix register of core 1 for
+// interrupt source irq.
+func interruptMapCore1(irq int) *volatile.Register32 {
+	return (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.INTERRUPT_CORE1.LP_RTC_INT_MAP), irq*4))
 }

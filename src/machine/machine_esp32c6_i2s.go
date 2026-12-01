@@ -75,8 +75,8 @@ func i2sSetRxClock(div, x, y, z, yn1 uint32) {
 }
 
 func i2sEnableInterrupt() {
-	esp.INTERRUPT_CORE0.DMA_OUT_CH0_INTR_MAP.Set(cpuInterruptFromI2S)
-	esp.INTERRUPT_CORE0.DMA_IN_CH0_INTR_MAP.Set(cpuInterruptFromI2S)
+	interruptMapCore0(esp.IRQ_DMA_OUT_CH0).Set(cpuInterruptFromI2S)
+	interruptMapCore0(esp.IRQ_DMA_IN_CH0).Set(cpuInterruptFromI2S)
 	interrupt.New(cpuInterruptFromI2S, func(interrupt.Interrupt) {
 		I2S0.handleInterrupt()
 	}).Enable()
