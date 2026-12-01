@@ -36,37 +36,37 @@ func (pwm *LEDCPWM) enableClock() {
 func (pwm *LEDCPWM) setTimerConf(dutyRes uint8, divReg uint32) {
 	switch pwm.timerNum {
 	case 0:
-		esp.LEDC.SetTIMER0_CONF_DUTY_RES(uint32(dutyRes))
-		esp.LEDC.SetTIMER0_CONF_CLK_DIV(divReg)
-		esp.LEDC.SetTIMER0_CONF_TICK_SEL(0)
-		esp.LEDC.SetTIMER0_CONF_PAUSE(0)
-		esp.LEDC.SetTIMER0_CONF_RST(1)
-		esp.LEDC.SetTIMER0_CONF_RST(0)
-		esp.LEDC.SetTIMER0_CONF_PARA_UP(1)
+		esp.LEDC.TIMER[0].SetCONF_DUTY_RES(uint32(dutyRes))
+		esp.LEDC.TIMER[0].SetCONF_CLK_DIV(divReg)
+		esp.LEDC.TIMER[0].SetCONF_TICK_SEL(0)
+		esp.LEDC.TIMER[0].SetCONF_PAUSE(0)
+		esp.LEDC.TIMER[0].SetCONF_RST(1)
+		esp.LEDC.TIMER[0].SetCONF_RST(0)
+		esp.LEDC.TIMER[0].SetCONF_PARA_UP(1)
 	case 1:
-		esp.LEDC.SetTIMER1_CONF_DUTY_RES(uint32(dutyRes))
-		esp.LEDC.SetTIMER1_CONF_CLK_DIV(divReg)
-		esp.LEDC.SetTIMER1_CONF_TICK_SEL(0)
-		esp.LEDC.SetTIMER1_CONF_PAUSE(0)
-		esp.LEDC.SetTIMER1_CONF_RST(1)
-		esp.LEDC.SetTIMER1_CONF_RST(0)
-		esp.LEDC.SetTIMER1_CONF_PARA_UP(1)
+		esp.LEDC.TIMER[1].SetCONF_DUTY_RES(uint32(dutyRes))
+		esp.LEDC.TIMER[1].SetCONF_CLK_DIV(divReg)
+		esp.LEDC.TIMER[1].SetCONF_TICK_SEL(0)
+		esp.LEDC.TIMER[1].SetCONF_PAUSE(0)
+		esp.LEDC.TIMER[1].SetCONF_RST(1)
+		esp.LEDC.TIMER[1].SetCONF_RST(0)
+		esp.LEDC.TIMER[1].SetCONF_PARA_UP(1)
 	case 2:
-		esp.LEDC.SetTIMER2_CONF_DUTY_RES(uint32(dutyRes))
-		esp.LEDC.SetTIMER2_CONF_CLK_DIV(divReg)
-		esp.LEDC.SetTIMER2_CONF_TICK_SEL(0)
-		esp.LEDC.SetTIMER2_CONF_PAUSE(0)
-		esp.LEDC.SetTIMER2_CONF_RST(1)
-		esp.LEDC.SetTIMER2_CONF_RST(0)
-		esp.LEDC.SetTIMER2_CONF_PARA_UP(1)
+		esp.LEDC.TIMER[2].SetCONF_DUTY_RES(uint32(dutyRes))
+		esp.LEDC.TIMER[2].SetCONF_CLK_DIV(divReg)
+		esp.LEDC.TIMER[2].SetCONF_TICK_SEL(0)
+		esp.LEDC.TIMER[2].SetCONF_PAUSE(0)
+		esp.LEDC.TIMER[2].SetCONF_RST(1)
+		esp.LEDC.TIMER[2].SetCONF_RST(0)
+		esp.LEDC.TIMER[2].SetCONF_PARA_UP(1)
 	case 3:
-		esp.LEDC.SetTIMER3_CONF_DUTY_RES(uint32(dutyRes))
-		esp.LEDC.SetTIMER3_CONF_CLK_DIV(divReg)
-		esp.LEDC.SetTIMER3_CONF_TICK_SEL(0)
-		esp.LEDC.SetTIMER3_CONF_PAUSE(0)
-		esp.LEDC.SetTIMER3_CONF_RST(1)
-		esp.LEDC.SetTIMER3_CONF_RST(0)
-		esp.LEDC.SetTIMER3_CONF_PARA_UP(1)
+		esp.LEDC.TIMER[3].SetCONF_DUTY_RES(uint32(dutyRes))
+		esp.LEDC.TIMER[3].SetCONF_CLK_DIV(divReg)
+		esp.LEDC.TIMER[3].SetCONF_TICK_SEL(0)
+		esp.LEDC.TIMER[3].SetCONF_PAUSE(0)
+		esp.LEDC.TIMER[3].SetCONF_RST(1)
+		esp.LEDC.TIMER[3].SetCONF_RST(0)
+		esp.LEDC.TIMER[3].SetCONF_PARA_UP(1)
 	}
 }
 
@@ -82,23 +82,23 @@ func ledcGammaSync() {
 func chanDisable(ch uint8) {
 	switch ch {
 	case 0:
-		esp.LEDC.SetCH0_CONF0_SIG_OUT_EN(0)
-		esp.LEDC.SetCH0_CONF0_PARA_UP(1)
+		esp.LEDC.CH[0].SetCONF0_SIG_OUT_EN(0)
+		esp.LEDC.CH[0].SetCONF0_PARA_UP(1)
 	case 1:
-		esp.LEDC.SetCH1_CONF0_SIG_OUT_EN(0)
-		esp.LEDC.SetCH1_CONF0_PARA_UP(1)
+		esp.LEDC.CH[1].SetCONF0_SIG_OUT_EN(0)
+		esp.LEDC.CH[1].SetCONF0_PARA_UP(1)
 	case 2:
-		esp.LEDC.SetCH2_CONF0_SIG_OUT_EN(0)
-		esp.LEDC.SetCH2_CONF0_PARA_UP(1)
+		esp.LEDC.CH[2].SetCONF0_SIG_OUT_EN(0)
+		esp.LEDC.CH[2].SetCONF0_PARA_UP(1)
 	case 3:
-		esp.LEDC.SetCH3_CONF0_SIG_OUT_EN(0)
-		esp.LEDC.SetCH3_CONF0_PARA_UP(1)
+		esp.LEDC.CH[3].SetCONF0_SIG_OUT_EN(0)
+		esp.LEDC.CH[3].SetCONF0_PARA_UP(1)
 	case 4:
-		esp.LEDC.SetCH4_CONF0_SIG_OUT_EN(0)
-		esp.LEDC.SetCH4_CONF0_PARA_UP(1)
+		esp.LEDC.CH[4].SetCONF0_SIG_OUT_EN(0)
+		esp.LEDC.CH[4].SetCONF0_PARA_UP(1)
 	case 5:
-		esp.LEDC.SetCH5_CONF0_SIG_OUT_EN(0)
-		esp.LEDC.SetCH5_CONF0_PARA_UP(1)
+		esp.LEDC.CH[5].SetCONF0_SIG_OUT_EN(0)
+		esp.LEDC.CH[5].SetCONF0_PARA_UP(1)
 	}
 }
 
@@ -109,10 +109,10 @@ func (pwm *LEDCPWM) chanOp(ch uint8, op ledcChanOp, duty uint32) {
 	case 0:
 		switch op {
 		case ledcChanOpInit:
-			esp.LEDC.SetCH0_CONF0_TIMER_SEL(uint32(pwm.timerNum))
-			esp.LEDC.SetCH0_CONF0_IDLE_LV(0)
-			esp.LEDC.SetCH0_HPOINT_HPOINT(0)
-			esp.LEDC.SetCH0_DUTY_DUTY(0)
+			esp.LEDC.CH[0].SetCONF0_TIMER_SEL(uint32(pwm.timerNum))
+			esp.LEDC.CH[0].SetCONF0_IDLE_LV(0)
+			esp.LEDC.CH[0].SetHPOINT(0)
+			esp.LEDC.CH[0].SetDUTY(0)
 			esp.LEDC.SetCH0_GAMMA_WR_ADDR_CH_GAMMA_WR_ADDR(0)
 			ledcGammaSync()
 			esp.LEDC.SetCH0_GAMMA_WR_CH_GAMMA_DUTY_INC(1)
@@ -122,22 +122,22 @@ func (pwm *LEDCPWM) chanOp(ch uint8, op ledcChanOp, duty uint32) {
 			esp.LEDC.SetCH0_GAMMA_WR_ADDR_CH_GAMMA_WR_ADDR(0)
 			ledcGammaSync()
 			esp.LEDC.SetCH0_GAMMA_CONF_CH_GAMMA_ENTRY_NUM(1)
-			esp.LEDC.SetCH0_CONF1_DUTY_START(1)
-			esp.LEDC.SetCH0_CONF0_SIG_OUT_EN(1)
-			esp.LEDC.SetCH0_CONF0_PARA_UP(1)
+			esp.LEDC.CH[0].SetCONF1_DUTY_START(1)
+			esp.LEDC.CH[0].SetCONF0_SIG_OUT_EN(1)
+			esp.LEDC.CH[0].SetCONF0_PARA_UP(1)
 		case ledcChanOpSetDuty:
-			esp.LEDC.SetCH0_DUTY_DUTY(duty)
-			esp.LEDC.SetCH0_CONF1_DUTY_START(1)
-			esp.LEDC.SetCH0_CONF0_SIG_OUT_EN(1)
-			esp.LEDC.SetCH0_CONF0_PARA_UP(1)
+			esp.LEDC.CH[0].SetDUTY(duty)
+			esp.LEDC.CH[0].SetCONF1_DUTY_START(1)
+			esp.LEDC.CH[0].SetCONF0_SIG_OUT_EN(1)
+			esp.LEDC.CH[0].SetCONF0_PARA_UP(1)
 		}
 	case 1:
 		switch op {
 		case ledcChanOpInit:
-			esp.LEDC.SetCH1_CONF0_TIMER_SEL(uint32(pwm.timerNum))
-			esp.LEDC.SetCH1_CONF0_IDLE_LV(0)
-			esp.LEDC.SetCH1_HPOINT_HPOINT(0)
-			esp.LEDC.SetCH1_DUTY_DUTY(0)
+			esp.LEDC.CH[1].SetCONF0_TIMER_SEL(uint32(pwm.timerNum))
+			esp.LEDC.CH[1].SetCONF0_IDLE_LV(0)
+			esp.LEDC.CH[1].SetHPOINT(0)
+			esp.LEDC.CH[1].SetDUTY(0)
 			esp.LEDC.SetCH1_GAMMA_WR_ADDR_CH_GAMMA_WR_ADDR(0)
 			ledcGammaSync()
 			esp.LEDC.SetCH1_GAMMA_WR_CH_GAMMA_DUTY_INC(1)
@@ -147,22 +147,22 @@ func (pwm *LEDCPWM) chanOp(ch uint8, op ledcChanOp, duty uint32) {
 			esp.LEDC.SetCH1_GAMMA_WR_ADDR_CH_GAMMA_WR_ADDR(0)
 			ledcGammaSync()
 			esp.LEDC.SetCH1_GAMMA_CONF_CH_GAMMA_ENTRY_NUM(1)
-			esp.LEDC.SetCH1_CONF1_DUTY_START(1)
-			esp.LEDC.SetCH1_CONF0_SIG_OUT_EN(1)
-			esp.LEDC.SetCH1_CONF0_PARA_UP(1)
+			esp.LEDC.CH[1].SetCONF1_DUTY_START(1)
+			esp.LEDC.CH[1].SetCONF0_SIG_OUT_EN(1)
+			esp.LEDC.CH[1].SetCONF0_PARA_UP(1)
 		case ledcChanOpSetDuty:
-			esp.LEDC.SetCH1_DUTY_DUTY(duty)
-			esp.LEDC.SetCH1_CONF1_DUTY_START(1)
-			esp.LEDC.SetCH1_CONF0_SIG_OUT_EN(1)
-			esp.LEDC.SetCH1_CONF0_PARA_UP(1)
+			esp.LEDC.CH[1].SetDUTY(duty)
+			esp.LEDC.CH[1].SetCONF1_DUTY_START(1)
+			esp.LEDC.CH[1].SetCONF0_SIG_OUT_EN(1)
+			esp.LEDC.CH[1].SetCONF0_PARA_UP(1)
 		}
 	case 2:
 		switch op {
 		case ledcChanOpInit:
-			esp.LEDC.SetCH2_CONF0_TIMER_SEL(uint32(pwm.timerNum))
-			esp.LEDC.SetCH2_CONF0_IDLE_LV(0)
-			esp.LEDC.SetCH2_HPOINT_HPOINT(0)
-			esp.LEDC.SetCH2_DUTY_DUTY(0)
+			esp.LEDC.CH[2].SetCONF0_TIMER_SEL(uint32(pwm.timerNum))
+			esp.LEDC.CH[2].SetCONF0_IDLE_LV(0)
+			esp.LEDC.CH[2].SetHPOINT(0)
+			esp.LEDC.CH[2].SetDUTY(0)
 			esp.LEDC.SetCH2_GAMMA_WR_ADDR_CH_GAMMA_WR_ADDR(0)
 			ledcGammaSync()
 			esp.LEDC.SetCH2_GAMMA_WR_CH_GAMMA_DUTY_INC(1)
@@ -172,22 +172,22 @@ func (pwm *LEDCPWM) chanOp(ch uint8, op ledcChanOp, duty uint32) {
 			esp.LEDC.SetCH2_GAMMA_WR_ADDR_CH_GAMMA_WR_ADDR(0)
 			ledcGammaSync()
 			esp.LEDC.SetCH2_GAMMA_CONF_CH_GAMMA_ENTRY_NUM(1)
-			esp.LEDC.SetCH2_CONF1_DUTY_START(1)
-			esp.LEDC.SetCH2_CONF0_SIG_OUT_EN(1)
-			esp.LEDC.SetCH2_CONF0_PARA_UP(1)
+			esp.LEDC.CH[2].SetCONF1_DUTY_START(1)
+			esp.LEDC.CH[2].SetCONF0_SIG_OUT_EN(1)
+			esp.LEDC.CH[2].SetCONF0_PARA_UP(1)
 		case ledcChanOpSetDuty:
-			esp.LEDC.SetCH2_DUTY_DUTY(duty)
-			esp.LEDC.SetCH2_CONF1_DUTY_START(1)
-			esp.LEDC.SetCH2_CONF0_SIG_OUT_EN(1)
-			esp.LEDC.SetCH2_CONF0_PARA_UP(1)
+			esp.LEDC.CH[2].SetDUTY(duty)
+			esp.LEDC.CH[2].SetCONF1_DUTY_START(1)
+			esp.LEDC.CH[2].SetCONF0_SIG_OUT_EN(1)
+			esp.LEDC.CH[2].SetCONF0_PARA_UP(1)
 		}
 	case 3:
 		switch op {
 		case ledcChanOpInit:
-			esp.LEDC.SetCH3_CONF0_TIMER_SEL(uint32(pwm.timerNum))
-			esp.LEDC.SetCH3_CONF0_IDLE_LV(0)
-			esp.LEDC.SetCH3_HPOINT_HPOINT(0)
-			esp.LEDC.SetCH3_DUTY_DUTY(0)
+			esp.LEDC.CH[3].SetCONF0_TIMER_SEL(uint32(pwm.timerNum))
+			esp.LEDC.CH[3].SetCONF0_IDLE_LV(0)
+			esp.LEDC.CH[3].SetHPOINT(0)
+			esp.LEDC.CH[3].SetDUTY(0)
 			esp.LEDC.SetCH3_GAMMA_WR_ADDR_CH_GAMMA_WR_ADDR(0)
 			ledcGammaSync()
 			esp.LEDC.SetCH3_GAMMA_WR_CH_GAMMA_DUTY_INC(1)
@@ -197,22 +197,22 @@ func (pwm *LEDCPWM) chanOp(ch uint8, op ledcChanOp, duty uint32) {
 			esp.LEDC.SetCH3_GAMMA_WR_ADDR_CH_GAMMA_WR_ADDR(0)
 			ledcGammaSync()
 			esp.LEDC.SetCH3_GAMMA_CONF_CH_GAMMA_ENTRY_NUM(1)
-			esp.LEDC.SetCH3_CONF1_DUTY_START(1)
-			esp.LEDC.SetCH3_CONF0_SIG_OUT_EN(1)
-			esp.LEDC.SetCH3_CONF0_PARA_UP(1)
+			esp.LEDC.CH[3].SetCONF1_DUTY_START(1)
+			esp.LEDC.CH[3].SetCONF0_SIG_OUT_EN(1)
+			esp.LEDC.CH[3].SetCONF0_PARA_UP(1)
 		case ledcChanOpSetDuty:
-			esp.LEDC.SetCH3_DUTY_DUTY(duty)
-			esp.LEDC.SetCH3_CONF1_DUTY_START(1)
-			esp.LEDC.SetCH3_CONF0_SIG_OUT_EN(1)
-			esp.LEDC.SetCH3_CONF0_PARA_UP(1)
+			esp.LEDC.CH[3].SetDUTY(duty)
+			esp.LEDC.CH[3].SetCONF1_DUTY_START(1)
+			esp.LEDC.CH[3].SetCONF0_SIG_OUT_EN(1)
+			esp.LEDC.CH[3].SetCONF0_PARA_UP(1)
 		}
 	case 4:
 		switch op {
 		case ledcChanOpInit:
-			esp.LEDC.SetCH4_CONF0_TIMER_SEL(uint32(pwm.timerNum))
-			esp.LEDC.SetCH4_CONF0_IDLE_LV(0)
-			esp.LEDC.SetCH4_HPOINT_HPOINT(0)
-			esp.LEDC.SetCH4_DUTY_DUTY(0)
+			esp.LEDC.CH[4].SetCONF0_TIMER_SEL(uint32(pwm.timerNum))
+			esp.LEDC.CH[4].SetCONF0_IDLE_LV(0)
+			esp.LEDC.CH[4].SetHPOINT(0)
+			esp.LEDC.CH[4].SetDUTY(0)
 			esp.LEDC.SetCH4_GAMMA_WR_ADDR_CH_GAMMA_WR_ADDR(0)
 			ledcGammaSync()
 			esp.LEDC.SetCH4_GAMMA_WR_CH_GAMMA_DUTY_INC(1)
@@ -222,22 +222,22 @@ func (pwm *LEDCPWM) chanOp(ch uint8, op ledcChanOp, duty uint32) {
 			esp.LEDC.SetCH4_GAMMA_WR_ADDR_CH_GAMMA_WR_ADDR(0)
 			ledcGammaSync()
 			esp.LEDC.SetCH4_GAMMA_CONF_CH_GAMMA_ENTRY_NUM(1)
-			esp.LEDC.SetCH4_CONF1_DUTY_START(1)
-			esp.LEDC.SetCH4_CONF0_SIG_OUT_EN(1)
-			esp.LEDC.SetCH4_CONF0_PARA_UP(1)
+			esp.LEDC.CH[4].SetCONF1_DUTY_START(1)
+			esp.LEDC.CH[4].SetCONF0_SIG_OUT_EN(1)
+			esp.LEDC.CH[4].SetCONF0_PARA_UP(1)
 		case ledcChanOpSetDuty:
-			esp.LEDC.SetCH4_DUTY_DUTY(duty)
-			esp.LEDC.SetCH4_CONF1_DUTY_START(1)
-			esp.LEDC.SetCH4_CONF0_SIG_OUT_EN(1)
-			esp.LEDC.SetCH4_CONF0_PARA_UP(1)
+			esp.LEDC.CH[4].SetDUTY(duty)
+			esp.LEDC.CH[4].SetCONF1_DUTY_START(1)
+			esp.LEDC.CH[4].SetCONF0_SIG_OUT_EN(1)
+			esp.LEDC.CH[4].SetCONF0_PARA_UP(1)
 		}
 	case 5:
 		switch op {
 		case ledcChanOpInit:
-			esp.LEDC.SetCH5_CONF0_TIMER_SEL(uint32(pwm.timerNum))
-			esp.LEDC.SetCH5_CONF0_IDLE_LV(0)
-			esp.LEDC.SetCH5_HPOINT_HPOINT(0)
-			esp.LEDC.SetCH5_DUTY_DUTY(0)
+			esp.LEDC.CH[5].SetCONF0_TIMER_SEL(uint32(pwm.timerNum))
+			esp.LEDC.CH[5].SetCONF0_IDLE_LV(0)
+			esp.LEDC.CH[5].SetHPOINT(0)
+			esp.LEDC.CH[5].SetDUTY(0)
 			esp.LEDC.SetCH5_GAMMA_WR_ADDR_CH_GAMMA_WR_ADDR(0)
 			ledcGammaSync()
 			esp.LEDC.SetCH5_GAMMA_WR_CH_GAMMA_DUTY_INC(1)
@@ -247,14 +247,14 @@ func (pwm *LEDCPWM) chanOp(ch uint8, op ledcChanOp, duty uint32) {
 			esp.LEDC.SetCH5_GAMMA_WR_ADDR_CH_GAMMA_WR_ADDR(0)
 			ledcGammaSync()
 			esp.LEDC.SetCH5_GAMMA_CONF_CH_GAMMA_ENTRY_NUM(1)
-			esp.LEDC.SetCH5_CONF1_DUTY_START(1)
-			esp.LEDC.SetCH5_CONF0_SIG_OUT_EN(1)
-			esp.LEDC.SetCH5_CONF0_PARA_UP(1)
+			esp.LEDC.CH[5].SetCONF1_DUTY_START(1)
+			esp.LEDC.CH[5].SetCONF0_SIG_OUT_EN(1)
+			esp.LEDC.CH[5].SetCONF0_PARA_UP(1)
 		case ledcChanOpSetDuty:
-			esp.LEDC.SetCH5_DUTY_DUTY(duty)
-			esp.LEDC.SetCH5_CONF1_DUTY_START(1)
-			esp.LEDC.SetCH5_CONF0_SIG_OUT_EN(1)
-			esp.LEDC.SetCH5_CONF0_PARA_UP(1)
+			esp.LEDC.CH[5].SetDUTY(duty)
+			esp.LEDC.CH[5].SetCONF1_DUTY_START(1)
+			esp.LEDC.CH[5].SetCONF0_SIG_OUT_EN(1)
+			esp.LEDC.CH[5].SetCONF0_PARA_UP(1)
 		}
 	}
 }
