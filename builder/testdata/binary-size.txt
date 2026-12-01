@@ -6,8 +6,8 @@ pico                     examples/serial                          z       7785  
 pico                     examples/serial                          2      15625      799      108     5596
 pico2                    examples/serial                          z       6578     1158      112     5608
 pico2                    examples/serial                          2      15390      906      108     5580
-esp32c3-generic          examples/serial                          z       5010      530        0     8648
-esp32c3-generic          examples/serial                          2       7952      324        0     8648
+esp32c3-generic          examples/serial                          z       5006      530        0     8648
+esp32c3-generic          examples/serial                          2       7948      324        0     8648
 cortex-m-qemu            examples/size/slice                      z       3310      794        4     4176
 cortex-m-qemu            examples/size/slice                      2       7196      348        4     4180
 cortex-m-qemu            examples/size/defer                      z       4014      890        4     4184
