@@ -15,7 +15,7 @@ const numCPU = 2
 const (
 	timerDivider = 2
 	nsPerTick    = 25
-	timerConfig  = esp.TIMG_T0CONFIG_EN | esp.TIMG_T0CONFIG_INCREASE | timerDivider<<esp.TIMG_T0CONFIG_DIVIDER_Pos
+	timerConfig  = esp.TIMG_T_CONFIG_EN | esp.TIMG_T_CONFIG_INCREASE | timerDivider<<esp.TIMG_T_CONFIG_DIVIDER_Pos
 )
 
 // This is the function called on startup right after the stack pointer has been
@@ -120,11 +120,11 @@ func interruptInit() {
 // interruptMapCore0 returns the interrupt matrix register of the PRO core for
 // interrupt source irq.
 func interruptMapCore0(irq int) *volatile.Register32 {
-	return (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.DPORT.PRO_MAC_INTR_MAP), irq*4))
+	return (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.DPORT.CORE_0_INTR_MAP[0]), irq*4))
 }
 
 // interruptMapCore1 returns the interrupt matrix register of the APP core for
 // interrupt source irq.
 func interruptMapCore1(irq int) *volatile.Register32 {
-	return (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.DPORT.APP_MAC_INTR_MAP), irq*4))
+	return (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.DPORT.CORE_1_INTR_MAP[0]), irq*4))
 }

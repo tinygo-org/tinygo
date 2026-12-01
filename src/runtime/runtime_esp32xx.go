@@ -25,14 +25,14 @@ func initTimer() {
 	// Each chip sets timerConfig, because the esp32s3 SVD names the fields
 	// TIMG_TCONFIG_* where the other chips use TIMG_T0CONFIG_*.
 	// esp.TIMG0.T0CONFIG.Set(0 << esp.TIMG_T0CONFIG_T0_EN_Pos)
-	esp.TIMG0.T0CONFIG.Set(timerConfig)
+	esp.TIMG0.T[0].CONFIG.Set(timerConfig)
 	// esp.TIMG0.T0CONFIG.Set(1 << esp.TIMG_T0CONFIG_T0_DIVCNT_RST_Pos)
 	// esp.TIMG0.T0CONFIG.Set(esp.TIMG_T0CONFIG_T0_EN)
 
 	// Set the timer counter value to 0.
-	esp.TIMG0.T0LOADLO.Set(0)
-	esp.TIMG0.T0LOADHI.Set(0)
-	esp.TIMG0.T0LOAD.Set(0) // value doesn't matter.
+	esp.TIMG0.T[0].LOADLO.Set(0)
+	esp.TIMG0.T[0].LOADHI.Set(0)
+	esp.TIMG0.T[0].LOAD.Set(0) // value doesn't matter.
 }
 
 func ticks() timeUnit {
@@ -41,11 +41,11 @@ func ticks() timeUnit {
 	mask := lockTicks()
 	// Latch the counter into LO and HI with bit 31 and wait for it to clear.
 	// Request the timer latch the counter into HI/LO. Wait for the copy to finish.
-	esp.TIMG0.T0UPDATE.Set(1 << 31)
-	for esp.TIMG0.T0UPDATE.Get()&(1<<31) != 0 {
+	esp.TIMG0.T[0].UPDATE.Set(1 << 31)
+	for esp.TIMG0.T[0].UPDATE.Get()&(1<<31) != 0 {
 	}
 	// Then read the two 32-bit parts of the timer.
-	t := timeUnit(uint64(esp.TIMG0.T0LO.Get()) | uint64(esp.TIMG0.T0HI.Get())<<32)
+	t := timeUnit(uint64(esp.TIMG0.T[0].LO.Get()) | uint64(esp.TIMG0.T[0].HI.Get())<<32)
 	unlockTicks(mask)
 	return t
 }
