@@ -67,10 +67,18 @@ USB callbacks run in interrupt context.
 Queue application work instead of processing it in the callback.
 Use `USBConfigurationGeneration` to discard work after reset or reconfiguration.
 
-The driver currently requires a 12 MHz HSE and a 72 MHz PLL configuration.
+The driver requires a 72 MHz PLL from the internal 8 MHz HSI or a 12 MHz HSE.
 Clock initialization is a prerequisite, not part of this USB driver.
+With HSI8, the driver selects the separate HSI48 USB clock.
+The clock calibration controller trims HSI48 against 1 kHz USB start-of-frame
+packets. Calibration starts when those packets arrive.
+The driver does not wait for synchronization before enabling USB.
+With HSE12, the driver retains the PLL-divided USB clock.
 
-USB support is compile-tested, not hardware-validated.
+The internal-RC path passed enumeration and ten application bulk-command cycles
+on one PY32F403 device.
+The calibration controller reported successful USB synchronization without an error.
+Other USB states, environmental clock accuracy, and sustained traffic remain unverified.
 The driver uses the documented USB clock/reset sequence from reference manual
 chapter 23 and the vendor SDK.
 Those sources do not specify a D+ attach pull-up control.

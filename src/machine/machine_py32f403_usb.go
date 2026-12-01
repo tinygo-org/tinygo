@@ -128,17 +128,22 @@ func (dev *USBDevice) Configure(UARTConfig) {
 	}
 	py32ValidateUSBDescriptor()
 
-	// Only the verified 12MHz HSE x6 /1.5 USB clock profile is supported here.
 	cfgrMask := uint32(py32.RCC_CFGR_SWS_Msk | py32.RCC_CFGR_PLLSRC_Msk |
 		py32.RCC_CFGR_PLLXTPRE_Msk | py32.RCC_CFGR_PLLMULL_L_Msk |
 		py32.RCC_CFGR_PLLMULL_H_Msk | py32.RCC_CFGR_USBPRE_L_Msk |
 		py32.RCC_CFGR_USBPRE_H_Msk)
-	cfgrValue := uint32(2<<py32.RCC_CFGR_SWS_Pos | py32.RCC_CFGR_PLLSRC |
+	hsePLL := uint32(2<<py32.RCC_CFGR_SWS_Pos | py32.RCC_CFGR_PLLSRC |
 		4<<py32.RCC_CFGR_PLLMULL_L_Pos)
-	if CPUFrequency() != 72_000_000 || py32.RCC.CFGR.Get()&cfgrMask != cfgrValue ||
-		py32.RCC.CFGR1.HasBits(py32.RCC_CFGR1_USBSELHSI48) ||
+	hsiPLL := uint32(2<<py32.RCC_CFGR_SWS_Pos | 7<<py32.RCC_CFGR_PLLMULL_L_Pos)
+	clock := py32.RCC.CFGR.Get() & cfgrMask
+	if CPUFrequency() != 72_000_000 || (clock != hsePLL && clock != hsiPLL) ||
 		!py32.RCC.CR.HasBits(py32.RCC_CR_PLLRDY) {
-		panic("PY32F403 USB: requires 12MHz HSE, 72MHz PLL, 48MHz USB")
+		panic("PY32F403 USB: requires 72MHz PLL from HSI8 or HSE12")
+	}
+	if clock == hsiPLL {
+		py32ConfigureHSI48()
+	} else {
+		py32.RCC.CFGR1.ClearBits(py32.RCC_CFGR1_USBSELHSI48)
 	}
 
 	state := interrupt.Disable()
@@ -161,6 +166,29 @@ func (dev *USBDevice) Configure(UARTConfig) {
 	irq.SetPriority(0x80) // TIM2 timekeeping can preempt USB
 	irq.Enable()
 	interrupt.Restore(state)
+}
+
+func py32ConfigureHSI48() {
+	py32.RCC.CFGR1.SetBits(py32.RCC_CFGR1_HSI48ON)
+	for retries := uint32(1_000_000); ; retries-- {
+		if py32.RCC.CFGR1.HasBits(py32.RCC_CFGR1_HSI48RDY) {
+			break
+		}
+		if retries == 0 {
+			panic("PY32F403 USB: HSI48 not ready")
+		}
+	}
+	py32.RCC.APB1ENR.SetBits(py32.RCC_APB1ENR_CTCEN)
+	trim := py32.RCC.GetCFGR1_HSI48TRIM()
+	// RM section 28.3.1 defines seven trim bits; the SVD mask omits bit14.
+	py32.CTC.CTL0.Set(trim << py32.CTC_CTL0_TRIMVALUE_Pos)
+	// RM section 28.3.2 and Puya LL_CTC_StructInit: 1kHz USB SOF.
+	py32.CTC.CTL1.Set(2<<py32.CTC_CTL1_REFSEL_Pos |
+		0x22<<py32.CTC_CTL1_CKLIM_Pos | (48_000 - 1))
+	py32.CTC.INTC.Set(py32.CTC_INTC_CKOKIC | py32.CTC_INTC_CKWARNIC |
+		py32.CTC_INTC_ERRIC | py32.CTC_INTC_EREFIC)
+	py32.CTC.CTL0.SetBits(py32.CTC_CTL0_AUTOTRIM | py32.CTC_CTL0_CNTEN)
+	py32.RCC.CFGR1.SetBits(py32.RCC_CFGR1_USBSELHSI48)
 }
 
 func py32USBReset() {
