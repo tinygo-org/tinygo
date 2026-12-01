@@ -284,6 +284,11 @@ func pathsToOverride(config *compileopts.Config) map[string]bool {
 		paths["internal/syscall/unix/"] = false
 	}
 
+	// A browser has no netdev to offload TLS to, so js uses Go's crypto/tls.
+	if config.GOOS() == "js" {
+		delete(paths, "crypto/tls/")
+	}
+
 	return paths
 }
 
