@@ -18,7 +18,7 @@ const numCPU = 2
 const (
 	timerDivider = 2
 	nsPerTick    = 50
-	timerConfig  = esp.TIMG_T0CONFIG_EN | esp.TIMG_T0CONFIG_INCREASE | timerDivider<<esp.TIMG_T0CONFIG_DIVIDER_Pos
+	timerConfig  = esp.TIMG_T_CONFIG_EN | esp.TIMG_T_CONFIG_INCREASE | timerDivider<<esp.TIMG_T_CONFIG_DIVIDER_Pos
 )
 
 // This is the function called on startup after the flash (IROM/DROM) is
@@ -106,14 +106,14 @@ func initTimerInterrupt() {
 	// interrupt number `timerAlarmCPUInterrupt`.  The INTMTX map register holds
 	// the CLIC source index, which is cpu_number + CLIC_EXT_INTR_NUM_OFFSET
 	// (the first 16 CLIC sources are internal/local).
-	interruptMapCore0(esp.IRQ_TG0_T0).Set(timerAlarmCPUInterrupt + clicExtIntrNumOffset)
+	interruptMapCore0(esp.IRQ_TG0_T0_LEVEL).Set(timerAlarmCPUInterrupt + clicExtIntrNumOffset)
 
 	// Enable T0 interrupt at the timer group level.
-	esp.TIMG0.INT_ENA_TIMERS.SetBits(1)
+	esp.TIMG0.INT_ENA.SetBits(1)
 
 	// Register the interrupt handler.
 	interrupt.New(timerAlarmCPUInterrupt, func(interrupt.Interrupt) {
-		esp.TIMG0.INT_CLR_TIMERS.Set(1)
+		esp.TIMG0.INT_CLR.Set(1)
 	})
 
 	// Enable the CPU interrupt via the CLIC.

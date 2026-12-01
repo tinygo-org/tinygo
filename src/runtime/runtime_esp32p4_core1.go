@@ -16,8 +16,8 @@ func startCore1() {
 	}
 
 	// Enable the clock of core 1 and release it from reset.
-	esp.HP_SYS_CLKRST.SOC_CLK_CTRL0.SetBits(esp.HP_SYS_CLKRST_SOC_CLK_CTRL0_REG_CORE1_CPU_CLK_EN)
-	esp.HP_SYS_CLKRST.HP_RST_EN0.ClearBits(esp.HP_SYS_CLKRST_HP_RST_EN0_REG_RST_EN_CORE1_GLOBAL)
+	esp.HP_SYS_CLKRST.SOC_CLK_CTRL0.SetBits(esp.HP_SYS_CLKRST_SOC_CLK_CTRL0_CORE1_CPU_CLK_EN)
+	esp.HP_SYS_CLKRST.HP_RST_EN0.ClearBits(esp.HP_SYS_CLKRST_HP_RST_EN0_RST_EN_CORE1_GLOBAL)
 
 	// The ROM on core 1 waits for this address and then jumps to it.
 	ets_set_appcpu_boot_addr(uintptr(unsafe.Pointer(&call_start_cpu1)))

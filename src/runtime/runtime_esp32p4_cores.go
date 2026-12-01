@@ -24,9 +24,9 @@ var crossCoreInterrupt interrupt.Interrupt
 // Set (1) or clear (0) the FROM_CPU interrupt of the given core.
 func signalCore(core, value uint32) {
 	if core == 0 {
-		esp.HP_SYS.CPU_INTR_FROM_CPU_0.Set(value)
+		esp.HP_SYS.CPU_INTR_FROM_CPU0.Set(value)
 	} else {
-		esp.HP_SYS.CPU_INTR_FROM_CPU_1.Set(value)
+		esp.HP_SYS.CPU_INTR_FROM_CPU1.Set(value)
 	}
 }
 
@@ -159,5 +159,5 @@ const (
 // interruptMapCore1 returns the interrupt matrix register of core 1 for
 // interrupt source irq.
 func interruptMapCore1(irq int) *volatile.Register32 {
-	return (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.INTERRUPT_CORE1.LP_RTC_INT_MAP), irq*4))
+	return (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.INTERRUPT_CORE1.CORE_1_INTR_MAP[0]), irq*4))
 }

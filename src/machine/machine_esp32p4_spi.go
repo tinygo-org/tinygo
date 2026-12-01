@@ -48,67 +48,67 @@ func spiBusFor(bus *esp.SPI2_Type) (spiBus, bool) {
 func enableSPIClock(bus *esp.SPI2_Type) {
 	switch bus {
 	case esp.SPI2:
-		esp.HP_SYS_CLKRST.SetSOC_CLK_CTRL1_REG_GPSPI2_SYS_CLK_EN(1)
-		esp.HP_SYS_CLKRST.SetSOC_CLK_CTRL2_REG_GPSPI2_APB_CLK_EN(1)
-		esp.HP_SYS_CLKRST.SetHP_RST_EN2_REG_RST_EN_SPI2(1)
-		esp.HP_SYS_CLKRST.SetHP_RST_EN2_REG_RST_EN_SPI2(0)
-		esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL116_REG_GPSPI2_CLK_SRC_SEL(0) // XTAL
-		esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL116_REG_GPSPI2_HS_CLK_DIV_NUM(0)
-		esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL116_REG_GPSPI2_MST_CLK_DIV_NUM(0)
-		esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL116_REG_GPSPI2_HS_CLK_EN(1)
-		esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL116_REG_GPSPI2_MST_CLK_EN(1)
+		esp.HP_SYS_CLKRST.SetSOC_CLK_CTRL1_GPSPI2_SYS_CLK_EN(1)
+		esp.HP_SYS_CLKRST.SetSOC_CLK_CTRL2_GPSPI2_APB_CLK_EN(1)
+		esp.HP_SYS_CLKRST.SetHP_RST_EN2_RST_EN_SPI2(1)
+		esp.HP_SYS_CLKRST.SetHP_RST_EN2_RST_EN_SPI2(0)
+		esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL116_GPSPI2_CLK_SRC_SEL(0) // XTAL
+		esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL116_GPSPI2_HS_CLK_DIV_NUM(0)
+		esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL116_GPSPI2_MST_CLK_DIV_NUM(0)
+		esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL116_GPSPI2_HS_CLK_EN(1)
+		esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL116_GPSPI2_MST_CLK_EN(1)
 	}
 }
 
 func (spi *SPI) configure(config SPIConfig, bus spiBus, mode spiMode) error {
-	spi.Bus.SPI_SLAVE.Set(0)
-	spi.Bus.SPI_MISC.Set(0)
-	spi.Bus.SPI_USER.Set(0)
-	spi.Bus.SPI_USER1.Set(0)
-	spi.Bus.SetSPI_USER2_SPI_MST_REMPTY_ERR_END_EN(0)
-	spi.Bus.SPI_CTRL.Set(0)
-	spi.Bus.SPI_CLK_GATE.Set(0)
-	spi.Bus.SPI_DMA_CONF.Set(0)
-	spi.Bus.SetSPI_DMA_CONF_SPI_RX_AFIFO_RST(1)
-	spi.Bus.SetSPI_DMA_CONF_SPI_BUF_AFIFO_RST(1)
-	spi.Bus.SPI_CLOCK.Set(0)
+	spi.Bus.SLAVE.Set(0)
+	spi.Bus.MISC.Set(0)
+	spi.Bus.USER.Set(0)
+	spi.Bus.USER1.Set(0)
+	spi.Bus.SetUSER2_MST_REMPTY_ERR_END_EN(0)
+	spi.Bus.CTRL.Set(0)
+	spi.Bus.CLK_GATE.Set(0)
+	spi.Bus.DMA_CONF.Set(0)
+	spi.Bus.SetDMA_CONF_RX_AFIFO_RST(1)
+	spi.Bus.SetDMA_CONF_BUF_AFIFO_RST(1)
+	spi.Bus.CLOCK.Set(0)
 
-	spi.Bus.SetSPI_CLK_GATE_SPI_CLK_EN(1)
-	spi.Bus.SetSPI_CLK_GATE_SPI_MST_CLK_SEL(1)
-	spi.Bus.SetSPI_CLK_GATE_SPI_MST_CLK_ACTIVE(1)
-	spi.Bus.SetSPI_DMA_CONF_SPI_SLV_TX_SEG_TRANS_CLR_EN(1)
-	spi.Bus.SetSPI_DMA_CONF_SPI_SLV_RX_SEG_TRANS_CLR_EN(1)
-	spi.Bus.SetSPI_USER_SPI_USR_MOSI(1)
-	spi.Bus.SetSPI_USER_SPI_USR_MISO(1)
-	spi.Bus.SetSPI_USER_SPI_DOUTDIN(1)
+	spi.Bus.SetCLK_GATE_CLK_EN(1)
+	spi.Bus.SetCLK_GATE_MST_CLK_SEL(1)
+	spi.Bus.SetCLK_GATE_MST_CLK_ACTIVE(1)
+	spi.Bus.SetDMA_CONF_SLV_TX_SEG_TRANS_CLR_EN(1)
+	spi.Bus.SetDMA_CONF_SLV_RX_SEG_TRANS_CLR_EN(1)
+	spi.Bus.SetUSER_USR_MOSI(1)
+	spi.Bus.SetUSER_USR_MISO(1)
+	spi.Bus.SetUSER_DOUTDIN(1)
 
-	spi.Bus.SetSPI_MISC_SPI_CK_IDLE_EDGE(mode.idleEdge())
-	spi.Bus.SetSPI_USER_SPI_CK_OUT_EDGE(mode.outEdge())
-	spi.Bus.SetSPI_USER_SPI_CS_SETUP(mode.csSetup())
+	spi.Bus.SetMISC_CK_IDLE_EDGE(mode.idleEdge())
+	spi.Bus.SetUSER_CK_OUT_EDGE(mode.outEdge())
+	spi.Bus.SetUSER_CS_SETUP(mode.csSetup())
 
 	if config.LSBFirst {
-		spi.Bus.SetSPI_CTRL_SPI_WR_BIT_ORDER(1)
-		spi.Bus.SetSPI_CTRL_SPI_RD_BIT_ORDER(1)
+		spi.Bus.SetCTRL_WR_BIT_ORDER(1)
+		spi.Bus.SetCTRL_RD_BIT_ORDER(1)
 	}
 
-	spi.Bus.SPI_CLOCK.Set(freqToClockDiv(config.Frequency))
+	spi.Bus.CLOCK.Set(freqToClockDiv(config.Frequency))
 
 	return nil
 }
 
 func (spi *SPI) start() {
-	spi.Bus.SetSPI_CMD_SPI_UPDATE(1)
-	for spi.Bus.GetSPI_CMD_SPI_UPDATE() != 0 {
+	spi.Bus.SetCMD_UPDATE(1)
+	for spi.Bus.GetCMD_UPDATE() != 0 {
 	}
-	spi.Bus.SetSPI_CMD_SPI_USR(1)
-	for spi.Bus.GetSPI_CMD_SPI_USR() != 0 {
+	spi.Bus.SetCMD_USR(1)
+	for spi.Bus.GetCMD_USR() != 0 {
 	}
 }
 
 func (spi *SPI) setBitLen(n uint32) {
-	spi.Bus.SetSPI_MS_DLEN_SPI_MS_DATA_BITLEN(n)
+	spi.Bus.SetMS_DLEN_MS_DATA_BITLEN(n)
 }
 
 func (spi *SPI) buffer() *[16]volatile.Register32 {
-	return (*[16]volatile.Register32)(unsafe.Pointer(&spi.Bus.SPI_W0))
+	return (*[16]volatile.Register32)(unsafe.Pointer(&spi.Bus.W0))
 }

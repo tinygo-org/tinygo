@@ -127,8 +127,8 @@ const (
 
 // psramMSPI returns the system PSRAM MSPI controller register block, viewed
 // through the shared SPI_MEM register layout of SPI0_Type.
-func psramMSPI() *esp.SPI0_Type {
-	return (*esp.SPI0_Type)(unsafe.Pointer(uintptr(psramMspiSystemBase)))
+func psramMSPI() *esp.SPI_Type {
+	return (*esp.SPI_Type)(unsafe.Pointer(uintptr(psramMspiSystemBase)))
 }
 
 // EnablePSRAMModuleClock gates on the PSRAM MSPI functional clocks and releases
@@ -140,22 +140,22 @@ func psramMSPI() *esp.SPI0_Type {
 // registers are readable and the APB/AXI paths out of reset.
 func EnablePSRAMModuleClock() {
 	// Gate the PSRAM system APB clock and the PLL/core functional clocks.
-	esp.HP_SYS_CLKRST.SetSOC_CLK_CTRL0_REG_PSRAM_SYS_CLK_EN(1)
-	esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL00_REG_PSRAM_PLL_CLK_EN(1)
-	esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL00_REG_PSRAM_CORE_CLK_EN(1)
+	esp.HP_SYS_CLKRST.SetSOC_CLK_CTRL0_PSRAM_SYS_CLK_EN(1)
+	esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL00_PSRAM_PLL_CLK_EN(1)
+	esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL00_PSRAM_CORE_CLK_EN(1)
 
 	// Pulse the dual-MSPI AXI/APB reset (assert, then release).  Order matches
 	// ESP-IDF _psram_ctrlr_ll_reset_module_clock.
-	esp.HP_SYS_CLKRST.SetHP_RST_EN0_REG_RST_EN_DUAL_MSPI_AXI(1)
-	esp.HP_SYS_CLKRST.SetHP_RST_EN0_REG_RST_EN_DUAL_MSPI_APB(1)
-	esp.HP_SYS_CLKRST.SetHP_RST_EN0_REG_RST_EN_DUAL_MSPI_APB(0)
-	esp.HP_SYS_CLKRST.SetHP_RST_EN0_REG_RST_EN_DUAL_MSPI_AXI(0)
+	esp.HP_SYS_CLKRST.SetHP_RST_EN0_RST_EN_DUAL_MSPI_AXI(1)
+	esp.HP_SYS_CLKRST.SetHP_RST_EN0_RST_EN_DUAL_MSPI_APB(1)
+	esp.HP_SYS_CLKRST.SetHP_RST_EN0_RST_EN_DUAL_MSPI_APB(0)
+	esp.HP_SYS_CLKRST.SetHP_RST_EN0_RST_EN_DUAL_MSPI_AXI(0)
 
 	// Select the PSRAM clock source.  The AP-Hex driver uses MPLL (320MHz at
 	// 80MHz bus speed); ESP-IDF's esp_psram_impl_enable calls
 	// psram_ctrlr_ll_select_clk_source(..., PSRAM_CLK_SRC_MPLL) after the
 	// reset pulse.
-	esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL00_REG_PSRAM_CLK_SRC_SEL(psramClkSrcMPLL)
+	esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL00_PSRAM_CLK_SRC_SEL(psramClkSrcMPLL)
 }
 
 // SetPSRAMCoreClockDiv sets the PSRAM core-clock divider (freqdiv-1 in the HW
@@ -164,16 +164,16 @@ func SetPSRAMCoreClockDiv(freqdiv uint32) {
 	if freqdiv == 0 {
 		freqdiv = 1
 	}
-	esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL00_REG_PSRAM_CORE_CLK_DIV_NUM(freqdiv - 1)
+	esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL00_PSRAM_CORE_CLK_DIV_NUM(freqdiv - 1)
 }
 
 // PSRAMClockState returns the raw clock source / enable register so bring-up
 // code can confirm Step 1 took effect on-target.
 func PSRAMClockState() (src, coreEn, pllEn, sysEn uint32) {
-	return esp.HP_SYS_CLKRST.GetPERI_CLK_CTRL00_REG_PSRAM_CLK_SRC_SEL(),
-		esp.HP_SYS_CLKRST.GetPERI_CLK_CTRL00_REG_PSRAM_CORE_CLK_EN(),
-		esp.HP_SYS_CLKRST.GetPERI_CLK_CTRL00_REG_PSRAM_PLL_CLK_EN(),
-		esp.HP_SYS_CLKRST.GetSOC_CLK_CTRL0_REG_PSRAM_SYS_CLK_EN()
+	return esp.HP_SYS_CLKRST.GetPERI_CLK_CTRL00_PSRAM_CLK_SRC_SEL(),
+		esp.HP_SYS_CLKRST.GetPERI_CLK_CTRL00_PSRAM_CORE_CLK_EN(),
+		esp.HP_SYS_CLKRST.GetPERI_CLK_CTRL00_PSRAM_PLL_CLK_EN(),
+		esp.HP_SYS_CLKRST.GetSOC_CLK_CTRL0_PSRAM_SYS_CLK_EN()
 }
 
 // MapPSRAM maps `pages` (64KB each) of physical PSRAM0 into CPU virtual address
@@ -189,8 +189,8 @@ func MapPSRAM(vaddr, physPageStart uintptr, pages uint32) uintptr {
 	for i := uint32(0); i < pages; i++ {
 		entryID := uint32((vaddr+uintptr(i)*psramPageSize)&psramMMUEntryMask) >> 16
 		mmuVal := (paddrPage + i) | socMMUPAccessPsram | socMMUPsramValid
-		mmu.SetSPI_MEM_MMU_ITEM_INDEX(entryID)
-		mmu.SetSPI_MEM_MMU_ITEM_CONTENT(mmuVal)
+		mmu.SetMMU_ITEM_INDEX(entryID)
+		mmu.MMU_ITEM_CONTENT.Set(mmuVal)
 	}
 	return vaddr
 }
@@ -430,11 +430,11 @@ func enablePSRAMMPLLFreq(mhz uint32) bool {
 	regi2cWrite(r2cMpllSlave, r2cMpllDivReg, (uint8(div)<<3)|1)
 
 	// Self-calibration: start, wait done (bounded), stop.
-	esp.HP_SYS_CLKRST.SetANA_PLL_CTRL0_REG_MSPI_CAL_STOP(0)
-	for i := 0; esp.HP_SYS_CLKRST.GetANA_PLL_CTRL0_REG_MSPI_CAL_END() == 0 && i < regi2cMaxBusy; i++ {
+	esp.HP_SYS_CLKRST.SetANA_PLL_CTRL0_MSPI_CAL_STOP(0)
+	for i := 0; esp.HP_SYS_CLKRST.GetANA_PLL_CTRL0_MSPI_CAL_END() == 0 && i < regi2cMaxBusy; i++ {
 	}
-	done := esp.HP_SYS_CLKRST.GetANA_PLL_CTRL0_REG_MSPI_CAL_END() != 0
-	esp.HP_SYS_CLKRST.SetANA_PLL_CTRL0_REG_MSPI_CAL_STOP(1)
+	done := esp.HP_SYS_CLKRST.GetANA_PLL_CTRL0_MSPI_CAL_END() != 0
+	esp.HP_SYS_CLKRST.SetANA_PLL_CTRL0_MSPI_CAL_STOP(1)
 	return done
 }
 
@@ -442,7 +442,7 @@ func enablePSRAMMPLLFreq(mhz uint32) bool {
 // (MPLL 320MHz / freqdiv 4), mirroring ESP-IDF's psram_ctrlr_ll_select_clk_source
 // + set_bus_clock during esp_psram_impl_enable.
 func EnablePSRAMClockSource() {
-	esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL00_REG_PSRAM_CLK_SRC_SEL(psramClkSrcMPLL)
+	esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL00_PSRAM_CLK_SRC_SEL(psramClkSrcMPLL)
 	psramSetBusClock(psramMspiSystemBase, psram80Div)
 	psramSetBusClock(psramMspiPeriBase, psram80Div)
 }
@@ -461,10 +461,10 @@ func psramSetBusClock(base uintptr, freqdiv uint32) {
 		freqbits = ((freqdiv - 1) << 16) | ((freqdiv/2 - 1) << 8) | (freqdiv - 1)
 	}
 	if base == psramMspiPeriBase {
-		(*esp.SPI1_Type)(unsafe.Pointer(base)).SPI_MEM_CLOCK.Set(freqbits)
+		(*esp.SPI1_Type)(unsafe.Pointer(base)).CLOCK.Set(freqbits)
 		return
 	}
-	psramMSPI().SPI_MEM_SRAM_CLK.Set(freqbits)
+	psramMSPI().SRAM_CLK.Set(freqbits)
 }
 
 // AP-Hex PSRAM command codes and bus constants for the CrowPanel's 80 MHz
@@ -501,25 +501,25 @@ func ConfigurePSRAMController() {
 	m := psramMSPI()
 
 	// Write cmd: 0x8080, 16-bit (value set is an RMW on bits [15:0]).
-	m.SetSPI_MEM_CACHE_SCTRL_SPI_MEM_CACHE_SRAM_USR_WCMD(1)
-	m.SetSPI_MEM_SRAM_DWR_CMD_SPI_MEM_CACHE_SRAM_USR_WR_CMD_BITLEN(apHexWrCmdBitlen - 1)
-	m.SetSPI_MEM_SRAM_DWR_CMD_SPI_MEM_CACHE_SRAM_USR_WR_CMD_VALUE(apHexSyncWrite)
+	m.SetCACHE_SCTRL_CACHE_SRAM_USR_WCMD(1)
+	m.SetSRAM_DWR_CMD_CACHE_SRAM_USR_WR_CMD_BITLEN(apHexWrCmdBitlen - 1)
+	m.SetSRAM_DWR_CMD_CACHE_SRAM_USR_WR_CMD_VALUE(apHexSyncWrite)
 	// Read cmd: 0x0000, 16-bit.
-	m.SetSPI_MEM_CACHE_SCTRL_SPI_MEM_CACHE_SRAM_USR_RCMD(1)
-	m.SetSPI_MEM_SRAM_DRD_CMD_SPI_MEM_CACHE_SRAM_USR_RD_CMD_BITLEN(apHexRdCmdBitlen - 1)
-	m.SetSPI_MEM_SRAM_DRD_CMD_SPI_MEM_CACHE_SRAM_USR_RD_CMD_VALUE(apHexSyncRead)
+	m.SetCACHE_SCTRL_CACHE_SRAM_USR_RCMD(1)
+	m.SetSRAM_DRD_CMD_CACHE_SRAM_USR_RD_CMD_BITLEN(apHexRdCmdBitlen - 1)
+	m.SetSRAM_DRD_CMD_CACHE_SRAM_USR_RD_CMD_VALUE(apHexSyncRead)
 
 	// Address: 32-bit, 4-byte mode.
-	m.SetSPI_MEM_CACHE_SCTRL_SPI_MEM_SRAM_ADDR_BITLEN(apHexAddrBitlen - 1)
-	m.SetSPI_MEM_CACHE_SCTRL_SPI_MEM_CACHE_USR_SADDR_4BYTE(1)
+	m.SetCACHE_SCTRL_SRAM_ADDR_BITLEN(apHexAddrBitlen - 1)
+	m.SetCACHE_SCTRL_CACHE_USR_SADDR_4BYTE(1)
 
 	// Dummy: write 8, read 18 (80MHz), variable dummy + write dummy level ctrl.
-	m.SetSPI_MEM_CACHE_SCTRL_SPI_MEM_USR_WR_SRAM_DUMMY(1)
-	m.SetSPI_MEM_CACHE_SCTRL_SPI_MEM_SRAM_WDUMMY_CYCLELEN(apHexWrDummy - 1)
-	m.SetSPI_MEM_CACHE_SCTRL_SPI_MEM_USR_RD_SRAM_DUMMY(1)
-	m.SetSPI_MEM_CACHE_SCTRL_SPI_MEM_SRAM_RDUMMY_CYCLELEN(apHexRdDummy - 1)
+	m.SetCACHE_SCTRL_USR_WR_SRAM_DUMMY(1)
+	m.SetCACHE_SCTRL_SRAM_WDUMMY_CYCLELEN(apHexWrDummy - 1)
+	m.SetCACHE_SCTRL_USR_RD_SRAM_DUMMY(1)
+	m.SetCACHE_SCTRL_SRAM_RDUMMY_CYCLELEN(apHexRdDummy - 1)
 	m.SetSPI_SMEM_DDR_SPI_SMEM_VAR_DUMMY(1)
-	m.SetSPI_MEM_SRAM_CMD_SPI_MEM_SDUMMY_WOUT(1)
+	m.SetSRAM_CMD_SDUMMY_WOUT(1)
 
 	// DDR with no data swap.
 	m.SetSPI_SMEM_DDR_WDAT_SWP(0)
@@ -530,19 +530,19 @@ func ConfigurePSRAMController() {
 	// device transfers 16 data bits per clock, so SDIN_HEX/SDOUT_HEX must be
 	// set (IDF psram_ctrlr_ll_enable_hex_data_line_mode(true)); leaving them
 	// zero configures x8 data lines and makes every read/write corrupt.
-	m.SetSPI_MEM_CACHE_SCTRL_SPI_MEM_SRAM_OCT(1)
-	m.SetSPI_MEM_SRAM_CMD_SPI_MEM_SCMD_OCT(1)
-	m.SetSPI_MEM_SRAM_CMD_SPI_MEM_SADDR_OCT(1)
-	m.SetSPI_MEM_SRAM_CMD_SPI_MEM_SDOUT_OCT(1)
-	m.SetSPI_MEM_SRAM_CMD_SPI_MEM_SDIN_OCT(1)
-	m.SetSPI_MEM_SRAM_CMD_SPI_MEM_SDIN_HEX(1)
-	m.SetSPI_MEM_SRAM_CMD_SPI_MEM_SDOUT_HEX(1)
+	m.SetCACHE_SCTRL_SRAM_OCT(1)
+	m.SetSRAM_CMD_SCMD_OCT(1)
+	m.SetSRAM_CMD_SADDR_OCT(1)
+	m.SetSRAM_CMD_SDOUT_OCT(1)
+	m.SetSRAM_CMD_SDIN_OCT(1)
+	m.SetSRAM_CMD_SDIN_HEX(1)
+	m.SetSRAM_CMD_SDOUT_HEX(1)
 
 	// AXI access + read/write splice.
-	m.SetSPI_MEM_CACHE_FCTRL_SPI_MEM_AXI_REQ_EN(1)
-	m.SetSPI_MEM_CACHE_FCTRL_SPI_CLOSE_AXI_INF_EN(0)
-	m.SetSPI_MEM_CTRL1_SPI_MEM_AW_SPLICE_EN(1)
-	m.SetSPI_MEM_CTRL1_SPI_MEM_AR_SPLICE_EN(1)
+	m.SetCACHE_FCTRL_AXI_REQ_EN(1)
+	m.SetCACHE_FCTRL_SPI_CLOSE_AXI_INF_EN(0)
+	m.SetCTRL1_AW_SPLICE_EN(1)
+	m.SetCTRL1_AR_SPLICE_EN(1)
 }
 
 // ConfigurePSRAMTiming applies the pre-chip CS timing, split transaction, page
@@ -594,7 +594,7 @@ func psramUserCommand(base uintptr, cmd uint32, addr uint32, addrBitlen, dummy, 
 	u := (*esp.SPI1_Type)(unsafe.Pointer(base))
 	spi := psramROMSpiID(base)
 
-	tx := u.SPI_MEM_W0.Get()
+	tx := u.W0.Get()
 	var rx uint32
 	c := psramROMCommand{
 		cmd:          uint16(cmd),
@@ -667,7 +667,7 @@ func psramUserCommand16(base uintptr, cmd, addr uint32, data uint16) {
 // psramDataWord writes a 32-bit data word into the SPI_MEM W0 FIFO of the block.
 func psramDataWord(base uintptr, w uint32) {
 	u := (*esp.SPI1_Type)(unsafe.Pointer(base))
-	u.SPI_MEM_W0.Set(w)
+	u.W0.Set(w)
 }
 
 // PSRAMProbe exercises the PSRAM through the SYSTEM controller (MSPI2) with a
