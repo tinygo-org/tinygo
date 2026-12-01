@@ -165,11 +165,18 @@ void tinygo_cpuprof_thread_start(void) {
 // last expiry goes to its entry function, so short threads are still counted.
 // The main thread passes 0 and only has its timer removed.
 void tinygo_cpuprof_thread_exit(uintptr_t fn) {
+    if (!__atomic_load_n(&cpuprof_active, __ATOMIC_SEQ_CST)) {
+        return;
+    }
+    pthread_mutex_lock(&cpuprof_lock);
+    if (!__atomic_load_n(&cpuprof_active, __ATOMIC_SEQ_CST)) {
+        pthread_mutex_unlock(&cpuprof_lock);
+        return;
+    }
     pid_t tid = gettid();
     struct timespec cpu;
     clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu);
     uint64_t now = (uint64_t)cpu.tv_sec * 1000000000ull + cpu.tv_nsec;
-    pthread_mutex_lock(&cpuprof_lock);
     for (int i = 0; i < cpuprof_ntimers; i++) {
         if (cpuprof_timers[i].tid == tid) {
             syscall(SYS_timer_delete, cpuprof_timers[i].timer);
