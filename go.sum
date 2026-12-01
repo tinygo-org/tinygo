@@ -124,5 +124,5 @@ gopkg.in/yaml.v3 v3.0.1 h1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA=
 gopkg.in/yaml.v3 v3.0.1/go.mod h1:K4uyk7z7BCEPqu6E+C64Yfv1cQ7kz7rIZviUmN+EgEM=
 tinygo.org/x/espflasher v0.10.0 h1:CwWyP6Gg5dWg1aGvryYvdcUf+jBZ+BmVLzrezlrBXqM=
 tinygo.org/x/espflasher v0.10.0/go.mod h1:YLkCtOCz6gdrbueTi6uZbGPSYduTYt62JdNGmiGxgc0=
-tinygo.org/x/go-llvm v0.0.0-20261124104951-403326da7a68 h1:FYTLxr1ZwDBX9AjJ+d6xJjvAdXfc6GFdTWbhR2MbUi0=
-tinygo.org/x/go-llvm v0.0.0-20261124104951-403326da7a68/go.mod h1:vYLfHvasy6TN/GNmqhKeUuj5eT06w8a4DYOKciX7KCY=
+tinygo.org/x/go-llvm v0.0.0-20261202091647-e97b59c556b6 h1:/BvZsnfV9B8svXfQViZxvL820sgKEI44uUhEX38FwM4=
+tinygo.org/x/go-llvm v0.0.0-20261202091647-e97b59c556b6/go.mod h1:vYLfHvasy6TN/GNmqhKeUuj5eT06w8a4DYOKciX7KCY=
