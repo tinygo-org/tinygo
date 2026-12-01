@@ -14,25 +14,26 @@ package transform
 
 import (
 	"github.com/tinygo-org/tinygo/compileopts"
+	"github.com/tinygo-org/tinygo/internal/llvmutil"
 	"tinygo.org/x/go-llvm"
 )
 
-// AddStandardAttributes is a helper function to add standard function
-// attributes to a function. For example, it adds optsize when requested from
-// the -opt= compiler flag.
-func AddStandardAttributes(fn llvm.Value, config *compileopts.Config) {
-	ctx := fn.Type().Context()
+// standardAttributes returns the attributes that the compiler adds to every
+// function for config.
+func standardAttributes(config *compileopts.Config) llvmutil.FunctionAttributes {
 	_, _, sizeLevel := config.OptLevel()
-	if sizeLevel >= 1 {
-		fn.AddFunctionAttr(ctx.CreateEnumAttribute(llvm.AttributeKindID("optsize"), 0))
+	return llvmutil.FunctionAttributes{
+		SizeLevel: sizeLevel,
+		CPU:       config.CPU(),
+		Features:  config.Features(),
+		Triple:    config.Triple(),
 	}
-	if sizeLevel >= 2 {
-		fn.AddFunctionAttr(ctx.CreateEnumAttribute(llvm.AttributeKindID("minsize"), 0))
-	}
-	if config.CPU() != "" {
-		fn.AddFunctionAttr(ctx.CreateStringAttribute("target-cpu", config.CPU()))
-	}
-	if config.Features() != "" {
-		fn.AddFunctionAttr(ctx.CreateStringAttribute("target-features", config.Features()))
-	}
+}
+
+// AddStandardAttributes adds the attributes that the compiler adds to every
+// function it defines. For example, it adds optsize when requested from the
+// -opt= compiler flag.
+func AddStandardAttributes(fn llvm.Value, config *compileopts.Config) {
+	attrs := standardAttributes(config).Create(fn.Type().Context())
+	attrs.Apply(fn)
 }

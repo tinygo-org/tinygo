@@ -941,76 +941,20 @@ func getParams(sig *types.Signature) iter.Seq2[int, *types.Var] {
 // addStandardDeclaredAttributes adds attributes that are set for any function,
 // whether declared or defined.
 func (c *context) addStandardDeclaredAttributes(llvmFn llvm.Value) {
-	for _, attr := range c.standardDeclaredAttrs {
-		llvmFn.AddFunctionAttr(attr)
-	}
-}
-
-// createStandardDeclaredAttributes returns the attributes that
-// addStandardDeclaredAttributes adds.
-func (c *context) createStandardDeclaredAttributes() []llvm.Attribute {
-	var attrs []llvm.Attribute
-	if c.SizeLevel >= 1 {
-		// Set the "optsize" attribute to make slightly smaller binaries at the
-		// cost of minimal performance loss (-Os in Clang).
-		kind := llvm.AttributeKindID("optsize")
-		attrs = append(attrs, c.ctx.CreateEnumAttribute(kind, 0))
-	}
-	if c.SizeLevel >= 2 {
-		// Set the "minsize" attribute to reduce code size even further,
-		// regardless of performance loss (-Oz in Clang).
-		kind := llvm.AttributeKindID("minsize")
-		attrs = append(attrs, c.ctx.CreateEnumAttribute(kind, 0))
-	}
-	if c.CPU != "" {
-		attrs = append(attrs, c.ctx.CreateStringAttribute("target-cpu", c.CPU))
-	}
-	if c.Features != "" {
-		attrs = append(attrs, c.ctx.CreateStringAttribute("target-features", c.Features))
-	}
-	return attrs
+	c.standardAttrs.ApplyDeclared(llvmFn)
 }
 
 // addStandardDefinedAttributes adds the set of attributes that are added to
-// every function defined by TinyGo (even thunks/wrappers), possibly depending
-// on the architecture. It does not set attributes only set for declared
-// functions, use addStandardDeclaredAttributes for this.
+// every function defined by TinyGo (even thunks/wrappers). It does not set
+// attributes only set for declared functions, use addStandardDeclaredAttributes
+// for this.
 func (c *context) addStandardDefinedAttributes(llvmFn llvm.Value) {
-	// TinyGo does not currently raise exceptions, so set the 'nounwind' flag.
-	// This behavior matches Clang when compiling C source files.
-	// It reduces binary size on Linux a little bit on non-x86_64 targets by
-	// eliminating exception tables for these functions.
-	llvmFn.AddFunctionAttr(c.ctx.CreateEnumAttribute(llvm.AttributeKindID("nounwind"), 0))
-	if strings.Split(c.Triple, "-")[0] == "x86_64" {
-		// Required by the ABI.
-		// The uwtable has two possible values: sync (1) or async (2). We use
-		// sync because we currently don't use async unwind tables.
-		// For details, see: https://llvm.org/docs/LangRef.html#function-attributes
-		llvmFn.AddFunctionAttr(c.ctx.CreateEnumAttribute(llvm.AttributeKindID("uwtable"), 1))
-	}
-	if c.hasFramePointers() {
-		llvmFn.AddFunctionAttr(c.ctx.CreateStringAttribute("frame-pointer", "all"))
-	}
-}
-
-// hasFramePointers reports whether functions keep a frame pointer, so that
-// profilers can walk native stacks on Linux and macOS.
-func (c *context) hasFramePointers() bool {
-	parts := strings.Split(c.Triple, "-")
-	if len(parts) < 3 {
-		return false
-	}
-	switch parts[0] {
-	case "x86_64", "aarch64", "arm64":
-		return parts[2] == "linux" || strings.HasPrefix(parts[2], "macos") || parts[2] == "darwin"
-	}
-	return false
+	c.standardAttrs.ApplyDefined(llvmFn)
 }
 
 // addStandardAttributes adds all attributes added to defined functions.
 func (c *context) addStandardAttributes(llvmFn llvm.Value) {
-	c.addStandardDeclaredAttributes(llvmFn)
-	c.addStandardDefinedAttributes(llvmFn)
+	c.standardAttrs.Apply(llvmFn)
 }
 
 // globalInfo contains some information about a specific global. By default,

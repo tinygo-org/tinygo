@@ -95,7 +95,7 @@ type context struct {
 	uintptrZero                 llvm.Value
 	maxLen                      uint64
 	nocapture                   llvm.Attribute // captures(none)
-	standardDeclaredAttrs       []llvm.Attribute
+	standardAttrs               llvmutil.StandardAttributes
 	ptrBits                     int
 	ptrAlign                    int
 	program                     *ssa.Program
@@ -167,7 +167,12 @@ func newContext(moduleName string, machine llvm.TargetMachine, config *Config, d
 	c.dataPtrNull = llvm.ConstNull(c.dataPtrType)
 	c.dataPtrUndef = llvm.Undef(c.dataPtrType)
 	c.nocapture = c.ctx.CreateEnumAttribute(llvm.AttributeKindID(llvmutil.NoCaptureAttrName()), 0)
-	c.standardDeclaredAttrs = c.createStandardDeclaredAttributes()
+	c.standardAttrs = llvmutil.FunctionAttributes{
+		SizeLevel: c.SizeLevel,
+		CPU:       c.CPU,
+		Features:  c.Features,
+		Triple:    c.Triple,
+	}.Create(c.ctx)
 
 	c.ptrBits = c.targetData.PointerSize() * 8
 	c.ptrAlign = c.targetData.ABITypeAlignment(c.dataPtrType)

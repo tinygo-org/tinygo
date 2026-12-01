@@ -791,6 +791,7 @@ func (c *context) getReflectCallWrapper(sig *types.Signature) llvm.Value {
 	}, false)
 	wrapper := llvm.AddFunction(c.mod, name, wrapperType)
 	wrapper.SetLinkage(llvm.WeakODRLinkage)
+	c.addStandardAttributes(wrapper)
 
 	irbuilder := c.mod.NewBuilder()
 	defer irbuilder.Dispose()
@@ -885,6 +886,7 @@ func (c *context) getReflectMakeFuncWrapperForABI(sig *types.Signature, name str
 
 	wrapper := llvm.AddFunction(c.mod, name, c.getLLVMFunctionTypeForABI(abi))
 	wrapper.SetLinkage(llvm.WeakODRLinkage)
+	c.addStandardAttributes(wrapper)
 
 	irbuilder := c.mod.NewBuilder()
 	defer irbuilder.Dispose()
@@ -953,6 +955,7 @@ func (c *context) getReflectMakeFuncWrapperForABI(sig *types.Signature, name str
 	helper := c.mod.NamedFunction("internal/reflectlite.makeFuncCall")
 	if helper.IsNil() {
 		helper = llvm.AddFunction(c.mod, "internal/reflectlite.makeFuncCall", helperType)
+		c.addStandardDeclaredAttributes(helper)
 	}
 	b.CreateCall(helperType, helper, []llvm.Value{
 		context,
@@ -1017,6 +1020,7 @@ func (c *context) requireReflectDynamicMethodHelpers() {
 		fn := c.mod.NamedFunction(helper.name)
 		if fn.IsNil() {
 			fn = llvm.AddFunction(c.mod, helper.name, llvm.FunctionType(helper.resultType, helper.paramTypes, false))
+			c.addStandardDeclaredAttributes(fn)
 		}
 		linkName := "reflect/dynamicmethod.link:" + helper.name
 		if c.mod.NamedGlobal(linkName).IsNil() {

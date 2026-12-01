@@ -158,6 +158,7 @@ func (b *builder) createAsyncifyNoSuspendInvoke(fnType llvm.Type, fn llvm.Value,
 	wrapperName := b.llvmFn.Name() + ".asyncifycatch." + strconv.Itoa(b.asyncifyCatchIndex)
 	b.asyncifyCatchIndex++
 	wrapper := llvm.AddFunction(b.mod, wrapperName, wrapperType)
+	b.addStandardAttributes(wrapper)
 	wrapper.SetLinkage(llvm.InternalLinkage)
 	wrapper.AddFunctionAttr(b.ctx.CreateEnumAttribute(llvm.AttributeKindID("noinline"), 0))
 
@@ -230,6 +231,7 @@ func (b *builder) createAsyncifySuspendInvoke(fnType llvm.Type, fn llvm.Value, a
 		resultGlobal.SetInitializer(llvm.ConstNull(fnType.ReturnType()))
 	}
 	targetWrapper := llvm.AddFunction(b.mod, wrapperName+".target", targetType)
+	b.addStandardAttributes(targetWrapper)
 	targetWrapper.SetLinkage(llvm.InternalLinkage)
 	targetWrapper.AddFunctionAttr(b.ctx.CreateEnumAttribute(llvm.AttributeKindID("noinline"), 0))
 	builder := b.mod.NewBuilder()
@@ -247,6 +249,7 @@ func (b *builder) createAsyncifySuspendInvoke(fnType llvm.Type, fn llvm.Value, a
 	builder.Dispose()
 
 	catchWrapper := llvm.AddFunction(b.mod, wrapperName+".paniccatch", wrapperType)
+	b.addStandardAttributes(catchWrapper)
 	catchWrapper.SetLinkage(llvm.InternalLinkage)
 	catchWrapper.AddFunctionAttr(b.ctx.CreateEnumAttribute(llvm.AttributeKindID("noinline"), 0))
 	builder = b.mod.NewBuilder()
@@ -301,6 +304,7 @@ func (b *builder) createAsyncifyPanicReplay(catcherType llvm.Type) llvm.Value {
 
 	replayType := llvm.FunctionType(b.void, []llvm.Type{b.uintptrType}, false)
 	replay := llvm.AddFunction(b.mod, "tinygo.asyncify.panicreplay."+strconv.Itoa(len(b.asyncifyReplays)), replayType)
+	b.addStandardAttributes(replay)
 	replay.SetLinkage(llvm.InternalLinkage)
 	replay.AddFunctionAttr(b.ctx.CreateEnumAttribute(llvm.AttributeKindID("noinline"), 0))
 	b.asyncifyReplays[catcherType] = replay
