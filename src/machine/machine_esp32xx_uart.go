@@ -21,11 +21,11 @@ const (
 	defaultStopBit  = 1
 	defaultParity   = ParityNone
 
-	uartInterrupts = esp.UART_INT_ENA_RXFIFO_FULL_INT_ENA |
-		esp.UART_INT_ENA_PARITY_ERR_INT_ENA |
-		esp.UART_INT_ENA_FRM_ERR_INT_ENA |
-		esp.UART_INT_ENA_RXFIFO_OVF_INT_ENA |
-		esp.UART_INT_ENA_GLITCH_DET_INT_ENA
+	uartInterrupts = esp.UART_INT_ENA_RXFIFO_FULL |
+		esp.UART_INT_ENA_PARITY_ERR |
+		esp.UART_INT_ENA_FRM_ERR |
+		esp.UART_INT_ENA_RXFIFO_OVF |
+		esp.UART_INT_ENA_GLITCH_DET
 
 	uart_empty_thresh_default = 10
 )
@@ -108,11 +108,11 @@ func (uart *UART) enableReceiver() {
 	uartSetRXFIFORST(uart.Bus, 1)
 	uartSetRXFIFORST(uart.Bus, 0)
 	uart.Bus.SetCONF1_RXFIFO_FULL_THRHD(1)
-	uart.Bus.SetINT_ENA_RXFIFO_FULL_INT_ENA(1)
-	uart.Bus.SetINT_ENA_FRM_ERR_INT_ENA(1)
-	uart.Bus.SetINT_ENA_PARITY_ERR_INT_ENA(1)
-	uart.Bus.SetINT_ENA_GLITCH_DET_INT_ENA(1)
-	uart.Bus.SetINT_ENA_RXFIFO_OVF_INT_ENA(1)
+	uart.Bus.SetINT_ENA_RXFIFO_FULL(1)
+	uart.Bus.SetINT_ENA_FRM_ERR(1)
+	uart.Bus.SetINT_ENA_PARITY_ERR(1)
+	uart.Bus.SetINT_ENA_GLITCH_DET(1)
+	uart.Bus.SetINT_ENA_RXFIFO_OVF(1)
 }
 
 func (uart *UART) serveInterrupt(interrupt.Interrupt) {
@@ -125,7 +125,7 @@ func (uart *UART) serveInterrupt(interrupt.Interrupt) {
 	// block UART interrupts while processing
 	uart.Bus.INT_ENA.ClearBits(uartInterrupts)
 
-	if interruptFlag&esp.UART_INT_ENA_RXFIFO_FULL_INT_ENA > 0 {
+	if interruptFlag&esp.UART_INT_ENA_RXFIFO_FULL > 0 {
 		for uart.Bus.GetSTATUS_RXFIFO_CNT() > 0 {
 			b := uart.Bus.GetFIFO_RXFIFO_RD_BYTE()
 			if !uart.Buffer.Put(byte(b & 0xff)) {
@@ -133,16 +133,16 @@ func (uart *UART) serveInterrupt(interrupt.Interrupt) {
 			}
 		}
 	}
-	if interruptFlag&esp.UART_INT_ENA_PARITY_ERR_INT_ENA > 0 {
+	if interruptFlag&esp.UART_INT_ENA_PARITY_ERR > 0 {
 		uart.ParityErrorDetected = true
 	}
-	if 0 != interruptFlag&esp.UART_INT_ENA_FRM_ERR_INT_ENA {
+	if 0 != interruptFlag&esp.UART_INT_ENA_FRM_ERR {
 		uart.DataErrorDetected = true
 	}
-	if 0 != interruptFlag&esp.UART_INT_ENA_RXFIFO_OVF_INT_ENA {
+	if 0 != interruptFlag&esp.UART_INT_ENA_RXFIFO_OVF {
 		uart.DataOverflowDetected = true
 	}
-	if 0 != interruptFlag&esp.UART_INT_ENA_GLITCH_DET_INT_ENA {
+	if 0 != interruptFlag&esp.UART_INT_ENA_GLITCH_DET {
 		uart.DataErrorDetected = true
 	}
 
