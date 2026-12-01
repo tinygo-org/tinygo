@@ -102,7 +102,7 @@ func (pwm *LEDCPWM) enableClock() {
 // These timers have no PARA_UP bit. The short reset pulse at the end is what
 // makes the new values take effect.
 func (pwm *LEDCPWM) setTimerConf(dutyRes uint8, divReg uint32) {
-	conf := timerReg(&esp.LEDC.HSTIMER0_CONF, pwm.timerNum)
+	conf := timerReg(&esp.LEDC.HSTIMER[0].CONF, pwm.timerNum)
 	value := uint32(dutyRes) | divReg<<ledcDivNumPos | ledcTickSelAPB
 	conf.Set(value | ledcTimerRst)
 	conf.Set(value)
@@ -110,7 +110,7 @@ func (pwm *LEDCPWM) setTimerConf(dutyRes uint8, divReg uint32) {
 
 // chanDisable stops a channel from driving its pin.
 func chanDisable(ch uint8) {
-	chanReg(&esp.LEDC.HSCH0_CONF0, ch).ClearBits(ledcSigOutEn)
+	chanReg(&esp.LEDC.HSCH[0].CONF0, ch).ClearBits(ledcSigOutEn)
 }
 
 // chanOp does the work for one channel, numbered 0 to 7. It either sets the
@@ -119,7 +119,7 @@ func chanDisable(ch uint8) {
 // DUTY_SCALE stays 0. LEDC can fade slowly from one duty to the next, and 0
 // turns that off, so the duty changes in a single step.
 func (pwm *LEDCPWM) chanOp(ch uint8, op ledcChanOp, duty uint32) {
-	conf0 := chanReg(&esp.LEDC.HSCH0_CONF0, ch)
+	conf0 := chanReg(&esp.LEDC.HSCH[0].CONF0, ch)
 
 	// No fade steps. With DUTY_NUM 1 the channel stays busy one more period and
 	// drops a new DUTY_START. See ESP32 TRM v5.8 section 28.2.3 Channels.
@@ -127,13 +127,13 @@ func (pwm *LEDCPWM) chanOp(ch uint8, op ledcChanOp, duty uint32) {
 
 	switch op {
 	case ledcChanOpInit:
-		chanReg(&esp.LEDC.HSCH0_HPOINT, ch).Set(0)
-		chanReg(&esp.LEDC.HSCH0_DUTY, ch).Set(0)
-		chanReg(&esp.LEDC.HSCH0_CONF1, ch).Set(conf1)
+		chanReg(&esp.LEDC.HSCH[0].HPOINT, ch).Set(0)
+		chanReg(&esp.LEDC.HSCH[0].DUTY, ch).Set(0)
+		chanReg(&esp.LEDC.HSCH[0].CONF1, ch).Set(conf1)
 		conf0.Set(uint32(pwm.timerNum)<<ledcTimerSelPos | ledcSigOutEn)
 	case ledcChanOpSetDuty:
-		chanReg(&esp.LEDC.HSCH0_DUTY, ch).Set(duty)
-		chanReg(&esp.LEDC.HSCH0_CONF1, ch).Set(conf1)
+		chanReg(&esp.LEDC.HSCH[0].DUTY, ch).Set(duty)
+		chanReg(&esp.LEDC.HSCH[0].CONF1, ch).Set(conf1)
 		conf0.SetBits(ledcSigOutEn)
 	}
 }
