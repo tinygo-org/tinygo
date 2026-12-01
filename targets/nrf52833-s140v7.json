@@ -1,4 +1,5 @@
 {
+	"inheritable-only": true,
 	"build-tags": ["softdevice", "s140v7"],
 	"linkerscript": "targets/nrf52833-s140v7.ld",
 	"ldflags": [

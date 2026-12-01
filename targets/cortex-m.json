@@ -2,6 +2,7 @@
 	"build-tags": ["cortexm", "baremetal", "linux", "arm"],
 	"goos": "linux",
 	"goarch": "arm",
+	"opt": "z",
 	"gc": "conservative",
 	"scheduler": "tasks",
 	"linker": "ld.lld",

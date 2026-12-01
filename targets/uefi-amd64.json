@@ -5,6 +5,7 @@
   "features": "+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87",
   "goos": "linux",
   "goarch": "amd64",
+  "opt": "z",
   "gc": "leaking",
   "scheduler": "tasks",
   "linker": "ld.lld",

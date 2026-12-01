@@ -209,10 +209,18 @@ func (c *Config) Serial() string {
 	return "none"
 }
 
+// Opt returns the optimization level set by -opt, or the target default.
+func (c *Config) Opt() string {
+	if c.Options.Opt != "" {
+		return c.Options.Opt
+	}
+	return c.Target.Opt
+}
+
 // OptLevels returns the optimization level (0-2), size level (0-2), and inliner
 // threshold as used in the LLVM optimization pipeline.
 func (c *Config) OptLevel() (level string, speedLevel, sizeLevel int) {
-	switch c.Options.Opt {
+	switch c.Opt() {
 	case "none", "0":
 		return "O0", 0, 0
 	case "1":
@@ -226,7 +234,7 @@ func (c *Config) OptLevel() (level string, speedLevel, sizeLevel int) {
 	default:
 		// This is not shown to the user: valid choices are already checked as
 		// part of Options.Verify(). It is here as a sanity check.
-		panic("unknown optimization level: -opt=" + c.Options.Opt)
+		panic("unknown optimization level: -opt=" + c.Opt())
 	}
 }
 
@@ -445,7 +453,7 @@ func (c *Config) CFlags(libclang bool) []string {
 	// Always emit debug information. It is optionally stripped at link time.
 	cflags = append(cflags, "-gdwarf-4")
 	// Use the same optimization level as TinyGo.
-	cflags = append(cflags, "-O"+c.Options.Opt)
+	cflags = append(cflags, "-O"+c.Opt())
 	// Set the LLVM target triple.
 	cflags = append(cflags, "--target="+LLVMTriple(c.Triple()))
 	// Set the -mcpu (or similar) flag.
