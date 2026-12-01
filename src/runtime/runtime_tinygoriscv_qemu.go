@@ -1,4 +1,4 @@
-//go:build tinygo.riscv && virt
+//go:build tinygo.riscv && qemu
 
 package runtime
 

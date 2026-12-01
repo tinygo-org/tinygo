@@ -1,4 +1,4 @@
-//go:build baremetal && !(cortexm && qemu) && !attiny && !avrtiny && !gameboyadvance && !virt && !uefi
+//go:build baremetal && !(cortexm && qemu) && !attiny && !avrtiny && !gameboyadvance && !(tinygo.riscv && qemu) && !uefi
 
 package runtime
 

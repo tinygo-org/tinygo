@@ -9,7 +9,7 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	wasm := hasTag("tinygo.wasm")
 	wasi := hasTag("tinygo.wasi")
 	browser := wasm && !wasi
-	qemu := baremetal && hasTag("virt") && hasTag("qemu")
+	qemu := baremetal && hasTag("tinygo.riscv") && hasTag("qemu")
 	wasip1 := target.GOOS == "wasip1"
 	wasip2 := hasTag("wasip2")
 	wasip3 := hasTag("wasip3")

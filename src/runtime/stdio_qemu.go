@@ -1,4 +1,4 @@
-//go:build (cortexm && qemu) || (tinygo.riscv && virt)
+//go:build (cortexm || tinygo.riscv) && qemu
 
 package runtime
 
