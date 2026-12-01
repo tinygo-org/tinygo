@@ -1,4 +1,4 @@
-//go:build tinygo.riscv && virt
+//go:build tinygo.riscv && qemu
 
 // Machine implementation for VirtIO targets.
 // At the moment only QEMU RISC-V is supported, but support for ARM for example
