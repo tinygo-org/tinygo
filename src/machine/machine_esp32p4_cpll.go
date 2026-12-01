@@ -71,7 +71,7 @@ func cpllConfigure() bool {
 	esp.LP_I2C_ANA_MST.CLK160M.SetBits(1) // clk_i2c_mst_sel_160m = 1
 
 	// Start calibration (clear the stop bit).
-	esp.HP_SYS_CLKRST.SetANA_PLL_CTRL0_REG_CPU_PLL_CAL_STOP(0)
+	esp.HP_SYS_CLKRST.SetANA_PLL_CTRL0_CPU_PLL_CAL_STOP(0)
 
 	// Write CPLL analog configuration via REGI2C.
 	regi2cWrite(r2cBlockCPLL, cpllOcRefDiv, 0x50)
@@ -81,7 +81,7 @@ func cpllConfigure() bool {
 	// Wait for calibration to complete (bounded).
 	done := false
 	for i := 0; i < regi2cMaxBusy; i++ {
-		if esp.HP_SYS_CLKRST.GetANA_PLL_CTRL0_REG_CPU_PLL_CAL_END() != 0 {
+		if esp.HP_SYS_CLKRST.GetANA_PLL_CTRL0_CPU_PLL_CAL_END() != 0 {
 			done = true
 			break
 		}
@@ -93,7 +93,7 @@ func cpllConfigure() bool {
 	}
 
 	// Stop calibration.
-	esp.HP_SYS_CLKRST.SetANA_PLL_CTRL0_REG_CPU_PLL_CAL_STOP(1)
+	esp.HP_SYS_CLKRST.SetANA_PLL_CTRL0_CPU_PLL_CAL_STOP(1)
 
 	return done
 }
@@ -131,7 +131,7 @@ func EnableCPLL360() bool {
 // coreVoltage sets the core regulators and DCDC from the eFuse calibration.
 // See ESP-IDF esp_hw_support/port/esp32p4/rtc_clk_init.c rtc_clk_init and pmu_param.c.
 func coreVoltage() {
-	sys2, sys4 := esp.EFUSE.RD_MAC_SYS_2.Get(), esp.EFUSE.RD_MAC_SYS_4.Get()
+	sys2, sys4 := esp.EFUSE.RD_MAC_SYS2.Get(), esp.EFUSE.RD_MAC_SYS4.Get()
 	blkVersion := (sys2>>11&3)*100 + sys2>>8&7
 	chipRevision := ((sys2>>23&1)<<2|sys2>>4&3)*100 + sys2&0xf
 
@@ -185,21 +185,21 @@ func cpllSetDividers() {
 	clk := esp.HP_SYS_CLKRST
 
 	// 1. APB divider = 2 (reg value = 1)
-	clk.SetROOT_CLK_CTRL2_REG_APB_CLK_DIV_NUM(1)
+	clk.SetROOT_CLK_CTRL2_APB_CLK_DIV_NUM(1)
 	cpllBusUpdate()
 
 	// 2. SYS divider = 1 (reg value = 0)
-	clk.SetROOT_CLK_CTRL1_REG_SYS_CLK_DIV_NUM(0)
+	clk.SetROOT_CLK_CTRL1_SYS_CLK_DIV_NUM(0)
 	cpllBusUpdate()
 
 	// 3. MEM divider = 2 (reg value = 1)
-	clk.SetROOT_CLK_CTRL1_REG_MEM_CLK_DIV_NUM(1)
+	clk.SetROOT_CLK_CTRL1_MEM_CLK_DIV_NUM(1)
 	cpllBusUpdate()
 
 	// 4. CPU divider = 1 (reg value = 0), clear fractional parts
-	clk.SetROOT_CLK_CTRL0_REG_CPU_CLK_DIV_NUM(0)
-	clk.SetROOT_CLK_CTRL0_REG_CPU_CLK_DIV_NUMERATOR(0)
-	clk.SetROOT_CLK_CTRL0_REG_CPU_CLK_DIV_DENOMINATOR(0)
+	clk.SetROOT_CLK_CTRL0_CPU_CLK_DIV_NUM(0)
+	clk.SetROOT_CLK_CTRL0_CPU_CLK_DIV_NUMERATOR(0)
+	clk.SetROOT_CLK_CTRL0_CPU_CLK_DIV_DENOMINATOR(0)
 	cpllBusUpdate()
 }
 
@@ -207,8 +207,8 @@ func cpllSetDividers() {
 // Sets SOC_CLK_DIV_UPDATE and polls until the hardware clears it.
 func cpllBusUpdate() {
 	clk := esp.HP_SYS_CLKRST
-	clk.SetROOT_CLK_CTRL0_REG_SOC_CLK_DIV_UPDATE(1)
-	for clk.GetROOT_CLK_CTRL0_REG_SOC_CLK_DIV_UPDATE() != 0 {
+	clk.SetROOT_CLK_CTRL0_SOC_CLK_DIV_UPDATE(1)
+	for clk.GetROOT_CLK_CTRL0_SOC_CLK_DIV_UPDATE() != 0 {
 		riscv.Asm("nop")
 	}
 }

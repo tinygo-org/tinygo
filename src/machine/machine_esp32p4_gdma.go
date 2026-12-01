@@ -129,8 +129,8 @@ func BridgeFIFOWrite(word uint64) {
 // a constant address.  This avoids reading the esp.DMA package-level var,
 // which is a .data global whose L1 D-cache line can be evicted and lost
 // during large memory fills on ESP32-P4 HP SRAM (display76 root cause).
-func gdmaHW() *esp.DMAC_Type {
-	return (*esp.DMAC_Type)(unsafe.Pointer(uintptr(0x50081000)))
+func gdmaHW() *esp.DMA_Type {
+	return (*esp.DMA_Type)(unsafe.Pointer(uintptr(0x50081000)))
 }
 
 // gdmaNonCacheableOff is SOC_NON_CACHEABLE_OFFSET_SRAM on the ESP32-P4: adding
@@ -141,7 +141,7 @@ const gdmaNonCacheableOff = 0x40000000
 
 // GDMAChannel is one DW-GDMA channel bound to the DSI display path.
 type GDMAChannel struct {
-	dmac     *esp.DMAC_Type
+	dmac     *esp.DMA_Type
 	num      uint32 // 0..3
 	lli      *dmaLLIItem
 	lliCount int  // number of items in the linked list chain
@@ -151,7 +151,7 @@ type GDMAChannel struct {
 // gdmaChannel returns the volatile register at the given channel-relative
 // offset.
 func (c *GDMAChannel) reg(off uint32) *volatile.Register32 {
-	base := unsafe.Pointer(&c.dmac.CH1_SAR0) // channel 0 starts at 0x100
+	base := unsafe.Pointer(&c.dmac.CH[0].SAR0) // channel 0 starts at 0x100
 	return (*volatile.Register32)(unsafe.Add(base, uintptr(c.num)*0x100+uintptr(off)))
 }
 
@@ -264,20 +264,20 @@ func gdmaGateClocks() {
 	// causing bus errors on any register read (display73/74 crash at
 	// 0x50081038).
 	esp.HP_SYS.SetPERI_MEM_CLK_FORCE_ON_GDMA_MEM_CLK_FORCE_ON(1)
-	esp.HP_SYS_CLKRST.SetSOC_CLK_CTRL0_REG_GDMA_CPU_CLK_EN(1)
-	esp.HP_SYS_CLKRST.SetSOC_CLK_CTRL1_REG_GDMA_SYS_CLK_EN(1)
+	esp.HP_SYS_CLKRST.SetSOC_CLK_CTRL0_GDMA_CPU_CLK_EN(1)
+	esp.HP_SYS_CLKRST.SetSOC_CLK_CTRL1_GDMA_SYS_CLK_EN(1)
 	// Release the DW-GDMA from peripheral reset (assert then deassert).
-	esp.HP_SYS_CLKRST.SetHP_RST_EN0_REG_RST_EN_GDMA(1)
-	esp.HP_SYS_CLKRST.SetHP_RST_EN0_REG_RST_EN_GDMA(0)
+	esp.HP_SYS_CLKRST.SetHP_RST_EN0_RST_EN_GDMA(1)
+	esp.HP_SYS_CLKRST.SetHP_RST_EN0_RST_EN_GDMA(0)
 	// display73: fence + nops give the clock tree time to settle after
 	// enable before the first DMA register access.
 	riscv.Asm("fence iorw, iorw")
 	for i := 0; i < 32; i++ {
 		riscv.Asm("nop")
 	}
-	println("GDMA: clk cpu=", esp.HP_SYS_CLKRST.GetSOC_CLK_CTRL0_REG_GDMA_CPU_CLK_EN(),
-		"sys=", esp.HP_SYS_CLKRST.GetSOC_CLK_CTRL1_REG_GDMA_SYS_CLK_EN(),
-		"rst=", esp.HP_SYS_CLKRST.GetHP_RST_EN0_REG_RST_EN_GDMA(),
+	println("GDMA: clk cpu=", esp.HP_SYS_CLKRST.GetSOC_CLK_CTRL0_GDMA_CPU_CLK_EN(),
+		"sys=", esp.HP_SYS_CLKRST.GetSOC_CLK_CTRL1_GDMA_SYS_CLK_EN(),
+		"rst=", esp.HP_SYS_CLKRST.GetHP_RST_EN0_RST_EN_GDMA(),
 		"mem=", esp.HP_SYS.GetPERI_MEM_CLK_FORCE_ON_GDMA_MEM_CLK_FORCE_ON())
 	// display80: COMMONREG_INTCLEAR0 at 0x38 is write-only — reading it
 	// causes a bus decode error (load access fault).  SetRESET0_DMAC_RST
@@ -815,8 +815,8 @@ func (c *GDMAChannel) DebugDump() {
 		"lli_invalid=", (ist0>>13)&1, "disabled=", (ist0>>30)&1, "aborted=", (ist0>>31)&1)
 	println("  dma ch0 int_st_en0=", c.reg(gdmaRegINTSTATUS_EN0).Get(),
 		"int_sig_en0=", c.reg(gdmaRegINTSIGNAL_EN0).Get())
-	println("  dma ch0 int_st1=", gdmaHW().CH1_INTSTATUS1.Get(),
-		"ch0 status0=", gdmaHW().CH1_STATUS0.Get()&0xFFFFFFFF, "status1=", gdmaHW().CH1_STATUS1.Get())
+	println("  dma ch0 int_st1=", gdmaHW().CH[0].INTSTATUS1.Get(),
+		"ch0 status0=", gdmaHW().CH[0].STATUS0.Get()&0xFFFFFFFF, "status1=", gdmaHW().CH[0].STATUS1.Get())
 }
 
 // LLIWords returns the raw 64-byte link-list item contents (16 words) for

@@ -292,7 +292,7 @@ var (
 )
 
 func setupPinInterrupt() error {
-	interruptMapCore0(esp.IRQ_GPIO_INT0).Set(cpuInterruptFromPin)
+	interruptMapCore0(esp.IRQ_GPIO).Set(cpuInterruptFromPin)
 	return interrupt.New(cpuInterruptFromPin, func(interrupt.Interrupt) {
 		status := esp.GPIO.STATUS.Get()
 		status1 := esp.GPIO.STATUS1.Get()
@@ -379,12 +379,12 @@ func (uart *UART) configure(config UARTConfig, regs registerSet) error {
 	uart.setFormat(defaultDataBits, defaultStopBit, defaultParity)
 
 	// Set UART mode (disable RS485 and IrDA).
-	uart.Bus.SetRS485_CONF_SYNC_RS485_EN(0)
-	uart.Bus.SetRS485_CONF_SYNC_RS485TX_RX_EN(0)
-	uart.Bus.SetRS485_CONF_SYNC_RS485RXBY_TX_EN(0)
-	uart.Bus.SetCONF0_SYNC_IRDA_EN(0)
+	uart.Bus.SetRS485_CONF_RS485_EN(0)
+	uart.Bus.SetRS485_CONF_RS485TX_RX_EN(0)
+	uart.Bus.SetRS485_CONF_RS485RXBY_TX_EN(0)
+	uart.Bus.SetCONF0_IRDA_EN(0)
 	// Disable hw-flow control.
-	uart.Bus.SetCONF0_SYNC_TX_FLOW_EN(0)
+	uart.Bus.SetCONF0_TX_FLOW_EN(0)
 
 	// Synchronize values into Core Clock.
 	uart.Bus.SetREG_UPDATE(1)
@@ -412,17 +412,17 @@ func uartSync(bus *esp.UART_Type) {
 }
 
 func (uart *UART) setFormat(dataBits, stopBits int, parity UARTParity) {
-	uart.Bus.SetCONF0_SYNC_BIT_NUM(uint32(dataBits - 5))
-	uart.Bus.SetCONF0_SYNC_STOP_BIT_NUM(uint32(stopBits))
+	uart.Bus.SetCONF0_BIT_NUM(uint32(dataBits - 5))
+	uart.Bus.SetCONF0_STOP_BIT_NUM(uint32(stopBits))
 	switch parity {
 	case ParityNone:
-		uart.Bus.SetCONF0_SYNC_PARITY_EN(0)
+		uart.Bus.SetCONF0_PARITY_EN(0)
 	case ParityEven:
-		uart.Bus.SetCONF0_SYNC_PARITY_EN(1)
-		uart.Bus.SetCONF0_SYNC_PARITY(0)
+		uart.Bus.SetCONF0_PARITY_EN(1)
+		uart.Bus.SetCONF0_PARITY(0)
 	case ParityOdd:
-		uart.Bus.SetCONF0_SYNC_PARITY_EN(1)
-		uart.Bus.SetCONF0_SYNC_PARITY(1)
+		uart.Bus.SetCONF0_PARITY_EN(1)
+		uart.Bus.SetCONF0_PARITY(1)
 	}
 }
 
@@ -434,19 +434,19 @@ func initUARTClock(bus *esp.UART_Type, regs registerSet) {
 		// Enable bus clocks for UART0 (matches uart_ll_enable_bus_clock):
 		//   soc_clk_ctrl2.uart0_apb_clk_en = APB bus access clock
 		//   soc_clk_ctrl1.uart0_sys_clk_en = system clock (required for register access)
-		esp.HP_SYS_CLKRST.SetSOC_CLK_CTRL2_REG_UART0_APB_CLK_EN(1)
-		esp.HP_SYS_CLKRST.SetSOC_CLK_CTRL1_REG_UART0_SYS_CLK_EN(1)
+		esp.HP_SYS_CLKRST.SetSOC_CLK_CTRL2_UART0_APB_CLK_EN(1)
+		esp.HP_SYS_CLKRST.SetSOC_CLK_CTRL1_UART0_SYS_CLK_EN(1)
 		// Select XTAL (40MHz) as clock source — guaranteed available after ROM boot.
 		// PLL_F80M requires the main SPLL to be running, which the ROM does not
 		// guarantee on POWERON reset.
 		// SEL encoding: 0=XTAL(40MHz), 1=RC_FAST(17.5MHz), 2=PLL_F80M(80MHz).
-		esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL110_REG_UART0_CLK_SRC_SEL(0)
+		esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL110_UART0_CLK_SRC_SEL(0)
 		// Enable UART0 peripheral clock.
-		esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL110_REG_UART0_CLK_EN(1)
+		esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL110_UART0_CLK_EN(1)
 		// Reset SCLK divisors.
-		esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL111_REG_UART0_SCLK_DIV_NUM(0)
-		esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL111_REG_UART0_SCLK_DIV_NUMERATOR(0)
-		esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL111_REG_UART0_SCLK_DIV_DENOMINATOR(0)
+		esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL111_UART0_SCLK_DIV_NUM(0)
+		esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL111_UART0_SCLK_DIV_NUMERATOR(0)
+		esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL111_UART0_SCLK_DIV_DENOMINATOR(0)
 		// Reset UART core.
 		bus.SetCLK_CONF_TX_RST_CORE(1)
 		bus.SetCLK_CONF_RX_RST_CORE(1)
@@ -454,14 +454,14 @@ func initUARTClock(bus *esp.UART_Type, regs registerSet) {
 		bus.SetCLK_CONF_TX_RST_CORE(0)
 		bus.SetCLK_CONF_RX_RST_CORE(0)
 	case esp.UART1:
-		esp.HP_SYS_CLKRST.SetSOC_CLK_CTRL2_REG_UART1_APB_CLK_EN(1)
-		esp.HP_SYS_CLKRST.SetSOC_CLK_CTRL1_REG_UART1_SYS_CLK_EN(1)
+		esp.HP_SYS_CLKRST.SetSOC_CLK_CTRL2_UART1_APB_CLK_EN(1)
+		esp.HP_SYS_CLKRST.SetSOC_CLK_CTRL1_UART1_SYS_CLK_EN(1)
 		// SEL encoding: 0=XTAL(40MHz), 1=RC_FAST(17.5MHz), 2=PLL_F80M(80MHz).
-		esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL111_REG_UART1_CLK_SRC_SEL(0)
-		esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL111_REG_UART1_CLK_EN(1)
-		esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL112_REG_UART1_SCLK_DIV_NUM(0)
-		esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL112_REG_UART1_SCLK_DIV_NUMERATOR(0)
-		esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL112_REG_UART1_SCLK_DIV_DENOMINATOR(0)
+		esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL111_UART1_CLK_SRC_SEL(0)
+		esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL111_UART1_CLK_EN(1)
+		esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL112_UART1_SCLK_DIV_NUM(0)
+		esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL112_UART1_SCLK_DIV_NUMERATOR(0)
+		esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL112_UART1_SCLK_DIV_DENOMINATOR(0)
 		bus.SetCLK_CONF_TX_RST_CORE(1)
 		bus.SetCLK_CONF_RX_RST_CORE(1)
 		riscv.Asm("nop")
@@ -476,14 +476,14 @@ func initUARTClock(bus *esp.UART_Type, regs registerSet) {
 
 func (uart *UART) SetBaudRate(baudRate uint32) {
 	clk_div, sclk_div := uartDividers(baudRate)
-	uart.Bus.SetCLKDIV_SYNC_CLKDIV(clk_div >> 4)
-	uart.Bus.SetCLKDIV_SYNC_CLKDIV_FRAG(clk_div & 0xf)
+	uart.Bus.SetCLKDIV(clk_div >> 4)
+	uart.Bus.SetCLKDIV_CLKDIV_FRAG(clk_div & 0xf)
 	// Set the SCLK divisor in HP_SYS_CLKRST.
 	switch uart.Bus {
 	case esp.UART0:
-		esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL111_REG_UART0_SCLK_DIV_NUM(sclk_div - 1)
+		esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL111_UART0_SCLK_DIV_NUM(sclk_div - 1)
 	case esp.UART1:
-		esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL112_REG_UART1_SCLK_DIV_NUM(sclk_div - 1)
+		esp.HP_SYS_CLKRST.SetPERI_CLK_CTRL112_UART1_SCLK_DIV_NUM(sclk_div - 1)
 	}
 }
 
@@ -496,9 +496,9 @@ func uartEnableTX(pin Pin) {
 }
 
 func uartSetTXFIFORST(bus *esp.UART_Type, value uint32) {
-	bus.SetCONF0_SYNC_TXFIFO_RST(value)
+	bus.SetCONF0_TXFIFO_RST(value)
 }
 
 func uartSetRXFIFORST(bus *esp.UART_Type, value uint32) {
-	bus.SetCONF0_SYNC_RXFIFO_RST(value)
+	bus.SetCONF0_RXFIFO_RST(value)
 }

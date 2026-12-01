@@ -196,8 +196,8 @@ func ldoEfuseConstants(unit uint8) (k1000, vos1000, c1000 int32) {
 	}
 
 	var k, vos, c uint32
-	sys3 := esp.EFUSE.RD_MAC_SYS_3.Get()
-	sys4 := esp.EFUSE.RD_MAC_SYS_4.Get()
+	sys3 := esp.EFUSE.RD_MAC_SYS3.Get()
+	sys4 := esp.EFUSE.RD_MAC_SYS4.Get()
 	switch unit {
 	case 2: // VO3: RD_MAC_SYS_3 k[13:6], vos[19:14], c[25:20]
 		k = (sys3 >> 6) & 0xFF
@@ -237,7 +237,7 @@ func ldoEfuseConstants(unit uint8) (k1000, vos1000, c1000 int32) {
 // ldoBlkVersion returns the eFuse BLOCK2 version (major*100 + minor), read
 // from RD_MAC_SYS_2 bits [12:11] (major) and [10:8] (minor).
 func ldoBlkVersion() uint32 {
-	sys2 := esp.EFUSE.RD_MAC_SYS_2.Get()
+	sys2 := esp.EFUSE.RD_MAC_SYS2.Get()
 	major := (sys2 >> 11) & 0x3
 	minor := (sys2 >> 8) & 0x7
 	return major*100 + minor
