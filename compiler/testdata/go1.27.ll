@@ -63,7 +63,8 @@ entry:
   ret { %runtime._interface, %runtime._interface } { %runtime._interface { ptr getelementptr ({ ptr, i8, i8, i16, ptr, ptr, ptr, { i32, [1 x ptr], [1 x ptr], [1 x ptr], [1 x i32] }, [19 x i8] }, ptr @"reflect/types.type:named:main.genericMethod", i32 0, i32 1), ptr null }, %runtime._interface { ptr @"reflect/types.type:named:main.onlyGenericMethod", ptr null } }
 }
 
-define weak_odr i32 @"reflect/makefunc:func:{basic:int}{basic:int}"(i32 %0, ptr %1) {
+; Function Attrs: nounwind
+define weak_odr i32 @"reflect/makefunc:func:{basic:int}{basic:int}"(i32 %0, ptr %1) #1 {
 entry:
   %arg = alloca i32, align 4
   store i32 %0, ptr %arg, align 4
@@ -72,30 +73,32 @@ entry:
   store ptr %arg, ptr %args, align 4
   %results = alloca [1 x ptr], align 4
   store ptr %result, ptr %results, align 4
-  call void @"internal/reflectlite.makeFuncCall"(ptr %1, ptr nonnull %args, ptr nonnull %results, ptr undef)
+  call void @"internal/reflectlite.makeFuncCall"(ptr %1, ptr nonnull %args, ptr nonnull %results, ptr undef) #2
   %2 = load i32, ptr %result, align 4
   ret i32 %2
 }
 
-declare void @"internal/reflectlite.makeFuncCall"(ptr, ptr, ptr, ptr)
+declare void @"internal/reflectlite.makeFuncCall"(ptr, ptr, ptr, ptr) #0
 
-declare ptr @"internal/reflectlite.dynamicMethodContext"(ptr, ptr, ptr, ptr)
+declare ptr @"internal/reflectlite.dynamicMethodContext"(ptr, ptr, ptr, ptr) #0
 
-declare i1 @"internal/reflectlite.dynamicTypeHasMethod"(ptr, ptr, ptr)
+declare i1 @"internal/reflectlite.dynamicTypeHasMethod"(ptr, ptr, ptr) #0
 
-define weak_odr void @"reflect/call:func:{named:main.genericMethod,basic:int}{basic:int}"(i32 %0, ptr %1, ptr %2, ptr %3, ptr %4) {
+; Function Attrs: nounwind
+define weak_odr void @"reflect/call:func:{named:main.genericMethod,basic:int}{basic:int}"(i32 %0, ptr %1, ptr %2, ptr %3, ptr %4) #1 {
 entry:
   %5 = inttoptr i32 %0 to ptr
   %6 = getelementptr inbounds nuw i8, ptr %2, i32 4
   %7 = load ptr, ptr %6, align 4
   %8 = load i32, ptr %7, align 4
-  %9 = call i32 %5(i32 %8, ptr %1)
+  %9 = call i32 %5(i32 %8, ptr %1) #2
   %10 = load ptr, ptr %3, align 4
   store i32 %9, ptr %10, align 4
   ret void
 }
 
-define weak_odr i32 @"reflect/makefunc:func:{named:main.genericMethod,basic:int}{basic:int}"(i32 %0, ptr %1) {
+; Function Attrs: nounwind
+define weak_odr i32 @"reflect/makefunc:func:{named:main.genericMethod,basic:int}{basic:int}"(i32 %0, ptr %1) #1 {
 entry:
   %arg = alloca %main.genericMethod, align 8
   %arg1 = alloca i32, align 4
@@ -107,12 +110,13 @@ entry:
   store ptr %arg1, ptr %2, align 4
   %results = alloca [1 x ptr], align 4
   store ptr %result, ptr %results, align 4
-  call void @"internal/reflectlite.makeFuncCall"(ptr %1, ptr nonnull %args, ptr nonnull %results, ptr undef)
+  call void @"internal/reflectlite.makeFuncCall"(ptr %1, ptr nonnull %args, ptr nonnull %results, ptr undef) #2
   %3 = load i32, ptr %result, align 4
   ret i32 %3
 }
 
-define weak_odr void @"reflect/call:func:{pointer:named:main.genericMethod,basic:int}{basic:int}"(i32 %0, ptr %1, ptr %2, ptr %3, ptr %4) {
+; Function Attrs: nounwind
+define weak_odr void @"reflect/call:func:{pointer:named:main.genericMethod,basic:int}{basic:int}"(i32 %0, ptr %1, ptr %2, ptr %3, ptr %4) #1 {
 entry:
   %5 = inttoptr i32 %0 to ptr
   %6 = load ptr, ptr %2, align 4
@@ -120,13 +124,14 @@ entry:
   %8 = getelementptr inbounds nuw i8, ptr %2, i32 4
   %9 = load ptr, ptr %8, align 4
   %10 = load i32, ptr %9, align 4
-  %11 = call i32 %5(ptr %7, i32 %10, ptr %1)
+  %11 = call i32 %5(ptr %7, i32 %10, ptr %1) #2
   %12 = load ptr, ptr %3, align 4
   store i32 %11, ptr %12, align 4
   ret void
 }
 
-define weak_odr i32 @"reflect/makefunc:func:{pointer:named:main.genericMethod,basic:int}{basic:int}"(ptr %0, i32 %1, ptr %2) {
+; Function Attrs: nounwind
+define weak_odr i32 @"reflect/makefunc:func:{pointer:named:main.genericMethod,basic:int}{basic:int}"(ptr %0, i32 %1, ptr %2) #1 {
 entry:
   %arg = alloca ptr, align 4
   store ptr %0, ptr %arg, align 4
@@ -139,7 +144,7 @@ entry:
   store ptr %arg1, ptr %3, align 4
   %results = alloca [1 x ptr], align 4
   store ptr %result, ptr %results, align 4
-  call void @"internal/reflectlite.makeFuncCall"(ptr %2, ptr nonnull %args, ptr nonnull %results, ptr undef)
+  call void @"internal/reflectlite.makeFuncCall"(ptr %2, ptr nonnull %args, ptr nonnull %results, ptr undef) #2
   %4 = load i32, ptr %result, align 4
   ret i32 %4
 }

@@ -500,7 +500,7 @@ rundefers.end7:                                   ; preds = %rundefers.loophead1
   br label %recover
 
 gep.throw:                                        ; preds = %rundefers.callback016, %rundefers.callback0, %entry
-  call void @main.deferRegSet.asyncifycatch.0(ptr undef) #8
+  call void @main.deferRegSet.asyncifycatch.0(ptr undef)
   %unwind = call i1 @runtime.unwindPending(ptr undef) #8
   br i1 %unwind, label %lpad, label %unwind.continue
 
@@ -516,19 +516,19 @@ declare ptr @llvm.stacksave.p0() #3
 
 declare void @runtime.setupDeferFrame(ptr dereferenceable_or_null(28), ptr, ptr) #0
 
-; Function Attrs: noinline
+; Function Attrs: noinline nounwind
 define internal void @main.deferRegSet.asyncifycatch.0(ptr %0) #4 {
 entry:
-  %1 = call i32 @tinygo_getCurrentStackPointer()
-  call void @runtime.nilPanic(ptr %0) #4
-  %2 = call i1 @runtime.unwindPending(ptr undef)
+  %1 = call i32 @tinygo_getCurrentStackPointer() #8
+  call void @runtime.nilPanic(ptr %0) #9
+  %2 = call i1 @runtime.unwindPending(ptr undef) #8
   br i1 %2, label %unwind.stop, label %return
 
 unwind.stop:                                      ; preds = %entry
-  call void @runtime.asyncifyStopUnwindImport()
-  call void @runtime.savePanicReplay(i32 ptrtoint (ptr @tinygo.asyncify.panicreplay.0 to i32), i32 ptrtoint (ptr @main.deferRegSet.asyncifycatch.0 to i32), ptr undef)
+  call void @runtime.asyncifyStopUnwindImport() #8
+  call void @runtime.savePanicReplay(i32 ptrtoint (ptr @tinygo.asyncify.panicreplay.0 to i32), i32 ptrtoint (ptr @main.deferRegSet.asyncifycatch.0 to i32), ptr undef) #8
   %3 = inttoptr i32 %1 to ptr
-  call void @tinygo_set_panic_rewind_stack_pointer(ptr %3, ptr undef)
+  call void @tinygo_set_panic_rewind_stack_pointer(ptr %3, ptr undef) #8
   br label %return
 
 return:                                           ; preds = %unwind.stop, %entry
@@ -539,17 +539,17 @@ declare i32 @tinygo_getCurrentStackPointer() #5
 
 declare i1 @runtime.unwindPending(ptr) #0
 
-; Function Attrs: noinline
+; Function Attrs: noinline nounwind
 define internal void @tinygo.asyncify.panicreplay.0(i32 %0) #4 {
 entry:
-  %1 = call ptr @runtime.panicRewindData(ptr undef)
-  %2 = call ptr @runtime.panicRewindStackPointer(ptr undef)
+  %1 = call ptr @runtime.panicRewindData(ptr undef) #8
+  %2 = call ptr @runtime.panicRewindStackPointer(ptr undef) #8
   %3 = inttoptr i32 %0 to ptr
-  call void @tinygo_set_panic_rewind_stack_pointer(ptr %2, ptr undef)
+  call void @tinygo_set_panic_rewind_stack_pointer(ptr %2, ptr undef) #8
   store i8 1, ptr @tinygo_rewinding, align 1
   store i8 1, ptr @tinygo_panic_rewinding, align 1
-  call void @runtime.asyncifyStartRewindImport(ptr %1)
-  call void %3(ptr undef)
+  call void @runtime.asyncifyStartRewindImport(ptr %1) #8
+  call void %3(ptr undef) #8
   unreachable
 }
 
@@ -671,7 +671,7 @@ unwind.return:                                    ; preds = %deref.throw, %recov
   ret void
 
 deref.throw:                                      ; preds = %rundefers.callback014, %rundefers.callback0
-  call void @main.deferRegSet.asyncifycatch.0(ptr undef) #8
+  call void @main.deferRegSet.asyncifycatch.0(ptr undef)
   br label %unwind.return
 }
 
@@ -775,7 +775,7 @@ unwind.return:                                    ; preds = %deref.throw, %recov
   ret void
 
 deref.throw:                                      ; preds = %rundefers.callback014, %rundefers.callback0
-  call void @main.deferRegSet.asyncifycatch.0(ptr undef) #8
+  call void @main.deferRegSet.asyncifycatch.0(ptr undef)
   br label %unwind.return
 }
 
@@ -783,8 +783,9 @@ attributes #0 = { "target-features"="+bulk-memory,+bulk-memory-opt,+call-indirec
 attributes #1 = { nounwind "target-features"="+bulk-memory,+bulk-memory-opt,+call-indirect-overlong,+mutable-globals,+nontrapping-fptoint,+sign-ext,-multivalue,-reference-types" }
 attributes #2 = { "target-features"="+bulk-memory,+bulk-memory-opt,+call-indirect-overlong,+mutable-globals,+nontrapping-fptoint,+sign-ext,-multivalue,-reference-types" "tinygo-noheap" }
 attributes #3 = { nocallback nofree nosync nounwind willreturn }
-attributes #4 = { noinline }
+attributes #4 = { noinline nounwind "target-features"="+bulk-memory,+bulk-memory-opt,+call-indirect-overlong,+mutable-globals,+nontrapping-fptoint,+sign-ext,-multivalue,-reference-types" }
 attributes #5 = { "target-features"="+bulk-memory,+bulk-memory-opt,+call-indirect-overlong,+mutable-globals,+nontrapping-fptoint,+sign-ext,-multivalue,-reference-types" "wasm-import-name"="tinygo_getCurrentStackPointer" }
 attributes #6 = { "target-features"="+bulk-memory,+bulk-memory-opt,+call-indirect-overlong,+mutable-globals,+nontrapping-fptoint,+sign-ext,-multivalue,-reference-types" "wasm-import-module"="asyncify" "wasm-import-name"="start_rewind" }
 attributes #7 = { "target-features"="+bulk-memory,+bulk-memory-opt,+call-indirect-overlong,+mutable-globals,+nontrapping-fptoint,+sign-ext,-multivalue,-reference-types" "wasm-import-module"="asyncify" "wasm-import-name"="stop_unwind" }
 attributes #8 = { nounwind }
+attributes #9 = { noinline nounwind }
