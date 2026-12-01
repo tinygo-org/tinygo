@@ -63,7 +63,9 @@ func (l *Library) load(config *compileopts.Config, tmpdir string) (job *compileJ
 	archiveFilePath := filepath.Join(outdir, "lib.a")
 	if l.versionFile != "" {
 		version, err := os.ReadFile(filepath.Join(l.sourceDir(), l.versionFile))
-		if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil, fmt.Errorf("%s sources not found, run \"make %s-source\": %w", l.name, l.name, err)
+		} else if err != nil {
 			return nil, nil, err
 		}
 		archiveFilePath = filepath.Join(outdir, fmt.Sprintf("lib-%x.a", sha256.Sum256(version)))
@@ -194,7 +196,7 @@ func (l *Library) load(config *compileopts.Config, tmpdir string) (job *compileJ
 	// file is the (static) library file.
 	var objs []string
 	job = &compileJob{
-		description: "ar " + l.name + "/lib.a",
+		description: "ar " + l.name + "/" + filepath.Base(archiveFilePath),
 		result:      archiveFilePath,
 		run: func(*compileJob) error {
 			defer once.Do(unlock)
