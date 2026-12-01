@@ -14,6 +14,10 @@ const irq_USART1_RX = avr.IRQ_USART1_RX
 const (
 	twi0SDA = PC4
 	twi0SCL = PC5
+	spi0SCK = PB5
+	spi0SDO = PB3
+	spi0SDI = PB4
+	spi0CS  = PB2
 )
 
 var (
@@ -49,29 +53,6 @@ var I2C1 = &I2C{
 	crSTA: avr.TWCR1_TWSTA1,
 	sda:   PE0,
 	scl:   PE1,
-}
-
-// SPI configuration
-var SPI0 = &SPI{
-	spcr: avr.SPCR0,
-	spdr: avr.SPDR0,
-	spsr: avr.SPSR0,
-
-	spcrR0:   avr.SPCR0_SPR0,
-	spcrR1:   avr.SPCR0_SPR1,
-	spcrCPHA: avr.SPCR0_CPHA,
-	spcrCPOL: avr.SPCR0_CPOL,
-	spcrDORD: avr.SPCR0_DORD,
-	spcrSPE:  avr.SPCR0_SPE,
-	spcrMSTR: avr.SPCR0_MSTR,
-
-	spsrI2X:  avr.SPSR0_SPI2X,
-	spsrSPIF: avr.SPSR0_SPIF,
-
-	sck: PB5,
-	sdo: PB3,
-	sdi: PB4,
-	cs:  PB2,
 }
 
 var SPI1 = &SPI{

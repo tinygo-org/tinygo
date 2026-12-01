@@ -13,6 +13,10 @@ const irq_USART0_RX = avr.IRQ_USART0_RX
 const (
 	twi0SDA = PD1
 	twi0SCL = PD0
+	spi0SCK = PB1
+	spi0SDO = PB2
+	spi0SDI = PB3
+	spi0CS  = PB0
 )
 
 const (
@@ -930,13 +934,3 @@ func (pwm PWM) Set(channel uint8, value uint32) {
 		interrupt.Restore(mask)
 	}
 }
-
-// SPI configuration
-var SPI0 = &SPI{
-	spcr: avr.SPCR,
-	spdr: avr.SPDR,
-	spsr: avr.SPSR,
-	sck:  PB1,
-	sdo:  PB2,
-	sdi:  PB3,
-	cs:   PB0}
