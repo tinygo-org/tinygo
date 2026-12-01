@@ -377,29 +377,29 @@ func initUARTClock(bus *esp.UART_Type, regs registerSet) {
 	// See ESP-IDF esp_hal_uart/esp32h2/include/hal/uart_ll.h uart_ll_set_sclk.
 	switch bus {
 	case esp.UART0:
-		esp.PCR.SetUART0_CONF_UART0_CLK_EN(1)
-		esp.PCR.SetUART0_CONF_UART0_RST_EN(0) // ensure not in reset
+		esp.PCR.UART[0].SetCONF_CLK_EN(1)
+		esp.PCR.UART[0].SetCONF_RST_EN(0) // ensure not in reset
 		bus.SetCLK_CONF_RST_CORE(1)
-		esp.PCR.SetUART0_CONF_UART0_RST_EN(1)
-		esp.PCR.SetUART0_CONF_UART0_RST_EN(0)
+		esp.PCR.UART[0].SetCONF_RST_EN(1)
+		esp.PCR.UART[0].SetCONF_RST_EN(0)
 		bus.SetCLK_CONF_RST_CORE(0)
-		esp.PCR.SetUART0_SCLK_CONF_UART0_SCLK_SEL(3)
-		esp.PCR.SetUART0_SCLK_CONF_UART0_SCLK_EN(1)
-		esp.PCR.SetUART0_SCLK_CONF_UART0_SCLK_DIV_NUM(0)
-		esp.PCR.SetUART0_SCLK_CONF_UART0_SCLK_DIV_A(0)
-		esp.PCR.SetUART0_SCLK_CONF_UART0_SCLK_DIV_B(0)
+		esp.PCR.UART[0].SetCLK_CONF_SCLK_SEL(3)
+		esp.PCR.UART[0].SetCLK_CONF_SCLK_EN(1)
+		esp.PCR.UART[0].SetCLK_CONF_SCLK_DIV_NUM(0)
+		esp.PCR.UART[0].SetCLK_CONF_SCLK_DIV_A(0)
+		esp.PCR.UART[0].SetCLK_CONF_SCLK_DIV_B(0)
 	case esp.UART1:
-		esp.PCR.SetUART1_CONF_UART1_CLK_EN(1)
-		esp.PCR.SetUART1_CONF_UART1_RST_EN(0)
+		esp.PCR.UART[1].SetCONF_CLK_EN(1)
+		esp.PCR.UART[1].SetCONF_RST_EN(0)
 		bus.SetCLK_CONF_RST_CORE(1)
-		esp.PCR.SetUART1_CONF_UART1_RST_EN(1)
-		esp.PCR.SetUART1_CONF_UART1_RST_EN(0)
+		esp.PCR.UART[1].SetCONF_RST_EN(1)
+		esp.PCR.UART[1].SetCONF_RST_EN(0)
 		bus.SetCLK_CONF_RST_CORE(0)
-		esp.PCR.SetUART1_SCLK_CONF_UART1_SCLK_SEL(3)
-		esp.PCR.SetUART1_SCLK_CONF_UART1_SCLK_EN(1)
-		esp.PCR.SetUART1_SCLK_CONF_UART1_SCLK_DIV_NUM(0)
-		esp.PCR.SetUART1_SCLK_CONF_UART1_SCLK_DIV_A(0)
-		esp.PCR.SetUART1_SCLK_CONF_UART1_SCLK_DIV_B(0)
+		esp.PCR.UART[1].SetCLK_CONF_SCLK_SEL(3)
+		esp.PCR.UART[1].SetCLK_CONF_SCLK_EN(1)
+		esp.PCR.UART[1].SetCLK_CONF_SCLK_DIV_NUM(0)
+		esp.PCR.UART[1].SetCLK_CONF_SCLK_DIV_A(0)
+		esp.PCR.UART[1].SetCLK_CONF_SCLK_DIV_B(0)
 	}
 	// wait for Core Clock to ready for configuration
 	for bus.GetREG_UPDATE() > 0 {
@@ -414,9 +414,9 @@ func (uart *UART) SetBaudRate(baudRate uint32) {
 	// The SCLK divisor is in the PCR register.
 	switch uart.Bus {
 	case esp.UART0:
-		esp.PCR.SetUART0_SCLK_CONF_UART0_SCLK_DIV_NUM(sclk_div - 1)
+		esp.PCR.UART[0].SetCLK_CONF_SCLK_DIV_NUM(sclk_div - 1)
 	case esp.UART1:
-		esp.PCR.SetUART1_SCLK_CONF_UART1_SCLK_DIV_NUM(sclk_div - 1)
+		esp.PCR.UART[1].SetCLK_CONF_SCLK_DIV_NUM(sclk_div - 1)
 	}
 }
 

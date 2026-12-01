@@ -10,7 +10,7 @@ import (
 const (
 	timerDivider = 4
 	nsPerTick    = 125
-	timerConfig  = esp.TIMG_T0CONFIG_EN | esp.TIMG_T0CONFIG_INCREASE | timerDivider<<esp.TIMG_T0CONFIG_DIVIDER_Pos
+	timerConfig  = esp.TIMG_T_CONFIG_EN | esp.TIMG_T_CONFIG_INCREASE | timerDivider<<esp.TIMG_T_CONFIG_DIVIDER_Pos
 )
 
 // This is the function called on startup after the flash (IROM/DROM) is
@@ -52,9 +52,9 @@ func main() {
 
 	// Use the 32MHz XTAL as the TIMG0 clock. 0 = XTAL, 1 = RC_FAST, 2 = PLL_F48M.
 	// See ESP-IDF esp_hal_timg/esp32h2/include/hal/timer_ll.h.
-	esp.PCR.SetTIMERGROUP0_CONF_TG0_CLK_EN(1)
-	esp.PCR.SetTIMERGROUP0_TIMER_CLK_CONF_TG0_TIMER_CLK_SEL(0)
-	esp.PCR.SetTIMERGROUP0_TIMER_CLK_CONF_TG0_TIMER_CLK_EN(1)
+	esp.PCR.TIMERGROUP[0].SetCONF_CLK_EN(1)
+	esp.PCR.TIMERGROUP[0].SetTIMER_CLK_CONF_TIMER_CLK_SEL(0)
+	esp.PCR.TIMERGROUP[0].SetTIMER_CLK_CONF_TIMER_CLK_EN(1)
 
 	clearbss()
 
