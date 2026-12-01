@@ -32,7 +32,7 @@ func (usbdev *USB_DEVICE) configure(config UARTConfig) error {
 	usbdev.Bus.INT_CLR.Set(0xFFFFFFFF)
 
 	// Enable the RX-packet-received interrupt.
-	usbdev.Bus.SetINT_ENA_SERIAL_OUT_RECV_PKT_INT_ENA(1)
+	usbdev.Bus.SetINT_ENA_SERIAL_OUT_RECV_PKT(1)
 
 	// Map the USB peripheral interrupt to CPU interrupt cpuInterruptFromUSB.
 	interruptMapCore0(esp.IRQ_USB_DEVICE).Set(cpuInterruptFromUSB)
@@ -49,18 +49,18 @@ func (usbdev *USB_DEVICE) handleInterrupt() {
 	intStatus := usbdev.Bus.INT_ST.Get()
 
 	// Disable the RX interrupt to prevent re-triggering while we drain.
-	usbdev.Bus.SetINT_ENA_SERIAL_OUT_RECV_PKT_INT_ENA(0)
+	usbdev.Bus.SetINT_ENA_SERIAL_OUT_RECV_PKT(0)
 
-	if intStatus&esp.USB_DEVICE_INT_ST_SERIAL_OUT_RECV_PKT_INT_ST != 0 {
+	if intStatus&esp.USB_DEVICE_INT_ST_SERIAL_OUT_RECV_PKT != 0 {
 		for usbdev.Bus.GetEP1_CONF_SERIAL_OUT_EP_DATA_AVAIL() != 0 {
 			b := byte(usbdev.Bus.EP1.Get())
 			usbdev.Buffer.Put(b)
 		}
-		usbdev.Bus.SetINT_CLR_SERIAL_OUT_RECV_PKT_INT_CLR(1)
+		usbdev.Bus.SetINT_CLR_SERIAL_OUT_RECV_PKT(1)
 	}
 
 	// Re-enable the RX interrupt.
-	usbdev.Bus.SetINT_ENA_SERIAL_OUT_RECV_PKT_INT_ENA(1)
+	usbdev.Bus.SetINT_ENA_SERIAL_OUT_RECV_PKT(1)
 }
 
 func (usbdev *USB_DEVICE) WriteByte(c byte) error {

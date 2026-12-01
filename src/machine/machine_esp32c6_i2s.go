@@ -31,19 +31,19 @@ const (
 // (IDF soc/esp32c6/include/soc/gdma_reg.h line 1650).
 var i2sGDMARegs = i2sGDMA{
 	outConf0:   (*volatile.Register32)(unsafe.Add(unsafe.Pointer(esp.DMA), 0xD0)),
-	outLink:    &esp.DMA.OUT_LINK_CH0,
-	outPeriSel: &esp.DMA.OUT_PERI_SEL_CH0,
-	outIntEna:  &esp.DMA.OUT_INT_ENA_CH0,
-	outIntClr:  &esp.DMA.OUT_INT_CLR_CH0,
-	outIntSt:   &esp.DMA.OUT_INT_ST_CH0,
-	outEOFAddr: &esp.DMA.OUT_EOF_DES_ADDR_CH0,
-	inConf0:    &esp.DMA.IN_CONF0_CH0,
-	inLink:     &esp.DMA.IN_LINK_CH0,
-	inPeriSel:  &esp.DMA.IN_PERI_SEL_CH0,
-	inIntEna:   &esp.DMA.IN_INT_ENA_CH0,
-	inIntClr:   &esp.DMA.IN_INT_CLR_CH0,
-	inIntSt:    &esp.DMA.IN_INT_ST_CH0,
-	inEOFAddr:  &esp.DMA.IN_SUC_EOF_DES_ADDR_CH0,
+	outLink:    &esp.DMA.CH[0].OUT_LINK,
+	outPeriSel: &esp.DMA.CH[0].OUT_PERI_SEL,
+	outIntEna:  &esp.DMA.OUT_INT_CH[0].ENA,
+	outIntClr:  &esp.DMA.OUT_INT_CH[0].CLR,
+	outIntSt:   &esp.DMA.OUT_INT_CH[0].ST,
+	outEOFAddr: &esp.DMA.CH[0].OUT_EOF_DES_ADDR,
+	inConf0:    &esp.DMA.CH[0].IN_CONF0,
+	inLink:     &esp.DMA.CH[0].IN_LINK,
+	inPeriSel:  &esp.DMA.CH[0].IN_PERI_SEL,
+	inIntEna:   &esp.DMA.IN_INT_CH[0].ENA,
+	inIntClr:   &esp.DMA.IN_INT_CH[0].CLR,
+	inIntSt:    &esp.DMA.IN_INT_CH[0].ST,
+	inEOFAddr:  &esp.DMA.CH[0].IN_SUC_EOF_DES_ADDR,
 }
 
 func i2sEnableClocks() {
