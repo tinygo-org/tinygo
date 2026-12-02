@@ -15,6 +15,7 @@
 		"machine.deepsleep",
 		"machine.flash",
 		"machine.i2s",
+		"machine.hwrng",
 		"espradio"
 	],
 	"serial": "usb",

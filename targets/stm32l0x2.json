@@ -1,7 +1,7 @@
 {
     "inherits": ["stm32l0"],
     "inheritable-only": true,
-    "build-tags": ["stm32l0x2"],
+    "build-tags": ["stm32l0x2", "machine.hwrng"],
     "extra-files": [
         "src/device/stm32/stm32l0x2.s"
     ]

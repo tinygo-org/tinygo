@@ -13,7 +13,8 @@
 		"machine.i2s",
 		"machine.spi",
 		"machine.watchdog",
-		"machine.deepsleep"
+		"machine.deepsleep",
+		"machine.hwrng"
 	],
 	"serial": "usb",
 	"rtlib": "compiler-rt",
