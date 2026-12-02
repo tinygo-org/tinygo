@@ -1,6 +1,6 @@
 {
   "inherits": ["stm32f4"],
-  "build-tags": ["mksnanov3", "stm32f407"],
+  "build-tags": ["mksnanov3", "stm32f407", "machine.hwrng"],
   "serial": "uart",
   "linkerscript": "targets/stm32f407.ld",
   "extra-files": [

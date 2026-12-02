@@ -1,7 +1,7 @@
 {
 	"inherits": ["cortex-m4"],
 	"inheritable-only": true,
-	"build-tags": ["sam", "machine.uart", "machine.spi", "machine.i2c", "machine.watchdog", "machine.flash", "atsame5x", "atsame54", "atsame54p20", "atsame54p20a"],
+	"build-tags": ["sam", "machine.uart", "machine.spi", "machine.i2c", "machine.watchdog", "machine.flash", "machine.hwrng", "atsame5x", "atsame54", "atsame54p20", "atsame54p20a"],
 	"linkerscript": "targets/atsame5xx20-no-bootloader.ld",
 	"extra-files": [
 		"src/device/sam/atsame54p20a.s"

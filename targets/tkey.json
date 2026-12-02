@@ -3,7 +3,8 @@
 		"riscv32"
 	],
 	"build-tags": [
-		"tkey"
+		"tkey",
+		"machine.hwrng"
 	],
 	"features": "+32bit,+c,+zmmul,-relax",
 	"arch": "rv32iczmmul",
