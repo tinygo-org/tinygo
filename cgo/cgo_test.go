@@ -238,6 +238,72 @@ var _ C.size_t = C.strlen(nil)
 	}
 }
 
+func TestStdintTypesAreTheCType(t *testing.T) {
+	check := func(t *testing.T, target, arch, source string) error {
+		t.Helper()
+		fset := token.NewFileSet()
+		f, err := parser.ParseFile(fset, "types.go", source, parser.ParseComments)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cflags := []string{"--target=" + target}
+		if resourceDir := goenv.ClangResourceDir(true); resourceDir != "" {
+			cflags = append(cflags, "-resource-dir="+resourceDir)
+		}
+		cgoFiles, _, _, _, _, _, cgoErrors := Process([]*ast.File{f}, ".", "main", fset, cflags, Flags{}, "linux", arch, nil)
+		if len(cgoErrors) != 0 {
+			t.Fatalf("cgo errors: %v", cgoErrors)
+		}
+		config := types.Config{Importer: newSimpleImporter(), Sizes: types.SizesFor("gc", arch)}
+		_, err = config.Check("", fset, append([]*ast.File{f}, cgoFiles...), nil)
+		return err
+	}
+	for _, tc := range []struct {
+		target  string
+		arch    string
+		int64   string // the C type int64_t typedefs on this target
+		uintptr string // the C type uintptr_t typedefs on this target
+	}{
+		{"armv6m-unknown-unknown-eabi", "arm", "longlong", "uint"},
+		{"aarch64-unknown-linux-gnu", "arm64", "long", "ulong"},
+		{"wasm32-unknown-unknown", "wasm", "longlong", "ulong"},
+	} {
+		t.Run(tc.target, func(t *testing.T) {
+			sameType := `package main
+
+/*
+#include <stdint.h>
+int8_t id(int8_t x);
+*/
+import "C"
+
+var s C.schar
+var _ C.int8_t = s
+var u C.uchar
+var _ C.uint8_t = u
+var _ C.` + tc.int64 + ` = C.int64_t(0)
+var _ C.` + tc.uintptr + ` = C.uintptr_t(0)
+var _ C.int8_t = C.id(0)
+`
+			if err := check(t, tc.target, tc.arch, sameType); err != nil {
+				t.Errorf("a stdint.h type should be the C type it typedefs: %v", err)
+			}
+			notGoInt8 := `package main
+
+/*
+#include <stdint.h>
+*/
+import "C"
+
+var _ int8 = C.int8_t(5)
+`
+			if err := check(t, tc.target, tc.arch, notGoInt8); err == nil {
+				t.Error("C.int8_t should not be assignable to int8 without a conversion")
+			}
+		})
+	}
+}
+
 func TestCGoBuildConstraints(t *testing.T) {
 	p := &cgoPackage{
 		goos:       "darwin",

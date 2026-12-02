@@ -651,7 +651,34 @@ func (p *cgoPackage) addErrorAt(position token.Position, msg string) {
 	})
 }
 
-// makeDecayingASTType does the same as makeASTType but takes care of decaying
+// typedefBuiltinName returns the _Cgo_ type for the C builtin type a typedef refers to,
+// or "" when it does not refer to a builtin type.
+func (f *cgoFile) typedefBuiltinName(c clangCursor) string {
+	switch C.tinygo_clang_getTypedefDeclUnderlyingType(c).kind {
+	case C.CXType_SChar:
+		return "_Cgo_schar"
+	case C.CXType_UChar:
+		return "_Cgo_uchar"
+	case C.CXType_Short:
+		return "_Cgo_short"
+	case C.CXType_UShort:
+		return "_Cgo_ushort"
+	case C.CXType_Int:
+		return "_Cgo_int"
+	case C.CXType_UInt:
+		return "_Cgo_uint"
+	case C.CXType_Long:
+		return "_Cgo_long"
+	case C.CXType_ULong:
+		return "_Cgo_ulong"
+	case C.CXType_LongLong:
+		return "_Cgo_longlong"
+	case C.CXType_ULongLong:
+		return "_Cgo_ulonglong"
+	}
+	return ""
+}
+
 // types (arrays in function parameters, etc). It is otherwise identical to
 // makeASTType.
 func (f *cgoFile) makeDecayingASTType(typ C.CXType, pos token.Pos) ast.Expr {
