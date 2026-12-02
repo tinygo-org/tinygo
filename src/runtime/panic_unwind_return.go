@@ -2,12 +2,10 @@
 
 package runtime
 
-//go:inline
 func unwindPending() bool {
 	return getUnwindSignal()
 }
 
-//go:inline
 func clearUnwind() {
 	setUnwindSignal(false)
 	frame := currentDeferFrame()
