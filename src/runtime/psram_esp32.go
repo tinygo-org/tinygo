@@ -266,8 +266,8 @@ func psramPins() {
 	esp.SPI0.SetUSER1_USR_DUMMY_CYCLELEN(flashWait + matrixWait)
 	romSPIClock(1, 0)
 	romSPIClock(1, 1)
-	ioMuxDrive(&esp.IO_MUX.GPIO6, 3)
-	ioMuxDrive(&esp.IO_MUX.GPIO17, 3)
+	esp.IO_MUX.GPIO6.ReplaceBits(3, esp.IO_MUX_GPIO16_FUN_DRV_Msk>>esp.IO_MUX_GPIO16_FUN_DRV_Pos, esp.IO_MUX_GPIO16_FUN_DRV_Pos)
+	esp.IO_MUX.GPIO17.ReplaceBits(3, esp.IO_MUX_GPIO16_FUN_DRV_Msk>>esp.IO_MUX_GPIO16_FUN_DRV_Pos, esp.IO_MUX_GPIO16_FUN_DRV_Pos)
 	esp.SPI0.SetUSER_USR_DUMMY(1)
 
 	romMatrixOut(flashCSPin, sigSPICS0, 0, 0)
@@ -282,29 +282,14 @@ func psramPins() {
 	romMatrixIn(spiHDPin, sigSPIHD, 0)
 
 	// Flash clock from the IO MUX (function 1), the rest through the GPIO matrix (function 2).
-	ioMuxFunction(&esp.IO_MUX.GPIO6, 1)
-	ioMuxFunction(&esp.IO_MUX.GPIO11, 2)
-	ioMuxFunction(&esp.IO_MUX.GPIO16, 2)
-	ioMuxFunction(&esp.IO_MUX.GPIO17, 2)
-	ioMuxFunction(&esp.IO_MUX.GPIO7, 2)
-	ioMuxFunction(&esp.IO_MUX.GPIO8, 2)
-	ioMuxFunction(&esp.IO_MUX.GPIO9, 2)
-	ioMuxFunction(&esp.IO_MUX.GPIO10, 2)
-}
-
-// ioMuxFunction and ioMuxDrive use volatile.LoadUint32 and StoreUint32. In a test
-// build Register32.Get and Set were not inlined here, so they ran from flash.
-//
-//go:section .iram.psram
-func ioMuxFunction(reg *volatile.Register32, function uint32) {
-	v := volatile.LoadUint32(&reg.Reg)&^esp.IO_MUX_GPIO16_MCU_SEL_Msk | function<<esp.IO_MUX_GPIO16_MCU_SEL_Pos
-	volatile.StoreUint32(&reg.Reg, v)
-}
-
-//go:section .iram.psram
-func ioMuxDrive(reg *volatile.Register32, drive uint32) {
-	v := volatile.LoadUint32(&reg.Reg)&^esp.IO_MUX_GPIO16_FUN_DRV_Msk | drive<<esp.IO_MUX_GPIO16_FUN_DRV_Pos
-	volatile.StoreUint32(&reg.Reg, v)
+	esp.IO_MUX.GPIO6.ReplaceBits(1, esp.IO_MUX_GPIO16_MCU_SEL_Msk>>esp.IO_MUX_GPIO16_MCU_SEL_Pos, esp.IO_MUX_GPIO16_MCU_SEL_Pos)
+	esp.IO_MUX.GPIO11.ReplaceBits(2, esp.IO_MUX_GPIO16_MCU_SEL_Msk>>esp.IO_MUX_GPIO16_MCU_SEL_Pos, esp.IO_MUX_GPIO16_MCU_SEL_Pos)
+	esp.IO_MUX.GPIO16.ReplaceBits(2, esp.IO_MUX_GPIO16_MCU_SEL_Msk>>esp.IO_MUX_GPIO16_MCU_SEL_Pos, esp.IO_MUX_GPIO16_MCU_SEL_Pos)
+	esp.IO_MUX.GPIO17.ReplaceBits(2, esp.IO_MUX_GPIO16_MCU_SEL_Msk>>esp.IO_MUX_GPIO16_MCU_SEL_Pos, esp.IO_MUX_GPIO16_MCU_SEL_Pos)
+	esp.IO_MUX.GPIO7.ReplaceBits(2, esp.IO_MUX_GPIO16_MCU_SEL_Msk>>esp.IO_MUX_GPIO16_MCU_SEL_Pos, esp.IO_MUX_GPIO16_MCU_SEL_Pos)
+	esp.IO_MUX.GPIO8.ReplaceBits(2, esp.IO_MUX_GPIO16_MCU_SEL_Msk>>esp.IO_MUX_GPIO16_MCU_SEL_Pos, esp.IO_MUX_GPIO16_MCU_SEL_Pos)
+	esp.IO_MUX.GPIO9.ReplaceBits(2, esp.IO_MUX_GPIO16_MCU_SEL_Msk>>esp.IO_MUX_GPIO16_MCU_SEL_Pos, esp.IO_MUX_GPIO16_MCU_SEL_Pos)
+	esp.IO_MUX.GPIO10.ReplaceBits(2, esp.IO_MUX_GPIO16_MCU_SEL_Msk>>esp.IO_MUX_GPIO16_MCU_SEL_Pos, esp.IO_MUX_GPIO16_MCU_SEL_Pos)
 }
 
 // psramCacheInit sets the PSRAM read and write commands of the cache.
