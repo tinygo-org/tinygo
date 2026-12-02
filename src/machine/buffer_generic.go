@@ -1,4 +1,4 @@
-//go:build !atmega
+//go:build !avr
 
 package machine
 
