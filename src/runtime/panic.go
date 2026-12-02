@@ -146,7 +146,6 @@ func runtimePanicSchedulerDisabled() {
 	runtimePanicAt(returnAddress(0), errSchedulerDisabled)
 }
 
-//go:inline
 func currentDeferFrame() *deferFrame {
 	currentTask := task.Current()
 	if currentTask == nil {
@@ -159,8 +158,6 @@ func currentDeferFrame() *deferFrame {
 // It gets passed in the stack-allocated defer frame and configures it.
 // Note that the frame is not zeroed yet, so we need to initialize all values
 // that will be used.
-//
-//go:inline
 func setupDeferFrame(frame *deferFrame, jumpSP unsafe.Pointer) {
 	if interrupt.In() {
 		// Defer is not currently allowed in interrupts.
@@ -179,8 +176,6 @@ func setupDeferFrame(frame *deferFrame, jumpSP unsafe.Pointer) {
 // Called right before the return instruction. It pops the defer frame from the
 // linked list of defer frames. It also re-raises a panic if the goroutine is
 // still panicking.
-//
-//go:inline
 func destroyDeferFrame(frame *deferFrame) {
 	task.Current().DeferFrame = unsafe.Pointer(frame.Previous)
 	if frame.PanicState&panicTrue != 0 {
