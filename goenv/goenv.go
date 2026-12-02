@@ -408,6 +408,13 @@ func findSystemClangResources(TINYGOROOT string) string {
 		if err == nil {
 			return path
 		}
+		// Versioned Arch Linux packages install the headers under /usr/lib/llvm<version>.
+		// https://archlinux.org/packages/extra/x86_64/clang22/files/
+		path = filepath.Join("/usr/lib/llvm"+llvmMajor, "lib", "clang", llvmMajor)
+		_, err = os.Stat(filepath.Join(path, "include", "stdint.h"))
+		if err == nil {
+			return path
+		}
 	case "darwin":
 		// This assumes a Homebrew installation, like in builder/commands.go.
 		var prefix string
