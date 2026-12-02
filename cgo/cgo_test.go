@@ -15,6 +15,7 @@ import (
 	"reflect"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -489,6 +490,37 @@ var _ = C.identity(C.unsigned(2))
 	}
 }
 
+// TestCGoSharedMacros checks that two files may define the same macro, as two
+// files that include the same header do, and that different values still fail.
+func TestCGoSharedMacros(t *testing.T) {
+	process := func(macroA, macroB string) []error {
+		fset := token.NewFileSet()
+		var files []*ast.File
+		for i, macro := range []string{macroA, macroB} {
+			src := "package main\n\n/*\n#define VALUE " + macro + "\n*/\nimport \"C\"\n\nconst c" + strconv.Itoa(i) + " = C.VALUE\n"
+			f, err := parser.ParseFile(fset, "file"+strconv.Itoa(i)+".go", src, parser.ParseComments)
+			if err != nil {
+				t.Fatal(err)
+			}
+			files = append(files, f)
+		}
+		_, _, _, _, _, _, errs := Process(files, "testdata", "main", fset, []string{"--target=armv6m-unknown-unknown-eabi"}, Flags{}, "linux", "arm", nil)
+		return errs
+	}
+
+	for _, macro := range []string{"(1)", "1 + 2", "(-1)", "((1 << 2) | 3)"} {
+		if errs := process(macro, macro); len(errs) != 0 {
+			t.Errorf("same macro %q in two files: unexpected errors %v", macro, errs)
+		}
+	}
+	for _, pair := range [][2]string{{"(1)", "(2)"}, {"1 + 2", "1 - 2"}, {"(-1)", "(-2)"}} {
+		errs := process(pair[0], pair[1])
+		if len(errs) == 0 || !strings.Contains(errs[0].Error(), "with a different type") {
+			t.Errorf("macros %q and %q: expected a conflict error, got %v", pair[0], pair[1], errs)
+		}
+	}
+}
+
 func Test_cgoPackage_isEquivalentAST(t *testing.T) {
 	fieldA := &ast.Field{Type: &ast.BasicLit{Kind: token.STRING, Value: "a"}}
 	fieldB := &ast.Field{Type: &ast.BasicLit{Kind: token.STRING, Value: "b"}}
@@ -497,6 +529,8 @@ func Test_cgoPackage_isEquivalentAST(t *testing.T) {
 	funcDeclA := &ast.FuncDecl{Name: &ast.Ident{Name: "a"}, Type: &ast.FuncType{Params: &ast.FieldList{}, Results: listOfFieldA}}
 	funcDeclB := &ast.FuncDecl{Name: &ast.Ident{Name: "b"}, Type: &ast.FuncType{Params: &ast.FieldList{}, Results: listOfFieldB}}
 	funcDeclNoResults := &ast.FuncDecl{Name: &ast.Ident{Name: "C"}, Type: &ast.FuncType{Params: &ast.FieldList{}}}
+	one := &ast.BasicLit{Kind: token.INT, Value: "1"}
+	two := &ast.BasicLit{Kind: token.INT, Value: "2"}
 
 	testCases := []struct {
 		name     string
@@ -553,6 +587,48 @@ func Test_cgoPackage_isEquivalentAST(t *testing.T) {
 			name:     "FuncDecl Type Results b nil",
 			a:        funcDeclA,
 			b:        funcDeclNoResults,
+			expected: false,
+		},
+		{
+			name:     "ParenExpr same",
+			a:        &ast.ParenExpr{X: one},
+			b:        &ast.ParenExpr{X: one},
+			expected: true,
+		},
+		{
+			name:     "ParenExpr different",
+			a:        &ast.ParenExpr{X: one},
+			b:        &ast.ParenExpr{X: two},
+			expected: false,
+		},
+		{
+			name:     "BinaryExpr same",
+			a:        &ast.BinaryExpr{X: one, Op: token.ADD, Y: two},
+			b:        &ast.BinaryExpr{X: one, Op: token.ADD, Y: two},
+			expected: true,
+		},
+		{
+			name:     "BinaryExpr different operator",
+			a:        &ast.BinaryExpr{X: one, Op: token.ADD, Y: two},
+			b:        &ast.BinaryExpr{X: one, Op: token.SUB, Y: two},
+			expected: false,
+		},
+		{
+			name:     "BinaryExpr different operand",
+			a:        &ast.BinaryExpr{X: one, Op: token.ADD, Y: two},
+			b:        &ast.BinaryExpr{X: one, Op: token.ADD, Y: one},
+			expected: false,
+		},
+		{
+			name:     "UnaryExpr same",
+			a:        &ast.UnaryExpr{Op: token.SUB, X: one},
+			b:        &ast.UnaryExpr{Op: token.SUB, X: one},
+			expected: true,
+		},
+		{
+			name:     "UnaryExpr different",
+			a:        &ast.UnaryExpr{Op: token.SUB, X: one},
+			b:        &ast.UnaryExpr{Op: token.XOR, X: one},
 			expected: false,
 		},
 	}
