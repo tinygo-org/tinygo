@@ -516,7 +516,6 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 		// Upstream reflect tests that depend on gc internals or unsupported reflect features.
 		"TestArrayOfDirectIface",
 		"TestCallReturnsEmpty",
-		"TestEmbeddedMethods",
 		"TestExported",
 		"TestFuncLayout",
 		"TestGCBits",
@@ -527,7 +526,6 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 		"TestIssue80332Others",
 		"TestMapOfKeyUpdate",
 		"TestMethodCallValueCodePtr",
-		"TestNestedMethods",
 		"TestOffsetLock",
 		"TestStructOfDirectIface", // TinyGo stores small values inline in interfaces
 		"TestStructOfTooLarge",    // TinyGo stores type sizes in uint32
