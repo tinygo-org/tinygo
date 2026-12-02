@@ -94,13 +94,16 @@ func Optimize(mod llvm.Module, config *compileopts.Config) []error {
 		}
 	}
 
+	var prepOptions llvm.PassBuilderOptions
+	var prepPasses string
+	var maxStackSize uint64
 	if speedLevel > 0 {
 		// Run some preparatory passes for the Go optimizer.
-		po := llvm.NewPassBuilderOptions()
-		defer po.Dispose()
-		optPasses := "globaldce,globalopt,ipsccp," + instcombine + ",adce,function-attrs"
+		prepOptions = llvm.NewPassBuilderOptions()
+		defer prepOptions.Dispose()
+		prepPasses = "globaldce,globalopt,ipsccp," + instcombine + ",adce,function-attrs"
 		blockGlobalAllocPromotion(mod)
-		err := mod.RunPasses(optPasses, llvm.TargetMachine{}, po)
+		err := mod.RunPasses(prepPasses, llvm.TargetMachine{}, prepOptions)
 		removeGlobalAllocPromotionMarker(mod)
 		if err != nil {
 			return []error{fmt.Errorf("could not build pass pipeline: %w", err)}
@@ -108,27 +111,36 @@ func Optimize(mod llvm.Module, config *compileopts.Config) []error {
 		// Run TinyGo-specific optimization passes.
 		OptimizeStringToBytes(mod)
 		OptimizeStringFromBytes(mod)
-		maxStackSize := config.MaxStackAlloc()
+	}
+
+	if speedLevel > 0 {
+		maxStackSize = config.MaxStackAlloc()
 		OptimizeAllocs(mod, nil, maxStackSize, nil)
-		if err := optimizeInterfaces(mod, config); err != nil {
-			return []error{err}
-		}
+	}
 
-		errs := LowerInterrupts(mod)
-		if len(errs) > 0 {
-			return errs
-		}
+	// Must be run at any optimization level.
+	if err := optimizeInterfaces(mod, config); err != nil {
+		return []error{err}
+	}
 
+	errs := LowerInterrupts(mod)
+	if len(errs) > 0 {
+		return errs
+	}
+
+	if speedLevel > 0 {
 		// After interfaces are lowered, there are many more opportunities for
 		// interprocedural optimizations. To get them to work, function
 		// attributes have to be updated first.
 		blockGlobalAllocPromotion(mod)
-		err = mod.RunPasses(optPasses, llvm.TargetMachine{}, po)
+		err := mod.RunPasses(prepPasses, llvm.TargetMachine{}, prepOptions)
 		removeGlobalAllocPromotionMarker(mod)
 		if err != nil {
 			return []error{fmt.Errorf("could not build pass pipeline: %w", err)}
 		}
+	}
 
+	if speedLevel > 0 {
 		// Run TinyGo-specific interprocedural optimizations.
 		if config.Options.PrintAllocs != nil && config.Options.PrintAllocsCover {
 			// The go coverage tool expects this header before any blocks.
@@ -147,20 +159,15 @@ func Optimize(mod llvm.Module, config *compileopts.Config) []error {
 				}
 			},
 		)
+	}
+
+	if speedLevel > 0 {
 		OptimizeStringToBytes(mod)
 		OptimizeStringFromBytes(mod)
 		OptimizeStringEqual(mod)
+	}
 
-	} else {
-		// Must be run at any optimization level.
-		if err := optimizeInterfaces(mod, config); err != nil {
-			return []error{err}
-		}
-		errs := LowerInterrupts(mod)
-		if len(errs) > 0 {
-			return errs
-		}
-
+	if speedLevel == 0 {
 		// Clean up some leftover symbols of the previous transformations.
 		po := llvm.NewPassBuilderOptions()
 		defer po.Dispose()
