@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"machine"
 	"machine/watchdog"
 	"time"
@@ -31,7 +30,7 @@ func main() {
 	for i := 0; i < 30; i++ {
 		time.Sleep(100 * time.Millisecond)
 		watchdog.Update()
-		fmt.Printf("alive @ %v\n", time.Now().Sub(start))
+		println("alive @", time.Since(start).String())
 	}
 
 	// This loop should cause a watchdog reset after 1s since
@@ -40,6 +39,6 @@ func main() {
 	println("entering tight loop")
 	for {
 		time.Sleep(100 * time.Millisecond)
-		fmt.Printf("alive @ %v\n", time.Now().Sub(start))
+		println("alive @", time.Since(start).String())
 	}
 }
