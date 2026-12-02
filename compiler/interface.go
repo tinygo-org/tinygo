@@ -1786,6 +1786,29 @@ func (c *context) getMethodSetValue(owner types.Type, methods []*types.Func) llv
 	}, false)
 }
 
+func (c *context) getMethodExpressionFunction(fn *ssa.Function) (llvm.Value, bool) {
+	if fn.Signature.Recv() != nil || !strings.HasSuffix(fn.Name(), "$thunk") {
+		return llvm.Value{}, false
+	}
+	obj, ok := fn.Object().(*types.Func)
+	if !ok || isGenericMethod(obj) || fn.Signature.Params().Len() == 0 {
+		return llvm.Value{}, false
+	}
+	receiver := fn.Signature.Params().At(0).Type()
+	if types.IsInterface(receiver) {
+		return llvm.Value{}, false
+	}
+	selection := c.program.MethodSets.MethodSet(receiver).Lookup(obj.Pkg(), obj.Name())
+	if selection == nil {
+		return llvm.Value{}, false
+	}
+	method := c.program.MethodValue(selection)
+	if method == nil {
+		return llvm.Value{}, false
+	}
+	return c.getReflectMethodFunction(method, fn.Signature), true
+}
+
 func (c *context) getReflectMethodFunction(method *ssa.Function, sig *types.Signature) llvm.Value {
 	methodType, methodFn := c.getFunction(method)
 	wrapperType := c.getLLVMFunctionType(sig)
@@ -1801,7 +1824,8 @@ func (c *context) getReflectMethodFunction(method *ssa.Function, sig *types.Sign
 		return methodFn
 	}
 
-	name := "reflect/method:" + methodFn.Name()
+	sigName, _ := c.getTypeCodeName(sig)
+	name := "reflect/method:" + c.getFunctionInfo(method).linkName + ":" + sigName
 	if wrapper := c.mod.NamedFunction(name); !wrapper.IsNil() {
 		return wrapper
 	}
