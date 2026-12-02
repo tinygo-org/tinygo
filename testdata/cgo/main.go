@@ -70,8 +70,8 @@ func main() {
 	headerfunc_2()
 
 	// equivalent types
-	var goInt8 int8 = 5
-	var _ C.int8_t = goInt8
+	var cInt8 C.schar = 5
+	var _ C.int8_t = cInt8
 
 	var _ bool = C.someBool
 	var _ C._Bool = C.someBool
