@@ -39,3 +39,33 @@ func TestRemoveGlobalReferences(t *testing.T) {
 		t.Error("temporary root was retained")
 	}
 }
+
+func TestAppendToGlobalSection(t *testing.T) {
+	ctx := llvm.NewContext()
+	defer ctx.Dispose()
+	mod := ctx.NewModule("test")
+	defer mod.Dispose()
+
+	fnType := llvm.FunctionType(ctx.VoidType(), nil, false)
+	fn := llvm.AddFunction(mod, "fn", fnType)
+	for _, name := range []string{"llvm.used", "llvm.compiler.used"} {
+		AppendToGlobal(mod, name, fn)
+		AppendToGlobal(mod, name, fn)
+		if section := mod.NamedGlobal(name).Section(); section != "llvm.metadata" {
+			t.Errorf("%s has section %q, want llvm.metadata", name, section)
+		}
+	}
+
+	// Clang emits llvm.used in the llvm.metadata section.
+	clangMod := ctx.NewModule("clang")
+	keep := llvm.AddGlobal(clangMod, ctx.Int32Type(), "keep")
+	keep.SetInitializer(llvm.ConstInt(ctx.Int32Type(), 1, false))
+	keep.SetLinkage(llvm.InternalLinkage)
+	used := llvm.AddGlobal(clangMod, llvm.ArrayType(keep.Type(), 1), "llvm.used")
+	used.SetInitializer(llvm.ConstArray(keep.Type(), []llvm.Value{keep}))
+	used.SetLinkage(llvm.AppendingLinkage)
+	used.SetSection("llvm.metadata")
+	if err := llvm.LinkModules(mod, clangMod); err != nil {
+		t.Fatal(err)
+	}
+}

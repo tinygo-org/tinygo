@@ -6,7 +6,7 @@ target triple = "wasm32-unknown-wasip1"
 %main.sliceField = type { { ptr, i32, i32 }, i32 }
 
 @tinygo.indirect-abi = appending global [1 x ptr] [ptr @main.indirectResult]
-@llvm.used = appending global [2 x ptr] [ptr @main.indirectResult, ptr @exportedArgs]
+@llvm.used = appending global [2 x ptr] [ptr @main.indirectResult, ptr @exportedArgs], section "llvm.metadata"
 
 declare void @runtime.trackPointer(ptr readonly captures(none), ptr, ptr) #0
 

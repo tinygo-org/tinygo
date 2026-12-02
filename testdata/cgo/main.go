@@ -22,6 +22,7 @@ import "C"
 
 // int headerfunc(int a) { return a + 1; }
 // static int headerfunc_static(int a) { return a - 1; }
+// __attribute__((used)) static int headerUsed = 1;
 import "C"
 
 import (

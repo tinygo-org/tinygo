@@ -5,7 +5,7 @@ target triple = "avr"
 
 %main.sliceField = type { { ptr, i16, i16 }, i32 }
 
-@llvm.used = appending global [1 x ptr] [ptr addrspacecast (ptr addrspace(1) @main.indirectResult to ptr)]
+@llvm.used = appending global [1 x ptr] [ptr addrspacecast (ptr addrspace(1) @main.indirectResult to ptr)], section "llvm.metadata"
 @tinygo.indirect-abi = appending global [1 x ptr] [ptr addrspacecast (ptr addrspace(1) @main.indirectResult to ptr)]
 
 ; Function Attrs: nounwind
