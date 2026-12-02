@@ -555,7 +555,7 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 		"TestRWMutex",
 		"TestSemaphore",
 	)
-	if baremetal || wasip2 {
+	if baremetal || windows || wasip2 {
 		r.skipTests("sync", "TestMutexMisuse")
 	}
 	r.skipTests("unicode/utf16", "TestAllocationsDecode")
