@@ -1329,7 +1329,8 @@ func (f *cgoFile) getASTDeclNode(name string, found clangCursor) ast.Node {
 		// we need to check whether the AST for this definition is equivalent.
 		f.defined[name] = nil
 		newNode, _ := f.createASTNode(name, found)
-		if !f.isEquivalentAST(node, newNode) {
+		// A nil node means createASTNode already reported an error.
+		if newNode != nil && !f.isEquivalentAST(node, newNode) {
 			// It's not. Return a nice error with both locations.
 			// Original cgo reports an error like
 			//   cgo: inconsistent definitions for C.myint
