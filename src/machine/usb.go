@@ -1,4 +1,4 @@
-//go:build (sam && !atsam3x) || nrf52840 || rp2040 || rp2350 || stm32f4 || stm32f7 || stm32h7 || mimxrt1062 || (esp32s3 && usbotg) || (ra4m1 && serial.usb) || (py32f403xx && py32f403_usb)
+//go:build machine.usb || (esp32s3 && usbotg) || (ra4m1 && serial.usb) || (py32f403xx && py32f403_usb)
 
 package machine
 

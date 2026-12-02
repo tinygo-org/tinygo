@@ -1,7 +1,7 @@
 {
 	"inherits": ["cortex-m0plus"],
 	"inheritable-only": true,
-	"build-tags": ["atsamd21g18a", "atsamd21g18", "atsamd21", "sam", "machine.uart", "machine.spi", "machine.i2c", "machine.watchdog", "machine.flash", "machine.i2s"],
+	"build-tags": ["atsamd21g18a", "atsamd21g18", "atsamd21", "sam", "machine.uart", "machine.spi", "machine.i2c", "machine.watchdog", "machine.flash", "machine.i2s", "machine.usb"],
 	"serial": "usb",
 	"linkerscript": "targets/atsamd21.ld",
 	"extra-files": [
