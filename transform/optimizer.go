@@ -65,10 +65,6 @@ func OptimizePackage(mod llvm.Module, config *compileopts.Config) {
 // always be run before emitting machine code.
 func Optimize(mod llvm.Module, config *compileopts.Config) []error {
 	optLevel, speedLevel, _ := config.OptLevel()
-	instcombine := "instcombine"
-	if llvm.VersionMajor >= 18 {
-		instcombine += "<no-verify-fixpoint>"
-	}
 
 	// Make sure these functions are kept in tact during TinyGo transformation passes.
 	for _, name := range functionsUsedInTransforms {
@@ -94,15 +90,13 @@ func Optimize(mod llvm.Module, config *compileopts.Config) []error {
 		}
 	}
 
-	var prepOptions llvm.PassBuilderOptions
-	var prepPasses string
+	opts := llvm.NewPassBuilderOptions()
+	defer opts.Dispose()
+	prepPasses := "globaldce,globalopt,ipsccp," + instcombine() + ",adce,function-attrs"
 	if speedLevel > 0 {
 		// Run some preparatory passes for the Go optimizer.
-		prepOptions = llvm.NewPassBuilderOptions()
-		defer prepOptions.Dispose()
-		prepPasses = "globaldce,globalopt,ipsccp," + instcombine + ",adce,function-attrs"
 		blockGlobalAllocPromotion(mod)
-		err := mod.RunPasses(prepPasses, llvm.TargetMachine{}, prepOptions)
+		err := mod.RunPasses(prepPasses, llvm.TargetMachine{}, opts)
 		removeGlobalAllocPromotionMarker(mod)
 		if err != nil {
 			return []error{fmt.Errorf("could not build pass pipeline: %w", err)}
@@ -131,7 +125,7 @@ func Optimize(mod llvm.Module, config *compileopts.Config) []error {
 		// interprocedural optimizations. To get them to work, function
 		// attributes have to be updated first.
 		blockGlobalAllocPromotion(mod)
-		err := mod.RunPasses(prepPasses, llvm.TargetMachine{}, prepOptions)
+		err := mod.RunPasses(prepPasses, llvm.TargetMachine{}, opts)
 		removeGlobalAllocPromotionMarker(mod)
 		if err != nil {
 			return []error{fmt.Errorf("could not build pass pipeline: %w", err)}
@@ -167,9 +161,7 @@ func Optimize(mod llvm.Module, config *compileopts.Config) []error {
 
 	if speedLevel == 0 {
 		// Clean up some leftover symbols of the previous transformations.
-		po := llvm.NewPassBuilderOptions()
-		defer po.Dispose()
-		err := mod.RunPasses("globaldce", llvm.TargetMachine{}, po)
+		err := mod.RunPasses("globaldce", llvm.TargetMachine{}, opts)
 		if err != nil {
 			return []error{fmt.Errorf("could not build pass pipeline: %w", err)}
 		}
@@ -207,7 +199,7 @@ func Optimize(mod llvm.Module, config *compileopts.Config) []error {
 	if speedLevel > 0 {
 		// Remove late-folded branches before GC roots make their globals escape.
 		// See https://github.com/tinygo-org/tinygo/pull/6256#issuecomment-6879072850.
-		passes += ",function(" + instcombine + ",simplifycfg),globalopt,globaldce"
+		passes += ",function(" + instcombine() + ",simplifycfg),globalopt,globaldce"
 	}
 	blockGlobalAllocPromotion(mod)
 	err := mod.RunPasses(passes, llvm.TargetMachine{}, po)
@@ -254,6 +246,15 @@ func Optimize(mod llvm.Module, config *compileopts.Config) []error {
 	}
 
 	return nil
+}
+
+// instcombine returns the appropriate instcombine pass name for the current LLVM version.
+func instcombine() string {
+	instcombine := "instcombine"
+	if llvm.VersionMajor >= 18 {
+		instcombine += "<no-verify-fixpoint>"
+	}
+	return instcombine
 }
 
 func optimizeInterfaces(mod llvm.Module, config *compileopts.Config) error {
