@@ -110,5 +110,5 @@ func (spi *SPI) setBitLen(n uint32) {
 }
 
 func (spi *SPI) buffer() *[16]volatile.Register32 {
-	return (*[16]volatile.Register32)(unsafe.Pointer(&spi.Bus.W0))
+	return (*[16]volatile.Register32)(unsafe.Pointer(&spi.Bus.W[0]))
 }

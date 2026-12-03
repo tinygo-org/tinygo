@@ -162,13 +162,13 @@ func (p Pin) configure(config PinConfig, signal uint32) {
 // outFunc returns the FUNCx_OUT_SEL_CFG register used for configuring the
 // output function selection.
 func (p Pin) outFunc() *volatile.Register32 {
-	return (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.GPIO.FUNC0_OUT_SEL_CFG), uintptr(p)*4))
+	return (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.GPIO.FUNC_OUT_SEL_CFG[0]), uintptr(p)*4))
 }
 
 // inFunc returns the FUNCy_IN_SEL_CFG register used for configuring the input
 // function selection.
 func inFunc(signal uint32) *volatile.Register32 {
-	return (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.GPIO.FUNC0_IN_SEL_CFG), uintptr(signal)*4))
+	return (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.GPIO.FUNC_IN_SEL_CFG[0]), uintptr(signal)*4))
 }
 
 // Set the pin to high or low.
@@ -822,7 +822,7 @@ func (spi *SPI) Transfer(w byte) (byte, error) {
 	spi.Bus.MISO_DLEN.Set(7 << esp.SPI_MISO_DLEN_USR_MISO_DBITLEN_Pos)
 	spi.Bus.MOSI_DLEN.Set(7 << esp.SPI_MOSI_DLEN_USR_MOSI_DBITLEN_Pos)
 
-	spi.Bus.W0.Set(uint32(w))
+	spi.Bus.W[0].Set(uint32(w))
 
 	// Send/receive byte.
 	spi.Bus.CMD.Set(esp.SPI_CMD_USR)
@@ -830,7 +830,7 @@ func (spi *SPI) Transfer(w byte) (byte, error) {
 	}
 
 	// The received byte is stored in W0.
-	return byte(spi.Bus.W0.Get()), nil
+	return byte(spi.Bus.W[0].Get()), nil
 }
 
 // Tx handles read/write operation for SPI interface. Since SPI is a synchronous write/read
@@ -851,7 +851,7 @@ func (spi *SPI) Tx(w, r []byte) error {
 		}
 
 		// Fill tx buffer.
-		transferWords := (*[16]volatile.Register32)(unsafe.Pointer(&spi.Bus.W0))
+		transferWords := (*[16]volatile.Register32)(unsafe.Pointer(&spi.Bus.W[0]))
 		if len(w) >= 64 {
 			// We can fill the entire 64-byte transfer buffer with data.
 			// This loop is slightly faster than the loop below.

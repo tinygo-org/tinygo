@@ -228,7 +228,7 @@ func psramSPI1Init() {
 
 //go:section .iram.psram
 func psramClearBuffer() {
-	w := uintptr(unsafe.Pointer(&esp.SPI1.W0))
+	w := uintptr(unsafe.Pointer(&esp.SPI1.W[0]))
 	for i := uintptr(0); i < 16; i++ {
 		volatile.StoreUint32((*uint32)(unsafe.Pointer(w+i*4)), 0)
 	}
@@ -363,7 +363,7 @@ func psramCommand(c *psramCmd) (uint32, uint32) {
 	spi.ADDR.Set(c.addr)
 	spi.SetUSER_USR_MOSI(onIf(c.txBits))
 	spi.SetMOSI_DLEN_USR_MOSI_DBITLEN(minusOne(c.txBits))
-	spi.W0.Set(c.tx)
+	spi.W[0].Set(c.tx)
 	spi.SetUSER_USR_MISO(onIf(c.rxBits))
 	spi.SetMISO_DLEN_USR_MISO_DBITLEN(minusOne(c.rxBits))
 	spi.SetUSER_USR_DUMMY(onIf(c.waitBits))
@@ -395,7 +395,7 @@ func psramCommand(c *psramCmd) (uint32, uint32) {
 	spi.SetPIN_CS1_DIS(1)
 	spi.SetPIN_CS0_DIS(0)
 
-	w0, w1 := spi.W0.Get(), spi.W1.Get()
+	w0, w1 := spi.W[0].Get(), spi.W[1].Get()
 	spi.USER.Set(user)
 	spi.USER1.Set(user1)
 	spi.USER2.Set(user2)

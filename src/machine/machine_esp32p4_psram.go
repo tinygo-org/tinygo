@@ -594,7 +594,7 @@ func psramUserCommand(base uintptr, cmd uint32, addr uint32, addrBitlen, dummy, 
 	u := (*esp.SPI1_Type)(unsafe.Pointer(base))
 	spi := psramROMSpiID(base)
 
-	tx := u.W0.Get()
+	tx := u.W[0].Get()
 	var rx uint32
 	c := psramROMCommand{
 		cmd:          uint16(cmd),
@@ -667,7 +667,7 @@ func psramUserCommand16(base uintptr, cmd, addr uint32, data uint16) {
 // psramDataWord writes a 32-bit data word into the SPI_MEM W0 FIFO of the block.
 func psramDataWord(base uintptr, w uint32) {
 	u := (*esp.SPI1_Type)(unsafe.Pointer(base))
-	u.W0.Set(w)
+	u.W[0].Set(w)
 }
 
 // PSRAMProbe exercises the PSRAM through the SYSTEM controller (MSPI2) with a

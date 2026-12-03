@@ -51,22 +51,22 @@ func (spi *SPI) configure(config SPIConfig, bus spiBus, mode spiMode) error {
 	spi.Bus.CLOCK.Set(0)
 
 	// clear data buf
-	spi.Bus.SetW0(0)
-	spi.Bus.SetW1(0)
-	spi.Bus.SetW2(0)
-	spi.Bus.SetW3(0)
-	spi.Bus.SetW4(0)
-	spi.Bus.SetW5(0)
-	spi.Bus.SetW6(0)
-	spi.Bus.SetW7(0)
-	spi.Bus.SetW8(0)
-	spi.Bus.SetW9(0)
-	spi.Bus.SetW10(0)
-	spi.Bus.SetW11(0)
-	spi.Bus.SetW12(0)
-	spi.Bus.SetW13(0)
-	spi.Bus.SetW14(0)
-	spi.Bus.SetW15(0)
+	spi.Bus.W[0].Set(0)
+	spi.Bus.W[1].Set(0)
+	spi.Bus.W[2].Set(0)
+	spi.Bus.W[3].Set(0)
+	spi.Bus.W[4].Set(0)
+	spi.Bus.W[5].Set(0)
+	spi.Bus.W[6].Set(0)
+	spi.Bus.W[7].Set(0)
+	spi.Bus.W[8].Set(0)
+	spi.Bus.W[9].Set(0)
+	spi.Bus.W[10].Set(0)
+	spi.Bus.W[11].Set(0)
+	spi.Bus.W[12].Set(0)
+	spi.Bus.W[13].Set(0)
+	spi.Bus.W[14].Set(0)
+	spi.Bus.W[15].Set(0)
 
 	// start the spi2 bus
 	spi.Bus.SetCLK_GATE_CLK_EN(1)
@@ -110,5 +110,5 @@ func (spi *SPI) setBitLen(n uint32) {
 }
 
 func (spi *SPI) buffer() *[16]volatile.Register32 {
-	return (*[16]volatile.Register32)(unsafe.Pointer(&spi.Bus.W0))
+	return (*[16]volatile.Register32)(unsafe.Pointer(&spi.Bus.W[0]))
 }
