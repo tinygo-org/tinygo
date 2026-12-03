@@ -1879,6 +1879,19 @@ func (b *builder) getValuePointer(value ssa.Value) llvm.Value {
 	return ptr
 }
 
+// isUntypedNil reports whether v is a constant of type untyped nil.
+func isUntypedNil(v ssa.Value) bool {
+	basic, ok := v.Type().(*types.Basic)
+	return ok && basic.Kind() == types.UntypedNil
+}
+
+func boolToUint64(b bool) uint64 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
 func isMemequalArrayComparison(expr *ssa.BinOp) bool {
 	typ, ok := expr.X.Type().Underlying().(*types.Array)
 	return ok &&
@@ -2853,6 +2866,10 @@ func (b *builder) createExpr(expr ssa.Value) (llvm.Value, error) {
 			return buf, nil
 		}
 	case *ssa.BinOp:
+		if isUntypedNil(expr.X) && isUntypedNil(expr.Y) {
+			// go/ssa gives a constant nil compared against nil the type untyped nil.
+			return llvm.ConstInt(b.ctx.Int1Type(), boolToUint64(expr.Op == token.EQL), false), nil
+		}
 		if isMemequalArrayComparison(expr) {
 			typ := expr.X.Type().Underlying().(*types.Array)
 			x := b.getValuePointer(expr.X)
