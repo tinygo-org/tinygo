@@ -96,7 +96,6 @@ func Optimize(mod llvm.Module, config *compileopts.Config) []error {
 
 	var prepOptions llvm.PassBuilderOptions
 	var prepPasses string
-	var maxStackSize uint64
 	if speedLevel > 0 {
 		// Run some preparatory passes for the Go optimizer.
 		prepOptions = llvm.NewPassBuilderOptions()
@@ -114,8 +113,7 @@ func Optimize(mod llvm.Module, config *compileopts.Config) []error {
 	}
 
 	if speedLevel > 0 {
-		maxStackSize = config.MaxStackAlloc()
-		OptimizeAllocs(mod, nil, maxStackSize, nil)
+		OptimizeAllocs(mod, nil, config.MaxStackAlloc(), nil)
 	}
 
 	// Must be run at any optimization level.
@@ -146,7 +144,7 @@ func Optimize(mod llvm.Module, config *compileopts.Config) []error {
 			// The go coverage tool expects this header before any blocks.
 			fmt.Fprintln(os.Stderr, "mode: set")
 		}
-		OptimizeAllocs(mod, config.Options.PrintAllocs, maxStackSize,
+		OptimizeAllocs(mod, config.Options.PrintAllocs, config.MaxStackAlloc(),
 			func(pos token.Position, reason string) {
 				var line string
 				if config.Options.PrintAllocsCover {
