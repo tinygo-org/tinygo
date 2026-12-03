@@ -334,6 +334,7 @@ func pathsToOverride(config *compileopts.Config) map[string]gorootOverride {
 			"panic_test.go",
 			"sub_test.go",
 			"testing_test.go",
+			"testing_windows_test.go",
 		),
 		"tinygo/": replace,
 		// Go 1.26 added SWAR optimizations to unicode/utf8 that use
