@@ -28,6 +28,14 @@ const (
 func (d *dirInfo) close() {
 }
 
+func (f *File) seek(offset int64, whence int) (int64, error) {
+	if f.dirinfo != nil {
+		f.dirinfo.close()
+		f.dirinfo = nil
+	}
+	return f.handle.Seek(offset, whence)
+}
+
 func (f *File) readdir(n int, mode readdirMode) (names []string, dirents []DirEntry, infos []FileInfo, err error) {
 	// If this file has no dirinfo, create one.
 	if f.dirinfo == nil {

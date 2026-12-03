@@ -227,3 +227,42 @@ func TestReadWriteOnlyFile(t *testing.T) {
 		t.Fatalf("ReadAt on a write-only file: got %d, %v; want 0 and an error", n, err)
 	}
 }
+
+func TestDirSeekRewind(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"a", "b"} {
+		if err := WriteFile(dir+"/"+name, []byte(name), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	d, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+
+	if pos, err := d.Seek(0, io.SeekStart); err != nil || pos != 0 {
+		t.Fatalf("initial Seek(0, SeekStart) = (%d, %v), want (0, nil)", pos, err)
+	}
+
+	first, err := d.Readdirnames(-1)
+	if err != nil {
+		t.Fatalf("first Readdirnames(-1) failed: %v", err)
+	}
+	if len(first) != 2 {
+		t.Fatalf("first Readdirnames(-1) = %v, want 2 entries", first)
+	}
+
+	if pos, err := d.Seek(0, io.SeekStart); err != nil || pos != 0 {
+		t.Fatalf("rewind Seek(0, SeekStart) = (%d, %v), want (0, nil)", pos, err)
+	}
+
+	second, err := d.Readdirnames(-1)
+	if err != nil {
+		t.Fatalf("second Readdirnames(-1) failed: %v", err)
+	}
+	if len(second) != len(first) {
+		t.Fatalf("second Readdirnames(-1) = %v, want %v", second, first)
+	}
+}
