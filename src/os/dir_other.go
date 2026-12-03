@@ -16,6 +16,10 @@ type dirInfo struct {
 func (*dirInfo) close() {
 }
 
+func (f *File) seek(offset int64, whence int) (int64, error) {
+	return f.handle.Seek(offset, whence)
+}
+
 func (f *File) readdir(n int, mode readdirMode) (names []string, dirents []DirEntry, infos []FileInfo, err error) {
 	return nil, nil, nil, &PathError{Op: "readdir unimplemented", Err: syscall.ENOTDIR}
 }

@@ -246,7 +246,7 @@ func (f *File) Seek(offset int64, whence int) (ret int64, err error) {
 	if f.handle == nil {
 		err = ErrClosed
 	} else {
-		ret, err = f.handle.Seek(offset, whence)
+		ret, err = f.seek(offset, whence)
 	}
 	if err != nil {
 		err = &PathError{Op: "seek", Path: f.name, Err: err}

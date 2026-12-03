@@ -27,6 +27,24 @@ func (d *dirInfo) close() {
 	syscall.Fdclosedir(uintptr(unsafe.Pointer(d)))
 }
 
+func (f *File) seek(offset int64, whence int) (int64, error) {
+	if f.dirinfo != nil {
+		f.dirinfo.close()
+		f.dirinfo = nil
+		if offset == 0 && whence == io.SeekStart {
+			return 0, nil
+		}
+		return 0, syscall.EINVAL
+	}
+	ret, err := f.handle.Seek(offset, whence)
+	if err != nil && offset == 0 && whence == io.SeekStart {
+		if fi, statErr := f.Stat(); statErr == nil && fi.IsDir() {
+			return 0, nil
+		}
+	}
+	return ret, err
+}
+
 func (f *File) readdir(n int, mode readdirMode) (names []string, dirents []DirEntry, infos []FileInfo, err error) {
 	if f.dirinfo == nil {
 		dir, errno := syscall.Fdopendir(syscallFd(f.handle.(unixFileHandle)))
