@@ -1794,6 +1794,14 @@ func (c *context) getMethodExpressionFunction(fn *ssa.Function) (llvm.Value, boo
 	if !ok || isGenericMethod(obj) || fn.Signature.Params().Len() == 0 {
 		return llvm.Value{}, false
 	}
+	// Keep reflection lookup thunks separate so unreachable method expressions
+	// do not mark the shared implementation as retaining every method.
+	if obj.Pkg() != nil && obj.Pkg().Path() == "reflect" {
+		switch obj.Name() {
+		case "Method", "MethodByName", "Methods":
+			return llvm.Value{}, false
+		}
+	}
 	receiver := fn.Signature.Params().At(0).Type()
 	if types.IsInterface(receiver) {
 		return llvm.Value{}, false
