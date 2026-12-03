@@ -5,7 +5,6 @@ package machine
 import (
 	"device/esp"
 	"runtime/volatile"
-	"unsafe"
 )
 
 const spiClockFreq = 40_000_000 // XTAL_CLK, GPSPI2_CLK_SRC_SEL 0. See ESP-IDF hal/esp32p4/include/hal/spi_ll.h spi_ll_set_clk_source.
@@ -110,5 +109,5 @@ func (spi *SPI) setBitLen(n uint32) {
 }
 
 func (spi *SPI) buffer() *[16]volatile.Register32 {
-	return (*[16]volatile.Register32)(unsafe.Pointer(&spi.Bus.W[0]))
+	return &spi.Bus.W
 }

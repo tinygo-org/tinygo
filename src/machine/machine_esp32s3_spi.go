@@ -10,8 +10,6 @@ package machine
 import (
 	"device/esp"
 	"errors"
-	"runtime/volatile"
-	"unsafe"
 )
 
 const (
@@ -285,7 +283,7 @@ func (spi *SPI) Tx(w, r []byte) error {
 		}
 
 		// Fill tx buffer.
-		transferWords := (*[16]volatile.Register32)(unsafe.Add(unsafe.Pointer(&bus.W[0]), 0))
+		transferWords := &bus.W
 		spiTxFillBuffer(transferWords, w)
 
 		// Do the transfer.

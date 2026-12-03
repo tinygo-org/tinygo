@@ -5,8 +5,6 @@ package interrupt
 import (
 	"device/esp"
 	"device/riscv"
-	"runtime/volatile"
-	"unsafe"
 )
 
 //go:extern tinygo_saved_ra
@@ -24,7 +22,7 @@ func enableLine(num int) {
 	esp.INTERRUPT_CORE0.CPU_INT_TYPE.SetBits(1 << num)
 
 	// Set default threshold to defaultThreshold
-	reg := (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.INTERRUPT_CORE0.CPU_INT_PRI[0]), num*4))
+	reg := &esp.INTERRUPT_CORE0.CPU_INT_PRI[num]
 	reg.Set(defaultThreshold)
 
 	// Reset interrupt before reenabling
@@ -65,7 +63,7 @@ func handleInterrupt() {
 		mepc := riscv.MEPC.Get()
 		// Using threshold to temporary disable this interrupts.
 		// FYI: using CPU interrupt enable bit make runtime to loose interrupts.
-		reg := (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.INTERRUPT_CORE0.CPU_INT_PRI[0]), interruptNumber*4))
+		reg := &esp.INTERRUPT_CORE0.CPU_INT_PRI[interruptNumber]
 		thresholdSave := reg.Get()
 		reg.Set(disableThreshold)
 		riscv.Asm("fence")

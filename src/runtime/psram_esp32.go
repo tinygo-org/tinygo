@@ -228,9 +228,8 @@ func psramSPI1Init() {
 
 //go:section .iram.psram
 func psramClearBuffer() {
-	w := uintptr(unsafe.Pointer(&esp.SPI1.W[0]))
-	for i := uintptr(0); i < 16; i++ {
-		volatile.StoreUint32((*uint32)(unsafe.Pointer(w+i*4)), 0)
+	for i := range esp.SPI1.W {
+		esp.SPI1.W[i].Set(0)
 	}
 }
 

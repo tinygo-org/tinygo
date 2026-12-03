@@ -9,7 +9,6 @@ package machine
 import (
 	"device/esp"
 	"runtime/volatile"
-	"unsafe"
 )
 
 // Serial Peripheral Interface on the ESP32-C3 and ESP32-C6.
@@ -110,5 +109,5 @@ func (spi *SPI) setBitLen(n uint32) {
 }
 
 func (spi *SPI) buffer() *[16]volatile.Register32 {
-	return (*[16]volatile.Register32)(unsafe.Pointer(&spi.Bus.W[0]))
+	return &spi.Bus.W
 }
