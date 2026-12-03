@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/gofrs/flock"
 	"github.com/tinygo-org/tinygo/compileopts"
 	"github.com/tinygo-org/tinygo/goenv"
 )
@@ -78,4 +79,49 @@ func TestLibraryTrimPathCache(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestLibraryLockEmptyCache(t *testing.T) {
+	const triple = "x86_64-unknown-linux-gnu"
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", home)
+	t.Setenv("LocalAppData", home)
+	cache := goenv.Get("GOCACHE")
+	if _, err := os.Stat(cache); !os.IsNotExist(err) {
+		t.Fatalf("cache %q exists before the first load: %v", cache, err)
+	}
+	lib := &Library{
+		name:           "probe",
+		cflags:         func(string, string) []string { return nil },
+		sourceDir:      func() string { return home },
+		librarySources: func(string, bool) ([]string, error) { return []string{"probe.c"}, nil },
+	}
+	config := &compileopts.Config{
+		Options: &compileopts.Options{},
+		Target:  &compileopts.TargetSpec{Triple: triple, GOOS: "linux", GOARCH: "amd64"},
+	}
+	_, abort, err := lib.load(config, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer abort()
+	other := flock.New(filepath.Join(cache, "probe-"+triple+".lock"))
+	locked, err := other.TryLock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if locked {
+		other.Unlock()
+		t.Fatal("another process could lock the library while it was being built")
+	}
+	abort()
+	locked, err = other.TryLock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !locked {
+		t.Fatal("the library lock was not released")
+	}
+	other.Unlock()
 }
