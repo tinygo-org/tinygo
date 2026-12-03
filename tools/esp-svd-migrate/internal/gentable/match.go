@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -25,6 +26,10 @@ type target struct {
 
 // index maps keys of new identifiers to the identifiers.
 type index map[string][]target
+
+// elemSep separates the new method path from the array index in the target
+// of an old method that maps to one element of an indexed method.
+const elemSep = "\x00"
 
 func (ix index) add(key string, t target) {
 	for _, x := range ix[key] {
@@ -174,6 +179,20 @@ func buildRules(old, new *device) []rule {
 		}
 	}
 
+	// Index the indexed methods of every new peripheral by the address of
+	// each array element.
+	eix := index{}
+	for _, p := range new.peripherals {
+		ti := new.types[p.typ]
+		if ti == nil {
+			continue
+		}
+		for _, m := range ti.elems {
+			key := fmt.Sprintf("E:%s:%x:%x", m.method, p.base+m.offset, m.mask)
+			eix.add(key, target{p.typ, m.path + elemSep + strconv.Itoa(m.elem)})
+		}
+	}
+
 	// Map each member path of each old peripheral type.
 	type mapping struct {
 		periph string
@@ -213,6 +232,19 @@ func buildRules(old, new *device) []rule {
 			// method if the new register no longer has a whole register method.
 			if to == "" && m.method != "" && !m.indexed && fullMask(m.mask) && !strings.Contains(m.path, "[") && regTo[m.offset] != "" {
 				to = regTo[m.offset] + "." + m.method
+			}
+			// A method of one register of a list maps to the indexed
+			// method of the array, with the element as the index.
+			if to == "" && m.method != "" && !m.indexed {
+				cands := eix[fmt.Sprintf("E:%s:%x:%x", m.method, p.base+m.offset, m.mask)]
+				for _, c := range cands {
+					if np != nil && c.typ == np.typ {
+						to = c.path
+					}
+				}
+				if to == "" && len(cands) == 1 {
+					to = cands[0].path
+				}
 			}
 			for _, q := range old.peripherals {
 				if q.typ == p.typ {
@@ -330,6 +362,14 @@ func memberRule(typ, recv, path, to string) (rule, bool) {
 		return rule{}, false
 	case to == "":
 		return rule{"none", typ, recv + "." + path, ""}, true
+	}
+	if method, elem, ok := strings.Cut(to, elemSep); ok {
+		// The rule matches the call, to insert the index argument.
+		name := path[strings.LastIndexByte(path, '.')+1:]
+		if strings.HasPrefix(name, "Set") {
+			return rule{"rule", typ, recv + "." + path + "(v)", recv + "." + method + "(" + elem + ", v)"}, true
+		}
+		return rule{"rule", typ, recv + "." + path + "()", recv + "." + method + "(" + elem + ")"}, true
 	}
 	return rule{"rule", typ, recv + "." + path, recv + "." + to}, true
 }

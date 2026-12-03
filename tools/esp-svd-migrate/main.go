@@ -64,7 +64,7 @@ var data embed.FS
 // A rule rewrites a selector expression that matches pattern. A rule with a
 // type applies only if the wildcard x has that type from the old device/esp.
 type rule struct {
-	kind        string // "rule", "keep", "none" or "ambiguous"
+	kind        string // "rule", "keep", "none", "ambiguous" or "call"
 	typ         string
 	pattern     ast.Expr
 	replacement ast.Expr
@@ -226,13 +226,15 @@ func printRules(rs ruleSet) {
 }
 
 // lastName returns the selector name at the end of a pattern, ignoring a
-// trailing index: x.A.B and x.A.B[i] both return B.
+// trailing index or call: x.A.B, x.A.B[i] and x.A.B(v) all return B.
 func lastName(e ast.Expr) string {
 	switch e := e.(type) {
 	case *ast.SelectorExpr:
 		return e.Sel.Name
 	case *ast.IndexExpr:
 		return lastName(e.X)
+	case *ast.CallExpr:
+		return lastName(e.Fun)
 	case *ast.Ident:
 		return e.Name
 	}
@@ -481,40 +483,62 @@ func (m *migrator) rewriteFile(fset *token.FileSet, f *ast.File, path string, in
 		return info.Types[e].Type
 	}
 	changed := false
-	astutil.Apply(f, nil, func(c *astutil.Cursor) bool {
-		e, ok := c.Node().(ast.Expr)
-		if !ok {
-			return true
-		}
-		switch e.(type) {
-		case *ast.SelectorExpr, *ast.IndexExpr:
-		default:
-			return true
-		}
+	// apply returns the replacement of e, or nil if e does not change.
+	apply := func(e ast.Expr) ast.Expr {
 		res, r := m.rewrite(m.chip, e, espName, typeOf)
 		if r == nil {
-			return true
+			return nil
 		}
 		switch r.kind {
 		case "keep":
-			return true
+			return nil
 		case "none":
 			m.report(fset, e.Pos(), "%s has no equivalent in esp32-svd for %s", exprText(e), m.chip)
-			return true
+			return nil
 		case "ambiguous":
 			m.report(fset, e.Pos(), "%s depends on the type of the receiver for %s, rename it by hand", exprText(e), m.chip)
-			return true
+			return nil
+		case "call":
+			m.report(fset, e.Pos(), "%s takes an index in esp32-svd for %s (%s), rewrite it by hand", exprText(e), m.chip, r.text)
+			return nil
 		}
 		for _, o := range others {
 			ores, orule := m.rewrite(o, e, espName, typeOf)
 			if orule == nil || orule.kind != "rule" || exprText(ores) != exprText(res) {
 				m.report(fset, e.Pos(), "%s: %s renames it to %s, but the file also builds for %s, rename it by hand", exprText(e), m.chip, exprText(res), o)
-				return true
+				return nil
 			}
 		}
 		orig[res] = e
-		c.Replace(res)
 		changed = true
+		return res
+	}
+	astutil.Apply(f, nil, func(c *astutil.Cursor) bool {
+		switch e := c.Node().(type) {
+		case *ast.SelectorExpr:
+			// The call rewrites the method that it calls.
+			if _, ok := c.Parent().(*ast.CallExpr); ok && c.Name() == "Fun" {
+				return true
+			}
+			if res := apply(e); res != nil {
+				c.Replace(res)
+			}
+		case *ast.IndexExpr:
+			if res := apply(e); res != nil {
+				c.Replace(res)
+			}
+		case *ast.CallExpr:
+			// A rule for the whole call adds an index argument.
+			if res := apply(e); res != nil {
+				c.Replace(res)
+				return true
+			}
+			if sel, ok := e.Fun.(*ast.SelectorExpr); ok {
+				if res := apply(sel); res != nil {
+					e.Fun = res
+				}
+			}
+		}
 		return true
 	})
 	if !changed {
@@ -535,12 +559,28 @@ func (m *migrator) rewriteFile(fset *token.FileSet, f *ast.File, path string, in
 // replacement and the rule, or a nil rule if no rule matches.
 func (m *migrator) rewrite(chip string, e ast.Expr, espName string, typeOf func(ast.Expr) types.Type) (ast.Expr, *rule) {
 	for _, r := range m.all[chip][lastName(e)] {
+		// A rule for a call also matches a method value, which the
+		// rule cannot rewrite.
+		pat := r.pattern
+		if c, ok := pat.(*ast.CallExpr); ok {
+			if _, ok := e.(*ast.CallExpr); !ok {
+				pat = c.Fun
+			}
+		}
 		binds := map[string]ast.Expr{}
-		if !match(r.pattern, e, espName, binds) {
+		if !match(pat, e, espName, binds) {
 			continue
 		}
 		if x, ok := binds["x"]; ok {
 			t := typeOf(x)
+			// x must be a device/esp value. A package name, such as
+			// machine in machine.GPIO1, has no type.
+			if _, ok := x.(*ast.Ident); ok && t == nil {
+				continue
+			}
+			if t != nil && t != types.Typ[types.Invalid] && espTypeName(t) == "" {
+				continue
+			}
 			if r.typ != "" && espTypeName(t) != r.typ {
 				continue
 			}
@@ -550,6 +590,9 @@ func (m *migrator) rewrite(chip string, e ast.Expr, espName string, typeOf func(
 			if espTypeName(t) != "" && !hasMember(t, wildcardMember(r.pattern)) {
 				continue
 			}
+		}
+		if pat != r.pattern {
+			return nil, &rule{kind: "call", text: r.text}
 		}
 		if r.kind != "rule" {
 			return nil, r
@@ -636,6 +679,17 @@ func match(pat, e ast.Expr, espName string, binds map[string]ast.Expr) bool {
 	case *ast.BasicLit:
 		s, ok := e.(*ast.BasicLit)
 		return ok && s.Kind == p.Kind && s.Value == p.Value
+	case *ast.CallExpr:
+		s, ok := e.(*ast.CallExpr)
+		if !ok || s.Ellipsis.IsValid() || len(s.Args) != len(p.Args) || !match(p.Fun, s.Fun, espName, binds) {
+			return false
+		}
+		for i := range p.Args {
+			if !match(p.Args[i], s.Args[i], espName, binds) {
+				return false
+			}
+		}
+		return true
 	}
 	return false
 }
@@ -661,6 +715,12 @@ func subst(rep, orig ast.Expr, espName string, binds map[string]ast.Expr) ast.Ex
 		return &ast.IndexExpr{X: subst(r.X, orig, espName, binds), Lbrack: pos, Index: subst(r.Index, orig, espName, binds), Rbrack: pos}
 	case *ast.BasicLit:
 		return &ast.BasicLit{Kind: r.Kind, Value: r.Value, ValuePos: pos}
+	case *ast.CallExpr:
+		c := &ast.CallExpr{Fun: subst(r.Fun, orig, espName, binds), Lparen: pos, Rparen: pos}
+		for _, a := range r.Args {
+			c.Args = append(c.Args, subst(a, orig, espName, binds))
+		}
+		return c
 	}
 	return rep
 }
