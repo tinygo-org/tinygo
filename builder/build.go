@@ -1856,6 +1856,9 @@ func patchRP2040BootCRC(executable string) error {
 // It returns a function to release the lock.
 // If flock is not supported, it does nothing.
 func lock(path string) func() {
+	// The first library loaded into an empty cache has no directory yet,
+	// and opening the lock file there would fail.
+	os.MkdirAll(filepath.Dir(path), 0o777)
 	flock := flock.New(path)
 	err := flock.Lock()
 	if err != nil {
