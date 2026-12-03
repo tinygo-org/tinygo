@@ -1053,6 +1053,26 @@ func TestReflectMethodRetentionMarkers(t *testing.T) {
 		})
 	}
 
+	shared := mod.NamedFunction("(reflect.Value).MethodByName")
+	if shared.IsNil() {
+		t.Fatal("missing shared MethodByName implementation")
+	}
+	for _, kind := range []string{"tinygo-reflect-method", "tinygo-reflect-method-names", "tinygo-reflect-makefunc"} {
+		if !shared.GetStringAttributeAtIndex(-1, kind).IsNil() {
+			t.Errorf("shared MethodByName implementation has %s", kind)
+		}
+	}
+	thunk := mod.NamedFunction("(reflect.Value).MethodByName$thunk")
+	if thunk.IsNil() {
+		t.Fatal("missing MethodByName method expression thunk")
+	}
+	if thunk.GetStringAttributeAtIndex(-1, "tinygo-reflect-method").IsNil() {
+		t.Error("MethodByName method expression thunk missing all-method marker")
+	}
+	if thunk.GetStringAttributeAtIndex(-1, "tinygo-reflect-makefunc").IsNil() {
+		t.Error("MethodByName method expression thunk missing bound-method adapter marker")
+	}
+
 	wrappers := 0
 	for fn := range llvmutil.Functions(mod) {
 		if !strings.HasPrefix(fn.Name(), "(struct{reflect.Value}).") || fn.BasicBlocksCount() == 0 {
