@@ -504,6 +504,10 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	r.skipTests("encoding/json/jsontext", "TestTokenStringAllocations")
 	r.skipTests("fmt", "TestCountMallocs")
 	r.skipTests("hash/maphash", "TestComparableAllocations")
+	if baremetal {
+		// Full smhasher tests exhaust baremetal RAM.
+		r.skipTests("hash/maphash", "TestSmhasher")
+	}
 	r.skipTests("math/big", "TestNewIntAllocs")
 	r.skipTests("mime", "TestLookupMallocs")
 	if opts.mode == modeFull || opts.mode == modeFast || wasm {
