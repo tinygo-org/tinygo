@@ -5,7 +5,6 @@ package runtime
 import (
 	"device/esp"
 	"device/xtensa"
-	"runtime/volatile"
 	"unsafe"
 )
 
@@ -115,16 +114,4 @@ func interruptInit() {
 	ps &^= 0x1F // clear INTLEVEL (bits 0-3) and EXCM (bit 4)
 	ps |= 0x20  // set PS.UM (bit 5) — use User exception vector
 	xtensa.EnableInterrupts(ps)
-}
-
-// interruptMapCore0 returns the interrupt matrix register of the PRO core for
-// interrupt source irq.
-func interruptMapCore0(irq int) *volatile.Register32 {
-	return (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.DPORT.CORE_0_INTR_MAP[0]), irq*4))
-}
-
-// interruptMapCore1 returns the interrupt matrix register of the APP core for
-// interrupt source irq.
-func interruptMapCore1(irq int) *volatile.Register32 {
-	return (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.DPORT.CORE_1_INTR_MAP[0]), irq*4))
 }

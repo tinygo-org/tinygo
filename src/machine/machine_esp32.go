@@ -435,7 +435,7 @@ var (
 )
 
 func setupPinInterrupt() error {
-	interruptMapCore0(esp.IRQ_GPIO).Set(cpuInterruptFromPin)
+	esp.DPORT.CORE_0_INTR_MAP[esp.IRQ_GPIO].Set(cpuInterruptFromPin)
 	return interrupt.New(cpuInterruptFromPin, handleGPIOInterrupt).Enable()
 }
 
@@ -597,11 +597,11 @@ func (uart *UART) configureInterrupt() {
 	// Map this UART's peripheral interrupt to a CPU interrupt line via DPORT.
 	switch uart.Bus {
 	case esp.UART0:
-		interruptMapCore0(esp.IRQ_UART0).Set(cpuInterruptFromUART)
+		esp.DPORT.CORE_0_INTR_MAP[esp.IRQ_UART0].Set(cpuInterruptFromUART)
 	case esp.UART1:
-		interruptMapCore0(esp.IRQ_UART1).Set(cpuInterruptFromUART)
+		esp.DPORT.CORE_0_INTR_MAP[esp.IRQ_UART1].Set(cpuInterruptFromUART)
 	case esp.UART2:
-		interruptMapCore0(esp.IRQ_UART2).Set(cpuInterruptFromUART)
+		esp.DPORT.CORE_0_INTR_MAP[esp.IRQ_UART2].Set(cpuInterruptFromUART)
 	}
 
 	// Register the ISR only once (shared across all UARTs on the same CPU int).
@@ -920,10 +920,4 @@ func (spi *SPI) Tx(w, r []byte) error {
 // ResetReasonRaw returns the chip specific reset code.
 func ResetReasonRaw() uint32 {
 	return esp.RTC_CNTL.GetRESET_STATE_RESET_CAUSE_PROCPU()
-}
-
-// interruptMapCore0 returns the interrupt matrix register of the PRO core for
-// interrupt source irq.
-func interruptMapCore0(irq int) *volatile.Register32 {
-	return (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.DPORT.CORE_0_INTR_MAP[0]), irq*4))
 }

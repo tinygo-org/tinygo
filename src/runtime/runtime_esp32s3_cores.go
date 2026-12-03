@@ -7,7 +7,6 @@ import (
 	"runtime/interrupt"
 	"runtime/volatile"
 	"sync/atomic"
-	"unsafe"
 )
 
 // Set (1) or clear (0) the FROM_CPU interrupt of the given core.
@@ -28,8 +27,8 @@ func crossCoreChipHandler(core uint32) {
 }
 
 func initCore1() {
-	interruptMapCore0(esp.IRQ_FROM_CPU_INTR0).Set(crossCoreCPUInterrupt)
-	interruptMapCore1(esp.IRQ_FROM_CPU_INTR1).Set(crossCoreCPUInterrupt)
+	esp.INTERRUPT_CORE0.CORE_0_INTR_MAP[esp.IRQ_FROM_CPU_INTR0].Set(crossCoreCPUInterrupt)
+	esp.INTERRUPT_CORE1.CORE_1_INTR_MAP[esp.IRQ_FROM_CPU_INTR1].Set(crossCoreCPUInterrupt)
 }
 
 func resetCore1() {
@@ -85,10 +84,4 @@ func esp32s3ExitFlashSafeSection(state interrupt.State, multicore bool) {
 		flashSafeLock.Unlock()
 	}
 	interrupt.Restore(state)
-}
-
-// interruptMapCore1 returns the interrupt matrix register of core 1 for
-// interrupt source irq.
-func interruptMapCore1(irq int) *volatile.Register32 {
-	return (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.INTERRUPT_CORE1.CORE_1_INTR_MAP[0]), irq*4))
 }

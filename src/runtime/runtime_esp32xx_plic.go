@@ -61,7 +61,7 @@ func timerAlarmHandler(interrupt.Interrupt) {
 // interrupt and registers a handler.
 func initTimerInterrupt() {
 	// Map the TIMG0 T0 peripheral interrupt to a CPU interrupt line.
-	interruptMapCore0(esp.IRQ_TG0_T0_LEVEL).Set(timerAlarmCPUInterrupt)
+	esp.INTERRUPT_CORE0.CORE_0_INTR_MAP[esp.IRQ_TG0_T0_LEVEL].Set(timerAlarmCPUInterrupt)
 
 	// Enable T0 interrupt at the timer group level.
 	esp.TIMG0.INT_ENA.SetBits(1)
