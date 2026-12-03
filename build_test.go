@@ -170,6 +170,28 @@ func main() {
 	}
 }
 
+func TestEscapeAnalysisAtOptZero(t *testing.T) {
+	t.Parallel()
+
+	for _, opt := range []string{"0", "1"} {
+		t.Run(opt, func(t *testing.T) {
+			t.Parallel()
+
+			options := optionsFromTarget("", sema)
+			options.Opt = opt
+			config, err := builder.NewConfig(&options)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			out := filepath.Join(t.TempDir(), "out")
+			if err := Build("testdata/escape-noheap.go", out, config); err != nil {
+				t.Fatalf("build at -opt=%s failed: %v", opt, err)
+			}
+		})
+	}
+}
+
 func TestBuild(t *testing.T) {
 	t.Parallel()
 

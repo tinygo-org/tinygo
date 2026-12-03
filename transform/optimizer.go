@@ -132,26 +132,24 @@ func Optimize(mod llvm.Module, config *compileopts.Config) []error {
 		}
 	}
 
-	if speedLevel > 0 {
-		// Run TinyGo-specific interprocedural optimizations.
-		if config.Options.PrintAllocs != nil && config.Options.PrintAllocsCover {
-			// The go coverage tool expects this header before any blocks.
-			fmt.Fprintln(os.Stderr, "mode: set")
-		}
-		OptimizeAllocs(mod, config.Options.PrintAllocs, config.MaxStackAlloc(),
-			func(pos token.Position, reason string) {
-				var line string
-				if config.Options.PrintAllocsCover {
-					line = FormatAllocCover(pos)
-				} else {
-					line = FormatAllocReason(pos, reason)
-				}
-				if line != "" {
-					fmt.Fprintln(os.Stderr, line)
-				}
-			},
-		)
+	// Run TinyGo-specific interprocedural optimizations.
+	if config.Options.PrintAllocs != nil && config.Options.PrintAllocsCover {
+		// The go coverage tool expects this header before any blocks.
+		fmt.Fprintln(os.Stderr, "mode: set")
 	}
+	OptimizeAllocs(mod, config.Options.PrintAllocs, config.MaxStackAlloc(),
+		func(pos token.Position, reason string) {
+			var line string
+			if config.Options.PrintAllocsCover {
+				line = FormatAllocCover(pos)
+			} else {
+				line = FormatAllocReason(pos, reason)
+			}
+			if line != "" {
+				fmt.Fprintln(os.Stderr, line)
+			}
+		},
+	)
 
 	if speedLevel > 0 {
 		OptimizeStringToBytes(mod)
