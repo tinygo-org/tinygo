@@ -55,6 +55,21 @@ func Fcntl(fd int, cmd int, arg int) (val int, err error) {
 	}
 }
 
+// SetNonblock sets or clears O_NONBLOCK on fd.
+func SetNonblock(fd int, nonblocking bool) error {
+	flags, err := Fcntl(fd, F_GETFL, 0)
+	if err != nil {
+		return err
+	}
+	if nonblocking {
+		flags |= O_NONBLOCK
+	} else {
+		flags &^= O_NONBLOCK
+	}
+	_, err = Fcntl(fd, F_SETFL, flags)
+	return err
+}
+
 // Filetype is the wasi filetype tag returned by fd_fdstat_get for any
 // open file descriptor. Used by upstream net/file_wasip1.go to decide
 // whether a pre-opened FD should be wrapped as net.Listener (stream
