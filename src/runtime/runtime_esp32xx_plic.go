@@ -54,7 +54,7 @@ var timerAlarmInterrupt interrupt.Interrupt
 
 // timerAlarmHandler clears the timer interrupt at the peripheral level.
 func timerAlarmHandler(interrupt.Interrupt) {
-	esp.TIMG0.INT_CLR.Set(1)
+	esp.TIMG0.INT_CLR.Set(esp.TIMG_INT_CLR_T0)
 }
 
 // initTimerInterrupt routes the TIMG0 timer 0 alarm interrupt to a CPU
@@ -64,7 +64,7 @@ func initTimerInterrupt() {
 	esp.INTERRUPT_CORE0.CORE_0_INTR_MAP[esp.IRQ_TG0_T0_LEVEL].Set(timerAlarmCPUInterrupt)
 
 	// Enable T0 interrupt at the timer group level.
-	esp.TIMG0.INT_ENA.SetBits(1)
+	esp.TIMG0.INT_ENA.SetBits(esp.TIMG_INT_ENA_T0)
 
 	// Register the interrupt handler.
 	timerAlarmInterrupt = interrupt.New(timerAlarmCPUInterrupt, timerAlarmHandler)

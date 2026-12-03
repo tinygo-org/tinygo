@@ -109,11 +109,11 @@ func initTimerInterrupt() {
 	esp.INTERRUPT_CORE0.CORE_0_INTR_MAP[esp.IRQ_TG0_T0_LEVEL].Set(timerAlarmCPUInterrupt + clicExtIntrNumOffset)
 
 	// Enable T0 interrupt at the timer group level.
-	esp.TIMG0.INT_ENA.SetBits(1)
+	esp.TIMG0.INT_ENA.SetBits(esp.TIMG_INT_ENA_T0)
 
 	// Register the interrupt handler.
 	interrupt.New(timerAlarmCPUInterrupt, func(interrupt.Interrupt) {
-		esp.TIMG0.INT_CLR.Set(1)
+		esp.TIMG0.INT_CLR.Set(esp.TIMG_INT_CLR_T0)
 	})
 
 	// Enable the CPU interrupt via the CLIC.

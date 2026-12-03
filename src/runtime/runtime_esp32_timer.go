@@ -22,15 +22,15 @@ var timerAlarmInterrupt interrupt.Interrupt
 // timerAlarmHandler clears the timer interrupt at the peripheral level
 // and disables INT_ENA to prevent level-triggered re-assertion.
 func timerAlarmHandler(interrupt.Interrupt) {
-	esp.TIMG0.INT_ENA.ClearBits(1)
-	esp.TIMG0.INT_CLR.Set(1)
+	esp.TIMG0.INT_ENA.ClearBits(esp.TIMG_INT_ENA_T0)
+	esp.TIMG0.INT_CLR.Set(esp.TIMG_INT_CLR_T0)
 }
 
 // initTimerInterrupt routes the TIMG0 timer 0 alarm interrupt to a CPU
 // interrupt and registers a handler that clears the alarm flag.
 func initTimerInterrupt() {
 	// Clear any stale timer interrupt before enabling.
-	esp.TIMG0.INT_CLR.Set(1)
+	esp.TIMG0.INT_CLR.Set(esp.TIMG_INT_CLR_T0)
 
 	// Map the TIMG0 T0 peripheral interrupt to a CPU interrupt line
 	// via the DPORT interrupt matrix.
@@ -57,8 +57,8 @@ func sleepTicks(d timeUnit) {
 		esp.TIMG0.T[0].CONFIG.SetBits(esp.TIMG_T_CONFIG_ALARM_EN)
 
 		// Re-enable the timer interrupt (handler disables INT_ENA).
-		esp.TIMG0.INT_CLR.Set(1)
-		esp.TIMG0.INT_ENA.SetBits(1)
+		esp.TIMG0.INT_CLR.Set(esp.TIMG_INT_CLR_T0)
+		esp.TIMG0.INT_ENA.SetBits(esp.TIMG_INT_ENA_T0)
 
 		// Wait for any interrupt (timer alarm or other) or timeout.
 		for interruptPending[core].Get() == 0 {
