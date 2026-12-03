@@ -369,7 +369,7 @@ func defaultTarget(options *Options) (*TargetSpec, error) {
 		BuildTags:        []string{options.GOOS, options.GOARCH},
 		Linker:           "cc",
 		DefaultStackSize: 1024 * 64, // 64kB
-		Opt:              "z",
+		Opt:              "s",
 		GDB:              []string{"gdb"},
 		PortReset:        "false",
 	}
