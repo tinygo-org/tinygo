@@ -101,6 +101,51 @@ func stateByteHasMark(stateByte byte) bool {
 	return stateByte&(stateByte>>blocksPerStateByte) != 0
 }
 
+// A state word is a pointer-sized group of state bytes, read with one load.
+const (
+	stateWordBytes      = unsafe.Sizeof(uintptr(0))
+	blocksPerStateWord  = gcBlock(blocksPerStateByte * stateWordBytes)
+	stateWordLowNibbles = ^uintptr(0) / 0xff * blockStateEach
+	stateWordAllTails   = ^uintptr(0) / 0xff * uintptr(blockStateByteAllTails)
+)
+
+// stateWordHasMark reports whether any block in a state word is marked.
+func stateWordHasMark(w uintptr) bool {
+	return w&(w>>blocksPerStateByte)&stateWordLowNibbles != 0
+}
+
+// stateWordBelow returns the state word that holds the blocksPerStateWord
+// blocks just below block b, or nil if those blocks do not fill an aligned
+// word.
+func stateWordBelow(b gcBlock) *uintptr {
+	if b < blocksPerStateWord || b%blocksPerStateByte != 0 {
+		return nil
+	}
+	end := uintptr(metadataStart) + uintptr(b)/blocksPerStateByte
+	if end%stateWordBytes != 0 {
+		return nil
+	}
+	return (*uintptr)(unsafe.Pointer(end - stateWordBytes))
+}
+
+// freeStatesBelow frees the blocks just below block b if they hold no marked
+// block, a state word or a state byte at a time. It returns how many blocks it
+// freed, or 0 if it could not take a whole word or byte.
+func freeStatesBelow(b gcBlock) gcBlock {
+	if w := stateWordBelow(b); w != nil && !stateWordHasMark(*w) {
+		*w = 0
+		return blocksPerStateWord
+	}
+	if b%blocksPerStateByte == 0 && b > 0 {
+		p := (*uint8)(unsafe.Add(metadataStart, (b-1)/blocksPerStateByte))
+		if !stateByteHasMark(*p) {
+			*p = 0
+			return blocksPerStateByte
+		}
+	}
+	return 0
+}
+
 // String returns a human-readable version of the block state, for debugging.
 func (s blockState) String() string {
 	switch s {
@@ -178,9 +223,13 @@ func (b gcBlock) findHead() gcBlock {
 }
 
 // findStart returns the first block of the object whose head is b. Like
-// findHead, it skips a whole state byte of tails at a time.
+// findHead, it skips a whole state word or byte of tails at a time.
 func (b gcBlock) findStart() gcBlock {
 	for b > 0 {
+		if w := stateWordBelow(b); w != nil && *w == stateWordAllTails {
+			b -= blocksPerStateWord
+			continue
+		}
 		prev := b - 1
 		if prev%blocksPerStateByte == blocksPerStateByte-1 && prev.stateByte() == blockStateByteAllTails {
 			b -= blocksPerStateByte
@@ -888,17 +937,13 @@ func sweep() uintptr {
 	var freeBlocks uintptr
 	for {
 		// Scan backwards until we find a marked head.
-		// Free the blocks as we go, a whole state byte at a time if it holds
-		// no marked block.
+		// Free the blocks as we go, a whole state word or byte at a time if it
+		// holds no marked block.
 		freeEnd := block
 		for block > 0 {
-			if block%blocksPerStateByte == 0 {
-				p := (*uint8)(unsafe.Add(metadataStart, (block-1)/blocksPerStateByte))
-				if !stateByteHasMark(*p) {
-					*p = 0
-					block -= blocksPerStateByte
-					continue
-				}
+			if freed := freeStatesBelow(block); freed != 0 {
+				block -= freed
+				continue
 			}
 			if (block - 1).state() == blockStateMark {
 				break
