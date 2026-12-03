@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"debug/elf"
 	"fmt"
 	"os"
 	"os/exec"
@@ -62,6 +63,70 @@ func main() {
 				t.Fatalf("indirect method lookup failed: %v\n%s", err, output.String())
 			}
 		})
+	}
+}
+
+func TestReflectMethodExpressionRetention(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS != "linux" {
+		t.Skip("symbol check requires an ELF binary")
+	}
+	source := `package main
+
+import "reflect"
+
+type target struct{}
+
+func (target) Keep()  {}
+func (target) Other() {}
+
+func unusedMethodExpression() func(reflect.Value, string) reflect.Value {
+	return reflect.Value.MethodByName
+}
+
+func main() {
+	if !reflect.ValueOf(target{}).MethodByName("Keep").IsValid() {
+		panic("method lookup lost metadata")
+	}
+}`
+	path := filepath.Join(t.TempDir(), "main.go")
+	if err := os.WriteFile(path, []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	options := optionsFromTarget("", sema)
+	config, err := builder.NewConfig(&options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	symbols := make(map[string]bool)
+	var output bytes.Buffer
+	_, err = buildAndRun(path, config, &output, nil, nil, 2*time.Minute, func(cmd *exec.Cmd, result *builder.BuildResult) error {
+		if err := cmd.Run(); err != nil {
+			return err
+		}
+		file, err := elf.Open(result.Executable)
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+		elfSymbols, err := file.Symbols()
+		if err != nil {
+			return err
+		}
+		for _, symbol := range elfSymbols {
+			symbols[symbol.Name] = true
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("method expression retention test failed: %v\n%s", err, output.String())
+	}
+	if !symbols["(main.target).Keep"] {
+		t.Error("constant method lookup did not retain Keep")
+	}
+	if symbols["(main.target).Other"] {
+		t.Error("unused method expression retained unrelated method Other")
 	}
 }
 
