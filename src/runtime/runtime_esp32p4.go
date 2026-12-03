@@ -106,7 +106,7 @@ func initTimerInterrupt() {
 	// interrupt number `timerAlarmCPUInterrupt`.  The INTMTX map register holds
 	// the CLIC source index, which is cpu_number + CLIC_EXT_INTR_NUM_OFFSET
 	// (the first 16 CLIC sources are internal/local).
-	interruptMapCore0(esp.IRQ_TG0_T0_LEVEL).Set(timerAlarmCPUInterrupt + clicExtIntrNumOffset)
+	esp.INTERRUPT_CORE0.CORE_0_INTR_MAP[esp.IRQ_TG0_T0_LEVEL].Set(timerAlarmCPUInterrupt + clicExtIntrNumOffset)
 
 	// Enable T0 interrupt at the timer group level.
 	esp.TIMG0.INT_ENA.SetBits(1)

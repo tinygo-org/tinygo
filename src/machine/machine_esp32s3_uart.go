@@ -57,7 +57,7 @@ func busFor(bus *esp.UART_Type) registerSet {
 	case esp.UART0:
 		return registerSet{
 			cpuInterrupt:     cpuInterruptFromUART0,
-			interruptMapReg:  interruptMapCore0(esp.IRQ_UART0),
+			interruptMapReg:  &esp.INTERRUPT_CORE0.CORE_0_INTR_MAP[esp.IRQ_UART0],
 			clockReg:         &esp.SYSTEM.PERIP_CLK_EN0,
 			resetReg:         &esp.SYSTEM.PERIP_RST_EN0,
 			uartClockBitMask: esp.SYSTEM_PERIP_CLK_EN0_UART_CLK_EN,
@@ -66,7 +66,7 @@ func busFor(bus *esp.UART_Type) registerSet {
 	case esp.UART1:
 		return registerSet{
 			cpuInterrupt:     cpuInterruptFromUART1,
-			interruptMapReg:  interruptMapCore0(esp.IRQ_UART1),
+			interruptMapReg:  &esp.INTERRUPT_CORE0.CORE_0_INTR_MAP[esp.IRQ_UART1],
 			clockReg:         &esp.SYSTEM.PERIP_CLK_EN0,
 			resetReg:         &esp.SYSTEM.PERIP_RST_EN0,
 			uartClockBitMask: esp.SYSTEM_PERIP_CLK_EN0_UART1_CLK_EN,
@@ -75,7 +75,7 @@ func busFor(bus *esp.UART_Type) registerSet {
 	case esp.UART2:
 		return registerSet{
 			cpuInterrupt:     cpuInterruptFromUART2,
-			interruptMapReg:  interruptMapCore0(esp.IRQ_UART2),
+			interruptMapReg:  &esp.INTERRUPT_CORE0.CORE_0_INTR_MAP[esp.IRQ_UART2],
 			clockReg:         &esp.SYSTEM.PERIP_CLK_EN1,
 			resetReg:         &esp.SYSTEM.PERIP_RST_EN1,
 			uartClockBitMask: esp.SYSTEM_PERIP_CLK_EN1_UART2_CLK_EN,

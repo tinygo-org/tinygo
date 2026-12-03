@@ -26,7 +26,7 @@ func (usbdev *USB_DEVICE) configure(config UARTConfig) error {
 	usbdev.Bus.INT_ENA.SetBits(usbRecvPktIntEna)
 
 	// The interrupt matrix takes the CLIC number, which is the line plus 16.
-	interruptMapCore0(esp.IRQ_USB_DEVICE).Set(cpuInterruptFromUSB + 16)
+	esp.INTERRUPT_CORE0.CORE_0_INTR_MAP[esp.IRQ_USB_DEVICE].Set(cpuInterruptFromUSB + 16)
 	interrupt.New(cpuInterruptFromUSB, func(interrupt.Interrupt) {
 		_USBCDC.handleInterrupt()
 	}).Enable()

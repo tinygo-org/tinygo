@@ -35,7 +35,7 @@ func (usbdev *USB_DEVICE) configure(config UARTConfig) error {
 	usbdev.Bus.SetINT_ENA_SERIAL_OUT_RECV_PKT(1)
 
 	// Map the USB peripheral interrupt to CPU interrupt cpuInterruptFromUSB.
-	interruptMapCore0(esp.IRQ_USB_DEVICE).Set(cpuInterruptFromUSB)
+	esp.INTERRUPT_CORE0.CORE_0_INTR_MAP[esp.IRQ_USB_DEVICE].Set(cpuInterruptFromUSB)
 
 	_ = interrupt.New(cpuInterruptFromUSB, func(interrupt.Interrupt) {
 		_USBCDC.handleInterrupt()
