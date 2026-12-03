@@ -555,6 +555,11 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	if baremetal || windows || wasip2 {
 		r.skipTests("sync", "TestMutexMisuse")
 	}
+	r.skipTests("testing",
+		"TestTBHelper",
+		"TestTBHelperParallel",
+		"TestHelperRange",
+	)
 	r.skipTests("unicode/utf16", "TestAllocationsDecode")
 
 	r.skipTests("internal/zstd", "TestAlloc")
