@@ -75,10 +75,6 @@ type BuildResult struct {
 	// the right Go package.
 	PackagePathMap map[string]string
 
-	// Whether the program imports runtime/pprof, so that it may write
-	// profiles that need debug information.
-	ImportsPprof bool
-
 	// Whether the LTO output was kept in tmpdir for dsymutil, with object
 	// paths relative to tmpdir.
 	KeepsLTO bool
@@ -324,14 +320,11 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 	result.PackagePathMap = make(map[string]string, len(lprogram.Packages))
 	for _, pkg := range lprogram.Sorted() {
 		result.PackagePathMap[pkg.OriginalDir()] = pkg.Pkg.Path()
-		if pkg.Pkg.Path() == "runtime/pprof" {
-			result.ImportsPprof = true
-		}
 		if config.TrimPath() {
 			result.PackagePathMap[filepath.FromSlash(pkg.RecordedDir())] = pkg.Pkg.Path()
 		}
 	}
-	result.KeepsLTO = config.GOOS() == "darwin" && config.Debug() && result.ImportsPprof
+	result.KeepsLTO = config.GOOS() == "darwin" && config.Debug()
 
 	// Strip default initializers for -X globals from the type info before
 	// building SSA. This prevents go/ssa from emitting init stores for them,
