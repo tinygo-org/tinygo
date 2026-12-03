@@ -22,3 +22,9 @@ func useGenericMethods() (any, any) {
 	var o onlyGenericMethod
 	return any(g), any(o)
 }
+
+// convertMethod's generic method converts through its type parameter, so only
+// an instantiation of it can be compiled.
+type convertMethod struct{}
+
+func (convertMethod) Convert[X ~int | ~uint8](n int) int { return int(X(n)) }

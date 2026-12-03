@@ -962,6 +962,10 @@ func (c *context) createPackage(irbuilder llvm.Builder, pkg *ssa.Package) {
 			// without.
 			for _, typ := range []types.Type{member.Type(), types.NewPointer(member.Type())} {
 				for method := range pkg.Prog.MethodSets.MethodSet(typ).Methods() {
+					if isGenericMethod(method.Obj().(*types.Func)) {
+						// Built per instantiation, like a generic function.
+						continue
+					}
 					// Parse this method.
 					fn := pkg.Prog.MethodValue(method)
 					if fn == nil {
