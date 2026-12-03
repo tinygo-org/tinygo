@@ -324,8 +324,18 @@ func pathsToOverride(config *compileopts.Config) map[string]gorootOverride {
 			"oncefunc_test.go",
 			"pool_test.go",
 		),
-		"testing/": mergeSubdirs,
-		"tinygo/":  replace,
+		"testing/": gorootMergeTestsWith(
+			"allocs_test.go",
+			"benchmark_test.go",
+			"export_test.go",
+			"flag_test.go",
+			"loop_test.go",
+			"match_test.go",
+			"panic_test.go",
+			"sub_test.go",
+			"testing_test.go",
+		),
+		"tinygo/": replace,
 		// Go 1.26 added SWAR optimizations to unicode/utf8 that use
 		// constants assuming at least 32-bit uintptr. TinyGo supports
 		// 16-bit targets (AVR) where these constants overflow, so we
