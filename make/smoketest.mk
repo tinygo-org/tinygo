@@ -1,13 +1,14 @@
 # Smoke tests: check that TinyGo can build a binary for every supported board.
 
 .PHONY: testchdir
+testchdir: TESTCHDIR_DIR = $(if $(filter Windows_NT,$(OS)),$(PWD),$(shell pwd -P))
 testchdir:
 	# test 'build' command with{,out} -C argument
 	$(TINYGO) build -C tests/testing/chdir chdir.go && rm tests/testing/chdir/chdir
 	$(TINYGO) build ./tests/testing/chdir/chdir.go && rm chdir
 	# test 'run' command with{,out} -C argument
-	EXPECT_DIR=$(PWD)/tests/testing/chdir $(TINYGO) run -C tests/testing/chdir chdir.go
-	EXPECT_DIR=$(PWD) $(TINYGO) run ./tests/testing/chdir/chdir.go
+	EXPECT_DIR="$(TESTCHDIR_DIR)/tests/testing/chdir" $(TINYGO) run -C tests/testing/chdir chdir.go
+	EXPECT_DIR="$(TESTCHDIR_DIR)" $(TINYGO) run ./tests/testing/chdir/chdir.go
 
 SMOKETEST_SUBTARGETS = \
 	smoketest-selftest \
