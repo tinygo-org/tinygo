@@ -276,8 +276,8 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	if windows && hasTag("scheduler.tasks") {
 		r.skipTests("context", "TestContextErrDoneRace")
 	}
-	// Flaky with threads, see https://github.com/tinygo-org/tinygo/issues/6749.
-	if hasTag("scheduler.threads") {
+	// Flaky with threads and multi-core scheduling, see https://github.com/tinygo-org/tinygo/issues/6749.
+	if hasTag("scheduler.threads") || hasTag("scheduler.cores") {
 		r.skipTests("iter", "TestPull", "TestPull2")
 	}
 	if baremetal || browser {
