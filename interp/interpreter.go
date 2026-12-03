@@ -396,6 +396,47 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 					r.debugf(depth, "runtime.alloc: %v -> %v", size, ptr)
 				}
 				locals[inst.localIndex] = ptr
+			case strings.HasPrefix(callFn.name, "llvm.fshl.i"), strings.HasPrefix(callFn.name, "llvm.fshr.i"):
+				width := inst.llvmInst.Type().IntTypeWidth()
+				if width != 8 && width != 16 && width != 32 && width != 64 {
+					if err := r.runAtRuntime(fn, inst, locals, &mem, depth); err != nil {
+						return nil, mem, err
+					}
+					continue
+				}
+				a, b, err := uintOperands(r, operands[1], operands[2])
+				if err != nil {
+					if err := r.runAtRuntime(fn, inst, locals, &mem, depth); err != nil {
+						return nil, mem, err
+					}
+					continue
+				}
+				c, err := operands[3].Uint(r)
+				if err != nil {
+					if err := r.runAtRuntime(fn, inst, locals, &mem, depth); err != nil {
+						return nil, mem, err
+					}
+					continue
+				}
+				mask := ^uint64(0) >> (64 - width)
+				a &= mask
+				b &= mask
+				shift := c % uint64(width)
+				var result uint64
+				if strings.HasPrefix(callFn.name, "llvm.fshl.i") {
+					if shift == 0 {
+						result = a
+					} else {
+						result = (a << shift) | (b >> (uint64(width) - shift))
+					}
+				} else {
+					if shift == 0 {
+						result = b
+					} else {
+						result = (a << (uint64(width) - shift)) | (b >> shift)
+					}
+				}
+				locals[inst.localIndex] = makeLiteralInt(result, width)
 			case strings.HasPrefix(callFn.name, "llvm.ctlz.i"):
 				width := inst.llvmInst.Type().IntTypeWidth()
 				x, isZeroPoison, err := uintOperands(r, operands[1], operands[2])

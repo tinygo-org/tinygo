@@ -978,7 +978,7 @@ func (v rawValue) toLLVMValue(llvmType llvm.Type, mem *memoryView) (llvm.Value, 
 				panic("bool must be 0 or 1")
 			}
 		default:
-			panic("unknown integer size")
+			return llvm.Value{}, errUnsupportedInst
 		}
 		if err != nil {
 			return llvm.Value{}, err

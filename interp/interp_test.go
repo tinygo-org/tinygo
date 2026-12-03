@@ -1,6 +1,7 @@
 package interp
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -269,5 +270,124 @@ exit:
 	}
 	if want := ": interp: loop ran too many iterations (in fill)"; !strings.HasSuffix(runErr.Error(), want) {
 		t.Errorf("expected an error ending in %q, got %q", want, runErr.Error())
+	}
+}
+
+func TestInterpFunnelShift(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		op           string
+		width        int
+		a, b, c      string
+		want         uint64
+		runtime      bool
+		expectFolded bool
+	}{
+		{"fshl_i8_rot", "fshl", 8, "129", "129", "1", 0x03, false, true},
+		{"fshl_i8_concat", "fshl", 8, "18", "52", "4", 0x23, false, true},
+		{"fshl_i8_zero", "fshl", 8, "18", "52", "0", 0x12, false, true},
+		{"fshl_i8_mod", "fshl", 8, "18", "52", "12", 0x23, false, true},
+		{"fshr_i8_concat", "fshr", 8, "18", "52", "4", 0x23, false, true},
+		{"fshr_i8_zero", "fshr", 8, "18", "52", "0", 0x34, false, true},
+		{"fshl_i16", "fshl", 16, "4660", "22136", "4", 0x2345, false, true},
+		{"fshr_i16", "fshr", 16, "4660", "22136", "4", 0x4567, false, true},
+		{"fshl_i32_rot", "fshl", 32, "305419896", "305419896", "13", 0x8acf0246, false, true},
+		{"fshr_i32_concat", "fshr", 32, "305419896", "2596069104", "8", 0x789abcde, false, true},
+		{"fshl_i64_rot", "fshl", 64, "81985529216486895", "81985529216486895", "13", 0x68acf13579bde024, false, true},
+		{"fshr_i64_mod", "fshr", 64, "81985529216486895", "18364758544493064720", "72", 0xeffedcba98765432, false, true},
+		{"fshl_i32_unknown", "fshl", 32, "%input", "1", "5", 0, true, true},
+		{"fshl_i1_unsupported", "fshl", 1, "1", "0", "0", 0, true, true},
+		{"fshr_i1_unsupported", "fshr", 1, "1", "0", "0", 0, true, true},
+		{"fshl_i64_ptr_operand", "fshl", 64, "%ptrint", "%ptrint", "13", 0, true, true},
+		{"fshl_i64_ptr_shift", "fshl", 64, "1", "2", "%ptrint", 0, true, true},
+		{"fshl_i128_global", "fshl", 128, "%wide", "%wide", "%wideshift", 0, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			resultGlobal := fmt.Sprintf("@result = global i%d -1", tc.width)
+			extraGlobals := ""
+			setup := ""
+			if tc.a == "%input" {
+				setup = fmt.Sprintf("%%input = call i%d @unknown()", tc.width)
+			}
+			if tc.a == "%ptrint" || tc.c == "%ptrint" {
+				extraGlobals = "@other = global i64 0\n"
+				setup = "%ptrint = ptrtoint ptr @other to i64"
+			}
+			if tc.a == "%wide" {
+				resultGlobal = "@result = global [16 x i8] zeroinitializer"
+				extraGlobals = "@wideval = global [16 x i8] [i8 57, i8 48, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0]\n" +
+					"@wideshift = global [16 x i8] [i8 13, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0]\n"
+				setup = "%wide = load i128, ptr @wideval\n\t%wideshift = load i128, ptr @wideshift"
+			}
+			irSrc := fmt.Sprintf(`
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+target triple = "x86_64--linux"
+%[8]s
+@folded = global i64 0
+%[7]sdefine void @runtime.initAll() {
+	call void @main.init(ptr undef)
+	ret void
+}
+define internal void @main.init(ptr %%0) {
+	%[2]s
+	%%v = call i%[1]d @llvm.%[3]s.i%[1]d(i%[1]d %[4]s, i%[1]d %[5]s, i%[1]d %[6]s)
+	store i%[1]d %%v, ptr @result
+	store i64 42, ptr @folded
+	ret void
+}
+declare i%[1]d @llvm.%[3]s.i%[1]d(i%[1]d, i%[1]d, i%[1]d)
+declare i%[1]d @unknown()
+`, tc.width, setup, tc.op, tc.a, tc.b, tc.c, extraGlobals, resultGlobal)
+
+			ctx := llvm.NewContext()
+			defer ctx.Dispose()
+			path := filepath.Join(t.TempDir(), "fsh.ll")
+			if err := os.WriteFile(path, []byte(irSrc), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			buf, err := llvm.NewMemoryBufferFromFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mod, err := ctx.ParseIR(buf)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer mod.Dispose()
+			if err := llvm.VerifyModule(mod, llvm.ReturnStatusAction); err != nil {
+				t.Fatal(err)
+			}
+			if err := Run(mod, time.Minute, DefaultMaxInterpBlockEntries, false); err != nil {
+				t.Fatal(err)
+			}
+			if err := llvm.VerifyModule(mod, llvm.ReturnStatusAction); err != nil {
+				t.Fatal(err)
+			}
+
+			fn := mod.NamedFunction("runtime.initAll")
+			body := fn.String()
+			if tc.expectFolded {
+				if got := mod.NamedGlobal("folded").Initializer().ZExtValue(); got != 42 {
+					t.Fatalf("folded = %d, want 42:\n%s", got, mod.String())
+				}
+			}
+			if tc.runtime {
+				if tc.expectFolded {
+					if !strings.Contains(body, fmt.Sprintf("@llvm.%s.i%d(", tc.op, tc.width)) {
+						t.Fatalf("expected %s at runtime:\n%s", tc.op, body)
+					}
+				} else if !strings.Contains(body, "@main.init(") {
+					t.Fatalf("expected @main.init to remain at runtime:\n%s", body)
+				}
+				return
+			}
+			if got := mod.NamedGlobal("result").Initializer().ZExtValue(); got != tc.want {
+				t.Fatalf("got %#x, want %#x:\n%s", got, tc.want, mod.String())
+			}
+			if inst := fn.EntryBasicBlock().FirstInstruction(); inst.IsAReturnInst().IsNil() {
+				t.Fatalf("expected initializer to contain only a return:\n%s", body)
+			}
+		})
 	}
 }
