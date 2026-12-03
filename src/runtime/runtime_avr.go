@@ -187,8 +187,9 @@ func currentNanosecondsInTick() int64 {
 	case 1:
 		// Phase Correct PWM (TOP = 0xFF): 0..255..0 is 510 counts per period.
 		counts = 510
-	case 2, 7:
-		// CTC & Fast PWM (TOP = OCR0A): OCR0A+1 counts per period.
+	case 7:
+		// Fast PWM with TOP = OCR0A has OCR0A+1 counts per overflow.
+		// Mode 2 (CTC) sets TOV0 at MAX rather than TOP (ATmega328P datasheet section 15.7.2, Table 15-8).
 		counts = int64(avr.OCR0A.Get()) + 1
 	case 5:
 		// Phase Correct PWM (TOP = OCR0A): 2*OCR0A counts per period.
