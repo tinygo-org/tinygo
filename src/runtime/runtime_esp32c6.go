@@ -41,7 +41,7 @@ func main() {
 
 	// Disable super watchdog.
 	esp.LP_WDT.SWD_WPROTECT.Set(0x50D83AA1)
-	esp.LP_WDT.SWD_CONF.SetBits(1 << 30) // SWD_DISABLE bit
+	esp.LP_WDT.SWD_CONF.SetBits(esp.LP_WDT_SWD_CONF_SWD_DISABLE)
 
 	// Turn off the APM access filters, so DMA masters such as the WiFi MAC can
 	// reach memory. Same as pre_init() in esp-hal esp-hal/src/soc/esp32c6/mod.rs.

@@ -38,7 +38,7 @@ func main() {
 
 	// Disable super watchdog.
 	esp.LP_WDT.SWD_WPROTECT.Set(0x50D83AA1)
-	esp.LP_WDT.SWD_CONF.SetBits(1 << 30) // SWD_DISABLE bit
+	esp.LP_WDT.SWD_CONF.SetBits(esp.LP_WDT_SWD_CONF_SWD_DISABLE)
 
 	// Run CPU, AHB and APB at 32MHz from the XTAL. The field values are divider-1.
 	// See ESP-IDF esp_hw_support/port/esp32h2/rtc_clk.c rtc_clk_cpu_freq_to_xtal.
