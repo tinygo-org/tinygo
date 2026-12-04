@@ -90,8 +90,9 @@ func LowerInterrupts(mod llvm.Module) []error {
 				initializer := handler.Initializer()
 				context := initializer.AggregateElement(0)
 				funcPtr := initializer.AggregateElement(1).Operand(0)
-				builder.CreateCall(funcPtr.GlobalValueType(), funcPtr, []llvm.Value{
-					num,
+				funcType := funcPtr.GlobalValueType()
+				builder.CreateCall(funcType, funcPtr, []llvm.Value{
+					llvm.ConstInt(funcType.ParamTypes()[0], uint64(num.SExtValue()), true),
 					context,
 				}, "")
 			}
