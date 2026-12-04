@@ -119,8 +119,8 @@ func LDOConfigure(channel LDOChannel, voltageMV uint32) error {
 	} else {
 		main.ClearBits(ldoTieh)
 	}
-	ana.ReplaceBits(uint32(dref), ldoDrefMsk, ldoDrefPos)
-	ana.ReplaceBits(uint32(mul), ldoMulMsk, ldoMulPos)
+	ana.ReplaceBits(uint32(dref), ldoDrefMsk>>ldoDrefPos, ldoDrefPos)
+	ana.ReplaceBits(uint32(mul), ldoMulMsk>>ldoMulPos, ldoMulPos)
 
 	// 3. Take software ownership (force_tieh_sel=1, tieh_sel=0=tieh field).
 	main.SetBits(ldoForceTiehSel)
