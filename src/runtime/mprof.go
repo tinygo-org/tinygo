@@ -36,12 +36,3 @@ func (r *MemProfileRecord) Stack() []uintptr {
 func MemProfile(p []MemProfileRecord, inuseZero bool) (n int, ok bool) {
 	return memProfile(p, inuseZero)
 }
-
-// memProfileEnabled is set by the init of runtime/pprof, which interp runs at
-// build time. Without runtime/pprof the profiling code is optimized away.
-var memProfileEnabled bool
-
-//go:linkname pprof_enableMemProfile runtime/pprof.enableMemProfile
-func pprof_enableMemProfile() {
-	memProfileEnabled = true
-}
