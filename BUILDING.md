@@ -40,7 +40,7 @@ It provides a help target for quick reference:
     fmt                             Reformat source
     fmt-check                       Warn if any source needs reformatting
     gen-device                      Generate microcontroller-specific sources
-    llvm-source                     Get LLVM sources
+    llvm-source                     Get LLVM and compiler-rt sources
     llvm-build                      Build LLVM
     tinygo                          Build the TinyGo compiler
     lint                            Lint source tree
@@ -52,13 +52,17 @@ It provides a help target for quick reference:
 ## Download the source
 
 The first step is to download the TinyGo sources (use `--recursive` if you clone
-the git repository). Then, inside the directory, download the LLVM source:
+the git repository). Then, inside the directory, download LLVM and compiler-rt:
 
     make llvm-source
 
-The LLVM commit to use is pinned in `llvm-version.txt`. A change to that file
-makes CI build LLVM again. The file is part of the LLVM cache key and of the
-Docker image tag. All other changes reuse the cached LLVM build.
+Changing `llvm-version.txt` makes CI rebuild the host LLVM toolchain. The file
+is part of the LLVM build cache key and the Docker image tag.
+
+Changing `compiler-rt-version.txt` alone does not rebuild LLVM. Run
+`make compiler-rt-source` to fetch the new builtins. The compiled builtins cache
+uses the fetched revision, so no manual version bump is needed. `make llvm-source`
+fetches both, and `make llvm-toolchain-source` fetches only the host toolchain.
 
 You can also store LLVM outside of the TinyGo root directory by setting the
 `LLVM_BUILDDIR`, `CLANG_SRC` and `LLD_SRC` make variables, but that is not
