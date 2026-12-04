@@ -1,7 +1,7 @@
-//go:build darwin || (linux && scheduler.threads && (amd64 || arm64))
+//go:build (darwin || linux) && scheduler.threads && (amd64 || arm64)
 
-// macOS samples from its own thread, which works with every scheduler. Linux
-// gives each goroutine thread a timer, so it needs the threads scheduler.
+// Profiling needs the threads scheduler. With the other schedulers goroutines
+// run on heap stacks that the frame walker cannot bound.
 
 package runtime
 
