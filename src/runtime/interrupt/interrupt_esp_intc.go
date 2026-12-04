@@ -17,7 +17,7 @@ func (i Interrupt) Enable() error {
 	case 0:
 		enableLine(int(i.num))
 	default:
-		enableOnCore0(uint32(i.num))
+		enableOnCore0(i.num)
 	}
 	return nil
 }
@@ -136,4 +136,4 @@ func signalInterrupt()
 func currentCPU() uint32
 
 //go:linkname enableOnCore0 runtime.enableInterruptOnCore0
-func enableOnCore0(num uint32)
+func enableOnCore0(num uintptr)

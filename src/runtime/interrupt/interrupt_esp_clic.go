@@ -50,7 +50,7 @@ const clicExtIntrNumOffset = 16
 
 // clicSource maps a CPU interrupt number (as used for INTMTX routing and by
 // the rest of TinyGo) to its CLIC per-source register index.
-func clicSource(n uint32) uint32 {
+func clicSource(n uintptr) uintptr {
 	return n + clicExtIntrNumOffset
 }
 
@@ -69,18 +69,18 @@ func clicEncodePriority(level uint8) uint8 {
 	return level<<(8-clicNLBITS) | clicLowBits
 }
 
-func clicSetPriority(n uint32, level uint8) {
-	reg := (*volatile.Register8)(unsafe.Pointer(uintptr(clicIntBase + clicSource(n)*4 + 3)))
+func clicSetPriority(n uintptr, level uint8) {
+	reg := (*volatile.Register8)(unsafe.Pointer(clicIntBase + clicSource(n)*4 + 3))
 	reg.Set(clicEncodePriority(level))
 }
 
-func clicGetPriority(n uint32) uint8 {
-	reg := (*volatile.Register8)(unsafe.Pointer(uintptr(clicIntBase + clicSource(n)*4 + 3)))
+func clicGetPriority(n uintptr) uint8 {
+	reg := (*volatile.Register8)(unsafe.Pointer(clicIntBase + clicSource(n)*4 + 3))
 	return reg.Get() >> (8 - clicNLBITS)
 }
 
-func clicSetEnable(n uint32, enable bool) {
-	reg := (*volatile.Register8)(unsafe.Pointer(uintptr(clicIntBase + clicSource(n)*4 + 1)))
+func clicSetEnable(n uintptr, enable bool) {
+	reg := (*volatile.Register8)(unsafe.Pointer(clicIntBase + clicSource(n)*4 + 1))
 	if enable {
 		reg.Set(1)
 	} else {
@@ -88,8 +88,8 @@ func clicSetEnable(n uint32, enable bool) {
 	}
 }
 
-func clicClearPending(n uint32) {
-	reg := (*volatile.Register8)(unsafe.Pointer(uintptr(clicIntBase + clicSource(n)*4)))
+func clicClearPending(n uintptr) {
+	reg := (*volatile.Register8)(unsafe.Pointer(clicIntBase + clicSource(n)*4))
 	reg.Set(0)
 }
 
@@ -102,15 +102,15 @@ func (i Interrupt) Enable() error {
 	// The CLIC is per core and peripherals are routed to core 0, so core 1
 	// asks core 0 to enable the line.
 	if currentCPU() != 0 {
-		enableOnCore0(uint32(i.num))
+		enableOnCore0(i.num)
 		return nil
 	}
-	enableLocal(uint32(i.num))
+	enableLocal(i.num)
 	return nil
 }
 
 // enableLocal enables the given CPU interrupt in the CLIC of the calling core.
-func enableLocal(num uint32) {
+func enableLocal(num uintptr) {
 	mask := riscv.DisableInterrupts()
 
 	src := clicSource(num)
@@ -121,7 +121,7 @@ func enableLocal(num uint32) {
 	// Set rising-edge triggered. TRIG field is at bits[2:1]; rising edge =
 	// 0b01 << 1 = 0x02. MODE bits [7:6] are read-only and fixed to 0b11, and
 	// SHV (bit 0) stays 0 so dispatch uses the classic MTVEC jump table.
-	attrReg := (*volatile.Register8)(unsafe.Pointer(uintptr(clicIntBase + src*4 + 2)))
+	attrReg := (*volatile.Register8)(unsafe.Pointer(clicIntBase + src*4 + 2))
 	attrReg.Set(0xC2) // machine mode, rising-edge triggered, non-vectored
 
 	// Set priority above threshold.
@@ -147,7 +147,7 @@ func signalInterrupt()
 func currentCPU() uint32
 
 //go:linkname enableOnCore0 runtime.enableInterruptOnCore0
-func enableOnCore0(num uint32)
+func enableOnCore0(num uintptr)
 
 const (
 	IRQNUM_1 = 1 + iota
@@ -311,7 +311,7 @@ func handleInterrupt() {
 
 	// The CLIC reports the interrupt vector as source = cpu_number + 16 in
 	// mcause; recover the CPU interrupt number used throughout TinyGo.
-	interruptNumber := uint32(mcause&0x3f) - clicExtIntrNumOffset
+	interruptNumber := mcause&0x3f - clicExtIntrNumOffset
 
 	if !exception && interruptNumber > 0 {
 		// Save MSTATUS & MEPC, which could be overwritten by another CPU interrupt.

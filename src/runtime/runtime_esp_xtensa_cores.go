@@ -45,7 +45,7 @@ var core0EnableRequest atomic.Uint32
 
 // Enable a CPU interrupt line on core 0. Called by interrupt.Enable on core 1,
 // which must have interrupts enabled so the GC can still pause it.
-func enableInterruptOnCore0(num uint32) {
+func enableInterruptOnCore0(num uintptr) {
 	bit := uint32(1) << num
 	core0EnableRequest.Or(bit)
 	signalCore(0, 1)
