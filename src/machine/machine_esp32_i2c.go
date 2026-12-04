@@ -73,8 +73,8 @@ func (i2c *I2C) initClock() {
 }
 
 func (i2c *I2C) initNoiseFilter() {
-	i2c.Bus.SCL_FILTER_CFG.Set(0xF)
-	i2c.Bus.SDA_FILTER_CFG.Set(0xF)
+	i2c.Bus.SCL_FILTER_CFG.Set(esp.I2C_SCL_FILTER_CFG_SCL_FILTER_EN | 7<<esp.I2C_SCL_FILTER_CFG_SCL_FILTER_THRES_Pos)
+	i2c.Bus.SDA_FILTER_CFG.Set(esp.I2C_SDA_FILTER_CFG_SDA_FILTER_EN | 7<<esp.I2C_SDA_FILTER_CFG_SDA_FILTER_THRES_Pos)
 }
 
 func (i2c *I2C) initPins() {

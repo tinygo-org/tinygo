@@ -166,10 +166,10 @@ func (i2c *I2C) startMaster() {
 	// (= 2^0 = 1 cycle ≈ 25 ns at 40 MHz), which fires before SCL can rise
 	// even with external pull-ups, stalling every transaction.
 	// Set both to the maximum (0x1f = 2^31 ≈ 53 s) to effectively disable them.
-	i2c.Bus.SCL_ST_TIME_OUT.Set(0x1f)
-	i2c.Bus.SCL_MAIN_ST_TIME_OUT.Set(0x1f)
+	i2c.Bus.SCL_ST_TIME_OUT.Set(esp.I2C_SCL_ST_TIME_OUT_SCL_ST_TO_Msk)
+	i2c.Bus.SCL_MAIN_ST_TIME_OUT.Set(esp.I2C_SCL_MAIN_ST_TIME_OUT_SCL_MAIN_ST_TO_Msk)
 	// enable master mode
-	i2c.Bus.CTR.Set(0x113)
+	i2c.Bus.CTR.Set(esp.I2C_CTR_SDA_FORCE_OUT | esp.I2C_CTR_SCL_FORCE_OUT | esp.I2C_CTR_MS_MODE | esp.I2C_CTR_CLK_EN)
 	i2c.Bus.SetCTR_CONF_UPGATE(1)
 	i2c.resetMaster()
 }
