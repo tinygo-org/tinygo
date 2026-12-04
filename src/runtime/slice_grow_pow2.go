@@ -8,5 +8,9 @@ import "math/bits"
 // fragments a small heap, and the leaking collector keeps every old copy,
 // so both do better with doubling.
 func nextSliceCap(newLen, oldCap uintptr) uintptr {
-	return 1 << bits.Len(uint(newLen))
+	newCap := uintptr(1) << bits.Len(uint(newLen))
+	if newCap < newLen {
+		return newLen
+	}
+	return newCap
 }

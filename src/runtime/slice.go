@@ -10,6 +10,9 @@ import (
 // the modified (possibly expanded) slice.
 func sliceAppend(srcBuf, elemsBuf unsafe.Pointer, srcLen, srcCap, elemsLen, elemSize uintptr, layout unsafe.Pointer) (unsafe.Pointer, uintptr, uintptr) {
 	newLen := srcLen + elemsLen
+	if unsafe.Sizeof(uintptr(0)) == 2 && newLen < srcLen {
+		slicePanic()
+	}
 	if elemsLen > 0 {
 		// Allocate a new slice with capacity for elemsLen more elements, if necessary;
 		// otherwise, reuse the passed slice.
