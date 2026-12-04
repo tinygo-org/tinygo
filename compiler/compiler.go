@@ -3221,7 +3221,11 @@ func (b *builder) createExpr(expr ssa.Value) (llvm.Value, error) {
 			// slice an array
 			arrayType := typ.Elem().Underlying().(*types.Array)
 			length := arrayType.Len()
-			llvmLen := llvm.ConstInt(b.uintptrType, uint64(length), false)
+			lenType := b.uintptrType
+			if uint64(length) > llvm.ConstAllOnes(b.uintptrType).ZExtValue() {
+				lenType = b.intType
+			}
+			llvmLen := llvm.ConstInt(lenType, uint64(length), false)
 			if high.IsNil() {
 				high = llvmLen
 			}
@@ -3236,21 +3240,48 @@ func (b *builder) createExpr(expr ssa.Value) (llvm.Value, error) {
 			b.createNilCheck(expr.X, value, "slice")
 			b.createSliceBoundsCheck(llvmLen, low, high, max, lowType, highType, maxType, false)
 
-			// Truncate ints bigger than uintptr. This is after the bounds
-			// check so it's safe.
-			if low.Type().IntTypeWidth() > b.ptrBits {
-				low = b.CreateTrunc(low, b.uintptrType, "")
-			}
-			if high.Type().IntTypeWidth() > b.ptrBits {
-				high = b.CreateTrunc(high, b.uintptrType, "")
-			}
-			if max.Type().IntTypeWidth() > b.ptrBits {
-				max = b.CreateTrunc(max, b.uintptrType, "")
-			}
+			var sliceLen, sliceCap llvm.Value
+			if llvmLen.Type() != b.uintptrType {
+				wideType := llvmLen.Type()
+				if low.Type().IntTypeWidth() > wideType.IntTypeWidth() {
+					wideType = low.Type()
+				}
+				if high.Type().IntTypeWidth() > wideType.IntTypeWidth() {
+					wideType = high.Type()
+				}
+				if max.Type().IntTypeWidth() > wideType.IntTypeWidth() {
+					wideType = max.Type()
+				}
+				lowWide := b.createZExtOrTrunc(low, wideType)
+				highWide := b.createZExtOrTrunc(high, wideType)
+				maxWide := b.createZExtOrTrunc(max, wideType)
+				lenWide := b.CreateSub(highWide, lowWide, "slice.len")
+				capWide := b.CreateSub(maxWide, lowWide, "slice.cap")
 
-			sliceLen := b.CreateSub(high, low, "slice.len")
+				elemType := b.getLLVMType(arrayType.Elem())
+				maxCap := llvm.ConstInt(wideType, b.maxSliceSize(elemType), false)
+				capOutOfBounds := b.CreateICmp(llvm.IntUGT, capWide, maxCap, "slice.maxcap")
+				b.createRuntimeAssert(capOutOfBounds, "slice", "slicePanic")
+
+				sliceLen = b.CreateTrunc(lenWide, b.uintptrType, "slice.len")
+				sliceCap = b.CreateTrunc(capWide, b.uintptrType, "slice.cap")
+			} else {
+				// Truncate ints bigger than uintptr. This is after the bounds
+				// check so it's safe.
+				if low.Type().IntTypeWidth() > b.ptrBits {
+					low = b.CreateTrunc(low, b.uintptrType, "")
+				}
+				if high.Type().IntTypeWidth() > b.ptrBits {
+					high = b.CreateTrunc(high, b.uintptrType, "")
+				}
+				if max.Type().IntTypeWidth() > b.ptrBits {
+					max = b.CreateTrunc(max, b.uintptrType, "")
+				}
+
+				sliceLen = b.CreateSub(high, low, "slice.len")
+				sliceCap = b.CreateSub(max, low, "slice.cap")
+			}
 			slicePtr := b.CreateInBoundsGEP(b.getLLVMType(arrayType), value, indices, "slice.ptr")
-			sliceCap := b.CreateSub(max, low, "slice.cap")
 
 			slice := llvm.Undef(b.getLLVMType(expr.Type()))
 			slice = b.CreateInsertValue(slice, slicePtr, 0, "")

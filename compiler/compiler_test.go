@@ -288,6 +288,28 @@ func TestCompiler(t *testing.T) {
 	}
 }
 
+func TestAVRZeroSizedArraySlices(t *testing.T) {
+	mod, errs := testCompilePackage(t, &compileopts.Options{Target: "arduino"}, "slice-zerosize-avr.go")
+	if len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	defer mod.Dispose()
+
+	full := mod.NamedFunction("main.sliceFull").String()
+	if !strings.Contains(full, "@runtime.slicePanic") {
+		t.Errorf("full slice does not panic:\n%s", full)
+	}
+	for _, name := range []string{"main.sliceOffset", "main.sliceLimit"} {
+		ir := mod.NamedFunction(name).String()
+		if strings.Contains(ir, "@runtime.slicePanic") {
+			t.Errorf("%s panics for a slice that fits:\n%s", name, ir)
+		}
+		if !strings.Contains(ir, "i16 -1, 1") || !strings.Contains(ir, "i16 -1, 2") {
+			t.Errorf("%s does not keep length 65535:\n%s", name, ir)
+		}
+	}
+}
+
 func TestWasmExportBasicBlockContext(t *testing.T) {
 	for _, scheduler := range []string{"none", "asyncify"} {
 		t.Run(scheduler, func(t *testing.T) {
