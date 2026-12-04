@@ -1,0 +1,7 @@
+arrayFull true
+arrayLimit 65535 65535
+arrayOffset 65535 65535
+makeConstant true
+makeRuntime true
+appendSmall 32769 32769
+appendOverflow true

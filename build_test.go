@@ -245,6 +245,7 @@ func TestBuild(t *testing.T) {
 		"slice.go",
 		"slicebounds.go",
 		"slicegrow.go",
+		"slicezerosize.go",
 		"sort.go",
 		"stdlib.go",
 		"string.go",
