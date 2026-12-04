@@ -122,6 +122,21 @@ var callback observer = number(12)
 func (n number) calc() int { return int(n) * 7 }
 func (n number) other() int { return int(n) }
 func main() { println(callback.other()) }`, true},
+		{"partial-store", `var a, b int32
+func init() { calc() }
+//go:noruntime
+func calc() { a = 5; b = ext() }
+//go:wasmimport env ext
+func ext() int32
+func main() { println(a, b) }`, true},
+		{"partial-store-nested", `var a, b int32
+func init() { calc() }
+//go:noruntime
+func calc() { a = 5; b = helper() }
+func helper() int32 { return ext() }
+//go:wasmimport env ext
+func ext() int32
+func main() { println(a, b) }`, true},
 	})
 }
 
