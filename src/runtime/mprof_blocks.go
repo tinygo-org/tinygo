@@ -1,4 +1,4 @@
-//go:build gc.conservative || gc.precise
+//go:build (gc.conservative || gc.precise) && (((darwin || linux) && !baremetal) || (tinygo.wasm && tinygo.shadowstack))
 
 package runtime
 
@@ -341,4 +341,13 @@ func memProfile(p []MemProfileRecord, inuseZero bool) (n int, ok bool) {
 	}
 	gcLock.Unlock()
 	return
+}
+
+// memProfileEnabled is set by the init of runtime/pprof, which interp runs at
+// build time. Without runtime/pprof the profiling code is optimized away.
+var memProfileEnabled bool
+
+//go:linkname pprof_enableMemProfile runtime/pprof.enableMemProfile
+func pprof_enableMemProfile() {
+	memProfileEnabled = true
 }
