@@ -1295,10 +1295,14 @@ func (r *runner) runAtRuntime(fn *function, inst instruction, locals []value, me
 	case llvm.Call:
 		llvmFn := operands[len(operands)-1]
 		args := operands[:len(operands)-1]
-		for _, op := range operands {
-			err := mem.markExternalStore(op)
-			if err != nil {
-				return r.errorAt(inst, err)
+		// transform.LowerInterrupts deletes calls to runtime/interrupt.use, so
+		// they never execute and cannot reach the interrupt handler.
+		if llvmFn.Name() != "runtime/interrupt.use" {
+			for _, op := range operands {
+				err := mem.markExternalStore(op)
+				if err != nil {
+					return r.errorAt(inst, err)
+				}
 			}
 		}
 		result = r.builder.CreateCall(inst.llvmInst.CalledFunctionType(), llvmFn, args, inst.name)
