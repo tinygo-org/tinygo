@@ -224,6 +224,9 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 			if !fn.deferFrame.IsNil() && len(mem.instructions) != 0 {
 				return nil, mem, r.rollbackAt(inst, "cannot partially evaluate a function with defer")
 			}
+			if fn.noruntime && len(mem.instructions) != 0 {
+				return nil, mem, r.rollbackAt(inst, "cannot partially evaluate a //go:noruntime function")
+			}
 			if time.Since(r.start) > r.timeout {
 				// Running for more than the allowed timeout; This shouldn't happen, but it does.
 				// See github.com/tinygo-org/tinygo/issues/2124
@@ -1273,6 +1276,9 @@ func intOperands(r *runner, lhs, rhs value) (int64, int64, error) {
 func (r *runner) runAtRuntime(fn *function, inst instruction, locals []value, mem *memoryView, depth int) *Error {
 	if !fn.deferFrame.IsNil() {
 		return r.rollbackAt(inst, "cannot partially evaluate a function with defer: "+opcodeName(inst.llvmInst))
+	}
+	if fn.noruntime {
+		return r.rollbackAt(inst, "cannot partially evaluate a //go:noruntime function: "+opcodeName(inst.llvmInst))
 	}
 	numOperands := inst.llvmInst.OperandsCount()
 	operands := make([]llvm.Value, numOperands)

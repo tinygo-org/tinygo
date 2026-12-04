@@ -24,6 +24,7 @@ type function struct {
 	deferFrame llvm.Value
 	deferStack llvm.Value
 	attributes llvmutil.FunctionUsageAttributes
+	noruntime  bool // marked //go:noruntime, so it must be evaluated completely
 }
 
 // basicBlock represents a LLVM basic block and contains a slice of
@@ -79,6 +80,7 @@ func (r *runner) compileFunction(llvmFn llvm.Value) *function {
 		name:       llvmFn.Name(),
 		params:     llvmFn.Params(),
 		attributes: llvmutil.ReadFunctionUsageAttributes(llvmFn),
+		noruntime:  !llvmFn.GetStringAttributeAtIndex(-1, "tinygo-noruntime").IsNil(),
 	}
 	if llvmFn.IsDeclaration() {
 		// Nothing to do.
