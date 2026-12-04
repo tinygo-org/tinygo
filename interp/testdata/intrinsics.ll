@@ -9,6 +9,27 @@ target triple = "x86_64--linux"
 @capacityResult = global i32 0
 @assumeInput = global i32 3
 @assumeResult = global i32 0
+@fshlI8RotResult = global i8 0
+@fshlI8ConcatResult = global i8 0
+@fshlI8ZeroResult = global i8 0
+@fshlI8ModResult = global i8 0
+@fshrI8ConcatResult = global i8 0
+@fshrI8ZeroResult = global i8 0
+@fshlI16Result = global i16 0
+@fshrI16Result = global i16 0
+@fshlI32RotResult = global i32 0
+@fshrI32ConcatResult = global i32 0
+@fshlI64RotResult = global i64 0
+@fshrI64ModResult = global i64 0
+@fshlUnknownResult = global i32 0
+@fshlI1Result = global i1 false
+@fshrI1Result = global i1 false
+@fshlPtrOperandResult = global i64 0
+@fshlPtrShiftResult = global i64 0
+@ptrTarget = global i64 0
+@wideInput = global [16 x i8] c"90\00\00\00\00\00\00\00\00\00\00\00\00\00\00"
+@wideShift = global [16 x i8] c"\0D\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00"
+@fshlI128Result = global [16 x i8] zeroinitializer
 
 define void @runtime.initAll() {
   call void @main.init()
@@ -22,6 +43,24 @@ define internal void @main.init() {
   call void @testSMax()
   call void @testLen()
   call void @testAssume()
+  call void @testFshlI8Rot()
+  call void @testFshlI8Concat()
+  call void @testFshlI8Zero()
+  call void @testFshlI8Mod()
+  call void @testFshrI8Concat()
+  call void @testFshrI8Zero()
+  call void @testFshlI16()
+  call void @testFshrI16()
+  call void @testFshlI32Rot()
+  call void @testFshrI32Concat()
+  call void @testFshlI64Rot()
+  call void @testFshrI64Mod()
+  call void @testFshlUnknown()
+  call void @testFshlI1()
+  call void @testFshrI1()
+  call void @testFshlPtrOperand()
+  call void @testFshlPtrShift()
+  call void @testFshlI128()
   ret void
 }
 
@@ -82,3 +121,140 @@ define internal void @testAssume() {
 }
 
 declare void @llvm.assume(i1 noundef)
+
+define internal void @testFshlI8Rot() {
+  %r = call i8 @llvm.fshl.i8(i8 -127, i8 -127, i8 1)
+  store i8 %r, ptr @fshlI8RotResult
+  ret void
+}
+
+define internal void @testFshlI8Concat() {
+  %r = call i8 @llvm.fshl.i8(i8 18, i8 52, i8 4)
+  store i8 %r, ptr @fshlI8ConcatResult
+  ret void
+}
+
+define internal void @testFshlI8Zero() {
+  %r = call i8 @llvm.fshl.i8(i8 18, i8 52, i8 0)
+  store i8 %r, ptr @fshlI8ZeroResult
+  ret void
+}
+
+define internal void @testFshlI8Mod() {
+  %r = call i8 @llvm.fshl.i8(i8 18, i8 52, i8 12)
+  store i8 %r, ptr @fshlI8ModResult
+  ret void
+}
+
+define internal void @testFshrI8Concat() {
+  %r = call i8 @llvm.fshr.i8(i8 18, i8 52, i8 4)
+  store i8 %r, ptr @fshrI8ConcatResult
+  ret void
+}
+
+define internal void @testFshrI8Zero() {
+  %r = call i8 @llvm.fshr.i8(i8 18, i8 52, i8 0)
+  store i8 %r, ptr @fshrI8ZeroResult
+  ret void
+}
+
+define internal void @testFshlI16() {
+  %r = call i16 @llvm.fshl.i16(i16 4660, i16 22136, i16 4)
+  store i16 %r, ptr @fshlI16Result
+  ret void
+}
+
+define internal void @testFshrI16() {
+  %r = call i16 @llvm.fshr.i16(i16 4660, i16 22136, i16 4)
+  store i16 %r, ptr @fshrI16Result
+  ret void
+}
+
+define internal void @testFshlI32Rot() {
+  %r = call i32 @llvm.fshl.i32(i32 305419896, i32 305419896, i32 13)
+  store i32 %r, ptr @fshlI32RotResult
+  ret void
+}
+
+define internal void @testFshrI32Concat() {
+  %r = call i32 @llvm.fshr.i32(i32 305419896, i32 -1698898192, i32 8)
+  store i32 %r, ptr @fshrI32ConcatResult
+  ret void
+}
+
+define internal void @testFshlI64Rot() {
+  %r = call i64 @llvm.fshl.i64(i64 81985529216486895, i64 81985529216486895, i64 13)
+  store i64 %r, ptr @fshlI64RotResult
+  ret void
+}
+
+define internal void @testFshrI64Mod() {
+  %r = call i64 @llvm.fshr.i64(i64 81985529216486895, i64 -81985529216486896, i64 72)
+  store i64 %r, ptr @fshrI64ModResult
+  ret void
+}
+
+define internal void @testFshlUnknown() {
+  %input = call i32 @unknown()
+  %r = call i32 @llvm.fshl.i32(i32 %input, i32 1, i32 5)
+  store i32 %r, ptr @fshlUnknownResult
+  ret void
+}
+
+declare i32 @unknown()
+
+define internal void @testFshlI1() {
+  %r = call i1 @llvm.fshl.i1(i1 true, i1 false, i1 false)
+  store i1 %r, ptr @fshlI1Result
+  ret void
+}
+
+define internal void @testFshrI1() {
+  %r = call i1 @llvm.fshr.i1(i1 true, i1 false, i1 false)
+  store i1 %r, ptr @fshrI1Result
+  ret void
+}
+
+define internal void @testFshlPtrOperand() {
+  %ptrint = ptrtoint ptr @ptrTarget to i64
+  %r = call i64 @llvm.fshl.i64(i64 %ptrint, i64 %ptrint, i64 13)
+  store i64 %r, ptr @fshlPtrOperandResult
+  ret void
+}
+
+define internal void @testFshlPtrShift() {
+  %ptrint = ptrtoint ptr @ptrTarget to i64
+  %r = call i64 @llvm.fshl.i64(i64 1, i64 2, i64 %ptrint)
+  store i64 %r, ptr @fshlPtrShiftResult
+  ret void
+}
+
+define internal void @testFshlI128() {
+  %wide = load i128, ptr @wideInput
+  %shift = load i128, ptr @wideShift
+  %r = call i128 @llvm.fshl.i128(i128 %wide, i128 %wide, i128 %shift)
+  store i128 %r, ptr @fshlI128Result
+  ret void
+}
+
+declare i1 @llvm.fshl.i1(i1, i1, i1)
+
+declare i8 @llvm.fshl.i8(i8, i8, i8)
+
+declare i16 @llvm.fshl.i16(i16, i16, i16)
+
+declare i32 @llvm.fshl.i32(i32, i32, i32)
+
+declare i64 @llvm.fshl.i64(i64, i64, i64)
+
+declare i128 @llvm.fshl.i128(i128, i128, i128)
+
+declare i1 @llvm.fshr.i1(i1, i1, i1)
+
+declare i8 @llvm.fshr.i8(i8, i8, i8)
+
+declare i16 @llvm.fshr.i16(i16, i16, i16)
+
+declare i32 @llvm.fshr.i32(i32, i32, i32)
+
+declare i64 @llvm.fshr.i64(i64, i64, i64)
