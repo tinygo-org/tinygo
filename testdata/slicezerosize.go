@@ -7,6 +7,9 @@ var sink []struct{}
 //go:noinline
 func size() int { return 65536 }
 
+//go:noinline
+func one() int { return 1 }
+
 func mustPanic(name string, f func()) {
 	defer func() {
 		println(name, recover() != nil)
@@ -24,6 +27,10 @@ func main() {
 		s = a[1:]
 		println("arrayOffset", len(s), cap(s))
 
+		s = a[one():]
+		println("arrayDynamic", len(s), cap(s))
+		mustPanic("arrayDynamicFull", func() { sink = a[:size():size()] })
+
 		mustPanic("makeConstant", func() { sink = make([]struct{}, 65536) })
 		mustPanic("makeRuntime", func() { sink = make([]struct{}, size()) })
 
@@ -40,6 +47,8 @@ func main() {
 		println("arrayFull true")
 		println("arrayLimit 65535 65535")
 		println("arrayOffset 65535 65535")
+		println("arrayDynamic 65535 65535")
+		println("arrayDynamicFull true")
 		println("makeConstant true")
 		println("makeRuntime true")
 		println("appendSmall 32769 32769")
