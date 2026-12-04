@@ -12,7 +12,7 @@ import "unsafe"
 type Interrupt struct {
 	// Make this number unexported so it cannot be set directly. This provides
 	// some encapsulation.
-	num int
+	num uintptr
 }
 
 // New is a compiler intrinsic that creates a new Interrupt object. You may call
