@@ -271,3 +271,72 @@ exit:
 		t.Errorf("expected an error ending in %q, got %q", want, runErr.Error())
 	}
 }
+
+// A //go:noruntime package initializer must be evaluated completely.
+func TestInterpNoRuntimeInit(t *testing.T) {
+	t.Parallel()
+	ir := `target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+target triple = "x86_64--linux"
+
+@partial.x = global i32 0
+@partial.y = global i32 0
+
+declare i32 @external()
+
+define void @runtime.initAll() {
+  call void @partial.init(ptr undef)
+  ret void
+}
+
+define internal void @partial.init(ptr %context) #0 {
+  store i32 2, ptr @partial.x
+  %y = call i32 @external()
+  store i32 %y, ptr @partial.y
+  ret void
+}
+
+attributes #0 = { "tinygo-noruntime" }
+`
+	for _, tc := range []struct {
+		name    string
+		runFunc bool
+	}{
+		{"whole-program", false},
+		{"per-package", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "noruntime.ll")
+			if err := os.WriteFile(path, []byte(ir), 0o666); err != nil {
+				t.Fatal(err)
+			}
+			ctx := llvm.NewContext()
+			defer ctx.Dispose()
+			buf, err := llvm.NewMemoryBufferFromFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mod, err := ctx.ParseIR(buf)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer mod.Dispose()
+
+			if tc.runFunc {
+				if err := RunFunc(mod.NamedFunction("partial.init"), time.Minute, DefaultMaxInterpBlockEntries, false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err = Run(mod, time.Minute, DefaultMaxInterpBlockEntries, false)
+			if err == nil {
+				t.Fatal("expected an error for the //go:noruntime package initializer")
+			}
+			msg := err.Error()
+			if !strings.Contains(msg, "cannot partially evaluate a //go:noruntime function") || !strings.Contains(msg, "(in partial.init)") {
+				t.Errorf("unexpected error %q", msg)
+			}
+			if got := strings.Contains(msg, "\n\tper-package pass: "); got != tc.runFunc {
+				t.Errorf("per-package reason in error is %v, want %v: %q", got, tc.runFunc, msg)
+			}
+		})
+	}
+}

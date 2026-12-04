@@ -21,17 +21,27 @@ define internal void @folded.init(ptr %context) #0 {
   ret void
 }
 
+define internal void @partial.init(ptr %context) {
+  call void @partial.calc()
+  ret void
+}
+
 ; The call to @external must run at run time, so interp keeps the call to this
 ; function.
-define internal void @partial.init(ptr %context) #0 {
+define internal void @partial.calc() #0 {
   store i32 2, ptr @partial.x
   %y = call i32 @external()
   store i32 %y, ptr @partial.y
   ret void
 }
 
+define internal void @nested.init(ptr %context) {
+  call void @nested.calc()
+  ret void
+}
+
 ; The same, but the call to @external is in a function that this function calls.
-define internal void @nested.init(ptr %context) #0 {
+define internal void @nested.calc() #0 {
   store i32 3, ptr @nested.x
   call void @nested.helper()
   ret void

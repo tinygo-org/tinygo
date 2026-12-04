@@ -703,6 +703,9 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 					panic("init not found for " + name)
 				}
 				irbuilder.CreateCall(pkgInit.GlobalValueType(), pkgInit, []llvm.Value{llvm.Undef(ptrType)}, "")
+				if initFuncs := mod.NamedFunction(name + "$funcs"); !initFuncs.IsNil() {
+					irbuilder.CreateCall(initFuncs.GlobalValueType(), initFuncs, []llvm.Value{llvm.Undef(ptrType)}, "")
+				}
 			}
 			irbuilder.CreateRetVoid()
 

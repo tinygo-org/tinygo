@@ -221,6 +221,8 @@ type builder struct {
 	dilocals           map[*types.Var]llvm.Metadata
 	initInlinedAt      llvm.Metadata            // fake inlinedAt position
 	initPseudoFuncs    map[string]llvm.Metadata // fake "inlined" functions for proper init debug locations
+	splitInit          bool                     // runtime package initializer: move init#N calls out
+	initFuncs          []*ssa.Function          // init#N functions moved to <pkg>.init$funcs
 	allDeferFuncs      []any
 	deferFuncs         map[*ssa.Function]int
 	deferInvokeFuncs   map[string]int
@@ -1244,6 +1246,12 @@ func (b *builder) createFunctionStart(intrinsic bool) {
 	if b.info.isNoRuntime() {
 		b.llvmFn.AddFunctionAttr(b.ctx.CreateStringAttribute("tinygo-noruntime", ""))
 	}
+	if b.fn.Synthetic == "package initializer" && b.fn.Pkg.Pkg.Path() == "runtime" {
+		// The runtime reads its package variables before runtime.initAll,
+		// so their initializers must not remain at run time.
+		b.splitInit = true
+		b.llvmFn.AddFunctionAttr(b.ctx.CreateStringAttribute("tinygo-noruntime", ""))
+	}
 	if !b.info.isExported() {
 		// Do not set visibility for local linkage (internal or private).
 		// Otherwise a "local linkage requires default visibility"
@@ -1578,6 +1586,27 @@ func (b *builder) createFunction() {
 	if b.info.wasmExport != "" {
 		b.createWasmExport()
 	}
+
+	if b.splitInit {
+		b.createInitFuncs()
+	}
+}
+
+// createInitFuncs creates <pkg>.init$funcs, which calls the init#N functions
+// that createInstruction removed from the package initializer.
+func (b *builder) createInitFuncs() {
+	fn := llvm.AddFunction(b.mod, b.llvmFn.Name()+"$funcs", b.llvmFnType)
+	fn.SetVisibility(llvm.HiddenVisibility)
+	fn.SetUnnamedAddr(true)
+	b.addStandardDefinedAttributes(fn)
+	irbuilder := b.ctx.NewBuilder()
+	defer irbuilder.Dispose()
+	irbuilder.SetInsertPointAtEnd(b.ctx.AddBasicBlock(fn, "entry"))
+	for _, init := range b.initFuncs {
+		initType, initFn := b.getFunction(init)
+		irbuilder.CreateCall(initType, initFn, []llvm.Value{llvm.Undef(b.dataPtrType)}, "")
+	}
+	irbuilder.CreateRetVoid()
 }
 
 // posser is an interface that's implemented by both ssa.Value and
@@ -1640,6 +1669,10 @@ func (b *builder) createInstruction(instr ssa.Instruction) {
 	switch instr := instr.(type) {
 	case ssa.Value:
 		if call, ok := instr.(*ssa.Call); ok {
+			if callee := call.Call.StaticCallee(); b.splitInit && callee != nil && callee.Pkg == b.fn.Pkg && strings.HasPrefix(callee.Name(), "init#") {
+				b.initFuncs = append(b.initFuncs, callee)
+				return
+			}
 			b.markReflectMethodUse(&call.Call)
 		}
 		if value, err := b.createExpr(instr); err != nil {

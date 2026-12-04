@@ -9,19 +9,19 @@ target triple = "x86_64--linux"
 declare i32 @external() local_unnamed_addr
 
 define void @runtime.initAll() local_unnamed_addr {
-  call fastcc void @partial.init(ptr undef)
-  call fastcc void @nested.init(ptr undef)
+  call fastcc void @partial.calc()
+  call fastcc void @nested.calc()
   ret void
 }
 
-define internal fastcc void @partial.init(ptr %context) unnamed_addr #0 {
+define internal fastcc void @partial.calc() unnamed_addr #0 {
   store i32 2, ptr @partial.x, align 4
   %y = call i32 @external()
   store i32 %y, ptr @partial.y, align 4
   ret void
 }
 
-define internal fastcc void @nested.init(ptr %context) unnamed_addr #0 {
+define internal fastcc void @nested.calc() unnamed_addr #0 {
   store i32 3, ptr @nested.x, align 4
   call fastcc void @nested.helper()
   ret void

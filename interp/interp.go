@@ -123,6 +123,7 @@ func Run(mod llvm.Module, timeout time.Duration, maxLoopIterations int, debug bo
 	// finished, the call to the package initializer can be removed.
 	for _, call := range initCalls {
 		initName := call.CalledValue().Name()
+		initName = strings.TrimSuffix(initName, "$funcs")
 		if !strings.HasSuffix(initName, ".init") {
 			return errorAt(call, "interp: expected all instructions in "+initAll.Name()+" to be *.init() calls")
 		}
@@ -134,7 +135,7 @@ func Run(mod llvm.Module, timeout time.Duration, maxLoopIterations int, debug bo
 		_, mem, callErr := r.run(r.getFunction(fn), nil, nil, locals, 1)
 		call.EraseFromParentAsInstruction()
 		if callErr != nil {
-			if isRecoverableError(callErr.Err) {
+			if isRecoverableError(callErr.Err) && fn.GetStringAttributeAtIndex(-1, "tinygo-noruntime").IsNil() {
 				if r.debug {
 					fmt.Fprintln(os.Stderr, "not interpreting", r.pkgName, "because of error:", callErr.Error())
 				}
@@ -153,7 +154,12 @@ func Run(mod llvm.Module, timeout time.Duration, maxLoopIterations int, debug bo
 				}
 				continue
 			}
-			return callErr.materialize()
+			callErr = callErr.materialize()
+			if attr := fn.GetStringAttributeAtIndex(-1, "tinygo-interp-error"); !attr.IsNil() {
+				// A //go:noruntime initializer cannot remain at run time.
+				callErr.Err = fmt.Errorf("%s (in %s)\n\tper-package pass: %s", callErr.Err, callErr.fn, attr.GetStringValue())
+			}
+			return callErr
 		}
 		for index, obj := range mem.objects {
 			r.objects[index] = obj
@@ -259,6 +265,12 @@ func RunFunc(fn llvm.Value, timeout time.Duration, maxLoopIterations int, debug 
 			// Could not finish, but could recover from it.
 			if r.debug {
 				fmt.Fprintln(os.Stderr, "not interpreting", r.pkgName, "because of error:", callErr.Error())
+			}
+			if !fn.GetStringAttributeAtIndex(-1, "tinygo-noruntime").IsNil() {
+				// Keep the reason for the whole-program pass, which reports it
+				// if that pass cannot evaluate the function either.
+				reason := mod.Context().CreateStringAttribute("tinygo-interp-error", callErr.Pos.String()+": "+callErr.Err.Error())
+				fn.AddFunctionAttr(reason)
 			}
 			newFn.EraseFromParentAsFunction()
 			return nil

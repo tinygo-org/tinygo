@@ -57,14 +57,23 @@ type Error struct {
 	// inst is printed into Inst by materialize. Printing walks the whole
 	// module, so errors that are recovered from are never printed.
 	inst llvm.Value
+
+	// fn is the name of the function of inst, set by materialize.
+	fn string
 }
 
 // Error returns the string of the first error in the list of errors. A
 // recoverable error also names the function it happened in.
 func (e *Error) Error() string {
 	s := e.Pos.String() + ": " + e.Err.Error()
-	if isRecoverableError(e.Err) && !e.inst.IsNil() {
-		s += " (in " + e.inst.InstructionParent().Parent().Name() + ")"
+	if isRecoverableError(e.Err) {
+		fn := e.fn
+		if fn == "" && !e.inst.IsNil() {
+			fn = e.inst.InstructionParent().Parent().Name()
+		}
+		if fn != "" {
+			s += " (in " + fn + ")"
+		}
 	}
 	return s
 }
@@ -94,6 +103,7 @@ func (r *runner) rollbackAt(inst instruction, reason string) *Error {
 func (e *Error) materialize() *Error {
 	if e.Inst == "" && !e.inst.IsNil() {
 		e.Inst = e.inst.String()
+		e.fn = e.inst.InstructionParent().Parent().Name()
 	}
 	for i := range e.Traceback {
 		line := &e.Traceback[i]
