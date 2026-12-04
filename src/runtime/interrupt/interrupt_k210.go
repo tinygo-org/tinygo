@@ -23,5 +23,5 @@ func (irq Interrupt) SetPriority(priority uint8) {
 
 // GetNumber returns the interrupt number for this interrupt.
 func (irq Interrupt) GetNumber() int {
-	return irq.num
+	return int(irq.num)
 }
