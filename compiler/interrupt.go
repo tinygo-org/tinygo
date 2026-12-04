@@ -19,6 +19,9 @@ func (b *builder) createInterruptGlobal(instr *ssa.CallCommon) (llvm.Value, erro
 	if !ok {
 		return llvm.Value{}, b.makeError(instr.Pos(), "interrupt ID is not a constant")
 	}
+	if id.Int64() < 0 {
+		return llvm.Value{}, b.makeError(instr.Pos(), "interrupt ID must not be negative")
+	}
 
 	// Get the func value, which also must be a compile time constant.
 	// Note that bound functions are allowed if the function has a pointer
