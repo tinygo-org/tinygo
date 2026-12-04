@@ -153,6 +153,9 @@ void cpuprof_drop(uint64_t ns) {
 }
 
 int cpuprof_enter(void) {
+    if (!__atomic_load_n(&cpuprof_recording, __ATOMIC_RELAXED)) {
+        return 0;
+    }
     // Register before checking, so that stopping either waits for this writer
     // or this writer sees that recording stopped.
     __atomic_fetch_add(&cpuprof_writers, 1, __ATOMIC_SEQ_CST);

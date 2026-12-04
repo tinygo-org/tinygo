@@ -355,6 +355,18 @@ func StackTop() uintptr {
 	return Current().state.stackTop
 }
 
+// Same as StackTop, but returns 0 on a thread without a task. The CPU profiler
+// signal handler in src/runtime/cpuprof_linux.c calls this function.
+//
+//export tinygo_task_stack_top
+func tinygo_task_stack_top() uintptr {
+	t := (*Task)(tinygo_task_current())
+	if t == nil {
+		return 0
+	}
+	return t.state.stackTop
+}
+
 // Using //go:linkname instead of //export so that we don't tell the compiler
 // that the 't' parameter won't escape (because it will).
 //

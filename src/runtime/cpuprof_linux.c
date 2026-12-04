@@ -30,8 +30,9 @@ static uintptr_t cpuprof_period_ns;
 // The SIGPROF action from before profiling started.
 static struct sigaction cpuprof_old_action;
 
-// Highest address of the current thread's stack, or 0 if not known.
-static __thread uintptr_t cpuprof_stack_hi;
+// Returns the highest address of the current goroutine's stack, or 0 on a
+// thread without a task. Defined in src/internal/task/task_threads.go.
+uintptr_t tinygo_task_stack_top(void);
 
 // The timer of each thread, while profiling.
 #define CPUPROF_MAX_TIMERS 4096
@@ -66,7 +67,7 @@ static void cpuprof_handler(int sig, siginfo_t *info, void *context) {
 
     // Only follow frame records between the stack pointer and the stack top.
     uintptr_t pcs[CPUPROF_MAX_DEPTH];
-    uintptr_t n = cpuprof_walk(pc, fp, sp, cpuprof_stack_hi, pcs);
+    uintptr_t n = cpuprof_walk(pc, fp, sp, tinygo_task_stack_top(), pcs);
     cpuprof_add(pcs, n, cpuprof_period_ns);
     cpuprof_leave();
 }
@@ -141,15 +142,6 @@ static void cpuprof_add_timers_locked(void) {
 
 // Called by every goroutine thread when it starts, and for the main thread.
 void tinygo_cpuprof_thread_start(void) {
-    pthread_attr_t attr;
-    if (pthread_getattr_np(pthread_self(), &attr) == 0) {
-        void *addr;
-        size_t size;
-        if (pthread_attr_getstack(&attr, &addr, &size) == 0) {
-            cpuprof_stack_hi = (uintptr_t)addr + size;
-        }
-        pthread_attr_destroy(&attr);
-    }
     // A thread that starts before profiling does is found in /proc.
     if (!__atomic_load_n(&cpuprof_active, __ATOMIC_SEQ_CST)) {
         return;
