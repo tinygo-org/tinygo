@@ -4,6 +4,14 @@ package interrupt
 
 import "device/avr"
 
+// Enable enables this interrupt.
+func (irq Interrupt) Enable() {
+	use(irq)
+}
+
+// use keeps irq alive until transform.LowerInterrupts deletes the call.
+func use(irq Interrupt)
+
 // State represents the previous global interrupt state.
 type State uint8
 

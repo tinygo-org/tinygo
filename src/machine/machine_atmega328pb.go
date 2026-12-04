@@ -36,7 +36,7 @@ var (
 
 func init() {
 	// Register the UART interrupt.
-	interrupt.New(irq_USART1_RX, _UART1.handleInterrupt)
+	interrupt.New(irq_USART1_RX, _UART1.handleInterrupt).Enable()
 }
 
 var I2C1 = &I2C{
