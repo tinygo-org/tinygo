@@ -76,66 +76,9 @@ func otgFIFO(ep uint32) *volatile.Register32 {
 	return (*volatile.Register32)(unsafe.Add(unsafe.Pointer(esp.USB_FS), 0x1000+uintptr(ep)*0x1000))
 }
 
-// GUSBCFG bits.
-const (
-	gusbcfgPHYSEL   = 1 << 6
-	gusbcfgTRDT_Pos = 10
-	gusbcfgTRDT_Msk = 0xF << 10
-	gusbcfgFHMOD    = 1 << 29
-	gusbcfgFDMOD    = 1 << 30
-)
-
-// GRSTCTL bits.
-const (
-	grstCSRST      = 1 << 0
-	grstRXFFLSH    = 1 << 4
-	grstTXFFLSH    = 1 << 5
-	grstTXFNUM_Pos = 6
-	grstAHBIDL     = 1 << 31
-)
-
-// GINTSTS and GINTMSK bits.
-const (
-	gintCMOD      = 1 << 0
-	gintRXFLVL    = 1 << 4
-	gintGONAKEFF  = 1 << 7
-	gintUSBSUSP   = 1 << 11
-	gintUSBRST    = 1 << 12
-	gintENUMDNE   = 1 << 13
-	gintIEPINT    = 1 << 18
-	gintOEPINT    = 1 << 19
-	gintWKUPINT   = 1 << 31
-	gahbcfgGINT   = 1 << 0
-	dcfgDSPDFS48  = 3
-	dcfgDAD_Pos   = 4
-	dcfgDAD_Msk   = 0x7F << 4
-	dctlSDIS      = 1 << 1
-	dctlCGINAK    = 1 << 8
-	dctlSGONAK    = 1 << 9
-	dctlCGONAK    = 1 << 10
-	pcgcctlStopCK = 1 << 0
-)
-
-// DIEPCTLn and DOEPCTLn bits.
-const (
-	depctlUSBAEP     = 1 << 15
-	depctlETYP_Pos   = 18
-	depctlSTALL      = 1 << 21
-	depctlTXFNUM_Pos = 22
-	depctlCNAK       = 1 << 26
-	depctlSNAK       = 1 << 27
-	depctlSD0PID     = 1 << 28
-	depctlEPDIS      = 1 << 30
-	depctlEPENA      = 1 << 31
-)
-
-// DIEPINTn and DOEPINTn bits.
-const (
-	depintXFRC   = 1 << 0
-	depintEPDISD = 1 << 1
-	depintSTUP   = 1 << 3
-	depintINEPNE = 1 << 6
-)
+// DCFG DEVSPD full speed with the 48 MHz PHY clock.
+// The ESP32-S3 SVD has no DEVSPD field.
+const dcfgDSPDFS48 = 3
 
 // GRXSTSP packet status values.
 const (
@@ -221,41 +164,42 @@ func (dev *USBDevice) Configure(config UARTConfig) {
 	GPIO19.mux().ReplaceBits(3, 3, esp.IO_MUX_GPIO_FUN_DRV_Pos)
 	GPIO20.mux().ReplaceBits(3, 3, esp.IO_MUX_GPIO_FUN_DRV_Pos)
 
-	waitUSBBits(&esp.USB_FS.GRSTCTL, grstAHBIDL, grstAHBIDL)
-	esp.USB_FS.GRSTCTL.SetBits(grstCSRST)
-	waitUSBBits(&esp.USB_FS.GRSTCTL, grstCSRST, 0)
-	waitUSBBits(&esp.USB_FS.GRSTCTL, grstAHBIDL, grstAHBIDL)
+	waitUSBBits(&esp.USB_FS.GRSTCTL, esp.USB_GRSTCTL_AHBIDLE, esp.USB_GRSTCTL_AHBIDLE)
+	esp.USB_FS.GRSTCTL.SetBits(esp.USB_GRSTCTL_CSFTRST)
+	waitUSBBits(&esp.USB_FS.GRSTCTL, esp.USB_GRSTCTL_CSFTRST, 0)
+	waitUSBBits(&esp.USB_FS.GRSTCTL, esp.USB_GRSTCTL_AHBIDLE, esp.USB_GRSTCTL_AHBIDLE)
 
 	// TRDT 5 matches esp-hal calculate_trdt_fn for the S3.
 	gusbcfg := esp.USB_FS.GUSBCFG.Get()
-	gusbcfg &^= gusbcfgFHMOD | gusbcfgTRDT_Msk
-	gusbcfg |= gusbcfgFDMOD | gusbcfgPHYSEL | 5<<gusbcfgTRDT_Pos
+	gusbcfg &^= esp.USB_GUSBCFG_FORCEHSTMODE | esp.USB_GUSBCFG_USBTRDTIM_Msk
+	gusbcfg |= esp.USB_GUSBCFG_FORCEDEVMODE | esp.USB_GUSBCFG_PHYSEL | 5<<esp.USB_GUSBCFG_USBTRDTIM_Pos
 	esp.USB_FS.GUSBCFG.Set(gusbcfg)
-	waitUSBBits(&esp.USB_FS.GINTSTS, gintCMOD, 0)
+	waitUSBBits(&esp.USB_FS.GINTSTS, esp.USB_GINTSTS_CURMOD_INT, 0)
 
 	esp.USB_FS.PCGCCTL.Set(0)
 	dev.Detach()
 
 	esp.USB_FS.GRXFSIZ.Set(rxFIFOWords)
 	start := uint32(rxFIFOWords)
-	esp.USB_FS.GNPTXFSIZ.Set(tx0FIFOWords<<16 | start)
+	esp.USB_FS.GNPTXFSIZ.Set(tx0FIFOWords<<esp.USB_GNPTXFSIZ_NPTXFDEP_Pos | start)
 	start += tx0FIFOWords
-	esp.USB_FS.DIEPTXF1.Set(tx1FIFOWords<<16 | start)
+	esp.USB_FS.DIEPTXF1.Set(tx1FIFOWords<<esp.USB_DIEPTXF_INEP1TXFDEP_Pos | start)
 	start += tx1FIFOWords
-	esp.USB_FS.DIEPTXF2.Set(tx2FIFOWords<<16 | start)
+	esp.USB_FS.DIEPTXF2.Set(tx2FIFOWords<<esp.USB_DIEPTXF_INEP1TXFDEP_Pos | start)
 	start += tx2FIFOWords
-	esp.USB_FS.DIEPTXF3.Set(tx3FIFOWords<<16 | start)
+	esp.USB_FS.DIEPTXF3.Set(tx3FIFOWords<<esp.USB_DIEPTXF_INEP1TXFDEP_Pos | start)
 	flushRxFIFO()
 	flushTxFIFO(0x10)
 
 	esp.USB_FS.DCFG.Set(dcfgDSPDFS48)
 
 	esp.USB_FS.GINTSTS.Set(0xFFFFFFFF)
-	esp.USB_FS.GINTMSK.Set(gintUSBRST | gintENUMDNE | gintRXFLVL | gintIEPINT | gintOEPINT |
-		gintUSBSUSP | gintWKUPINT)
-	esp.USB_FS.DIEPMSK.Set(depintXFRC)
-	esp.USB_FS.DOEPMSK.Set(depintXFRC | depintSTUP)
-	esp.USB_FS.GAHBCFG.SetBits(gahbcfgGINT)
+	esp.USB_FS.GINTMSK.Set(esp.USB_GINTMSK_USBRSTMSK | esp.USB_GINTMSK_ENUMDONEMSK |
+		esp.USB_GINTMSK_RXFLVIMSK | esp.USB_GINTMSK_IEPINTMSK | esp.USB_GINTMSK_OEPINTMSK |
+		esp.USB_GINTMSK_USBSUSPMSK | esp.USB_GINTMSK_WKUPINTMSK)
+	esp.USB_FS.DIEPMSK.Set(esp.USB_DIEPMSK_DI_XFERCOMPLMSK)
+	esp.USB_FS.DOEPMSK.Set(esp.USB_DOEPMSK_XFERCOMPLMSK | esp.USB_DOEPMSK_SETUPMSK)
+	esp.USB_FS.GAHBCFG.SetBits(esp.USB_GAHBCFG_GLBLLNTRMSK)
 
 	esp.INTERRUPT_CORE0.CORE_0_INTR_MAP[esp.IRQ_USB].Set(cpuInterruptFromUSB)
 	interrupt.New(cpuInterruptFromUSB, handleUSBIRQ).Enable()
@@ -281,41 +225,41 @@ func waitUSBBits(reg *volatile.Register32, mask, value uint32) bool {
 
 // Attach connects the device to the USB bus by releasing soft disconnect.
 func (dev *USBDevice) Attach() {
-	esp.USB_FS.DCTL.ClearBits(dctlSDIS)
+	esp.USB_FS.DCTL.ClearBits(esp.USB_DCTL_SFTDISCON)
 }
 
 // Detach disconnects the device from the USB bus with soft disconnect.
 func (dev *USBDevice) Detach() {
-	esp.USB_FS.DCTL.SetBits(dctlSDIS)
+	esp.USB_FS.DCTL.SetBits(esp.USB_DCTL_SFTDISCON)
 }
 
 func handleUSBIRQ(interrupt.Interrupt) {
 	status := esp.USB_FS.GINTSTS.Get() & esp.USB_FS.GINTMSK.Get()
 
-	if status&gintUSBSUSP != 0 {
-		esp.USB_FS.GINTSTS.Set(gintUSBSUSP)
+	if status&esp.USB_GINTSTS_USBSUSP != 0 {
+		esp.USB_FS.GINTSTS.Set(esp.USB_GINTSTS_USBSUSP)
 	}
-	if status&gintWKUPINT != 0 {
-		esp.USB_FS.GINTSTS.Set(gintWKUPINT)
-		esp.USB_FS.PCGCCTL.ClearBits(pcgcctlStopCK)
+	if status&esp.USB_GINTSTS_WKUPINT != 0 {
+		esp.USB_FS.GINTSTS.Set(esp.USB_GINTSTS_WKUPINT)
+		esp.USB_FS.PCGCCTL.ClearBits(esp.USB_PCGCCTL_STOPPCLK)
 	}
-	if status&gintUSBRST != 0 {
-		esp.USB_FS.GINTSTS.Set(gintUSBRST)
+	if status&esp.USB_GINTSTS_USBRST != 0 {
+		esp.USB_FS.GINTSTS.Set(esp.USB_GINTSTS_USBRST)
 		handleUSBReset()
 	}
-	if status&gintENUMDNE != 0 {
-		esp.USB_FS.GINTSTS.Set(gintENUMDNE)
+	if status&esp.USB_GINTSTS_ENUMDONE != 0 {
+		esp.USB_FS.GINTSTS.Set(esp.USB_GINTSTS_ENUMDONE)
 		// EP0 max packet size field 0 is 64 bytes.
 		otgInEP(0).CTL.ClearBits(3)
-		esp.USB_FS.DCTL.SetBits(dctlCGINAK)
+		esp.USB_FS.DCTL.SetBits(esp.USB_DCTL_CGNPINNAK)
 	}
-	if status&gintRXFLVL != 0 {
+	if status&esp.USB_GINTSTS_RXFLVI != 0 {
 		handleRxFIFO()
 	}
-	if status&gintOEPINT != 0 {
+	if status&esp.USB_GINTSTS_OEPINT != 0 {
 		handleOutEndpoints()
 	}
-	if status&gintIEPINT != 0 {
+	if status&esp.USB_GINTSTS_IEPINT != 0 {
 		handleInEndpoints()
 	}
 }
@@ -323,12 +267,12 @@ func handleUSBIRQ(interrupt.Interrupt) {
 func handleUSBReset() {
 	state := lockUSBRegs()
 	for ep := uint32(0); ep < otgNumEndpoints; ep++ {
-		otgOutEP(ep).CTL.SetBits(depctlSNAK)
-		otgInEP(ep).CTL.SetBits(depctlSNAK)
+		otgOutEP(ep).CTL.SetBits(esp.USB_OUT_EP_DOEPCTL_SNAK)
+		otgInEP(ep).CTL.SetBits(esp.USB_IN_EP_DIEPCTL_SNAK)
 		usbRxReady[ep] = false
 	}
 	unlockUSBRegs(state)
-	esp.USB_FS.DCFG.ClearBits(dcfgDAD_Msk)
+	esp.USB_FS.DCFG.ClearBits(esp.USB_DCFG_DEVADDR_Msk)
 	flushRxFIFO()
 	flushTxFIFO(0x10)
 
@@ -345,7 +289,7 @@ func handleUSBReset() {
 // the cache buffer of its endpoint.
 func handleRxFIFO() {
 	state := lockUSBRegs()
-	for esp.USB_FS.GINTSTS.Get()&gintRXFLVL != 0 {
+	for esp.USB_FS.GINTSTS.Get()&esp.USB_GINTSTS_RXFLVI != 0 {
 		status := esp.USB_FS.GRXSTSP.Get()
 		ep := status & 0xF
 		bcnt := (status >> 4) & 0x7FF
@@ -395,15 +339,15 @@ func handleOutEndpoints() {
 		out.INT.Set(flags)
 
 		if ep == 0 {
-			if flags&depintSTUP != 0 {
+			if flags&esp.USB_OUT_EP0_DOEPINT_SETUP != 0 {
 				handleUSBSetup()
-			} else if flags&depintXFRC != 0 {
+			} else if flags&esp.USB_OUT_EP0_DOEPINT_XFERCOMPL != 0 {
 				usbRxReady[0] = false
 				armEP0Out()
 			}
 			continue
 		}
-		if flags&depintXFRC != 0 {
+		if flags&esp.USB_OUT_EP_DOEPINT_XFERCOMPL != 0 {
 			usbRxReady[ep] = false
 			buf := udd_ep_out_cache_buffer[ep][:usbRxBufLen[ep]]
 			if usbRxHandler[ep] == nil || usbRxHandler[ep](buf) {
@@ -425,8 +369,8 @@ func handleUSBSetup() {
 	}
 	if !ok {
 		// The core clears an EP0 stall on the next SETUP.
-		otgInEP(0).CTL.SetBits(depctlSTALL)
-		otgOutEP(0).CTL.SetBits(depctlSTALL)
+		otgInEP(0).CTL.SetBits(esp.USB_IN_EP0_DIEPCTL_STALL)
+		otgOutEP(0).CTL.SetBits(esp.USB_OUT_EP0_DOEPCTL_STALL)
 	}
 	armEP0Out()
 }
@@ -440,7 +384,7 @@ func handleInEndpoints() {
 		in := otgInEP(ep)
 		flags := in.INT.Get()
 		in.INT.Set(flags)
-		if flags&depintXFRC == 0 {
+		if flags&esp.USB_IN_EP_DIEPINT_XFERCOMPL == 0 {
 			continue
 		}
 
@@ -469,11 +413,12 @@ func initEndpoint(ep, config uint32) {
 		return
 	}
 	epType := config &^ usb.EndpointIn
-	ctl := uint32(usb.EndpointPacketSize) | depctlUSBAEP | depctlSD0PID | epType<<depctlETYP_Pos
+	ctl := uint32(usb.EndpointPacketSize) | esp.USB_IN_EP_DIEPCTL_USBACTEP |
+		esp.USB_IN_EP_DIEPCTL_SETD0PID | epType<<esp.USB_IN_EP_DIEPCTL_EPTYPE_Pos
 
 	if config&usb.EndpointIn != 0 {
 		state := lockUSBRegs()
-		otgInEP(ep).CTL.Set(ctl | ep<<depctlTXFNUM_Pos | depctlSNAK)
+		otgInEP(ep).CTL.Set(ctl | ep<<esp.USB_IN_EP_DIEPCTL_TXFNUM_Pos | esp.USB_IN_EP_DIEPCTL_SNAK)
 		unlockUSBRegs(state)
 		esp.USB_FS.DAINTMSK.SetBits(1 << ep)
 		return
@@ -511,7 +456,7 @@ func sendViaEPIn(ep uint32, data []byte) {
 	state := lockUSBRegs()
 	in := otgInEP(ep)
 	in.TSIZ.Set(1<<19 | uint32(len(data)))
-	in.CTL.SetBits(depctlEPENA | depctlCNAK)
+	in.CTL.SetBits(esp.USB_IN_EP_DIEPCTL_EPENA | esp.USB_IN_EP_DIEPCTL_CNAK)
 
 	fifo := otgFIFO(ep)
 	for i := 0; i < len(data); i += 4 {
@@ -536,7 +481,7 @@ func AckUsbOutTransfer(ep uint32) {
 	usbRxBufLen[ep] = 0
 	out := otgOutEP(ep)
 	out.TSIZ.Set(1<<19 | usb.EndpointPacketSize)
-	out.CTL.SetBits(depctlEPENA | depctlCNAK)
+	out.CTL.SetBits(esp.USB_OUT_EP_DOEPCTL_EPENA | esp.USB_OUT_EP_DOEPCTL_CNAK)
 	unlockUSBRegs(state)
 }
 
@@ -545,9 +490,9 @@ func AckUsbOutTransfer(ep uint32) {
 func armEP0Out() {
 	state := lockUSBRegs()
 	// DOEPTSIZ0 must not change while EP0 OUT is enabled, see USB_EP0_OutStart in the STM32 HAL.
-	if !otgOutEP(0).CTL.HasBits(depctlEPENA) {
+	if !otgOutEP(0).CTL.HasBits(esp.USB_OUT_EP0_DOEPCTL_EPENA) {
 		otgOutEP(0).TSIZ.Set(3<<29 | 1<<19 | usb.EndpointPacketSize)
-		otgOutEP(0).CTL.SetBits(depctlEPENA | depctlCNAK)
+		otgOutEP(0).CTL.SetBits(esp.USB_OUT_EP0_DOEPCTL_EPENA | esp.USB_OUT_EP0_DOEPCTL_CNAK)
 	}
 	unlockUSBRegs(state)
 }
@@ -555,8 +500,8 @@ func armEP0Out() {
 // handleUSBSetAddress stores the new address before the status ZLP goes out.
 // The core still answers the status stage on address 0.
 func handleUSBSetAddress(setup usb.Setup) bool {
-	dcfg := esp.USB_FS.DCFG.Get() &^ dcfgDAD_Msk
-	esp.USB_FS.DCFG.Set(dcfg | uint32(setup.WValueL&0x7F)<<dcfgDAD_Pos)
+	dcfg := esp.USB_FS.DCFG.Get() &^ esp.USB_DCFG_DEVADDR_Msk
+	esp.USB_FS.DCFG.Set(dcfg | uint32(setup.WValueL&0x7F)<<esp.USB_DCFG_DEVADDR_Pos)
 	SendZlp()
 	return true
 }
@@ -569,7 +514,7 @@ func ReceiveUSBControlPacket() ([cdcLineInfoSize]byte, error) {
 	armEP0Out()
 
 	for i := 0; i < 2000000; i++ {
-		if esp.USB_FS.GINTSTS.Get()&gintRXFLVL != 0 {
+		if esp.USB_FS.GINTSTS.Get()&esp.USB_GINTSTS_RXFLVI != 0 {
 			handleRxFIFO()
 		}
 		if usbRxReady[0] {
@@ -586,14 +531,14 @@ func (dev *USBDevice) SetStallEPIn(ep uint32) {
 	ep &= 0x7F
 	state := lockUSBRegs()
 	in := otgInEP(ep)
-	if ep == 0 || in.CTL.Get()&depctlEPENA == 0 {
-		in.CTL.SetBits(depctlSNAK | depctlSTALL)
+	if ep == 0 || in.CTL.Get()&esp.USB_IN_EP_DIEPCTL_EPENA == 0 {
+		in.CTL.SetBits(esp.USB_IN_EP_DIEPCTL_SNAK | esp.USB_IN_EP_DIEPCTL_STALL)
 	} else {
-		in.CTL.SetBits(depctlSNAK)
-		waitUSBBits(&in.INT, depintINEPNE, depintINEPNE)
-		in.CTL.SetBits(depctlEPDIS | depctlSTALL)
-		waitUSBBits(&in.INT, depintEPDISD, depintEPDISD)
-		in.INT.Set(depintEPDISD | depintINEPNE)
+		in.CTL.SetBits(esp.USB_IN_EP_DIEPCTL_SNAK)
+		waitUSBBits(&in.INT, esp.USB_IN_EP_DIEPINT_INEPNAKEFF, esp.USB_IN_EP_DIEPINT_INEPNAKEFF)
+		in.CTL.SetBits(esp.USB_IN_EP_DIEPCTL_EPDIS | esp.USB_IN_EP_DIEPCTL_STALL)
+		waitUSBBits(&in.INT, esp.USB_IN_EP_DIEPINT_EPDISBLD, esp.USB_IN_EP_DIEPINT_EPDISBLD)
+		in.INT.Set(esp.USB_IN_EP_DIEPINT_EPDISBLD | esp.USB_IN_EP_DIEPINT_INEPNAKEFF)
 	}
 	flushTxFIFO(ep)
 	unlockUSBRegs(state)
@@ -604,19 +549,19 @@ func (dev *USBDevice) SetStallEPOut(ep uint32) {
 	ep &= 0x7F
 	state := lockUSBRegs()
 	out := otgOutEP(ep)
-	if ep == 0 || out.CTL.Get()&depctlEPENA == 0 {
-		out.CTL.SetBits(depctlSTALL)
+	if ep == 0 || out.CTL.Get()&esp.USB_OUT_EP_DOEPCTL_EPENA == 0 {
+		out.CTL.SetBits(esp.USB_OUT_EP_DOEPCTL_STALL)
 		unlockUSBRegs(state)
 		return
 	}
 	// Disabling an enabled OUT endpoint needs a global OUT NAK, as in
 	// TinyUSB src/portable/synopsys/dwc2/dcd_dwc2.c edpt_disable.
-	esp.USB_FS.DCTL.SetBits(dctlSGONAK)
-	waitUSBBits(&esp.USB_FS.GINTSTS, gintGONAKEFF, gintGONAKEFF)
-	out.CTL.SetBits(depctlEPDIS | depctlSTALL)
-	waitUSBBits(&out.INT, depintEPDISD, depintEPDISD)
-	out.INT.Set(depintEPDISD)
-	esp.USB_FS.DCTL.SetBits(dctlCGONAK)
+	esp.USB_FS.DCTL.SetBits(esp.USB_DCTL_SGOUTNAK)
+	waitUSBBits(&esp.USB_FS.GINTSTS, esp.USB_GINTSTS_GOUTNAKEFF, esp.USB_GINTSTS_GOUTNAKEFF)
+	out.CTL.SetBits(esp.USB_OUT_EP_DOEPCTL_EPDIS | esp.USB_OUT_EP_DOEPCTL_STALL)
+	waitUSBBits(&out.INT, esp.USB_OUT_EP_DOEPINT_EPDISBLD, esp.USB_OUT_EP_DOEPINT_EPDISBLD)
+	out.INT.Set(esp.USB_OUT_EP_DOEPINT_EPDISBLD)
+	esp.USB_FS.DCTL.SetBits(esp.USB_DCTL_CGOUTNAK)
 	unlockUSBRegs(state)
 }
 
@@ -625,8 +570,8 @@ func (dev *USBDevice) ClearStallEPIn(ep uint32) {
 	ep &= 0x7F
 	state := lockUSBRegs()
 	ctl := &otgInEP(ep).CTL
-	ctl.ClearBits(depctlSTALL)
-	ctl.SetBits(depctlSD0PID)
+	ctl.ClearBits(esp.USB_IN_EP_DIEPCTL_STALL)
+	ctl.SetBits(esp.USB_IN_EP_DIEPCTL_SETD0PID)
 	unlockUSBRegs(state)
 }
 
@@ -636,20 +581,20 @@ func (dev *USBDevice) ClearStallEPOut(ep uint32) {
 	ep &= 0x7F
 	state := lockUSBRegs()
 	ctl := &otgOutEP(ep).CTL
-	ctl.ClearBits(depctlSTALL)
-	ctl.SetBits(depctlSD0PID)
+	ctl.ClearBits(esp.USB_OUT_EP_DOEPCTL_STALL)
+	ctl.SetBits(esp.USB_OUT_EP_DOEPCTL_SETD0PID)
 	unlockUSBRegs(state)
 	AckUsbOutTransfer(ep)
 }
 
 func flushTxFIFO(txfnum uint32) {
-	esp.USB_FS.GRSTCTL.Set(grstTXFFLSH | txfnum<<grstTXFNUM_Pos)
-	waitUSBBits(&esp.USB_FS.GRSTCTL, grstTXFFLSH, 0)
+	esp.USB_FS.GRSTCTL.Set(esp.USB_GRSTCTL_TXFFLSH | txfnum<<esp.USB_GRSTCTL_TXFNUM_Pos)
+	waitUSBBits(&esp.USB_FS.GRSTCTL, esp.USB_GRSTCTL_TXFFLSH, 0)
 }
 
 func flushRxFIFO() {
-	esp.USB_FS.GRSTCTL.Set(grstRXFFLSH)
-	waitUSBBits(&esp.USB_FS.GRSTCTL, grstRXFFLSH, 0)
+	esp.USB_FS.GRSTCTL.Set(esp.USB_GRSTCTL_RXFFLSH)
+	waitUSBBits(&esp.USB_FS.GRSTCTL, esp.USB_GRSTCTL_RXFFLSH, 0)
 }
 
 // FlushSerial is a no-op, the CDC class sends from its own ring buffer.
@@ -660,7 +605,7 @@ func EnterBootloader() {
 	interrupt.Disable()
 
 	// Drop off the bus first so the host enumerates USB Serial/JTAG anew.
-	esp.USB_FS.DCTL.SetBits(dctlSDIS)
+	esp.USB_FS.DCTL.SetBits(esp.USB_DCTL_SFTDISCON)
 	usbDelayMs(500)
 	usbPHYToSerialJTAG()
 
