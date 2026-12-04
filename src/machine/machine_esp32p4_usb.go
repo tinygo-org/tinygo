@@ -11,19 +11,11 @@ import (
 
 const cpuInterruptFromUSB = 10
 
-const (
-	usbEP1WrDone      = esp.USB_DEVICE_EP1_CONF_WR_DONE
-	usbEP1InDataFree  = esp.USB_DEVICE_EP1_CONF_SERIAL_IN_EP_DATA_FREE
-	usbEP1OutDataAvai = esp.USB_DEVICE_EP1_CONF_SERIAL_OUT_EP_DATA_AVAIL
-	usbRecvPktIntEna  = esp.USB_DEVICE_INT_ENA_SERIAL_OUT_RECV_PKT
-	usbRecvPktIntClr  = esp.USB_DEVICE_INT_CLR_SERIAL_OUT_RECV_PKT
-)
-
 // configure enables the receive interrupt. It runs on first use, because
 // initUSB runs at compile time in the interp pass.
 func (usbdev *USB_DEVICE) configure(config UARTConfig) error {
 	usbdev.Bus.INT_CLR.Set(0xffffffff)
-	usbdev.Bus.INT_ENA.SetBits(usbRecvPktIntEna)
+	usbdev.Bus.INT_ENA.SetBits(esp.USB_DEVICE_INT_ENA_SERIAL_OUT_RECV_PKT)
 
 	// The interrupt matrix takes the CLIC number, which is the line plus 16.
 	esp.INTERRUPT_CORE0.CORE_0_INTR_MAP[esp.IRQ_USB_DEVICE].Set(cpuInterruptFromUSB + 16)
@@ -35,12 +27,12 @@ func (usbdev *USB_DEVICE) configure(config UARTConfig) error {
 
 // handleInterrupt moves received bytes from the FIFO into the ring buffer.
 func (usbdev *USB_DEVICE) handleInterrupt() {
-	for usbdev.Bus.EP1_CONF.HasBits(usbEP1OutDataAvai) {
+	for usbdev.Bus.EP1_CONF.HasBits(esp.USB_DEVICE_EP1_CONF_SERIAL_OUT_EP_DATA_AVAIL) {
 		if !usbdev.Buffer.Put(byte(usbdev.Bus.EP1.Get())) {
 			break
 		}
 	}
-	usbdev.Bus.INT_CLR.Set(usbRecvPktIntClr)
+	usbdev.Bus.INT_CLR.Set(esp.USB_DEVICE_INT_CLR_SERIAL_OUT_RECV_PKT)
 }
 
 func (usbdev *USB_DEVICE) WriteByte(c byte) error {
@@ -71,16 +63,16 @@ func (usbdev *USB_DEVICE) Write(data []byte) (n int, err error) {
 
 // waitWritable returns false if the EP1 FIFO stays full because no host reads it.
 func (usbdev *USB_DEVICE) waitWritable() bool {
-	if usbdev.Bus.EP1_CONF.HasBits(usbEP1InDataFree) {
+	if usbdev.Bus.EP1_CONF.HasBits(esp.USB_DEVICE_EP1_CONF_SERIAL_IN_EP_DATA_FREE) {
 		usbdev.txStalled = false
 		return true
 	}
 	if usbdev.txStalled {
 		return false
 	}
-	usbdev.Bus.EP1_CONF.Set(usbEP1WrDone)
+	usbdev.Bus.EP1_CONF.Set(esp.USB_DEVICE_EP1_CONF_WR_DONE)
 	for i := 0; i < 50000; i++ {
-		if usbdev.Bus.EP1_CONF.HasBits(usbEP1InDataFree) {
+		if usbdev.Bus.EP1_CONF.HasBits(esp.USB_DEVICE_EP1_CONF_SERIAL_IN_EP_DATA_FREE) {
 			return true
 		}
 	}
@@ -99,6 +91,6 @@ func (usbdev *USB_DEVICE) Buffered() int {
 
 // flush sends the data in the EP1 FIFO to the host.
 func (usbdev *USB_DEVICE) flush() {
-	usbdev.Bus.EP1_CONF.Set(usbEP1WrDone)
+	usbdev.Bus.EP1_CONF.Set(esp.USB_DEVICE_EP1_CONF_WR_DONE)
 	usbdev.txPending = false
 }

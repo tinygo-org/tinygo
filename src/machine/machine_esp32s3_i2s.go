@@ -21,10 +21,9 @@ const (
 // (ESP32-S3 TRM, table "CPU Interrupts").
 const cpuInterruptFromI2S = 18
 
-// Interrupt bits from IDF soc/esp32s3/include/soc/gdma_struct.h.
 const (
-	gdmaOutEOF   = 1 << 1
-	gdmaInSucEOF = 1 << 1
+	gdmaOutEOF   = esp.DMA_CH_OUT_INT_RAW_OUT_EOF
+	gdmaInSucEOF = esp.DMA_CH_IN_INT_RAW_IN_SUC_EOF
 )
 
 var i2sGDMARegs = i2sGDMA{

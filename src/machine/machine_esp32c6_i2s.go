@@ -19,10 +19,9 @@ const (
 
 const cpuInterruptFromI2S = 11
 
-// Interrupt bits from IDF soc/esp32c6/include/soc/gdma_struct.h.
 const (
-	gdmaOutEOF   = 1 << 1
-	gdmaInSucEOF = 1 << 1
+	gdmaOutEOF   = esp.DMA_OUT_INT_CH_RAW_OUT_EOF
+	gdmaInSucEOF = esp.DMA_IN_INT_CH_RAW_IN_SUC_EOF
 )
 
 var i2sGDMARegs = i2sGDMA{
