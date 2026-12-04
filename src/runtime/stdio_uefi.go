@@ -4,13 +4,18 @@ package runtime
 
 import "device/uefi"
 
+var (
+	putcharCRLF = [3]uefi.CHAR16{'\r', '\n', 0}
+	putcharBuf  = [2]uefi.CHAR16{0, 0}
+)
+
 func putchar(c byte) {
 	if c == '\n' {
-		buf := [2]uefi.CHAR16{uefi.CHAR16('\r'), 0}
-		uefi.ST().ConOut.OutputString(&buf[0])
+		uefi.ST().ConOut.OutputString(&putcharCRLF[0])
+		return
 	}
-	buf := [2]uefi.CHAR16{uefi.CHAR16(c), 0}
-	uefi.ST().ConOut.OutputString(&buf[0])
+	putcharBuf[0] = uefi.CHAR16(c)
+	uefi.ST().ConOut.OutputString(&putcharBuf[0])
 }
 
 func getchar() byte {
