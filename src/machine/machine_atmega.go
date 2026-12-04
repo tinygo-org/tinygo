@@ -211,7 +211,7 @@ var (
 
 func init() {
 	// Register the UART interrupt.
-	interrupt.New(irq_USART0_RX, _UART0.handleInterrupt)
+	interrupt.New(irq_USART0_RX, _UART0.handleInterrupt).Enable()
 }
 
 // UART on the AVR.
