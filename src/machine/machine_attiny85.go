@@ -456,17 +456,18 @@ func (s *SPI) Configure(config SPIConfig) error {
 	}
 	avr.USICR.Set(s.usicrValue)
 
-	// Calculate delay cycles for frequency control
-	// Each bit transfer requires 2 clock toggles (rising + falling edge)
-	// The loop overhead is approximately 10-15 cycles per toggle on AVR
-	// We calculate additional delay cycles needed to achieve the target frequency
+	// Calculate delay cycles for frequency control.
+	// The delayed transfer loop takes 8 + 7*delayCycles cycles per half-period.
 	if config.Frequency > 0 && config.Frequency < CPUFrequency()/2 {
-		// Cycles per half-period = CPUFrequency / (2 * Frequency)
-		// Subtract loop overhead (~15 cycles) to get delay cycles
 		cyclesPerHalfPeriod := CPUFrequency() / (2 * config.Frequency)
-		const loopOverhead = 15
-		if cyclesPerHalfPeriod > loopOverhead {
-			s.delayCycles = uint16(cyclesPerHalfPeriod - loopOverhead)
+		const (
+			transferOverheadCycles   = 8
+			delayLoopIterationCycles = 7
+		)
+		if cyclesPerHalfPeriod >= transferOverheadCycles {
+			delayCycles := (cyclesPerHalfPeriod - transferOverheadCycles + delayLoopIterationCycles/2) / delayLoopIterationCycles
+			delayCycles = max(delayCycles, 1)
+			s.delayCycles = uint16(delayCycles)
 		} else {
 			s.delayCycles = 0
 		}
@@ -525,8 +526,8 @@ func (s *SPI) Transfer(b byte) (byte, error) {
 		for !avr.USISR.HasBits(avr.USISR_USIOIF) {
 			avr.USICR.SetBits(avr.USICR_USITC)
 			// Delay loop for frequency control
-			// Each iteration is approximately 3 cycles on AVR (dec, brne)
-			for i := s.delayCycles; i > 0; i-- {
+			// Each iteration takes 7 cycles
+			for range s.delayCycles {
 				avr.Asm("nop")
 			}
 		}
