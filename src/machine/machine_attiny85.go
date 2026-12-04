@@ -457,12 +457,12 @@ func (s *SPI) Configure(config SPIConfig) error {
 	avr.USICR.Set(s.usicrValue)
 
 	// Calculate delay cycles for frequency control.
-	// The delayed transfer loop takes 15 + 8*delayCycles cycles per half-period.
+	// The delayed transfer loop takes 8 + 7*delayCycles cycles per half-period.
 	if config.Frequency > 0 && config.Frequency < CPUFrequency()/2 {
 		cyclesPerHalfPeriod := CPUFrequency() / (2 * config.Frequency)
 		const (
-			transferOverheadCycles   = 15
-			delayLoopIterationCycles = 8
+			transferOverheadCycles   = 8
+			delayLoopIterationCycles = 7
 		)
 		if cyclesPerHalfPeriod >= transferOverheadCycles {
 			delayCycles := (cyclesPerHalfPeriod - transferOverheadCycles + delayLoopIterationCycles/2) / delayLoopIterationCycles
@@ -526,8 +526,8 @@ func (s *SPI) Transfer(b byte) (byte, error) {
 		for !avr.USISR.HasBits(avr.USISR_USIOIF) {
 			avr.USICR.SetBits(avr.USICR_USITC)
 			// Delay loop for frequency control
-			// Each iteration is approximately 3 cycles on AVR (dec, brne)
-			for i := s.delayCycles; i > 0; i-- {
+			// Each iteration takes 7 cycles
+			for range s.delayCycles {
 				avr.Asm("nop")
 			}
 		}
