@@ -42,21 +42,11 @@ func (tim *timer) nextWhen(delta int64) int64 {
 	return next
 }
 
-// This is the struct used internally in the runtime. The first two fields are
-// the same as time.Timer and time.Ticker so it can be used as-is in the time
-// package.
-type timeTimer struct {
-	c         unsafe.Pointer // <-chan time.Time
-	initTimer bool
-	timer
-}
-
 //go:linkname newTimer time.newTimer
 func newTimer(when, period int64, f func(arg any, seq uintptr, delta int64), arg any, c unsafe.Pointer) *timeTimer {
 	bubble := currentSynctestBubble()
 	tim := &timeTimer{
-		c:         c,
-		initTimer: true,
+		c: c,
 		timer: timer{
 			when:     when,
 			period:   period,
@@ -66,6 +56,7 @@ func newTimer(when, period int64, f func(arg any, seq uintptr, delta int64), arg
 			isChan:   c != nil,
 		},
 	}
+	tim.markInitialized()
 	if c != nil {
 		timerChannelsEnabled.Store(1)
 		(*channel)(c).timer = &tim.timer
