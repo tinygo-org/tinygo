@@ -540,7 +540,7 @@ func (i2c *I2C) Configure(config I2CConfig) error {
 	case kendryte.I2C0:
 		// Initialize I2C0 clock.
 		kendryte.SYSCTL.CLK_EN_PERI.SetBits(kendryte.SYSCTL_CLK_EN_PERI_I2C0_CLK_EN)
-		kendryte.SYSCTL.CLK_TH5.ReplaceBits(0x03, kendryte.SYSCTL_CLK_TH5_I2C0_CLK_Msk, kendryte.SYSCTL_CLK_TH5_I2C0_CLK_Pos)
+		kendryte.SYSCTL.CLK_TH5.ReplaceBits(0x03, kendryte.SYSCTL_CLK_TH5_I2C0_CLK_Msk>>kendryte.SYSCTL_CLK_TH5_I2C0_CLK_Pos, kendryte.SYSCTL_CLK_TH5_I2C0_CLK_Pos)
 
 		// Initialize pins.
 		config.SDA.SetFPIOAFunction(FUNC_I2C0_SDA)
@@ -548,7 +548,7 @@ func (i2c *I2C) Configure(config I2CConfig) error {
 	case kendryte.I2C1:
 		// Initialize I2C1 clock.
 		kendryte.SYSCTL.CLK_EN_PERI.SetBits(kendryte.SYSCTL_CLK_EN_PERI_I2C1_CLK_EN)
-		kendryte.SYSCTL.CLK_TH5.ReplaceBits(0x03, kendryte.SYSCTL_CLK_TH5_I2C1_CLK_Msk, kendryte.SYSCTL_CLK_TH5_I2C1_CLK_Pos)
+		kendryte.SYSCTL.CLK_TH5.ReplaceBits(0x03, kendryte.SYSCTL_CLK_TH5_I2C1_CLK_Msk>>kendryte.SYSCTL_CLK_TH5_I2C1_CLK_Pos, kendryte.SYSCTL_CLK_TH5_I2C1_CLK_Pos)
 
 		// Initialize pins.
 		config.SDA.SetFPIOAFunction(FUNC_I2C1_SDA)
@@ -556,7 +556,7 @@ func (i2c *I2C) Configure(config I2CConfig) error {
 	case kendryte.I2C2:
 		// Initialize I2C2 clock.
 		kendryte.SYSCTL.CLK_EN_PERI.SetBits(kendryte.SYSCTL_CLK_EN_PERI_I2C2_CLK_EN)
-		kendryte.SYSCTL.CLK_TH5.ReplaceBits(0x03, kendryte.SYSCTL_CLK_TH5_I2C2_CLK_Msk, kendryte.SYSCTL_CLK_TH5_I2C2_CLK_Pos)
+		kendryte.SYSCTL.CLK_TH5.ReplaceBits(0x03, kendryte.SYSCTL_CLK_TH5_I2C2_CLK_Msk>>kendryte.SYSCTL_CLK_TH5_I2C2_CLK_Pos, kendryte.SYSCTL_CLK_TH5_I2C2_CLK_Pos)
 
 		// Initialize pins.
 		config.SDA.SetFPIOAFunction(FUNC_I2C2_SDA)
