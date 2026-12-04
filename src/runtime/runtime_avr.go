@@ -134,15 +134,18 @@ func initMonotonicTimer() {
 	// - Set prescaler 1
 	avr.TCCR0B.Set(avr.TCCR0B_CS00)
 
+	// Timer0 overflows every 256 CPU cycles. The default 16000 ns is right only at 16 MHz.
+	nanosecondsInTick = 256 * 1e9 / int64(machine.CPUFrequency())
+
 	// - Unmask interrupt
 	avr.TIMSK0.SetBits(avr.TIMSK0_TOIE0)
 }
 
 //go:linkname adjustMonotonicTimer machine.adjustMonotonicTimer
 func adjustMonotonicTimer() {
-	// adjust the nanosecondsInTick using volatile
+	// AVR has no 64-bit store, so assign with interrupts off.
 	mask := interrupt.Disable()
-	volatile.StoreUint64((*uint64)(unsafe.Pointer(&nanosecondsInTick)), uint64(currentNanosecondsInTick()))
+	nanosecondsInTick = currentNanosecondsInTick()
 	interrupt.Restore(mask)
 }
 
