@@ -685,7 +685,7 @@ func (uart *UART) enableReceiver() {
 }
 
 func (uart *UART) writeByte(b byte) error {
-	for (uart.Bus.STATUS.Get()>>16)&0xff >= 128 {
+	for uart.Bus.GetSTATUS_TXFIFO_CNT() >= 128 {
 		// Read UART_TXFIFO_CNT from the status register, which indicates how
 		// many bytes there are in the transmit buffer. Wait until there are
 		// less than 128 bytes in this buffer (the default buffer size).
