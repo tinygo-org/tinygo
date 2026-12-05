@@ -20,7 +20,7 @@ COPY ./llvm-version.txt /tinygo/llvm-version.txt
 # Remove the git history in the layer that makes it. A later layer only hides
 # files from a parent layer.
 RUN cd /tinygo/ && \
-    make llvm-source && \
+    make llvm-toolchain-source && \
     rm -rf llvm-project/.git
 
 # tinygo-llvm-build stage build the custom llvm with xtensa support.

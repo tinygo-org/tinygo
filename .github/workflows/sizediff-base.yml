@@ -46,6 +46,8 @@ jobs:
         if: steps.base-cache.outputs.cache-hit != 'true'
         with:
           save-cache: "false"
+      - run: make compiler-rt-source
+        if: steps.base-cache.outputs.cache-hit != 'true'
       - name: Cache Go modules
         if: steps.base-cache.outputs.cache-hit != 'true'
         uses: actions/cache@v5

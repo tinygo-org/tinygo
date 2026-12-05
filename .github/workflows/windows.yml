@@ -26,6 +26,7 @@ jobs:
         run: ./.github/workflows/tinygo-extract-version.sh | tee -a "$GITHUB_OUTPUT"
       - uses: ./.github/actions/setup-windows-build
         id: setup
+      - run: make compiler-rt-source
       - name: make gen-device
         run: make -j3 gen-device
       - name: Test TinyGo
