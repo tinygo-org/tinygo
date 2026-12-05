@@ -494,6 +494,21 @@ func appendGCGlobalRootOffsets(offsets []uint64, typ llvm.Type, targetData llvm.
 	return offsets
 }
 
+// These panic helpers only return while a panic unwinds, which does not allocate
+// before the deferred calls run, so calling them does not need stack slots.
+var unwindOnlyPanics = map[string]bool{
+	"runtime.blockingPanic":            true,
+	"runtime.chanMakePanic":            true,
+	"runtime.divideByZeroPanic":        true,
+	"runtime.lookupPanic":              true,
+	"runtime.negativeShiftPanic":       true,
+	"runtime.nilMapPanic":              true,
+	"runtime.nilPanic":                 true,
+	"runtime.slicePanic":               true,
+	"runtime.sliceToArrayPointerPanic": true,
+	"runtime.unsafeSlicePanic":         true,
+}
+
 // markParentFunctions traverses all parent function calls (recursively) and
 // adds them to the set of marked functions. It only considers function calls:
 // any other uses of such a function is ignored.
@@ -502,6 +517,9 @@ func markParentFunctions(marked map[llvm.Value]struct{}, fn llvm.Value) {
 	for len(worklist) != 0 {
 		fn := worklist[len(worklist)-1]
 		worklist = worklist[:len(worklist)-1]
+		if unwindOnlyPanics[fn.Name()] {
+			continue
+		}
 		for use := range llvmutil.Uses(fn) {
 			if use.IsACallInst().IsNil() || use.CalledValue() != fn {
 				// Not the parent function.
