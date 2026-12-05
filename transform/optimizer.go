@@ -116,15 +116,18 @@ func Optimize(mod llvm.Module, config *compileopts.Config) []error {
 		return errs
 	}
 
+	// Update capture attributes after interface lowering so OptimizeAllocs
+	// can use them at every optimization level.
 	if speedLevel > 0 {
-		// After interfaces are lowered, there are many more opportunities for
-		// interprocedural optimizations. To get them to work, function
-		// attributes have to be updated first.
 		blockGlobalAllocPromotion(mod)
 		err := mod.RunPasses(prepPasses, llvm.TargetMachine{}, opts)
 		removeGlobalAllocPromotionMarker(mod)
 		if err != nil {
 			return []error{fmt.Errorf("could not build pass pipeline: %w", err)}
+		}
+	} else {
+		if err := mod.RunPasses("function-attrs", llvm.TargetMachine{}, opts); err != nil {
+			return []error{fmt.Errorf("could not run function-attrs: %w", err)}
 		}
 	}
 
