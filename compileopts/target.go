@@ -500,6 +500,9 @@ func defaultTarget(options *Options) (*TargetSpec, error) {
 		spec.LDFlags = append(spec.LDFlags,
 			"-flavor", "darwin",
 			"-dead_strip",
+			// LLVM can emit invalid AdrpAdd hints, see
+			// https://github.com/llvm/llvm-project/issues/249181
+			"-ignore_optimization_hints",
 			"-arch", llvmarch,
 			"-platform_version", "macos", platformVersion, platformVersion,
 		)
