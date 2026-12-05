@@ -72,38 +72,6 @@ func busFor(bus *esp.UART_Type) registerSet {
 	}
 }
 
-func (uart *UART) configure(config UARTConfig, regs registerSet) error {
-	uart.Bus.SetCLK_CONF_TX_SCLK_EN(0)
-	uart.Bus.SetCLK_CONF_RX_SCLK_EN(0)
-
-	uart.Bus.SetCLK_CONF_SCLK_SEL(1)
-	uart.Bus.SetCLK_CONF_SCLK_DIV_NUM(0)
-	uart.Bus.SetCLK_CONF_SCLK_DIV_A(0)
-	uart.Bus.SetCLK_CONF_SCLK_DIV_B(0)
-
-	uart.SetBaudRate(config.BaudRate)
-	uart.setFormat(defaultDataBits, defaultStopBit, defaultParity)
-	uart.Bus.SetRS485_CONF_RS485_EN(0)
-	uart.Bus.SetRS485_CONF_RS485TX_RX_EN(0)
-	uart.Bus.SetRS485_CONF_RS485RXBY_TX_EN(0)
-	uart.Bus.SetCONF0_IRDA_EN(0)
-	uart.Bus.SetCONF0_TX_FLOW_EN(0)
-	uart.Bus.SetCONF1_RX_FLOW_EN(0)
-
-	uart.setupPins(config, regs)
-	uart.configureInterrupt(regs)
-	uart.enableTransmitter()
-	uart.enableReceiver()
-
-	uart.Bus.SetCLK_CONF_TX_SCLK_EN(1)
-	uart.Bus.SetCLK_CONF_RX_SCLK_EN(1)
-	return nil
-}
-
-// uartSync does nothing. The S3 configuration registers do not need a sync.
-// See ESP-IDF hal/esp32s3/include/hal/uart_ll.h uart_ll_set_data_bit_num.
-func uartSync(bus *esp.UART_Type) {}
-
 func initUARTClock(bus *esp.UART_Type, regs registerSet) {
 	esp.SYSTEM.PERIP_CLK_EN0.SetBits(esp.SYSTEM_PERIP_CLK_EN0_UART_MEM_CLK_EN)
 	regs.clockReg.SetBits(regs.uartClockBitMask)
@@ -112,6 +80,10 @@ func initUARTClock(bus *esp.UART_Type, regs registerSet) {
 	regs.resetReg.SetBits(regs.uartClockBitMask)
 	regs.resetReg.ClearBits(regs.uartClockBitMask)
 	bus.SetCLK_CONF_RST_CORE(0)
+	bus.SetCLK_CONF_SCLK_SEL(1)
+	bus.SetCLK_CONF_SCLK_DIV_NUM(0)
+	bus.SetCLK_CONF_SCLK_DIV_A(0)
+	bus.SetCLK_CONF_SCLK_DIV_B(0)
 }
 
 func (uart *UART) SetBaudRate(baudRate uint32) {
