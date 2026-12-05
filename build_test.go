@@ -892,7 +892,7 @@ func runPlatTests(options compileopts.Options, tests []string, t *testing.T) {
 			if testOptions.Target == "cortex-m-qemu" && name == "reflect-method-values.go" {
 				testOptions.StackSize = 8192
 			}
-			if name == "sleepminimum.go" {
+			if name == "sleepminimum.go" && (options.Target == "cortex-m-qemu" || options.Target == "riscv-qemu") {
 				testOptions.Scheduler = "none"
 			}
 			runTest(name, testOptions, t, nil, nil)
