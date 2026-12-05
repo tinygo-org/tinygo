@@ -40,28 +40,6 @@ import (
 	"unsafe"
 )
 
-// Channel register offsets relative to the channel base (64-bit transfer path).
-const (
-	gdmaRegSAR0          = 0x00
-	gdmaRegSAR1          = 0x04
-	gdmaRegDAR0          = 0x08
-	gdmaRegDAR1          = 0x0C
-	gdmaRegBlockTS       = 0x10
-	gdmaRegCTL0          = 0x18
-	gdmaRegCTL1          = 0x1C
-	gdmaRegCFG0          = 0x20
-	gdmaRegCFG1          = 0x24
-	gdmaRegLLP0          = 0x28
-	gdmaRegLLP1          = 0x2C
-	gdmaRegStatus0       = 0x30
-	gdmaRegSWHSSRC0      = 0x38 // CH_SWHSSRCREG0 — software handshake source
-	gdmaRegSWHSDST0      = 0x40 // CH_SWHSDSTREG0 — software handshake destination
-	gdmaRegINTSTATUS_EN0 = 0x80 // CH_INTSTATUS_ENABLE0 — gates status bit generation
-	gdmaRegINTSTATUS0    = 0x88 // CH_INTSTATUS0 — read-only interrupt status
-	gdmaRegINTSIGNAL_EN0 = 0x90 // CH_INTSIGNAL_ENABLE0 — gates interrupt signal to CPU
-	gdmaRegINTCLEAR0     = 0x98 // CH_INTCLEARREG0 (0x198 from DMAC base for CH1)
-)
-
 // DW-GDMA channel enable / suspend bits in CHEN0.
 const (
 	gdmaChEnLow  = 0x101       // EN_WE + EN for channels 0..7 (2 bits each)
@@ -142,17 +120,11 @@ const gdmaNonCacheableOff = 0x40000000
 // GDMAChannel is one DW-GDMA channel bound to the DSI display path.
 type GDMAChannel struct {
 	dmac     *esp.DMA_Type
+	ch       *esp.DMA_CH_Type
 	num      uint32 // 0..3
 	lli      *dmaLLIItem
 	lliCount int  // number of items in the linked list chain
 	m2m      bool // channel temporarily reconfigured for a memory-to-memory test
-}
-
-// gdmaChannel returns the volatile register at the given channel-relative
-// offset.
-func (c *GDMAChannel) reg(off uint32) *volatile.Register32 {
-	base := unsafe.Pointer(&c.dmac.CH[0].SAR0) // channel 0 starts at 0x100
-	return (*volatile.Register32)(unsafe.Add(base, uintptr(c.num)*0x100+uintptr(off)))
 }
 
 // gdmaClocksDone tracks whether gdmaGateClocks has already been called (e.g.
@@ -188,7 +160,8 @@ func NewGDMAChannel(num uint8) (*GDMAChannel, error) {
 	}
 	gdmaGateClocks()
 
-	c := &GDMAChannel{dmac: gdmaHW(), num: uint32(num)}
+	dmac := gdmaHW()
+	c := &GDMAChannel{dmac: dmac, ch: &dmac.CH[num], num: uint32(num)}
 	// d221: Disable the channel before reconfiguring, in case it's still
 	// enabled from a previous phase.  This replaces the full GDMA software
 	// reset that was previously done in gdmaGateClocks() — which broke the
@@ -227,15 +200,15 @@ func NewGDMAChannel(num uint8) (*GDMAChannel, error) {
 		1,        // priority
 		5-1, 2-1, // outstanding-request limits (stored minus one)
 	)
-	c.reg(gdmaRegCTL0).Set(ctl0)
-	c.reg(gdmaRegCTL1).Set(ctl1)
-	c.reg(gdmaRegCFG0).Set(cfg0)
-	c.reg(gdmaRegCFG1).Set(cfg1)
+	c.ch.CTL0.Set(ctl0)
+	c.ch.CTL1.Set(ctl1)
+	c.ch.CFG0.Set(cfg0)
+	c.ch.CFG1.Set(cfg1)
 	// Enable all interrupt status generation and signal delivery.  ESP-IDF
 	// sets both to UINT32_MAX; without these the DW-GDMA's handshake state
 	// machine may not properly cycle between bursts within a block transfer.
-	c.reg(gdmaRegINTSTATUS_EN0).Set(0xFFFFFFFF)
-	c.reg(gdmaRegINTSIGNAL_EN0).Set(0xFFFFFFFF)
+	c.ch.INTSTATUS_ENABLE0.Set(0xFFFFFFFF)
+	c.ch.INTSIGNAL_ENABLE0.Set(0xFFFFFFFF)
 	return c, nil
 }
 
@@ -368,8 +341,8 @@ func (c *GDMAChannel) SetupLinkList(lli *dmaLLIItem, srcAddr, dstAddr uintptr, w
 	// low 6 bits cleared (not a pre-shifted address).  lms (bit 0) selects the
 	// master port the DMA uses to fetch the list item from memory.
 	c.lli = lli
-	c.reg(gdmaRegLLP0).Set(uint32(lliBase)&^0x3F | esp32p4dsi.GDMMasterMem)
-	c.reg(gdmaRegLLP1).Set(0)
+	c.ch.LLP0.Set(uint32(lliBase)&^0x3F | esp32p4dsi.GDMMasterMem)
+	c.ch.LLP1.Set(0)
 }
 
 // ReconfigureM2M reprograms the channel registers for a memory-to-memory LLI
@@ -397,10 +370,10 @@ func (c *GDMAChannel) ReconfigureM2M() {
 		0, esp32p4dsi.GdmaHandshakeHW, esp32p4dsi.GdmaHandshakeHW,
 		0, 0, 1, 5-1, 5-1,
 	)
-	c.reg(gdmaRegCTL0).Set(ctl0)
-	c.reg(gdmaRegCTL1).Set(ctl1)
-	c.reg(gdmaRegCFG0).Set(cfg0)
-	c.reg(gdmaRegCFG1).Set(cfg1)
+	c.ch.CTL0.Set(ctl0)
+	c.ch.CTL1.Set(ctl1)
+	c.ch.CFG0.Set(cfg0)
+	c.ch.CFG1.Set(cfg1)
 }
 
 // ReconfigureM2P restores the channel registers to the DSI display path:
@@ -422,10 +395,10 @@ func (c *GDMAChannel) ReconfigureM2P() {
 		esp32p4dsi.GdmaHandshakePeriphDSI, esp32p4dsi.GdmaHandshakePeriphDSI,
 		1, 5-1, 2-1,
 	)
-	c.reg(gdmaRegCTL0).Set(ctl0)
-	c.reg(gdmaRegCTL1).Set(ctl1)
-	c.reg(gdmaRegCFG0).Set(cfg0)
-	c.reg(gdmaRegCFG1).Set(cfg1)
+	c.ch.CTL0.Set(ctl0)
+	c.ch.CTL1.Set(ctl1)
+	c.ch.CFG0.Set(cfg0)
+	c.ch.CFG1.Set(cfg1)
 }
 
 // ConfigureContiguous sets up the channel for a contiguous (no LLI) block
@@ -433,21 +406,21 @@ func (c *GDMAChannel) ReconfigureM2P() {
 // CFG0 is set to contiguous mode (0,0) instead of linked-list mode.
 // CTL1 is set with valid=true, last=true (single block).
 func (c *GDMAChannel) ConfigureContiguous(srcAddr, dstAddr uintptr, words uint32) {
-	c.reg(gdmaRegSAR0).Set(uint32(srcAddr))
-	c.reg(gdmaRegSAR1).Set(0)
-	c.reg(gdmaRegDAR0).Set(uint32(dstAddr))
-	c.reg(gdmaRegDAR1).Set(0)
-	c.reg(gdmaRegBlockTS).Set(words - 1)
+	c.ch.SAR0.Set(uint32(srcAddr))
+	c.ch.SAR1.Set(0)
+	c.ch.DAR0.Set(uint32(dstAddr))
+	c.ch.DAR1.Set(0)
+	c.ch.BLOCK_TS0.Set(words - 1)
 	// Contiguous mode: no LLI, single block.
-	c.reg(gdmaRegCFG0).Set(esp32p4dsi.GDMAChannelCfg0(
+	c.ch.CFG0.Set(esp32p4dsi.GDMAChannelCfg0(
 		esp32p4dsi.GdmaBlockTransferContiguous,
 		esp32p4dsi.GdmaBlockTransferContiguous,
 	))
-	c.reg(gdmaRegLLP0).Set(0)
-	c.reg(gdmaRegLLP1).Set(0)
+	c.ch.LLP0.Set(0)
+	c.ch.LLP1.Set(0)
 	// CTL1: valid + last, keep arlen/awlen.  IOC_BLKTFR stays clear to
 	// match the working ESP-IDF reference (see NewGDMAChannel).
-	c.reg(gdmaRegCTL1).Set(esp32p4dsi.GDMAChannelCtl1(15, 15, false, true, true))
+	c.ch.CTL1.Set(esp32p4dsi.GDMAChannelCtl1(15, 15, false, true, true))
 }
 
 // ConfigureReload programmes a contiguous block in DW-GDMA auto-reload mode:
@@ -463,18 +436,18 @@ func (c *GDMAChannel) ConfigureContiguous(srcAddr, dstAddr uintptr, words uint32
 // (~39 underruns/15s in d482).  VALID=true tells the DMA the shadow registers
 // are ready; LAST=false tells it the transfer is not finished — keep going.
 func (c *GDMAChannel) ConfigureReload(srcAddr, dstAddr uintptr, words uint32) {
-	c.reg(gdmaRegSAR0).Set(uint32(srcAddr))
-	c.reg(gdmaRegSAR1).Set(0)
-	c.reg(gdmaRegDAR0).Set(uint32(dstAddr))
-	c.reg(gdmaRegDAR1).Set(0)
-	c.reg(gdmaRegBlockTS).Set(words - 1)
-	c.reg(gdmaRegCFG0).Set(esp32p4dsi.GDMAChannelCfg0(
+	c.ch.SAR0.Set(uint32(srcAddr))
+	c.ch.SAR1.Set(0)
+	c.ch.DAR0.Set(uint32(dstAddr))
+	c.ch.DAR1.Set(0)
+	c.ch.BLOCK_TS0.Set(words - 1)
+	c.ch.CFG0.Set(esp32p4dsi.GDMAChannelCfg0(
 		esp32p4dsi.GdmaBlockTransferReload,
 		esp32p4dsi.GdmaBlockTransferReload,
 	))
-	c.reg(gdmaRegLLP0).Set(0)
-	c.reg(gdmaRegLLP1).Set(0)
-	c.reg(gdmaRegCTL1).Set(esp32p4dsi.GDMAChannelCtl1(15, 15, false, false, true))
+	c.ch.LLP0.Set(0)
+	c.ch.LLP1.Set(0)
+	c.ch.CTL1.Set(esp32p4dsi.GDMAChannelCtl1(15, 15, false, false, true))
 }
 
 // RearmContiguous re-arms the channel for another contiguous block transfer
@@ -482,25 +455,25 @@ func (c *GDMAChannel) ConfigureReload(srcAddr, dstAddr uintptr, words uint32) {
 // channel is enabled), re-writing SAR, BLOCK_TS, and CTL1.
 func (c *GDMAChannel) RearmContiguous(srcAddr uintptr, words uint32) {
 	c.Disarm()
-	c.reg(gdmaRegSAR0).Set(uint32(srcAddr))
-	c.reg(gdmaRegBlockTS).Set(words - 1)
-	c.reg(gdmaRegCTL1).Set(esp32p4dsi.GDMAChannelCtl1(15, 15, false, true, true))
+	c.ch.SAR0.Set(uint32(srcAddr))
+	c.ch.BLOCK_TS0.Set(words - 1)
+	c.ch.CTL1.Set(esp32p4dsi.GDMAChannelCtl1(15, 15, false, true, true))
 }
 
 // PokeSWHandshakeDst asserts the destination software handshake request.
 // Only effective when hs_sel_dst = SW (1) in CFG1.
 func (c *GDMAChannel) PokeSWHandshakeDst() {
 	// SWHSDST0: bit 0 = swhs_req_dst, bit 1 = swhs_req_dst_we
-	c.reg(gdmaRegSWHSDST0).Set(0x3) // req=1, we=1
+	c.ch.SWHSDST0.Set(0x3) // req=1, we=1
 }
 
 // SetSoftwareHandshakeDst changes hs_sel_dst to software (1) in CFG1
 // while preserving all other fields.  Used for bring-up diagnostics to
 // bypass the hardware handshake and manually trigger DMA bursts.
 func (c *GDMAChannel) SetSoftwareHandshakeDst() {
-	cfg1 := c.reg(gdmaRegCFG1).Get()
+	cfg1 := c.ch.CFG1.Get()
 	cfg1 |= 1 << 4 // hs_sel_dst = 1 (software)
-	c.reg(gdmaRegCFG1).Set(cfg1)
+	c.ch.CFG1.Set(cfg1)
 }
 
 // ReconfigureM2PBridgeFC reprograms the channel for memory→peripheral with the
@@ -515,7 +488,7 @@ func (c *GDMAChannel) ReconfigureM2PBridgeFC() {
 		esp32p4dsi.GdmaHandshakePeriphDSI, esp32p4dsi.GdmaHandshakePeriphDSI,
 		1, 5-1, 2-1,
 	)
-	c.reg(gdmaRegCFG1).Set(cfg1)
+	c.ch.CFG1.Set(cfg1)
 }
 
 // SetupLinkListChain programmes a multi-item linked list where each item
@@ -567,8 +540,8 @@ func (c *GDMAChannel) SetupLinkListChainStride(lli *dmaLLIItem, count int, srcAd
 	c.lli = lli
 	c.lliCount = count
 	lliBase := uintptr(unsafe.Pointer(lli))
-	c.reg(gdmaRegLLP0).Set(uint32(lliBase)&^0x3F | esp32p4dsi.GDMMasterMem)
-	c.reg(gdmaRegLLP1).Set(0)
+	c.ch.LLP0.Set(uint32(lliBase)&^0x3F | esp32p4dsi.GDMMasterMem)
+	c.ch.LLP1.Set(0)
 }
 
 // SetupCircularChain programmes a circular linked list where the last item
@@ -610,8 +583,8 @@ func (c *GDMAChannel) SetupCircularChain(lli *dmaLLIItem, count int, srcAddr, ds
 	c.lli = lli
 	c.lliCount = count
 	lliBase := uintptr(unsafe.Pointer(lli))
-	c.reg(gdmaRegLLP0).Set(uint32(lliBase)&^0x3F | esp32p4dsi.GDMMasterMem)
-	c.reg(gdmaRegLLP1).Set(0)
+	c.ch.LLP0.Set(uint32(lliBase)&^0x3F | esp32p4dsi.GDMMasterMem)
+	c.ch.LLP1.Set(0)
 }
 
 // Rearm re-arms the channel for a new transfer by re-writing the LLI block
@@ -635,7 +608,7 @@ func (c *GDMAChannel) Rearm() {
 	}
 	riscv.Asm("fence")
 	lliBase := uintptr(unsafe.Pointer(c.lli))
-	c.reg(gdmaRegLLP0).Set(uint32(lliBase)&^0x3F | esp32p4dsi.GDMMasterMem)
+	c.ch.LLP0.Set(uint32(lliBase)&^0x3F | esp32p4dsi.GDMMasterMem)
 }
 
 // RearmNoFence re-validates the link-list items and re-points LLP without the
@@ -658,7 +631,7 @@ func (c *GDMAChannel) RearmNoFence() {
 		nc.CtlHi = esp32p4dsi.GDMAChannelCtl1(15, 15, false, isLast, true)
 	}
 	lliBase := uintptr(unsafe.Pointer(c.lli))
-	c.reg(gdmaRegLLP0).Set(uint32(lliBase)&^0x3F | esp32p4dsi.GDMMasterMem)
+	c.ch.LLP0.Set(uint32(lliBase)&^0x3F | esp32p4dsi.GDMMasterMem)
 	// The items were written through the non-cacheable alias, but the DMA
 	// fetches the cached alias address.  Drop any stale dirty cache lines for
 	// the cached alias so a later write-back cannot clobber the descriptor
@@ -732,7 +705,7 @@ func (c *GDMAChannel) Disarm() {
 // multiple interrupt sources after reset, causing the aggregated bit to
 // re-assert even after ClearDone.
 func (c *GDMAChannel) Transferred() (words uint32, done bool) {
-	words = c.reg(gdmaRegStatus0).Get()
+	words = c.ch.STATUS0.Get()
 	done = gdmaHW().CHEN0.Get()&(1<<c.num) == 0
 	return
 }
@@ -747,9 +720,9 @@ func (c *GDMAChannel) ClearDone() {
 	// dw_gdma_ll_channel_clear_intr().  Writing all ones can leave the
 	// controller aggregate INTSTATUS0 bit asserted, which prevents a
 	// level-triggered CLIC source from re-dispatching.
-	status := c.reg(gdmaRegINTSTATUS0).Get()
+	status := c.ch.INTSTATUS0.Get()
 	if status != 0 {
-		c.reg(gdmaRegINTCLEAR0).Set(status)
+		c.ch.INTCLEAR0.Set(status)
 	}
 }
 
@@ -757,7 +730,7 @@ func (c *GDMAChannel) ClearDone() {
 // channel.  Used for bring-up diagnostics to track how far DMA has advanced
 // through the source buffer.
 func (c *GDMAChannel) ReadSAR() uint32 {
-	return c.reg(gdmaRegSAR0).Get()
+	return c.ch.SAR0.Get()
 }
 
 // IRQRegisters returns the interrupt-related DW-GDMA registers for bring-up
@@ -768,9 +741,9 @@ func (c *GDMAChannel) IRQRegisters() (ctrlStatus, commonStatus, commonEnable, co
 		gdmaHW().COMMONREG_INTSTATUS0.Get(),
 		gdmaHW().COMMONREG_INTSTATUS_ENABLE0.Get(),
 		gdmaHW().COMMONREG_INTSIGNAL_ENABLE0.Get(),
-		c.reg(gdmaRegINTSTATUS0).Get(),
-		c.reg(gdmaRegINTSTATUS_EN0).Get(),
-		c.reg(gdmaRegINTSIGNAL_EN0).Get(),
+		c.ch.INTSTATUS0.Get(),
+		c.ch.INTSTATUS_ENABLE0.Get(),
+		c.ch.INTSIGNAL_ENABLE0.Get(),
 		0 // CH_INTCLEARREG0 is write-only; reading it faults (0x50081198)
 }
 
@@ -779,22 +752,22 @@ func (c *GDMAChannel) IRQRegisters() (ctrlStatus, commonStatus, commonEnable, co
 func (c *GDMAChannel) State() (chen0, intstatus0, status0, llp0, cfg1, cfg0, ctl0 uint32) {
 	return gdmaHW().CHEN0.Get(),
 		gdmaHW().INTSTATUS0.Get(),
-		c.reg(gdmaRegStatus0).Get(),
-		c.reg(gdmaRegLLP0).Get(),
-		c.reg(gdmaRegCFG1).Get(),
-		c.reg(gdmaRegCFG0).Get(),
-		c.reg(gdmaRegCTL0).Get()
+		c.ch.STATUS0.Get(),
+		c.ch.LLP0.Get(),
+		c.ch.CFG1.Get(),
+		c.ch.CFG0.Get(),
+		c.ch.CTL0.Get()
 }
 
 // DebugDump prints a full snapshot of the DW-GDMA controller and channel-0
 // registers for bring-up diagnostics.
 func (c *GDMAChannel) DebugDump() {
 	println("  dma chen0=", gdmaHW().CHEN0.Get(), "intst0=", gdmaHW().INTSTATUS0.Get())
-	println("  dma cfg0=", c.reg(gdmaRegCFG0).Get(), "cfg1=", c.reg(gdmaRegCFG1).Get())
-	println("  dma ctl0=", c.reg(gdmaRegCTL0).Get(), "ctl1=", c.reg(gdmaRegCTL1).Get())
-	println("  dma sar0=", c.reg(gdmaRegSAR0).Get(), "sar1=", c.reg(gdmaRegSAR1).Get())
-	println("  dma dar0=", c.reg(gdmaRegDAR0).Get(), "dar1=", c.reg(gdmaRegDAR1).Get())
-	println("  dma blkts=", c.reg(gdmaRegBlockTS).Get(), "status0=", c.reg(gdmaRegStatus0).Get())
+	println("  dma cfg0=", c.ch.CFG0.Get(), "cfg1=", c.ch.CFG1.Get())
+	println("  dma ctl0=", c.ch.CTL0.Get(), "ctl1=", c.ch.CTL1.Get())
+	println("  dma sar0=", c.ch.SAR0.Get(), "sar1=", c.ch.SAR1.Get())
+	println("  dma dar0=", c.ch.DAR0.Get(), "dar1=", c.ch.DAR1.Get())
+	println("  dma blkts=", c.ch.BLOCK_TS0.Get(), "status0=", c.ch.STATUS0.Get())
 	// Channel-0 interrupt/status word.  Bit positions follow the ESP32-P4
 	// hw_ver1 dmac_chn_intstatus0_reg_t (dw_gdma_struct.h), NOT the older
 	// DW-GDMA field order.  The d288 circular-DMA failure was hidden because
@@ -808,13 +781,13 @@ func (c *GDMAChannel) DebugDump() {
 	//  11=lli_rd_slv_err      12=lli_wr_slv_err
 	//  13=shadowreg_or_lli_invalid_err
 	//  30=ch_disabled         31=ch_aborted
-	ist0 := c.reg(gdmaRegINTSTATUS0).Get()
+	ist0 := c.ch.INTSTATUS0.Get()
 	println("  dma ch0 int_st0=", ist0, " bits: blk_done=", ist0&1, "dma_tfr_done=", (ist0>>1)&1,
 		"src_dec=", (ist0>>5)&1, "dst_dec=", (ist0>>6)&1,
 		"src_slv=", (ist0>>7)&1, "dst_slv=", (ist0>>8)&1,
 		"lli_invalid=", (ist0>>13)&1, "disabled=", (ist0>>30)&1, "aborted=", (ist0>>31)&1)
-	println("  dma ch0 int_st_en0=", c.reg(gdmaRegINTSTATUS_EN0).Get(),
-		"int_sig_en0=", c.reg(gdmaRegINTSIGNAL_EN0).Get())
+	println("  dma ch0 int_st_en0=", c.ch.INTSTATUS_ENABLE0.Get(),
+		"int_sig_en0=", c.ch.INTSIGNAL_ENABLE0.Get())
 	println("  dma ch0 int_st1=", gdmaHW().CH[0].INTSTATUS1.Get(),
 		"ch0 status0=", gdmaHW().CH[0].STATUS0.Get()&0xFFFFFFFF, "status1=", gdmaHW().CH[0].STATUS1.Get())
 }
