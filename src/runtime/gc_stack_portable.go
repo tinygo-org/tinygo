@@ -16,9 +16,10 @@ func gcMarkReachable() {
 //go:extern runtime.stackChainStart
 var stackChainStart *stackChainObject
 
+// stackChainObject is the header of a stack object. The pointer slots follow
+// it and are scanned along with the rest of the stack.
 type stackChainObject struct {
-	parent   *stackChainObject
-	numSlots uintptr
+	parent *stackChainObject
 }
 
 // markStack marks all root pointers found on the stack.

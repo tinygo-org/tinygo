@@ -37,9 +37,6 @@ func MakeGCStackSlots(mod llvm.Module) bool {
 	ctx := mod.Context()
 	builder := mod.NewBuilder()
 	defer builder.Dispose()
-	targetData := llvm.NewTargetData(mod.DataLayout())
-	defer targetData.Dispose()
-	uintptrType := ctx.IntType(targetData.PointerSize() * 8)
 
 	// All functions that call runtime.alloc needs stack objects.
 	trackFuncs := map[llvm.Value]struct{}{}
@@ -110,6 +107,26 @@ func MakeGCStackSlots(mod llvm.Module) bool {
 	stackChainStart.SetLinkage(llvm.InternalLinkage)
 	stackChainStartType := stackChainStart.GlobalValueType()
 	stackChainStart.SetInitializer(llvm.ConstNull(stackChainStartType))
+	ptrType := llvm.PointerType(ctx.Int8Type(), 0)
+
+	// isSafePoint reports whether a garbage collection can happen during a
+	// call. It is the per-call form of the test used for trackFuncs above.
+	isSafePoint := func(call llvm.Value) bool {
+		callee := call.CalledValue()
+		if callee.IsAFunction().IsNil() {
+			return true // function pointer
+		}
+		if callee == alloc {
+			return true
+		}
+		if _, ok := trackFuncs[callee]; ok {
+			return true
+		}
+		if callee.FirstBasicBlock().IsNil() && callee != trackPointer {
+			return !readMemoryEffects(callee).onlyAccessesArgMem()
+		}
+		return false
+	}
 
 	// Iterate until runtime.trackPointer has no uses left.
 	for use := trackPointer.FirstUse(); !use.IsNil(); use = trackPointer.FirstUse() {
@@ -270,60 +287,52 @@ func MakeGCStackSlots(mod llvm.Module) bool {
 			continue
 		}
 
-		// Determine the type of the required stack slot.
-		fields := []llvm.Type{
-			stackChainStartType, // Pointer to parent frame.
-			uintptrType,         // Number of elements in this frame.
+		layout := planGCFrame(fn, pointers, builder, ptrType, isSafePoint)
+		if layout.numSlots == 0 {
+			// No pointer is live across a point where the GC can run.
+			continue
 		}
-		for _, ptr := range pointers {
-			fields = append(fields, ptr.Type())
+
+		// The stack object is the parent frame followed by the slots. The chain
+		// only makes it escape, so that LLVM keeps the slot stores.
+		fields := []llvm.Type{stackChainStartType}
+		for range layout.numSlots {
+			fields = append(fields, ptrType)
 		}
 		stackObjectType := ctx.StructType(fields, false)
 
 		// Create the stack object at the function entry.
 		builder.SetInsertPointBefore(fn.EntryBasicBlock().FirstInstruction())
 		stackObject := builder.CreateAlloca(stackObjectType, "gc.stackobject")
-		initialStackObject := llvm.ConstNull(stackObjectType)
-		numSlots := (targetData.TypeAllocSize(stackObjectType) - uint64(targetData.PointerSize())*2) / uint64(targetData.ABITypeAlignment(uintptrType))
-		numSlotsValue := llvm.ConstInt(uintptrType, numSlots, false)
-		initialStackObject = builder.CreateInsertValue(initialStackObject, numSlotsValue, 1, "")
-		builder.CreateStore(initialStackObject, stackObject)
 
-		// Update stack start.
+		// Link the stack object into the chain.
 		parent := builder.CreateLoad(stackChainStartType, stackChainStart, "")
-		gep := builder.CreateGEP(stackObjectType, stackObject, []llvm.Value{
-			llvm.ConstInt(ctx.Int32Type(), 0, false),
-			llvm.ConstInt(ctx.Int32Type(), 0, false),
-		}, "")
-		builder.CreateStore(parent, gep)
+		builder.SetInsertPointBefore(layout.pushBefore)
+		builder.CreateStore(parent, stackObject)
 		builder.CreateStore(stackObject, stackChainStart)
 
-		// Do a store to the stack object after each new pointer that is created.
-		pointerStores := make(map[llvm.Value]struct{})
-		for i, ptr := range pointers {
-			// Insert the store after the pointer value is created.
-			insertionPoint := llvm.NextInstruction(ptr)
-			for !insertionPoint.IsAPHINode().IsNil() {
-				// PHI nodes are required to be at the start of the block.
-				// Insert after the last PHI node.
-				insertionPoint = llvm.NextInstruction(insertionPoint)
+		for _, store := range append(layout.clears, layout.stores...) {
+			value := store.root
+			if value.IsNil() {
+				value = llvm.ConstNull(ptrType)
 			}
-			builder.SetInsertPointBefore(insertionPoint)
-
-			// Extract a pointer to the appropriate section of the stack object.
+			builder.SetInsertPointBefore(store.before)
+			for _, index := range store.path {
+				value = builder.CreateExtractValue(value, index, "")
+			}
 			gep := builder.CreateGEP(stackObjectType, stackObject, []llvm.Value{
 				llvm.ConstInt(ctx.Int32Type(), 0, false),
-				llvm.ConstInt(ctx.Int32Type(), uint64(2+i), false),
+				llvm.ConstInt(ctx.Int32Type(), uint64(1+store.slot), false),
 			}, "")
-
-			// Store the pointer into the stack slot.
-			store := builder.CreateStore(ptr, gep)
-			pointerStores[store] = struct{}{}
+			builder.CreateStore(value, gep)
 		}
 
 		// Make sure this stack object is popped from the linked list of stack
 		// objects at return.
 		for _, ret := range returns {
+			if !layout.popBlocks[ret.InstructionParent()] {
+				continue
+			}
 			// Check for any tail calls at this return.
 			prev := llvm.PrevInstruction(ret)
 			if !prev.IsNil() && !prev.IsABitCastInst().IsNil() {
