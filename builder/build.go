@@ -145,6 +145,12 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 		cacheDir = tmpdir
 	}
 
+	stagingDir, err := mkdirStagingDir()
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(stagingDir)
+
 	// Create default global values.
 	globalValues := map[string]map[string]string{
 		"runtime": {
@@ -886,7 +892,7 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 						recordedPath: config.CSourcePath(filepath.Join("github.com/tinygo-org/tinygo", path)),
 					}
 				}
-				result, err := compileAndCacheCFile(abspath, tmpdir, config.CFlags(false), compileConfig, config.Options.PrintCommands)
+				result, err := compileAndCacheCFile(abspath, stagingDir, config.CFlags(false), compileConfig, config.Options.PrintCommands)
 				job.result = result
 				return err
 			},
@@ -917,7 +923,7 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 								recordedPath: config.CSourcePath(pkg.RecordedPath(abspath)),
 							}
 						}
-						result, err := compileAndCacheCFile(abspath, tmpdir, cflags, compileConfig, config.Options.PrintCommands)
+						result, err := compileAndCacheCFile(abspath, stagingDir, cflags, compileConfig, config.Options.PrintCommands)
 						job.result = result
 						return err
 					},
@@ -1863,6 +1869,16 @@ func lock(path string) func() {
 	}
 
 	return func() { flock.Close() }
+}
+
+// mkdirStagingDir creates a new directory in GOCACHE/tmp for files that are
+// renamed into the cache, so that the rename does not cross a filesystem.
+func mkdirStagingDir() (string, error) {
+	dir := filepath.Join(goenv.Get("GOCACHE"), "tmp")
+	if err := os.MkdirAll(dir, 0o777); err != nil {
+		return "", err
+	}
+	return os.MkdirTemp(dir, "")
 }
 
 // moduleBuildInfo constructs the module build-info string embedded into the

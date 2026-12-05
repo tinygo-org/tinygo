@@ -61,7 +61,7 @@ type cFileCompileConfig struct {
 //     depfile but without invalidating its name. For this reason, the depfile is
 //     written on each new compilation (even when it seems unnecessary). However, it
 //     could in rare cases lead to a stale file fetched from the cache.
-func compileAndCacheCFile(abspath, tmpdir string, cflags []string, compileConfig *cFileCompileConfig, printCommands func(string, ...string)) (string, error) {
+func compileAndCacheCFile(abspath, stagingDir string, cflags []string, compileConfig *cFileCompileConfig, printCommands func(string, ...string)) (string, error) {
 	// Hash input file.
 	fileHash, err := hashFile(abspath)
 	if err != nil {
@@ -123,12 +123,12 @@ func compileAndCacheCFile(abspath, tmpdir string, cflags []string, compileConfig
 		return "", err
 	}
 
-	objTmpFile, err := os.CreateTemp(goenv.Get("GOCACHE"), "tmp-*.bc")
+	objTmpFile, err := os.CreateTemp(stagingDir, "tmp-*.bc")
 	if err != nil {
 		return "", err
 	}
 	objTmpFile.Close()
-	depTmpFile, err := os.CreateTemp(tmpdir, "dep-*.d")
+	depTmpFile, err := os.CreateTemp(stagingDir, "dep-*.d")
 	if err != nil {
 		return "", err
 	}
@@ -184,7 +184,7 @@ func compileAndCacheCFile(abspath, tmpdir string, cflags []string, compileConfig
 	sort.Strings(dependencySlice)
 
 	// Write dependencies file.
-	f, err := os.CreateTemp(filepath.Dir(depfileCachePath), depfileName)
+	f, err := os.CreateTemp(stagingDir, depfileName)
 	if err != nil {
 		return "", err
 	}
