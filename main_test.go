@@ -259,7 +259,7 @@ func TestTrimPath(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, localPath := range []string{root, goenv.Get("GOROOT"), goenv.Get("TINYGOROOT"), goenv.Get("GOCACHE")} {
+		for _, localPath := range []string{root, goenv.Get("GOROOT"), goenv.Get("TINYGOROOT"), goenv.CacheDir()} {
 			if bytes.Contains(binary, []byte(localPath)) || bytes.Contains(binary, []byte(filepath.ToSlash(localPath))) {
 				t.Errorf("trimmed binary contains local path %q", localPath)
 			}

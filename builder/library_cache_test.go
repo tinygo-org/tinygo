@@ -28,7 +28,7 @@ func TestLibraryTrimPathCache(t *testing.T) {
 			t.Setenv("HOME", home)
 			t.Setenv("XDG_CACHE_HOME", home)
 			t.Setenv("LocalAppData", home)
-			cache := goenv.Get("GOCACHE")
+			cache := goenv.CacheDir()
 			cachedArchive := filepath.Join(cache, tc.cachedName, "lib.a")
 			if err := os.MkdirAll(filepath.Dir(cachedArchive), 0o755); err != nil {
 				t.Fatal(err)
@@ -87,7 +87,7 @@ func TestLibraryLockEmptyCache(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CACHE_HOME", home)
 	t.Setenv("LocalAppData", home)
-	cache := goenv.Get("GOCACHE")
+	cache := goenv.CacheDir()
 	if _, err := os.Stat(cache); !os.IsNotExist(err) {
 		t.Fatalf("cache %q exists before the first load: %v", cache, err)
 	}
