@@ -1,4 +1,5 @@
 {
+    "inheritable-only": true,
     "inherits": ["stm32wlx"],
     "build-tags": ["stm32wl5x_cm4"],
     "extra-files": [

@@ -1,4 +1,5 @@
 {
+	"inheritable-only": true,
 	"inherits": ["riscv"],
 	"llvm-target": "riscv64-unknown-none",
 	"cpu": "generic-rv64",

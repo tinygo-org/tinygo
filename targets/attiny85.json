@@ -1,4 +1,5 @@
 {
+	"inheritable-only": true,
 	"inherits": ["avr"],
 	"cpu": "attiny85",
 	"build-tags": ["attiny85", "attiny", "machine.spi"],
