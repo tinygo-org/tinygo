@@ -4,7 +4,6 @@ package machine
 
 import (
 	"device/esp"
-	"device/riscv"
 	"runtime/interrupt"
 	"runtime/volatile"
 	"sync"
@@ -270,13 +269,6 @@ func setupPinInterrupt() error {
 
 const uartClockFreq = 80_000_000 // APB_CLK, SCLK_SEL 1. See ESP-IDF hal/esp32c3/include/hal/uart_ll.h uart_ll_set_sclk.
 
-type registerSet struct {
-	cpuInterrupt     uint32
-	interruptMapReg  *volatile.Register32
-	uartClockBitMask uint32
-	gpioMatrixSignal uint32
-}
-
 const (
 	cpuInterruptFromUART0 = 7
 	cpuInterruptFromUART1 = 8
@@ -288,6 +280,8 @@ func busFor(bus *esp.UART_Type) registerSet {
 		return registerSet{
 			cpuInterrupt:     cpuInterruptFromUART0,
 			interruptMapReg:  &esp.INTERRUPT_CORE0.CORE_0_INTR_MAP[esp.IRQ_UART0],
+			clockReg:         &esp.SYSTEM.PERIP_CLK_EN0,
+			resetReg:         &esp.SYSTEM.PERIP_RST_EN0,
 			uartClockBitMask: esp.SYSTEM_PERIP_CLK_EN0_UART_CLK_EN,
 			gpioMatrixSignal: 6,
 		}
@@ -295,48 +289,14 @@ func busFor(bus *esp.UART_Type) registerSet {
 		return registerSet{
 			cpuInterrupt:     cpuInterruptFromUART1,
 			interruptMapReg:  &esp.INTERRUPT_CORE0.CORE_0_INTR_MAP[esp.IRQ_UART1],
+			clockReg:         &esp.SYSTEM.PERIP_CLK_EN0,
+			resetReg:         &esp.SYSTEM.PERIP_RST_EN0,
 			uartClockBitMask: esp.SYSTEM_PERIP_CLK_EN0_UART1_CLK_EN,
 			gpioMatrixSignal: 9,
 		}
 	default:
 		return registerSet{}
 	}
-}
-
-func initUARTClock(bus *esp.UART_Type, regs registerSet) {
-	uartClock := &esp.SYSTEM.PERIP_CLK_EN0
-	uartClockReset := &esp.SYSTEM.PERIP_RST_EN0
-
-	// Initialize/reset URATn (Ref: Initializing URATn)
-	// - enable the clock for UART RAM
-	uartClock.SetBits(esp.SYSTEM_PERIP_CLK_EN0_UART_MEM_CLK_EN)
-	// - enable APB_CLK for UARTn
-	uartClock.SetBits(regs.uartClockBitMask)
-	// - reset sequence
-	uartClockReset.ClearBits(regs.uartClockBitMask)
-	bus.SetCLK_CONF_RST_CORE(1)
-	uartClockReset.SetBits(regs.uartClockBitMask)
-	uartClockReset.ClearBits(regs.uartClockBitMask)
-	bus.SetCLK_CONF_RST_CORE(0)
-	// synchronize core register
-	bus.SetID_REG_UPDATE(0)
-	// enable RTC clock
-	esp.RTC_CNTL.SetCLK_CONF_DIG_CLK8M_EN(1)
-	// wait for Core Clock to ready for configuration
-	for bus.GetID_REG_UPDATE() > 0 {
-		riscv.Asm("nop")
-	}
-	bus.SetCLK_CONF_SCLK_SEL(1)
-	bus.SetCLK_CONF_SCLK_DIV_NUM(0)
-	bus.SetCLK_CONF_SCLK_DIV_A(0)
-	bus.SetCLK_CONF_SCLK_DIV_B(0)
-}
-
-func (uart *UART) SetBaudRate(baudRate uint32) {
-	clk_div, sclk_div := uartDividers(baudRate)
-	uart.Bus.SetCLKDIV(clk_div >> 4)
-	uart.Bus.SetCLKDIV_FRAG(clk_div & 0xf)
-	uart.Bus.SetCLK_CONF_SCLK_DIV_NUM(sclk_div - 1)
 }
 
 func uartEnableTX(pin Pin) {}
