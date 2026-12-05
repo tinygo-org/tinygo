@@ -10,8 +10,6 @@ package machine
 import (
 	"device/esp"
 	"errors"
-	"runtime/volatile"
-	"unsafe"
 )
 
 const (
@@ -169,10 +167,10 @@ func (spi *SPI) Configure(config SPIConfig) error {
 	bus.CLOCK.Set(0)
 
 	// Clear data buffers like ESP32-C3
-	bus.W0.Set(0)
-	bus.W1.Set(0)
-	bus.W2.Set(0)
-	bus.W3.Set(0)
+	bus.W[0].Set(0)
+	bus.W[1].Set(0)
+	bus.W[2].Set(0)
+	bus.W[3].Set(0)
 
 	// Configure master clock gate - CRITICAL: need CLK_EN bit!
 	bus.SetCLK_GATE_CLK_EN(1)         // Enable basic SPI clock (bit 0)
@@ -232,7 +230,7 @@ func (spi *SPI) Transfer(w byte) (byte, error) {
 	bus.SetDMA_INT_CLR_TRANS_DONE(1)
 
 	// Write data to buffer (use W0 register)
-	bus.W0.Set(uint32(w))
+	bus.W[0].Set(uint32(w))
 
 	// CRITICAL: Apply configuration before transmission (like ESP-IDF spi_ll_apply_config)
 	bus.SetCMD_UPDATE(1)
@@ -256,7 +254,7 @@ func (spi *SPI) Transfer(w byte) (byte, error) {
 	}
 
 	// Read received data from W0 register
-	result := byte(bus.W0.Get() & 0xFF)
+	result := byte(bus.W[0].Get() & 0xFF)
 	return result, nil
 }
 
@@ -285,7 +283,7 @@ func (spi *SPI) Tx(w, r []byte) error {
 		}
 
 		// Fill tx buffer.
-		transferWords := (*[16]volatile.Register32)(unsafe.Add(unsafe.Pointer(&bus.W0), 0))
+		transferWords := &bus.W
 		spiTxFillBuffer(transferWords, w)
 
 		// Do the transfer.
