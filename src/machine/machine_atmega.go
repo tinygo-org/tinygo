@@ -210,13 +210,13 @@ var (
 )
 
 func init() {
-	// Register the UART interrupt.
-	interrupt.New(irq_USART0_RX, _UART0.handleInterrupt).Enable()
+	UART0.interrupt = interrupt.New(irq_USART0_RX, _UART0.handleInterrupt)
 }
 
 // UART on the AVR.
 type UART struct {
-	Buffer *RingBuffer
+	Buffer    *RingBuffer
+	interrupt interrupt.Interrupt
 
 	dataReg  *volatile.Register8
 	baudRegH *volatile.Register8
@@ -249,6 +249,7 @@ func (uart *UART) Configure(config UARTConfig) {
 	uart.baudRegL.Set(uint8(ps & 0xff))
 
 	// enable RX, TX and RX interrupt
+	uart.interrupt.Enable()
 	uart.statusRegB.Set(avr.UCSR0B_RXEN0 | avr.UCSR0B_TXEN0 | avr.UCSR0B_RXCIE0)
 
 	// 8-bits data
