@@ -14,7 +14,7 @@ var tinygo_saved_ra uintptr
 
 // enableLine enables CPU interrupt line num as a rising edge interrupt with
 // the default priority.
-func enableLine(num int) {
+func enableLine(num uintptr) {
 	mask := riscv.DisableInterrupts()
 
 	// enable CPU interrupt number num
