@@ -40,6 +40,8 @@ func main() {
 
 	localInt()
 	localString()
+
+	println("in a generic function:", viaTypeParam(1))
 }
 
 // Two local types named x must give two different wrappers.
@@ -55,4 +57,10 @@ func localString() {
 	f := pair[string]{"d"}.With[x]
 	v, s := f("e")
 	println("other local type:", v, s)
+}
+
+// Same instance as the method value in main, from inside a generic function.
+func viaTypeParam[X ~int](x X) X {
+	f := T{10}.Add[X]
+	return f(x)
 }
