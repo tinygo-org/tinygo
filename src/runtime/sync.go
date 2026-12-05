@@ -10,16 +10,10 @@ const semTabSize = 16
 
 var semtable [semTabSize]semaRoot
 
-type semaWaiter struct {
-	sema *uint32
-	task *task.Task
-	next *semaWaiter
-}
-
 type semaRoot struct {
 	lock  task.PMutex
-	head  *semaWaiter
-	tail  *semaWaiter
+	head  *task.Task
+	tail  *task.Task
 	nwait atomic.Uint32
 }
 
@@ -39,36 +33,37 @@ func canSemacquire(sema *uint32) bool {
 	}
 }
 
-func (r *semaRoot) enqueue(w *semaWaiter) {
-	w.next = nil
+func (r *semaRoot) enqueue(t *task.Task) {
+	t.Next = nil
 	if r.tail == nil {
-		r.head = w
+		r.head = t
 	} else {
-		r.tail.next = w
+		r.tail.Next = t
 	}
-	r.tail = w
+	r.tail = t
 }
 
-func (r *semaRoot) dequeue(sema *uint32) *semaWaiter {
-	var prev *semaWaiter
-	for w := r.head; w != nil; w = w.next {
-		if w.sema == sema {
+func (r *semaRoot) dequeue(sema *uint32) *task.Task {
+	var prev *task.Task
+	for t := r.head; t != nil; t = t.Next {
+		if t.Data == uint64(uintptr(unsafe.Pointer(sema))) {
 			if prev == nil {
-				r.head = w.next
+				r.head = t.Next
 			} else {
-				prev.next = w.next
+				prev.Next = t.Next
 			}
-			if w.next == nil {
+			if t.Next == nil {
 				r.tail = prev
 			}
-			w.next = nil
-			return w
+			t.Next = nil
+			return t
 		}
-		prev = w
+		prev = t
 	}
 	return nil
 }
 
+//go:noheap
 //go:linkname semacquire internal/poll.runtime_Semacquire
 func semacquire(sema *uint32) {
 	if canSemacquire(sema) {
@@ -79,10 +74,8 @@ func semacquire(sema *uint32) {
 		return
 	}
 	root := semroot(sema)
-	w := semaWaiter{
-		sema: sema,
-		task: task.Current(),
-	}
+	t := task.Current()
+	t.Data = uint64(uintptr(unsafe.Pointer(sema)))
 	for {
 		root.lock.Lock()
 		root.nwait.Add(1)
@@ -91,7 +84,7 @@ func semacquire(sema *uint32) {
 			root.lock.Unlock()
 			return
 		}
-		root.enqueue(&w)
+		root.enqueue(t)
 		root.lock.Unlock()
 		task.Pause()
 		if canSemacquire(sema) {
@@ -115,10 +108,9 @@ func semrelease(sema *uint32) {
 		root.lock.Unlock()
 		return
 	}
-	var t *task.Task
-	if w := root.dequeue(sema); w != nil {
+	t := root.dequeue(sema)
+	if t != nil {
 		root.nwait.Add(^uint32(0))
-		t = w.task
 	}
 	root.lock.Unlock()
 	if t != nil {
