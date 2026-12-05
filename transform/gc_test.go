@@ -1,7 +1,6 @@
 package transform_test
 
 import (
-	"errors"
 	"testing"
 
 	"github.com/tinygo-org/tinygo/transform"
@@ -28,10 +27,14 @@ func TestGCStackSlotCounts(t *testing.T) {
 	t.Parallel()
 
 	want := map[string]int{
-		// The inputs of the acyclic merge feeding this loop do not need slots.
-		"acyclicPhiIntoLoop": 3,
-		// Every input here does, and must keep them.
-		"nestedLoopPhis": 4,
+		// Only %entry.ptr is live across the allocation.
+		"acyclicPhiIntoLoop": 1,
+		// %original and %inner.ptr are live across the allocation together.
+		"nestedLoopPhis": 2,
+		// Each pointer is dead before the next one is created.
+		"sharedSlot": 1,
+		// Three pointers are live across the last allocation.
+		"noSharedSlot": 3,
 	}
 
 	ctx := llvm.NewContext()
@@ -57,27 +60,21 @@ func TestGCStackSlotCounts(t *testing.T) {
 			t.Errorf("%s: not found in module", name)
 			continue
 		}
-		got, err := stackSlotCount(fn)
-		if err != nil {
-			t.Errorf("%s: %v", name, err)
-			continue
-		}
-		if got != want {
+		if got := stackSlotCount(fn); got != want {
 			t.Errorf("%s: got %d stack slots, want %d", name, got, want)
 		}
 	}
 }
 
 // stackSlotCount returns the number of pointer slots in the gc.stackobject of
-// fn. The stack object is {parent, numSlots, slots...}, so the count is the
-// number of struct fields beyond the first two.
-func stackSlotCount(fn llvm.Value) (int, error) {
+// fn, which is {parent, slots...}. A function without one has no slots.
+func stackSlotCount(fn llvm.Value) int {
 	entry := fn.EntryBasicBlock()
 	for inst := entry.FirstInstruction(); !inst.IsNil(); inst = llvm.NextInstruction(inst) {
 		if inst.IsAAllocaInst().IsNil() || inst.Name() != "gc.stackobject" {
 			continue
 		}
-		return inst.AllocatedType().StructElementTypesCount() - 2, nil
+		return inst.AllocatedType().StructElementTypesCount() - 1
 	}
-	return 0, errors.New("no gc.stackobject in entry block")
+	return 0
 }
