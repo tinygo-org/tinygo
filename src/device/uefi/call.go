@@ -1,5 +1,7 @@
 package uefi
 
+import "unsafe"
+
 //go:nosplit
 //export uefiCall0
 func UefiCall0(fn uintptr) EFI_STATUS
@@ -11,6 +13,11 @@ func UefiCall1(fn uintptr, a uintptr) EFI_STATUS
 //go:nosplit
 //go:export uefiCall2
 func UefiCall2(fn uintptr, a uintptr, b uintptr) EFI_STATUS
+
+//go:nosplit
+//go:noescape
+//go:export uefiCall2Ptr
+func uefiCall2Ptr(fn uintptr, a unsafe.Pointer, b unsafe.Pointer) EFI_STATUS
 
 //go:nosplit
 //go:export uefiCall3

@@ -6,8 +6,9 @@ import "device/uefi"
 
 func putchar(c byte) {
 	if c == '\n' {
-		buf := [2]uefi.CHAR16{uefi.CHAR16('\r'), 0}
+		buf := [3]uefi.CHAR16{'\r', '\n', 0}
 		uefi.ST().ConOut.OutputString(&buf[0])
+		return
 	}
 	buf := [2]uefi.CHAR16{uefi.CHAR16(c), 0}
 	uefi.ST().ConOut.OutputString(&buf[0])
