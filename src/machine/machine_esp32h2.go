@@ -4,7 +4,6 @@ package machine
 
 import (
 	"device/esp"
-	"device/riscv"
 	"runtime/interrupt"
 	"runtime/volatile"
 	"sync"
@@ -270,12 +269,7 @@ func setupPinInterrupt() error {
 }
 
 const uartClockFreq = 32_000_000 // XTAL_CLK, PCR SCLK_SEL 3. See ESP-IDF hal/esp32h2/include/hal/uart_ll.h uart_ll_set_sclk.
-
-type registerSet struct {
-	cpuInterrupt     uint32
-	interruptMapReg  *volatile.Register32
-	gpioMatrixSignal uint32
-}
+const uartSclkSel = 3
 
 func busFor(bus *esp.UART_Type) registerSet {
 	switch bus {
@@ -293,54 +287,6 @@ func busFor(bus *esp.UART_Type) registerSet {
 		}
 	default:
 		return registerSet{}
-	}
-}
-
-func initUARTClock(bus *esp.UART_Type, regs registerSet) {
-	// The UART clock is in PCR. SCLK_SEL 3 is the 32MHz XTAL.
-	// See ESP-IDF esp_hal_uart/esp32h2/include/hal/uart_ll.h uart_ll_set_sclk.
-	switch bus {
-	case esp.UART0:
-		esp.PCR.UART[0].SetCONF_CLK_EN(1)
-		esp.PCR.UART[0].SetCONF_RST_EN(0) // ensure not in reset
-		bus.SetCLK_CONF_RST_CORE(1)
-		esp.PCR.UART[0].SetCONF_RST_EN(1)
-		esp.PCR.UART[0].SetCONF_RST_EN(0)
-		bus.SetCLK_CONF_RST_CORE(0)
-		esp.PCR.UART[0].SetCLK_CONF_SCLK_SEL(3)
-		esp.PCR.UART[0].SetCLK_CONF_SCLK_EN(1)
-		esp.PCR.UART[0].SetCLK_CONF_SCLK_DIV_NUM(0)
-		esp.PCR.UART[0].SetCLK_CONF_SCLK_DIV_A(0)
-		esp.PCR.UART[0].SetCLK_CONF_SCLK_DIV_B(0)
-	case esp.UART1:
-		esp.PCR.UART[1].SetCONF_CLK_EN(1)
-		esp.PCR.UART[1].SetCONF_RST_EN(0)
-		bus.SetCLK_CONF_RST_CORE(1)
-		esp.PCR.UART[1].SetCONF_RST_EN(1)
-		esp.PCR.UART[1].SetCONF_RST_EN(0)
-		bus.SetCLK_CONF_RST_CORE(0)
-		esp.PCR.UART[1].SetCLK_CONF_SCLK_SEL(3)
-		esp.PCR.UART[1].SetCLK_CONF_SCLK_EN(1)
-		esp.PCR.UART[1].SetCLK_CONF_SCLK_DIV_NUM(0)
-		esp.PCR.UART[1].SetCLK_CONF_SCLK_DIV_A(0)
-		esp.PCR.UART[1].SetCLK_CONF_SCLK_DIV_B(0)
-	}
-	// wait for Core Clock to ready for configuration
-	for bus.GetREG_UPDATE() > 0 {
-		riscv.Asm("nop")
-	}
-}
-
-func (uart *UART) SetBaudRate(baudRate uint32) {
-	clk_div, sclk_div := uartDividers(baudRate)
-	uart.Bus.SetCLKDIV(clk_div >> 4)
-	uart.Bus.SetCLKDIV_FRAG(clk_div & 0xf)
-	// The SCLK divisor is in the PCR register.
-	switch uart.Bus {
-	case esp.UART0:
-		esp.PCR.UART[0].SetCLK_CONF_SCLK_DIV_NUM(sclk_div - 1)
-	case esp.UART1:
-		esp.PCR.UART[1].SetCLK_CONF_SCLK_DIV_NUM(sclk_div - 1)
 	}
 }
 
