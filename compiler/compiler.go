@@ -2081,16 +2081,16 @@ func (b *builder) loadFromStorage(ptr llvm.Value, typ types.Type, name string) l
 	return b.CreateLoad(llvmType, ptr, name)
 }
 
-func (b *builder) getValueField(value ssa.Value, index int, resultType types.Type, name string) (llvm.Value, bool) {
+func (b *builder) getValueField(value ssa.Value, index int, resultType types.Type, name string) llvm.Value {
 	if !b.isAggregateValue(value.Type()) {
-		return llvm.Value{}, false
+		return llvm.Value{}
 	}
 	valueType := b.getLLVMType(value.Type())
 	if _, indirect := b.indirectValues[value]; !indirect && !b.isIndirectAggregate(valueType) {
-		return llvm.Value{}, false
+		return llvm.Value{}
 	}
 	fieldPtr := b.CreateStructGEP(valueType, b.getValuePointer(value), index, "")
-	return b.loadFromStorage(fieldPtr, resultType, name), true
+	return b.loadFromStorage(fieldPtr, resultType, name)
 }
 
 func (b *builder) zeroIndirectStorage(ptr llvm.Value, typ llvm.Type) {
@@ -2976,13 +2976,13 @@ func (b *builder) createExpr(expr ssa.Value) (llvm.Value, error) {
 		if _, ok := expr.Tuple.(*ssa.Select); ok {
 			return b.getChanSelectResult(expr), nil
 		}
-		if value, ok := b.getValueField(expr.Tuple, expr.Index, expr.Type(), expr.Name()); ok {
+		if value := b.getValueField(expr.Tuple, expr.Index, expr.Type(), expr.Name()); !value.IsNil() {
 			return value, nil
 		}
 		value := b.getValue(expr.Tuple, getPos(expr))
 		return b.CreateExtractValue(value, expr.Index, ""), nil
 	case *ssa.Field:
-		if value, ok := b.getValueField(expr.X, expr.Field, expr.Type(), expr.Name()); ok {
+		if value := b.getValueField(expr.X, expr.Field, expr.Type(), expr.Name()); !value.IsNil() {
 			return value, nil
 		}
 		value := b.getValue(expr.X, getPos(expr))
@@ -3423,14 +3423,14 @@ func isByteSliceToStringConvert(value ssa.Value) bool {
 
 // nonEmptyOperand returns the other operand when x or y is a constant empty
 // string, because comparing with "" only needs the length of the other one.
-func nonEmptyOperand(x, y llvm.Value) (llvm.Value, bool) {
+func nonEmptyOperand(x, y llvm.Value) llvm.Value {
 	if isEmptyStringConst(y) {
-		return x, true
+		return x
 	}
 	if isEmptyStringConst(x) {
-		return y, true
+		return y
 	}
-	return llvm.Value{}, false
+	return llvm.Value{}
 }
 
 func isEmptyStringConst(v llvm.Value) bool {
@@ -3718,7 +3718,7 @@ func (b *builder) createBinOp(op token.Token, typ, ytyp types.Type, x, y llvm.Va
 			case token.ADD: // +
 				return b.createRuntimeCall("stringConcat", []llvm.Value{x, y}, ""), nil
 			case token.EQL, token.NEQ: // ==, !=
-				if s, ok := nonEmptyOperand(x, y); ok {
+				if s := nonEmptyOperand(x, y); !s.IsNil() {
 					pred := llvm.IntEQ
 					if op == token.NEQ {
 						pred = llvm.IntNE
