@@ -390,7 +390,7 @@ func (c *Config) LibraryPath(name string) string {
 
 	// No precompiled library found. Determine the path name that will be used
 	// in the build cache.
-	return filepath.Join(goenv.Get("GOCACHE"), name+options+"-"+archname)
+	return filepath.Join(goenv.CacheDir(), name+options+"-"+archname)
 }
 
 // DefaultBinaryExtension returns the default extension for binaries, such as
@@ -442,7 +442,7 @@ func (c *Config) CFlags(libclang bool) []string {
 	if c.TrimPath() {
 		cflags = append(cflags,
 			FilePrefixMap(goenv.Get("TINYGOROOT"), c.CSourcePath("github.com/tinygo-org/tinygo")),
-			FilePrefixMap(goenv.Get("GOCACHE"), c.CSourcePath("tinygo-cache")),
+			FilePrefixMap(goenv.CacheDir(), c.CSourcePath("tinygo-cache")),
 			"-fdebug-compilation-dir=.",
 			"-gno-record-command-line",
 		)

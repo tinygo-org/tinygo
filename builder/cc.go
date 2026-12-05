@@ -69,7 +69,7 @@ func compileAndCacheCFile(abspath, tmpdir string, cflags []string, compileConfig
 	}
 
 	// Acquire a lock (if supported).
-	unlock := lock(filepath.Join(goenv.Get("GOCACHE"), fileHash+".c.lock"))
+	unlock := lock(filepath.Join(goenv.CacheDir(), fileHash+".c.lock"))
 	defer unlock()
 
 	// Create cache key for the dependencies file.
@@ -98,7 +98,7 @@ func compileAndCacheCFile(abspath, tmpdir string, cflags []string, compileConfig
 
 	// Load dependencies file, if possible.
 	depfileName := "dep-" + depfileNameHash + ".json"
-	depfileCachePath := filepath.Join(goenv.Get("GOCACHE"), depfileName)
+	depfileCachePath := filepath.Join(goenv.CacheDir(), depfileName)
 	depfileBuf, err := os.ReadFile(depfileCachePath)
 	var dependencies []string // sorted list of dependency paths
 	if err == nil {
@@ -123,7 +123,7 @@ func compileAndCacheCFile(abspath, tmpdir string, cflags []string, compileConfig
 		return "", err
 	}
 
-	objTmpFile, err := os.CreateTemp(goenv.Get("GOCACHE"), "tmp-*.bc")
+	objTmpFile, err := os.CreateTemp(goenv.CacheDir(), "tmp-*.bc")
 	if err != nil {
 		return "", err
 	}
@@ -219,7 +219,7 @@ func compileAndCacheCFile(abspath, tmpdir string, cflags []string, compileConfig
 	return outpath, nil
 }
 
-// Create a cache path (a path in GOCACHE) to store the output of a compiler
+// Create a cache path (a path in TINYGOCACHE) to store the output of a compiler
 // job. This path is based on the dep file name (which is a hash of metadata
 // including compiler flags) and the hash of all input files in the paths slice.
 func makeCFileCachePath(paths []string, depfileNameHash string) (string, error) {
@@ -247,7 +247,7 @@ func makeCFileCachePath(paths []string, depfileNameHash string) (string, error) 
 	outFileNameBuf := sha512.Sum512_224(buf)
 	cacheKey := hex.EncodeToString(outFileNameBuf[:])
 
-	outpath := filepath.Join(goenv.Get("GOCACHE"), "obj-"+cacheKey+".bc")
+	outpath := filepath.Join(goenv.CacheDir(), "obj-"+cacheKey+".bc")
 	return outpath, nil
 }
 

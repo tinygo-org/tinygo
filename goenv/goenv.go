@@ -25,7 +25,7 @@ var Keys = []string{
 	"GOARCH",
 	"GOROOT",
 	"GOPATH",
-	"GOCACHE",
+	"TINYGOCACHE",
 	"CGO_ENABLED",
 	"TINYGOROOT",
 }
@@ -145,13 +145,11 @@ func Get(name string) string {
 	case "GOPATH":
 		readGoEnvVars()
 		return goEnvVars.GOPATH
-	case "GOCACHE":
-		// Get the cache directory, usually ~/.cache/tinygo
-		dir, err := os.UserCacheDir()
-		if err != nil {
-			panic("could not find cache dir: " + err.Error())
+	case "TINYGOCACHE":
+		if os.Getenv("TINYGOCACHE") == "off" {
+			return "off"
 		}
-		return filepath.Join(dir, "tinygo")
+		return CacheDir()
 	case "CGO_CFLAGS", "CGO_CPPFLAGS", "CGO_CXXFLAGS":
 		return os.Getenv(name)
 	case "CGO_ENABLED":
@@ -180,6 +178,19 @@ func Get(name string) string {
 	default:
 		return ""
 	}
+}
+
+// CacheDir returns the TinyGo cache directory, usually ~/.cache/tinygo. It
+// returns the default directory when TINYGOCACHE is "off".
+func CacheDir() string {
+	if dir := os.Getenv("TINYGOCACHE"); dir != "" && dir != "off" {
+		return dir
+	}
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		panic("could not find cache dir: " + err.Error())
+	}
+	return filepath.Join(dir, "tinygo")
 }
 
 // SplitFlags splits a quoted flag list the same way as the go command.
