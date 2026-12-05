@@ -11,8 +11,12 @@ import (
 //
 // The zero value of Pinner is ready to use.
 type Pinner struct {
-	refs []unsafe.Pointer
+	_ byte
 }
+
+// Pins are kept outside the Pinner, so that a Pinner embedded in the object it
+// pins does not make that object unreachable.
+var pinned map[*Pinner][]unsafe.Pointer
 
 // Pin pins a Go object, preventing it from being moved or freed by the garbage
 // collector until the [Pinner.Unpin] method has been called.
@@ -27,13 +31,15 @@ func (p *Pinner) Pin(pointer any) {
 		runtimePanic(plainError("runtime.Pinner: argument is not a pointer: " + v.RawType().String()))
 	}
 	if ptr := v.UnsafePointer(); ptr != nil {
-		p.refs = append(p.refs, ptr)
+		if pinned == nil {
+			pinned = make(map[*Pinner][]unsafe.Pointer)
+		}
+		pinned[p] = append(pinned[p], ptr)
 	}
 }
 
 // Unpin unpins all pinned objects of the [Pinner].
 // It is safe to reuse a Pinner after calling Unpin.
 func (p *Pinner) Unpin() {
-	clear(p.refs)
-	p.refs = p.refs[:0]
+	delete(pinned, p)
 }
