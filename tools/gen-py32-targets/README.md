@@ -47,6 +47,46 @@ selected by TinyGo's `--stack-size` option.
 
 ## Machine support status
 
+### PY32F403 native USB
+
+The `py32f403_usb` tag enables the native indexed-FIFO USB driver.
+Applications supply a clock configuration that provides 48 MHz to USB.
+The port defines no board pins or assigned USB identity.
+
+Set the `machine/usb` identity globals, descriptors, and endpoint handlers before
+calling `machine.USBDev.Configure`.
+The vendor ID must be nonzero.
+Each data endpoint has one shared 64-byte FIFO.
+Use different endpoint numbers for IN and OUT data.
+The driver supports control transfers and bulk/interrupt data endpoints.
+It does not enable CDC automatically.
+
+`SendUSBInPacket` copies one packet and returns false while its endpoint is busy.
+`DelayRxHandler` can retain an OUT packet until `AckUsbOutTransfer` releases it.
+USB callbacks run in interrupt context.
+Queue application work instead of processing it in the callback.
+Use `USBConfigurationGeneration` to discard work after reset or reconfiguration.
+
+The driver requires a 72 MHz PLL from the internal 8 MHz HSI or a 12 MHz HSE.
+Clock initialization is a prerequisite, not part of this USB driver.
+With HSI8, the driver selects the separate HSI48 USB clock.
+The clock calibration controller trims HSI48 against 1 kHz USB start-of-frame
+packets. Calibration starts when those packets arrive.
+The driver does not wait for synchronization before enabling USB.
+With HSE12, the driver retains the PLL-divided USB clock.
+
+The internal-RC path passed enumeration and ten application bulk-command cycles
+on one PY32F403 device.
+The calibration controller reported successful USB synchronization without an error.
+Other USB states, environmental clock accuracy, and sustained traffic remain unverified.
+The driver uses the documented USB clock/reset sequence from reference manual
+chapter 23 and the vendor SDK.
+Those sources do not specify a D+ attach pull-up control.
+Verify USB attachment, clock accuracy, enumeration, reset recovery, and transfer
+timing on the application hardware.
+
+### Other peripherals and targets
+
 A minimal program compiles for all 87 concrete targets. GPIO, RCC, runtime
 clock setup, and the default serial block are selected according to each SVD's
 register layout. This is compile-time coverage, not hardware validation for
@@ -57,3 +97,4 @@ not expose the M0+ `ICSCR.HSI_FS` selector, so the runtime preserves their reset
 clock configuration and initially reports the vendor-defined 8 MHz reset
 frequency. Custom clock HALs must update TinyGo's internal clock state, then
 reconfigure SysTick and frequency-dependent peripherals.
+
