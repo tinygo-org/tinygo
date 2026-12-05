@@ -311,20 +311,6 @@ func setupPinInterrupt() error {
 	}).Enable()
 }
 
-func init() {
-	UART0.interrupt = interrupt.New(cpuInterruptFromUART0, _UART0.serveInterrupt)
-	UART1.interrupt = interrupt.New(cpuInterruptFromUART1, _UART1.serveInterrupt)
-}
-
-var (
-	DefaultUART = UART0
-
-	UART0  = &_UART0
-	_UART0 = UART{Bus: esp.UART0, Buffer: NewRingBuffer()}
-	UART1  = &_UART1
-	_UART1 = UART{Bus: esp.UART1, Buffer: NewRingBuffer()}
-)
-
 // GPIO matrix signal indices for UART peripherals on the ESP32-P4.
 // Source: ESP-IDF components/soc/esp32p4/include/soc/gpio_sig_map.h
 const (
