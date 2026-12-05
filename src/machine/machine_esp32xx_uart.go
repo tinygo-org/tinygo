@@ -29,6 +29,10 @@ const (
 		esp.UART_INT_ENA_GLITCH_DET
 
 	uart_empty_thresh_default = 10
+
+	// RX_SCLK_EN is the bit after TX_SCLK_EN on each chip. The H2 SVD names it SCLK_EN.
+	// See ESP-IDF soc/esp32h2/register/soc/uart_struct.h uart_clk_conf_reg_t.
+	uartCoreClocks = esp.UART_CLK_CONF_TX_SCLK_EN | esp.UART_CLK_CONF_TX_SCLK_EN<<1
 )
 
 func init() {
@@ -69,7 +73,23 @@ func (uart *UART) Configure(config UARTConfig) error {
 		return err
 	}
 	initUARTClock(uart.Bus, bus)
-	return uart.configure(config, bus)
+
+	uart.Bus.CLK_CONF.ClearBits(uartCoreClocks)
+	uart.SetBaudRate(config.BaudRate)
+	uart.setFormat(defaultDataBits, defaultStopBit, defaultParity)
+	uart.Bus.SetRS485_CONF_RS485_EN(0)
+	uart.Bus.SetRS485_CONF_RS485TX_RX_EN(0)
+	uart.Bus.SetRS485_CONF_RS485RXBY_TX_EN(0)
+	uart.Bus.SetCONF0_IRDA_EN(0)
+	uart.Bus.SetCONF0_TX_FLOW_EN(0)
+	uartDisableRXFlow(uart.Bus)
+	uart.setupPins(config, bus)
+	uart.configureInterrupt(bus)
+	uart.enableTransmitter()
+	uart.enableReceiver()
+	uart.Bus.CLK_CONF.SetBits(uartCoreClocks)
+	uartSync(uart.Bus)
+	return nil
 }
 
 func (uart *UART) SetFormat(dataBits, stopBits int, parity UARTParity) error {
