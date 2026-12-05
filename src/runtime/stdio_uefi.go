@@ -4,8 +4,12 @@ package runtime
 
 import "device/uefi"
 
+var lastPutchar byte
+
 func putchar(c byte) {
-	if c == '\n' {
+	prev := lastPutchar
+	lastPutchar = c
+	if c == '\n' && prev != '\r' {
 		buf := [3]uefi.CHAR16{'\r', '\n', 0}
 		uefi.ST().ConOut.OutputString(&buf[0])
 		return
