@@ -273,6 +273,11 @@ func AppendToGlobal(mod llvm.Module, globalName string, values ...llvm.Value) {
 	used := llvm.AddGlobal(mod, usedInitializer.Type(), globalName)
 	used.SetInitializer(usedInitializer)
 	used.SetLinkage(llvm.AppendingLinkage)
+	if globalName == "llvm.used" || globalName == "llvm.compiler.used" {
+		// Clang and LLVM appendToUsed put these in llvm.metadata. LinkModules
+		// rejects appending globals whose sections differ.
+		used.SetSection("llvm.metadata")
+	}
 }
 
 // RemoveFromGlobal removes values matching the predicate from an appending
