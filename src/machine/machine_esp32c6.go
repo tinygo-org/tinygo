@@ -4,7 +4,6 @@ package machine
 
 import (
 	"device/esp"
-	"device/riscv"
 	"runtime/interrupt"
 	"runtime/volatile"
 	"sync"
@@ -283,12 +282,7 @@ func setupPinInterrupt() error {
 }
 
 const uartClockFreq = 80_000_000 // PLL_F80M_CLK, PCR SCLK_SEL 1. See ESP-IDF hal/esp32c6/include/hal/uart_ll.h uart_ll_set_sclk.
-
-type registerSet struct {
-	cpuInterrupt     uint32
-	interruptMapReg  *volatile.Register32
-	gpioMatrixSignal uint32
-}
+const uartSclkSel = 1
 
 func busFor(bus *esp.UART_Type) registerSet {
 	switch bus {
@@ -306,51 +300,6 @@ func busFor(bus *esp.UART_Type) registerSet {
 		}
 	default:
 		return registerSet{}
-	}
-}
-
-func initUARTClock(bus *esp.UART_Type, regs registerSet) {
-	// On ESP32-C6, UART clock is controlled via PCR (Peripheral Clock Reset).
-	switch bus {
-	case esp.UART0:
-		esp.PCR.UART[0].SetCONF_CLK_EN(1)
-		esp.PCR.UART[0].SetCONF_RST_EN(0) // ensure not in reset
-		bus.SetCLK_CONF_RST_CORE(1)
-		esp.PCR.UART[0].SetCONF_RST_EN(1)
-		esp.PCR.UART[0].SetCONF_RST_EN(0)
-		bus.SetCLK_CONF_RST_CORE(0)
-		esp.PCR.UART[0].SetCLK_CONF_SCLK_SEL(1)
-		esp.PCR.UART[0].SetCLK_CONF_SCLK_DIV_NUM(0)
-		esp.PCR.UART[0].SetCLK_CONF_SCLK_DIV_A(0)
-		esp.PCR.UART[0].SetCLK_CONF_SCLK_DIV_B(0)
-	case esp.UART1:
-		esp.PCR.UART[1].SetCONF_CLK_EN(1)
-		esp.PCR.UART[1].SetCONF_RST_EN(0)
-		bus.SetCLK_CONF_RST_CORE(1)
-		esp.PCR.UART[1].SetCONF_RST_EN(1)
-		esp.PCR.UART[1].SetCONF_RST_EN(0)
-		bus.SetCLK_CONF_RST_CORE(0)
-		esp.PCR.UART[1].SetCLK_CONF_SCLK_SEL(1)
-		esp.PCR.UART[1].SetCLK_CONF_SCLK_DIV_NUM(0)
-		esp.PCR.UART[1].SetCLK_CONF_SCLK_DIV_A(0)
-		esp.PCR.UART[1].SetCLK_CONF_SCLK_DIV_B(0)
-	}
-	// wait for Core Clock to ready for configuration
-	for bus.GetREG_UPDATE() > 0 {
-		riscv.Asm("nop")
-	}
-}
-
-func (uart *UART) SetBaudRate(baudRate uint32) {
-	clk_div, sclk_div := uartDividers(baudRate)
-	uart.Bus.SetCLKDIV(clk_div >> 4)
-	uart.Bus.SetCLKDIV_FRAG(clk_div & 0xf)
-	// On C6, the SCLK divisor is in the PCR register.
-	switch uart.Bus {
-	case esp.UART0:
-		esp.PCR.UART[0].SetCLK_CONF_SCLK_DIV_NUM(sclk_div - 1)
-	case esp.UART1:
-		esp.PCR.UART[1].SetCLK_CONF_SCLK_DIV_NUM(sclk_div - 1)
 	}
 }
 
