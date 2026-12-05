@@ -120,7 +120,7 @@ func initMonotonicTimer() {
 		ticks := volatile.LoadUint64((*uint64)(unsafe.Pointer(&ticksCount)))
 		ticks += uint64(nanosecondsInTick)
 		volatile.StoreUint64((*uint64)(unsafe.Pointer(&ticksCount)), ticks)
-	})
+	}).Enable()
 
 	// initial initialization of the Timer0
 	// - Mask interrupt

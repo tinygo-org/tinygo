@@ -471,7 +471,7 @@ func (pin Pin) SetInterrupt(pinChange PinChange, callback func(Pin)) (err error)
 			avr.PCMSK0.ClearBits(1 << pinIndex)
 		}
 		avr.PCICR.SetBits(avr.PCICR_PCIE0)
-		interrupt.New(avr.IRQ_PCINT0, handlePCINT0Interrupts)
+		interrupt.New(avr.IRQ_PCINT0, handlePCINT0Interrupts).Enable()
 	case pin >= PC0 && pin <= PC7:
 		// PCMSK1 - PCINT8-14
 		pinStates[1] = avr.PINC.Get()
@@ -488,7 +488,7 @@ func (pin Pin) SetInterrupt(pinChange PinChange, callback func(Pin)) (err error)
 			avr.PCMSK1.ClearBits(1 << pinIndex)
 		}
 		avr.PCICR.SetBits(avr.PCICR_PCIE1)
-		interrupt.New(avr.IRQ_PCINT1, handlePCINT1Interrupts)
+		interrupt.New(avr.IRQ_PCINT1, handlePCINT1Interrupts).Enable()
 	case pin >= PD0 && pin <= PD7:
 		// PCMSK2 - PCINT16-23
 		pinStates[2] = avr.PIND.Get()
@@ -505,7 +505,7 @@ func (pin Pin) SetInterrupt(pinChange PinChange, callback func(Pin)) (err error)
 			avr.PCMSK2.ClearBits(1 << pinIndex)
 		}
 		avr.PCICR.SetBits(avr.PCICR_PCIE2)
-		interrupt.New(avr.IRQ_PCINT2, handlePCINT2Interrupts)
+		interrupt.New(avr.IRQ_PCINT2, handlePCINT2Interrupts).Enable()
 	default:
 		return ErrInvalidInputPin
 	}

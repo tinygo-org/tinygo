@@ -29,7 +29,7 @@ func main() {
 	}
 	avr.RTC.CTRLA.Set(avr.RTC_CTRLA_RTCEN | avr.RTC_CTRLA_RUNSTDBY)
 	avr.RTC.INTCTRL.Set(avr.RTC_INTCTRL_OVF) // enable overflow interrupt
-	interrupt.New(avr.IRQ_RTC_CNT, rtcInterrupt)
+	interrupt.New(avr.IRQ_RTC_CNT, rtcInterrupt).Enable()
 
 	// Configure sleep:
 	// - enable sleep mode
