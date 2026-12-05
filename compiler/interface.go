@@ -1786,35 +1786,35 @@ func (c *context) getMethodSetValue(owner types.Type, methods []*types.Func) llv
 	}, false)
 }
 
-func (c *context) getMethodExpressionFunction(fn *ssa.Function) (llvm.Value, bool) {
+func (c *context) getMethodExpressionFunction(fn *ssa.Function) llvm.Value {
 	if fn.Signature.Recv() != nil || !strings.HasSuffix(fn.Name(), "$thunk") {
-		return llvm.Value{}, false
+		return llvm.Value{}
 	}
 	obj, ok := fn.Object().(*types.Func)
 	if !ok || isGenericMethod(obj) || fn.Signature.Params().Len() == 0 {
-		return llvm.Value{}, false
+		return llvm.Value{}
 	}
 	// Keep reflection lookup thunks separate so unreachable method expressions
 	// do not mark the shared implementation as retaining every method.
 	if obj.Pkg() != nil && obj.Pkg().Path() == "reflect" {
 		switch obj.Name() {
 		case "Method", "MethodByName", "Methods":
-			return llvm.Value{}, false
+			return llvm.Value{}
 		}
 	}
 	receiver := fn.Signature.Params().At(0).Type()
 	if types.IsInterface(receiver) {
-		return llvm.Value{}, false
+		return llvm.Value{}
 	}
 	selection := c.program.MethodSets.MethodSet(receiver).Lookup(obj.Pkg(), obj.Name())
 	if selection == nil {
-		return llvm.Value{}, false
+		return llvm.Value{}
 	}
 	method := c.program.MethodValue(selection)
 	if method == nil {
-		return llvm.Value{}, false
+		return llvm.Value{}
 	}
-	return c.getReflectMethodFunction(method, fn.Signature), true
+	return c.getReflectMethodFunction(method, fn.Signature)
 }
 
 func (c *context) getReflectMethodFunction(method *ssa.Function, sig *types.Signature) llvm.Value {

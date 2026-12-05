@@ -100,7 +100,7 @@ const (
 // getFunction returns the LLVM function for the given *ssa.Function, creating
 // it if needed. It can later be filled with context.createFunction().
 func (c *context) getFunction(fn *ssa.Function) (llvm.Type, llvm.Value) {
-	if methodExpr, ok := c.getMethodExpressionFunction(fn); ok {
+	if methodExpr := c.getMethodExpressionFunction(fn); !methodExpr.IsNil() {
 		return methodExpr.GlobalValueType(), methodExpr
 	}
 	info := c.getFunctionInfo(fn)
