@@ -1794,13 +1794,10 @@ func (c *context) getMethodExpressionFunction(fn *ssa.Function) llvm.Value {
 	if !ok || isGenericMethod(obj) || fn.Signature.Params().Len() == 0 {
 		return llvm.Value{}
 	}
-	// Keep reflection lookup thunks separate so unreachable method expressions
-	// do not mark the shared implementation as retaining every method.
-	if obj.Pkg() != nil && obj.Pkg().Path() == "reflect" {
-		switch obj.Name() {
-		case "Method", "MethodByName", "Methods":
-			return llvm.Value{}
-		}
+	// markReflectMethodUseFor skips the reflect package, so only the thunk can
+	// carry the retention marker. These thunks differ from the method set entry.
+	if obj.Pkg() != nil && obj.Pkg().Path() == "reflect" && isReflectMethodLookup(obj.Name()) {
+		return llvm.Value{}
 	}
 	receiver := fn.Signature.Params().At(0).Type()
 	if types.IsInterface(receiver) {

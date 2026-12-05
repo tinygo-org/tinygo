@@ -1753,16 +1753,15 @@ func (b *builder) markReflectMethodUseFor(call *ssa.CallCommon, target llvm.Valu
 	if method == nil || method.Pkg() == nil {
 		return
 	}
-	switch method.Name() {
-	case "StructOf":
+	if method.Name() == "StructOf" {
 		if !call.IsInvoke() && method.Pkg().Path() == "reflect" {
 			target.AddFunctionAttr(b.ctx.CreateStringAttribute("tinygo-reflect-structof", ""))
 			target.AddFunctionAttr(b.ctx.CreateStringAttribute("tinygo-reflect-makefunc", ""))
 			target.AddFunctionAttr(b.ctx.CreateStringAttribute("tinygo-reflect-method", ""))
 		}
 		return
-	case "Method", "MethodByName", "Methods":
-	default:
+	}
+	if !isReflectMethodLookup(method.Name()) {
 		return
 	}
 	if method.Pkg().Path() != "reflect" {
@@ -1788,7 +1787,7 @@ func (b *builder) markReflectMethodUseFor(call *ssa.CallCommon, target llvm.Valu
 				names = strings.Fields(attr.GetStringValue())
 			}
 			methodName := constant.StringVal(name.Value)
-			if methodName == "Method" || methodName == "MethodByName" || methodName == "Methods" {
+			if isReflectMethodLookup(methodName) {
 				break
 			}
 			if token.IsIdentifier(methodName) && token.IsExported(methodName) {
@@ -1801,6 +1800,17 @@ func (b *builder) markReflectMethodUseFor(call *ssa.CallCommon, target llvm.Valu
 		}
 	}
 	target.AddFunctionAttr(b.ctx.CreateStringAttribute("tinygo-reflect-method", ""))
+}
+
+// isReflectMethodLookup reports whether name is a reflect method that looks up
+// methods by index or name at run time.
+func isReflectMethodLookup(name string) bool {
+	switch name {
+	case "Method", "MethodByName", "Methods":
+		return true
+	default:
+		return false
+	}
 }
 
 func (b *builder) canInvokeReflectMethod(method *types.Func) bool {
