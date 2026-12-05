@@ -54,6 +54,25 @@ func TestBuildAndRunBuildErrorReturnsNil(t *testing.T) {
 	}
 }
 
+func TestNoHeapAfterInterfaceLowering(t *testing.T) {
+	t.Parallel()
+
+	options := optionsFromTarget("cortex-m-qemu", sema)
+	options.Opt = "0"
+	options.GC = "none"
+	options.Scheduler = "none"
+
+	config, err := builder.NewConfig(&options)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	out := filepath.Join(t.TempDir(), "out.elf")
+	if err := Build("testdata/escape-noheap-interface.go", out, config); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestFlashRejectsUnsupportedFirmwareExtension(t *testing.T) {
 	err := Flash("testdata/print.go", "", "firmware.bin", &compileopts.Options{Target: "pico", Semaphore: sema})
 	want := "target pico does not support firmware output extension .bin; use .elf, .hex, or .uf2"
