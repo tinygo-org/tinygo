@@ -105,18 +105,23 @@ type noescapingFunc struct {
 // cgoAliases list type aliases between Go and C, for types that are equivalent
 // in both languages. See addTypeAliases.
 var cgoAliases = map[string]string{
-	"_Cgo_int8_t":    "int8",
-	"_Cgo_int16_t":   "int16",
-	"_Cgo_int32_t":   "int32",
-	"_Cgo_int64_t":   "int64",
-	"_Cgo_uint8_t":   "uint8",
-	"_Cgo_uint16_t":  "uint16",
-	"_Cgo_uint32_t":  "uint32",
-	"_Cgo_uint64_t":  "uint64",
-	"_Cgo_uintptr_t": "uintptr",
-	"_Cgo_float":     "float32",
-	"_Cgo_double":    "float64",
-	"_Cgo__Bool":     "bool",
+	"_Cgo_float":  "float32",
+	"_Cgo_double": "float64",
+	"_Cgo__Bool":  "bool",
+}
+
+// stdintTypedefs are the stdint.h types that are the same type as the C type they typedef,
+// as in Go cgo. C.int8_t is C.schar, and C.size_t is already resolved through its declaration.
+var stdintTypedefs = map[string]bool{
+	"int8_t":    true,
+	"int16_t":   true,
+	"int32_t":   true,
+	"int64_t":   true,
+	"uint8_t":   true,
+	"uint16_t":  true,
+	"uint32_t":  true,
+	"uint64_t":  true,
+	"uintptr_t": true,
 }
 
 // builtinAliases are handled specially because they only exist on the Go side
@@ -1304,6 +1309,13 @@ func (f *cgoFile) getASTDeclName(name string, found clangCursor, iscall bool) st
 	// type.
 	if alias := cgoAliases["_Cgo_"+name]; alias != "" {
 		return alias
+	}
+	// A stdint.h type is the same type as the C type it typedefs, so name it after that
+	// type instead of declaring a separate one.
+	if stdintTypedefs[name] {
+		if alias := f.typedefBuiltinName(found); alias != "" {
+			return alias
+		}
 	}
 	node := f.getASTDeclNode(name, found)
 	if node, ok := node.(*ast.FuncDecl); ok {
