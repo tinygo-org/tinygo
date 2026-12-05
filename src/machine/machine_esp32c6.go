@@ -309,49 +309,6 @@ func busFor(bus *esp.UART_Type) registerSet {
 	}
 }
 
-func (uart *UART) configure(config UARTConfig, regs registerSet) error {
-	// - disable TX/RX clock to make sure the UART transmitter or receiver is not at work during configuration
-	uart.Bus.SetCLK_CONF_TX_SCLK_EN(0)
-	uart.Bus.SetCLK_CONF_RX_SCLK_EN(0)
-
-	// reset divisor of the divider via UART_SCLK_DIV_NUM, UART_SCLK_DIV_A, and UART_SCLK_DIV_B
-	uart.Bus.SetCLK_CONF_SCLK_DIV_NUM(0)
-	uart.Bus.SetCLK_CONF_SCLK_DIV_A(0)
-	uart.Bus.SetCLK_CONF_SCLK_DIV_B(0)
-
-	uart.SetBaudRate(config.BaudRate)
-	uart.setFormat(defaultDataBits, defaultStopBit, defaultParity)
-
-	// - set UART mode
-	uart.Bus.SetRS485_CONF_RS485_EN(0)
-	uart.Bus.SetRS485_CONF_RS485TX_RX_EN(0)
-	uart.Bus.SetRS485_CONF_RS485RXBY_TX_EN(0)
-	uart.Bus.SetCONF0_IRDA_EN(0)
-	// - disable hw-flow control
-	uart.Bus.SetCONF0_TX_FLOW_EN(0)
-
-	// synchronize values into Core Clock
-	uart.Bus.SetREG_UPDATE(1)
-
-	uart.setupPins(config, regs)
-	uart.configureInterrupt(regs)
-	uart.enableTransmitter()
-	uart.enableReceiver()
-
-	// Start TX/RX
-	uart.Bus.SetCLK_CONF_TX_SCLK_EN(1)
-	uart.Bus.SetCLK_CONF_RX_SCLK_EN(1)
-	return nil
-}
-
-// uartSync copies the configuration registers into the UART core clock domain.
-// See ESP-IDF hal/esp32c6/include/hal/uart_ll.h uart_ll_update.
-func uartSync(bus *esp.UART_Type) {
-	bus.SetREG_UPDATE(1)
-	for bus.GetREG_UPDATE() != 0 {
-	}
-}
-
 func initUARTClock(bus *esp.UART_Type, regs registerSet) {
 	// On ESP32-C6, UART clock is controlled via PCR (Peripheral Clock Reset).
 	switch bus {

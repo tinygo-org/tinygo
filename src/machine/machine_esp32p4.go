@@ -350,47 +350,6 @@ func busFor(bus *esp.UART_Type) registerSet {
 	}
 }
 
-func (uart *UART) configure(config UARTConfig, regs registerSet) error {
-	// Disable TX/RX clock during configuration.
-	uart.Bus.SetCLK_CONF_TX_SCLK_EN(0)
-	uart.Bus.SetCLK_CONF_RX_SCLK_EN(0)
-
-	uart.SetBaudRate(config.BaudRate)
-	uart.setFormat(defaultDataBits, defaultStopBit, defaultParity)
-
-	// Set UART mode (disable RS485 and IrDA).
-	uart.Bus.SetRS485_CONF_RS485_EN(0)
-	uart.Bus.SetRS485_CONF_RS485TX_RX_EN(0)
-	uart.Bus.SetRS485_CONF_RS485RXBY_TX_EN(0)
-	uart.Bus.SetCONF0_IRDA_EN(0)
-	// Disable hw-flow control.
-	uart.Bus.SetCONF0_TX_FLOW_EN(0)
-
-	// Synchronize values into Core Clock.
-	uart.Bus.SetREG_UPDATE(1)
-
-	uart.setupPins(config, regs)
-	uart.configureInterrupt(regs)
-	uart.enableTransmitter()
-	uart.enableReceiver()
-
-	// Synchronize CONF0_SYNC/CONF1 writes from enableTransmitter/enableReceiver.
-	uart.Bus.SetREG_UPDATE(1)
-
-	// Start TX/RX.
-	uart.Bus.SetCLK_CONF_TX_SCLK_EN(1)
-	uart.Bus.SetCLK_CONF_RX_SCLK_EN(1)
-	return nil
-}
-
-// uartSync copies the configuration registers into the UART core clock domain.
-// See ESP-IDF hal/esp32p4/include/hal/uart_ll.h uart_ll_update.
-func uartSync(bus *esp.UART_Type) {
-	bus.SetREG_UPDATE(1)
-	for bus.GetREG_UPDATE() != 0 {
-	}
-}
-
 // initUARTClock enables and configures the UART clock via HP_SYS_CLKRST.
 // On ESP32-P4, UART clock control is in HP_SYS_CLKRST (not PCR like ESP32-C6).
 func initUARTClock(bus *esp.UART_Type, regs registerSet) {
