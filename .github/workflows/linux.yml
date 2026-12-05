@@ -11,6 +11,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  WASMTIME_RELEASE: "48.0.2"
+  WASM_TOOLS_RELEASE: "1.263.0"
+
 jobs:
   lint:
     runs-on: ubuntu-slim
@@ -188,9 +192,11 @@ jobs:
       - name: Install wasmtime
         uses: bytecodealliance/actions/wasmtime/setup@v1
         with:
-          version: "48.0.2"
+          version: ${{ env.WASMTIME_RELEASE }}
       - name: Install wasm-tools
         uses: bytecodealliance/actions/wasm-tools/setup@v1
+        with:
+          version: ${{ env.WASM_TOOLS_RELEASE }}
       - name: Download release artifact
         uses: actions/download-artifact@v8
         with:
@@ -288,9 +294,11 @@ jobs:
       - name: Install wasmtime
         uses: bytecodealliance/actions/wasmtime/setup@v1
         with:
-          version: "48.0.2"
+          version: ${{ env.WASMTIME_RELEASE }}
       - name: Setup `wasm-tools`
         uses: bytecodealliance/actions/wasm-tools/setup@v1
+        with:
+          version: ${{ env.WASM_TOOLS_RELEASE }}
       - name: Install Espressif QEMU
         if: matrix.shard == 'host'
         run: |
@@ -465,9 +473,11 @@ jobs:
       - name: Install wasmtime
         uses: bytecodealliance/actions/wasmtime/setup@v1
         with:
-          version: "48.0.2"
+          version: ${{ env.WASMTIME_RELEASE }}
       - name: Setup `wasm-tools`
         uses: bytecodealliance/actions/wasm-tools/setup@v1
+        with:
+          version: ${{ env.WASM_TOOLS_RELEASE }}
       - name: Download TinyGo build
         uses: actions/download-artifact@v8
         with:
