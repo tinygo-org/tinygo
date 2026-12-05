@@ -276,6 +276,41 @@ define i32 @copyToSlice(ptr %src.ptr, i32 %src.len, i32 %src.cap) {
   ret i32 %minLen
 }
 
+; A panic helper can allocate, but it only returns while a panic unwinds.
+define void @runtime.lookupPanic() {
+  %unused = call ptr @runtime.alloc(i32 4, ptr null)
+  ret void
+}
+
+; Calling only a panic helper does not need stack slots.
+define ptr @onlyPanics(i1 %fail) {
+  %ptr = call ptr @getPointer()
+  call void @runtime.trackPointer(ptr %ptr)
+  br i1 %fail, label %throw, label %done
+
+throw:
+  call void @runtime.lookupPanic()
+  unreachable
+
+done:
+  ret ptr %ptr
+}
+
+; Another call that can allocate still needs them.
+define ptr @panicsAndAllocates(i1 %fail) {
+  %ptr = call ptr @getPointer()
+  call void @runtime.trackPointer(ptr %ptr)
+  br i1 %fail, label %throw, label %done
+
+throw:
+  call void @runtime.lookupPanic()
+  unreachable
+
+done:
+  %unused = call ptr @runtime.alloc(i32 4, ptr null)
+  ret ptr %ptr
+}
+
 ; Function Attrs: nocallback nofree nosync nounwind speculatable willreturn memory(none)
 declare i32 @llvm.umin.i32(i32, i32) #1
 

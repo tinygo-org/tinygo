@@ -730,6 +730,7 @@ var gcStackNativeTests = []string{
 	"gcstacks-exit.go",
 	"gcstacks-panics.go",
 	"gcstacks-queues.go",
+	"gcstacks-runtimepanics.go",
 	"gcstacks-stale.go",
 }
 
