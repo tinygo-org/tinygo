@@ -5,7 +5,6 @@ package machine
 import (
 	"device/esp"
 	"device/riscv"
-	"errors"
 	"runtime/interrupt"
 	"runtime/volatile"
 	"sync"
@@ -282,11 +281,6 @@ var (
 	_UART0 = UART{Bus: esp.UART0, Buffer: NewRingBuffer()}
 	UART1  = &_UART1
 	_UART1 = UART{Bus: esp.UART1, Buffer: NewRingBuffer()}
-
-	errSamePins         = errors.New("UART: invalid pin combination")
-	errWrongUART        = errors.New("UART: unsupported UARTn")
-	errWrongBitSize     = errors.New("UART: invalid data size")
-	errWrongStopBitSize = errors.New("UART: invalid bit size")
 )
 
 const uartClockFreq = 32_000_000 // XTAL_CLK, PCR SCLK_SEL 3. See ESP-IDF hal/esp32h2/include/hal/uart_ll.h uart_ll_set_sclk.
@@ -354,24 +348,6 @@ func uartSync(bus *esp.UART_Type) {
 	}
 }
 
-func (uart *UART) setFormat(dataBits, stopBits int, parity UARTParity) {
-	// - data length
-	uart.Bus.SetCONF0_BIT_NUM(uint32(dataBits - 5))
-	// - stop bit
-	uart.Bus.SetCONF0_STOP_BIT_NUM(uint32(stopBits))
-	// - parity check
-	switch parity {
-	case ParityNone:
-		uart.Bus.SetCONF0_PARITY_EN(0)
-	case ParityEven:
-		uart.Bus.SetCONF0_PARITY_EN(1)
-		uart.Bus.SetCONF0_PARITY(0)
-	case ParityOdd:
-		uart.Bus.SetCONF0_PARITY_EN(1)
-		uart.Bus.SetCONF0_PARITY(1)
-	}
-}
-
 func initUARTClock(bus *esp.UART_Type, regs registerSet) {
 	// The UART clock is in PCR. SCLK_SEL 3 is the 32MHz XTAL.
 	// See ESP-IDF esp_hal_uart/esp32h2/include/hal/uart_ll.h uart_ll_set_sclk.
@@ -421,11 +397,3 @@ func (uart *UART) SetBaudRate(baudRate uint32) {
 }
 
 func uartEnableTX(pin Pin) {}
-
-func uartSetTXFIFORST(bus *esp.UART_Type, value uint32) {
-	bus.SetCONF0_TXFIFO_RST(value)
-}
-
-func uartSetRXFIFORST(bus *esp.UART_Type, value uint32) {
-	bus.SetCONF0_RXFIFO_RST(value)
-}
