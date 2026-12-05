@@ -8,3 +8,4 @@ promoted method value: 9
 promoted method expression: 10
 local type: c 3
 other local type: d e
+in a generic function: 11
