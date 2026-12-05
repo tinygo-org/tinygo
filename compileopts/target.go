@@ -25,7 +25,6 @@ import (
 type TargetSpec struct {
 	Inherits         []string `json:"inherits,omitempty"`
 	InheritableOnly  bool     `json:"inheritable-only"` // this target is only meant to be inherited from, not used directly
-	ListInTargets    bool     `json:"list-in-targets"`  // list this target even without flash or emulator support
 	Triple           string   `json:"llvm-target,omitempty"`
 	CPU              string   `json:"cpu,omitempty"`
 	ABI              string   `json:"target-abi,omitempty"` // roughly equivalent to -mabi= flag
@@ -305,11 +304,6 @@ func GetTargetSpecs() (map[string]*TargetSpec, error) {
 			continue
 		}
 
-		if !spec.ListInTargets && spec.FlashMethod == "" && spec.FlashCommand == "" && spec.Emulator == "" {
-			// This doesn't look like a regular target file, but rather like
-			// a parent target (such as targets/cortex-m.json).
-			continue
-		}
 		name := entry.Name()
 		name = name[:len(name)-5]
 		maps[name] = spec
