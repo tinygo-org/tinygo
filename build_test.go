@@ -222,6 +222,7 @@ func TestBuild(t *testing.T) {
 		"go1.21.go",
 		"go1.22/",
 		"go1.23/",
+		"go1.27.go",
 		"goroutines.go",
 		"init.go",
 		"init_multi.go",
@@ -774,6 +775,10 @@ func runPlatTests(options compileopts.Options, tests []string, t *testing.T) {
 				// to bitfield access methods).
 				continue
 			}
+		}
+		if name == "go1.27.go" && goMinor < 27 {
+			// Generic methods need Go 1.27.
+			continue
 		}
 		if options.Target == "cortex-m-qemu" && goMinor >= 27 && name == "json.go" {
 			// Go 1.27 jsonv2 exceeds the LM3S6965's 256KiB flash. json.go
