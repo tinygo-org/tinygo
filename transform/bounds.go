@@ -19,19 +19,6 @@ var boundsPanics = []struct{ name, kind string }{
 	{"runtime.unsafeSlicePanic", "IsSliceInBounds"},
 }
 
-// protectBoundsPanics stops the panic functions from being inlined so that
-// remaining checks can be found after optimization.
-func protectBoundsPanics(mod llvm.Module) {
-	kind := llvm.AttributeKindID("noinline")
-	for _, bp := range boundsPanics {
-		fn := mod.NamedFunction(bp.name)
-		if fn.IsNil() || fn.IsDeclaration() {
-			continue
-		}
-		fn.AddFunctionAttr(mod.Context().CreateEnumAttribute(kind, 0))
-	}
-}
-
 // PrintBoundsChecks reports the bounds checks left in the module. The regexp
 // is matched against the function name and the source file of the check.
 func PrintBoundsChecks(mod llvm.Module, re *regexp.Regexp, logger func(token.Position, string)) {

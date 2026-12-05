@@ -78,10 +78,6 @@ func Optimize(mod llvm.Module, config *compileopts.Config) []error {
 		return errs
 	}
 
-	if config.Options.PrintBounds != nil {
-		protectBoundsPanics(mod)
-	}
-
 	// run a check of all of our code
 	if config.VerifyIR() {
 		errs := ircheck.Module(mod)

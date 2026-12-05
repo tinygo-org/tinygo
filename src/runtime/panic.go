@@ -237,27 +237,37 @@ func _recover(useParentFrame bool) interface{} {
 }
 
 // Panic when trying to dereference a nil pointer.
+//
+//go:noinline
 func nilPanic() {
 	runtimePanicAt(returnAddress(0), errNilPointer)
 }
 
 // Panic when trying to add an entry to a nil map
+//
+//go:noinline
 func nilMapPanic() {
 	runtimePanicAt(returnAddress(0), errNilMap)
 }
 
 // Panic when trying to access an array or slice out of bounds.
+//
+//go:noinline
 func lookupPanic() {
 	runtimePanicAt(returnAddress(0), errIndexOutOfRange)
 }
 
 // Panic when trying to slice a slice out of bounds.
+//
+//go:noinline
 func slicePanic() {
 	runtimePanicAt(returnAddress(0), errSliceOutOfRange)
 }
 
 // Panic when trying to convert a slice to an array pointer (Go 1.17+) and the
 // slice is shorter than the array.
+//
+//go:noinline
 func sliceToArrayPointerPanic() {
 	runtimePanicAt(returnAddress(0), errSliceToArray)
 }
@@ -265,25 +275,34 @@ func sliceToArrayPointerPanic() {
 // Panic when calling unsafe.Slice() (Go 1.17+) or unsafe.String() (Go 1.20+)
 // with a len that's too large (which includes if the ptr is nil and len is
 // nonzero).
+//
+//go:noinline
 func unsafeSlicePanic() {
 	runtimePanicAt(returnAddress(0), errUnsafeSliceLength)
 }
 
 // Panic when trying to create a new channel that is too big.
+//
+//go:noinline
 func chanMakePanic() {
 	runtimePanicAt(returnAddress(0), errChannelTooBig)
 }
 
 // Panic when a shift value is negative.
+//
+//go:noinline
 func negativeShiftPanic() {
 	runtimePanicAt(returnAddress(0), errNegativeShift)
 }
 
 // Panic when there is a divide by zero.
+//
+//go:noinline
 func divideByZeroPanic() {
 	runtimePanicAt(returnAddress(0), errDivideByZero)
 }
 
+//go:noinline
 func blockingPanic() {
 	runtimePanicAt(returnAddress(0), errBlockingExported)
 }
