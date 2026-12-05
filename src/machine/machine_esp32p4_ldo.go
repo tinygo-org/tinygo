@@ -183,6 +183,16 @@ func ldoVoltageToDrefMul(unit uint8, voltageMV uint32) (dref, mul uint8, useRail
 			}
 		}
 	}
+
+	// VO1 and VO2 have calibrated 1800 mV settings in eFuse, see ldo_ll_voltage_to_dref_mul in ESP-IDF ldo_ll.h.
+	// RD_MAC_SYS_2 holds VO1/VO2 dref at [27:24]/[31:28], RD_MAC_SYS_3 holds VO1/VO2 mul at [2:0]/[5:3].
+	if voltageMV == 1800 && unit < 2 && ldoBlkVersion() != 0 {
+		d := uint8(esp.EFUSE.RD_MAC_SYS2.Get()>>(24+4*unit)) & 0xF
+		m := uint8(esp.EFUSE.RD_MAC_SYS3.Get()>>(3*unit)) & 0x7
+		if d != 0 && m != 0 {
+			dref, mul = d, m
+		}
+	}
 	return dref, mul, voltageMV == ldoRailVoltageMV
 }
 
