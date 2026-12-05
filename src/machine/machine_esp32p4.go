@@ -5,7 +5,6 @@ package machine
 import (
 	"device/esp"
 	"device/riscv"
-	"errors"
 	"runtime/interrupt"
 	"runtime/volatile"
 	"sync"
@@ -324,11 +323,6 @@ var (
 	_UART0 = UART{Bus: esp.UART0, Buffer: NewRingBuffer()}
 	UART1  = &_UART1
 	_UART1 = UART{Bus: esp.UART1, Buffer: NewRingBuffer()}
-
-	errSamePins         = errors.New("UART: invalid pin combination")
-	errWrongUART        = errors.New("UART: unsupported UARTn")
-	errWrongBitSize     = errors.New("UART: invalid data size")
-	errWrongStopBitSize = errors.New("UART: invalid bit size")
 )
 
 // GPIO matrix signal indices for UART peripherals on the ESP32-P4.
@@ -411,21 +405,6 @@ func uartSync(bus *esp.UART_Type) {
 	}
 }
 
-func (uart *UART) setFormat(dataBits, stopBits int, parity UARTParity) {
-	uart.Bus.SetCONF0_BIT_NUM(uint32(dataBits - 5))
-	uart.Bus.SetCONF0_STOP_BIT_NUM(uint32(stopBits))
-	switch parity {
-	case ParityNone:
-		uart.Bus.SetCONF0_PARITY_EN(0)
-	case ParityEven:
-		uart.Bus.SetCONF0_PARITY_EN(1)
-		uart.Bus.SetCONF0_PARITY(0)
-	case ParityOdd:
-		uart.Bus.SetCONF0_PARITY_EN(1)
-		uart.Bus.SetCONF0_PARITY(1)
-	}
-}
-
 // initUARTClock enables and configures the UART clock via HP_SYS_CLKRST.
 // On ESP32-P4, UART clock control is in HP_SYS_CLKRST (not PCR like ESP32-C6).
 func initUARTClock(bus *esp.UART_Type, regs registerSet) {
@@ -493,12 +472,4 @@ func uartEnableTX(pin Pin) {
 	} else {
 		esp.GPIO.ENABLE1_W1TS.Set(1 << (pin - 32))
 	}
-}
-
-func uartSetTXFIFORST(bus *esp.UART_Type, value uint32) {
-	bus.SetCONF0_TXFIFO_RST(value)
-}
-
-func uartSetRXFIFORST(bus *esp.UART_Type, value uint32) {
-	bus.SetCONF0_RXFIFO_RST(value)
 }
