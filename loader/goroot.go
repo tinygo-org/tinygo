@@ -305,6 +305,7 @@ func pathsToOverride(config *compileopts.Config) map[string]gorootOverride {
 		"internal/cm/":                    replace,
 		"internal/futex/":                 replace,
 		"internal/fuzz/":                  replace,
+		"internal/hashmap/":               replace,
 		"internal/itoa/":                  replace,
 		"internal/reflectlite/":           replace,
 		"internal/gclayout":               replace,

@@ -83,3 +83,7 @@ func decomposeInterface(itf interface{}) (unsafe.Pointer, unsafe.Pointer)
 func interfaceWords(itf interface{}) (unsafe.Pointer, unsafe.Pointer) {
 	return decomposeInterface(itf)
 }
+
+func equal(x, y any) bool {
+	return x == y
+}

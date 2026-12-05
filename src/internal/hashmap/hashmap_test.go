@@ -1,12 +1,12 @@
-package runtime_test
+package hashmap_test
 
 import (
 	"maps"
 	"math"
 	"math/rand"
-	"runtime"
 	"strconv"
 	"testing"
+	"unsafe"
 )
 
 func checkClone[K comparable, V comparable](t *testing.T, m map[K]V) {
@@ -218,24 +218,23 @@ func TestMapCloneAllocs(t *testing.T) {
 
 func TestMapGrow(t *testing.T) {
 	m := make(map[int]int, 0)
-	if got := runtime.MapBucketBits(m); got != 0 {
+	if got := bucketBits(m); got != 0 {
 		t.Fatalf("initial MapBucketBits(m) = %d, want 0", got)
 	}
 	for _, tc := range []struct {
 		n    int
 		want uint8
 	}{
-		{-1, 0},
 		{0, 0},
-		{6, 0},
-		{7, 1},
+		{5, 0},
+		{6, 1},
 		{100, 5},
 		{10, 5},
 		{math.MaxInt, 5},
 	} {
-		runtime.MapsGrow(m, tc.n)
-		if got := runtime.MapBucketBits(m); got != tc.want {
-			t.Fatalf("after MapsGrow(m, %d), MapBucketBits(m) = %d, want %d", tc.n, got, tc.want)
+		mapsGrow(m, tc.n)
+		if got := bucketBits(m); got != tc.want {
+			t.Errorf("after MapsGrow(m, %d), MapBucketBits(m) = %d, want %d", tc.n, got, tc.want)
 		}
 	}
 
@@ -243,41 +242,40 @@ func TestMapGrow(t *testing.T) {
 	for i := range 50 {
 		m2[i] = i * 3
 	}
-	runtime.MapsGrow(m2, 150)
-	if got := runtime.MapBucketBits(m2); got != 6 {
-		t.Fatalf("after MapsGrow(m2, 150), MapBucketBits(m2) = %d, want 6", got)
+	mapsGrow(m2, 150)
+	if got := bucketBits(m2); got != 6 {
+		t.Errorf("after MapsGrow(m2, 150), MapBucketBits(m2) = %d, want 6", got)
 	}
 	for i := 50; i < 200; i++ {
 		m2[i] = i * 3
 	}
-	if got := runtime.MapBucketBits(m2); got != 6 {
-		t.Fatalf("after inserting 150 entries, MapBucketBits(m2) = %d, want 6", got)
+	if got := bucketBits(m2); got != 6 {
+		t.Errorf("after inserting 150 entries, MapBucketBits(m2) = %d, want 6", got)
 	}
-	runtime.MapsGrow(m2, math.MaxInt)
-	if got := runtime.MapBucketBits(m2); got != 6 {
-		t.Fatalf("after MapsGrow(m2, math.MaxInt), MapBucketBits(m2) = %d, want 6", got)
+	mapsGrow(m2, math.MaxInt)
+	if got := bucketBits(m2); got != 6 {
+		t.Errorf("after MapsGrow(m2, math.MaxInt), MapBucketBits(m2) = %d, want 6", got)
 	}
 	if len(m2) != 200 {
-		t.Fatalf("len(m2) = %d, want 200", len(m2))
+		t.Errorf("len(m2) = %d, want 200", len(m2))
 	}
 	for i := range 200 {
 		if got, ok := m2[i]; !ok || got != i*3 {
-			t.Fatalf("m2[%d] = (%d, %v), want (%d, true)", i, got, ok, i*3)
+			t.Errorf("m2[%d] = (%d, %v), want (%d, true)", i, got, ok, i*3)
 		}
 	}
 }
 
 func TestMapGrowNil(t *testing.T) {
 	var m map[int]int
-	runtime.MapsGrow(m, 0)
-	runtime.MapsGrow(m, -5)
+	mapsGrow(m, 0)
 
 	defer func() {
 		if recover() == nil {
 			t.Fatal("MapsGrow(nil, 1) did not panic")
 		}
 	}()
-	runtime.MapsGrow(m, 1)
+	mapsGrow(m, 1)
 }
 
 func TestMapGrowIndirect(t *testing.T) {
@@ -288,8 +286,8 @@ func TestMapGrowIndirect(t *testing.T) {
 		v.a[5] = int64(i * 7)
 		m[k] = v
 	}
-	runtime.MapsGrow(m, 100)
-	if got := runtime.MapBucketBits(m); got != 5 {
+	mapsGrow(m, 100)
+	if got := bucketBits(m); got != 5 {
 		t.Fatalf("after MapsGrow(m, 100), MapBucketBits(m) = %d, want 5", got)
 	}
 	for i := range 10 {
@@ -308,8 +306,8 @@ func TestMapGrowNaN(t *testing.T) {
 		m[math.NaN()] = i
 		m[float64(i)] = i * 2
 	}
-	runtime.MapsGrow(m, 100)
-	if got := runtime.MapBucketBits(m); got != 5 {
+	mapsGrow(m, 100)
+	if got := bucketBits(m); got != 5 {
 		t.Fatalf("after MapsGrow(m, 100), MapBucketBits(m) = %d, want 5", got)
 	}
 	if len(m) != 20 {
@@ -540,7 +538,7 @@ func TestMapIteratorsAcrossGrowAndClone(t *testing.T) {
 			}
 			switch r.Intn(4) {
 			case 0: // grow
-				for j := 0; j < 1+r.Intn(100); j++ {
+				for range 1 + r.Intn(100) {
 					m[next] = next
 					md.set(next, next)
 					next++
@@ -554,6 +552,7 @@ func TestMapIteratorsAcrossGrowAndClone(t *testing.T) {
 				delete(m, d)
 				md.del(d)
 				delete(stable, d)
+				delete(seen, d)
 			case 3: // nested iteration + clone
 				c := maps.Clone(m)
 				md.check(t, "clone", c)
@@ -766,3 +765,13 @@ func TestMapCloneGC(t *testing.T) {
 		}
 	}
 }
+
+func bucketBits[K comparable, V any, M ~map[K]V](m M) uint8 {
+	return getBucketBits(*(*unsafe.Pointer)(unsafe.Pointer(&m)))
+}
+
+//go:linkname getBucketBits internal/hashmap.getBucketBits
+func getBucketBits(m unsafe.Pointer) uint8
+
+//go:linkname mapsGrow maps.grow
+func mapsGrow(itf any, n int)

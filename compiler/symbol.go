@@ -245,41 +245,69 @@ func (c *context) getFunction(fn *ssa.Function) (llvm.Type, llvm.Value) {
 	case "runtime.stringFromRunes":
 		llvmFn.AddAttributeAtIndex(1, c.nocapture)
 		llvmFn.AddAttributeAtIndex(1, c.ctx.CreateEnumAttribute(llvm.AttributeKindID("readonly"), 0))
-	case "runtime.hashmapSet":
-		// The key (param 2) and value (param 3) pointers are only read via
-		// memcpy/hash/equal and are never captured. The indirect calls
-		// through m.keyHash and m.keyEqual function pointers prevent LLVM's
-		// functionattrs pass from inferring this automatically.
+	case "internal/hashmap.bucketPtr":
+		nonnull := c.ctx.CreateEnumAttribute(llvm.AttributeKindID("nonnull"), 0)
+		llvmFn.AddAttributeAtIndex(0, nonnull)
+	case "(*internal/hashmap.Map).hash":
+		// This does not capture or modify the key (param 3).
+		// LLVM cannot tell due to the indirect call to keyHash.
+		llvmFn.AddAttributeAtIndex(3, c.nocapture)
+		llvmFn.AddAttributeAtIndex(3, c.ctx.CreateEnumAttribute(llvm.AttributeKindID("readonly"), 0))
+		// TODO: memory(argmem: read)
+	case "(*internal/hashmap.Layout).equal":
+		// This does not capture or modify the compared pointers (param 2 & 3).
+		// LLVM cannot tell due to the indirect call to the EqualFunc.
 		llvmFn.AddAttributeAtIndex(2, c.nocapture)
 		llvmFn.AddAttributeAtIndex(3, c.nocapture)
+		readonly := c.ctx.CreateEnumAttribute(llvm.AttributeKindID("readonly"), 0)
+		llvmFn.AddAttributeAtIndex(2, readonly)
+		llvmFn.AddAttributeAtIndex(3, readonly)
+		// TODO: memory(argmem: read)
+	case "(*internal/hashmap.Map).Next":
+		// param 1 (the map ptr): does not alias anything else
+		noalias := c.ctx.CreateEnumAttribute(llvm.AttributeKindID("noalias"), 0)
+		llvmFn.AddAttributeAtIndex(1, noalias)
+		// param 2 (the the map layout): pointer to a constant
+		nonnull := c.ctx.CreateEnumAttribute(llvm.AttributeKindID("nonnull"), 0)
+		llvmFn.AddAttributeAtIndex(2, nonnull)
+		llvmFn.AddAttributeAtIndex(2, noalias)
+		// param 3 (the iterator): does not alias anything else
+		llvmFn.AddAttributeAtIndex(3, noalias)
+	case "(*internal/hashmap.Map).copy":
+		// param 1 (the destination map): does not alias anything else
+		noalias := c.ctx.CreateEnumAttribute(llvm.AttributeKindID("noalias"), 0)
+		llvmFn.AddAttributeAtIndex(1, noalias)
+		// param 2 (the the map layout): pointer to a constant
+		nonnull := c.ctx.CreateEnumAttribute(llvm.AttributeKindID("nonnull"), 0)
+		llvmFn.AddAttributeAtIndex(2, nonnull)
+		llvmFn.AddAttributeAtIndex(2, noalias)
+		// param 3 (the source map): does not alias anything else
+		llvmFn.AddAttributeAtIndex(3, noalias)
+	case "(*internal/hashmap.Map).set", "(*internal/hashmap.Map).Get", "(*internal/hashmap.Map).Delete":
+		// param 1 (the map ptr): does not alias anything else
+		noalias := c.ctx.CreateEnumAttribute(llvm.AttributeKindID("noalias"), 0)
+		llvmFn.AddAttributeAtIndex(1, noalias)
+		// param 2 (the the map layout): pointer to a constant
+		nonnull := c.ctx.CreateEnumAttribute(llvm.AttributeKindID("nonnull"), 0)
+		llvmFn.AddAttributeAtIndex(2, nonnull)
+		llvmFn.AddAttributeAtIndex(2, noalias)
 	case "runtime.hashmapStringGet":
-		// The map (param 1) and key data (param 2) are only read, and never
-		// captured. Only the value (param 4) is written. The key comparison is
-		// an indirect call to hashmapStringEqual, so LLVM cannot see this.
-		for _, index := range []int{1, 2} {
-			llvmFn.AddAttributeAtIndex(index, c.nocapture)
-			llvmFn.AddAttributeAtIndex(index, c.ctx.CreateEnumAttribute(llvm.AttributeKindID("readonly"), 0))
-		}
-		llvmFn.AddAttributeAtIndex(4, c.nocapture)
+		// The string data is not captured.
+		// LLVM cannot tell this because the pointer is written to a temporary buffer.
+		llvmFn.AddAttributeAtIndex(3, c.nocapture)
+		// TODO: replace with memory(argmem: readwrite)
 		llvmFn.AddFunctionAttr(c.ctx.CreateStringAttribute(llvmutil.WritesArgsOnlyAttrName, ""))
-	case "runtime.hashmapGet":
-		// The key (param 2) is read-only and never captured.
-		// The value (param 3) is written to (receives the result) but never captured.
-		llvmFn.AddAttributeAtIndex(2, c.nocapture)
+	case "runtime.hashmapStringDelete":
+		// The string data is not captured.
+		// LLVM cannot tell this because the pointer is written to a temporary buffer.
 		llvmFn.AddAttributeAtIndex(3, c.nocapture)
-	case "runtime.hashmapDelete":
-		// The key (param 2) is read-only and never captured.
-		llvmFn.AddAttributeAtIndex(2, c.nocapture)
-	case "runtime.hashmapBinarySet", "runtime.hashmapGenericSet":
-		llvmFn.AddAttributeAtIndex(2, c.nocapture)
-		llvmFn.AddAttributeAtIndex(3, c.nocapture)
-	case "runtime.hashmapStringSet":
-		llvmFn.AddAttributeAtIndex(4, c.nocapture)
-	case "runtime.hashmapBinaryGet", "runtime.hashmapGenericGet":
-		llvmFn.AddAttributeAtIndex(2, c.nocapture)
-		llvmFn.AddAttributeAtIndex(3, c.nocapture)
-	case "runtime.hashmapBinaryDelete", "runtime.hashmapGenericDelete":
-		llvmFn.AddAttributeAtIndex(2, c.nocapture)
+	case "runtime.interfaceEqual":
+		// The typecodes (param 1 & 3) and values (param 2 & 4) are not captured or modified.
+		readonly := c.ctx.CreateEnumAttribute(llvm.AttributeKindID("readonly"), 0)
+		for i := 1; i <= 4; i++ {
+			llvmFn.AddAttributeAtIndex(i, c.nocapture)
+			llvmFn.AddAttributeAtIndex(i, readonly)
+		}
 	case "runtime.chanTrySend", "runtime.chanTryRecv":
 		llvmFn.AddAttributeAtIndex(2, c.nocapture)
 	case "runtime.trackPointer":
