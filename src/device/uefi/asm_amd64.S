@@ -23,7 +23,9 @@ uefiCall1:
     ret
 
 .global uefiCall2
+.global uefiCall2Ptr
 uefiCall2:
+uefiCall2Ptr:
     pushq  %rbp
     movq   %rsp, %rbp
     subq   $0x20, %rsp
