@@ -9,18 +9,10 @@ import (
 )
 
 func init() {
-	UART0.interrupt = interrupt.New(cpuInterruptFromUART0, _UART0.serveInterrupt)
-	UART1.interrupt = interrupt.New(cpuInterruptFromUART1, _UART1.serveInterrupt)
 	UART2.interrupt = interrupt.New(cpuInterruptFromUART2, _UART2.serveInterrupt)
 }
 
 var (
-	DefaultUART = UART0
-
-	UART0  = &_UART0
-	_UART0 = UART{Bus: esp.UART0, Buffer: NewRingBuffer()}
-	UART1  = &_UART1
-	_UART1 = UART{Bus: esp.UART1, Buffer: NewRingBuffer()}
 	UART2  = &_UART2
 	_UART2 = UART{Bus: esp.UART2, Buffer: NewRingBuffer()}
 )
