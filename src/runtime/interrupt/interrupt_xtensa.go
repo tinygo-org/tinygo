@@ -59,8 +59,8 @@ const maxCores = 2 // the maximum number of cores supported
 var inInterrupt [maxCores]bool
 
 // enableLine enables CPU interrupt line num on the calling core.
-func enableLine(num int) {
-	enableLocal(1 << uint(num))
+func enableLine(num uintptr) {
+	enableLocal(1 << num)
 }
 
 // enableLocal sets the given bits in INTENABLE of the calling core.
