@@ -122,16 +122,17 @@ func Optimize(mod llvm.Module, config *compileopts.Config) []error {
 
 	// Update capture attributes after interface lowering so OptimizeAllocs
 	// can use them at every optimization level.
-	if speedLevel > 0 {
+	switch speedLevel {
+	case 0: // -opt=0
+		if err := mod.RunPasses("function-attrs", llvm.TargetMachine{}, opts); err != nil {
+			return []error{fmt.Errorf("could not run function-attrs: %w", err)}
+		}
+	default:
 		blockGlobalAllocPromotion(mod)
 		err := mod.RunPasses(prepPasses, llvm.TargetMachine{}, opts)
 		removeGlobalAllocPromotionMarker(mod)
 		if err != nil {
 			return []error{fmt.Errorf("could not build pass pipeline: %w", err)}
-		}
-	} else {
-		if err := mod.RunPasses("function-attrs", llvm.TargetMachine{}, opts); err != nil {
-			return []error{fmt.Errorf("could not run function-attrs: %w", err)}
 		}
 	}
 
@@ -154,18 +155,17 @@ func Optimize(mod llvm.Module, config *compileopts.Config) []error {
 		},
 	)
 
-	if speedLevel > 0 {
-		OptimizeStringToBytes(mod)
-		OptimizeStringFromBytes(mod)
-		OptimizeStringEqual(mod)
-	}
-
-	if speedLevel == 0 {
+	switch speedLevel {
+	case 0: // -opt=0
 		// Clean up some leftover symbols of the previous transformations.
 		err := mod.RunPasses("globaldce", llvm.TargetMachine{}, opts)
 		if err != nil {
 			return []error{fmt.Errorf("could not build pass pipeline: %w", err)}
 		}
+	default:
+		OptimizeStringToBytes(mod)
+		OptimizeStringFromBytes(mod)
+		OptimizeStringEqual(mod)
 	}
 
 	if speedLevel > 0 && config.PanicUnwind() == "asyncify" {
