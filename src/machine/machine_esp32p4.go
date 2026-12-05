@@ -320,12 +320,6 @@ const (
 
 const uartClockFreq = 40_000_000 // XTAL_CLK, CLK_SRC_SEL 0. See ESP-IDF hal/esp32p4/include/hal/uart_ll.h uart_ll_set_sclk.
 
-type registerSet struct {
-	cpuInterrupt     uint32
-	interruptMapReg  *volatile.Register32
-	gpioMatrixSignal uint32
-}
-
 const (
 	cpuInterruptFromUART0 = 7
 	cpuInterruptFromUART1 = 8

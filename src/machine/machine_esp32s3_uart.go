@@ -5,7 +5,6 @@ package machine
 import (
 	"device/esp"
 	"runtime/interrupt"
-	"runtime/volatile"
 )
 
 func init() {
@@ -26,15 +25,6 @@ const (
 	cpuInterruptFromUART1 = 2
 	cpuInterruptFromUART2 = 5
 )
-
-type registerSet struct {
-	cpuInterrupt     uint32
-	interruptMapReg  *volatile.Register32
-	clockReg         *volatile.Register32
-	resetReg         *volatile.Register32
-	uartClockBitMask uint32
-	gpioMatrixSignal uint32
-}
 
 // busFor gives the registers of a UART. The GPIO matrix signals are from ESP-IDF
 // soc/esp32s3/include/soc/gpio_sig_map.h.
@@ -70,27 +60,6 @@ func busFor(bus *esp.UART_Type) registerSet {
 	default:
 		return registerSet{}
 	}
-}
-
-func initUARTClock(bus *esp.UART_Type, regs registerSet) {
-	esp.SYSTEM.PERIP_CLK_EN0.SetBits(esp.SYSTEM_PERIP_CLK_EN0_UART_MEM_CLK_EN)
-	regs.clockReg.SetBits(regs.uartClockBitMask)
-	regs.resetReg.ClearBits(regs.uartClockBitMask)
-	bus.SetCLK_CONF_RST_CORE(1)
-	regs.resetReg.SetBits(regs.uartClockBitMask)
-	regs.resetReg.ClearBits(regs.uartClockBitMask)
-	bus.SetCLK_CONF_RST_CORE(0)
-	bus.SetCLK_CONF_SCLK_SEL(1)
-	bus.SetCLK_CONF_SCLK_DIV_NUM(0)
-	bus.SetCLK_CONF_SCLK_DIV_A(0)
-	bus.SetCLK_CONF_SCLK_DIV_B(0)
-}
-
-func (uart *UART) SetBaudRate(baudRate uint32) {
-	clk_div, sclk_div := uartDividers(baudRate)
-	uart.Bus.SetCLKDIV(clk_div >> 4)
-	uart.Bus.SetCLKDIV_FRAG(clk_div & 0xf)
-	uart.Bus.SetCLK_CONF_SCLK_DIV_NUM(sclk_div - 1)
 }
 
 func uartEnableTX(pin Pin) {}
