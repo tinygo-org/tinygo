@@ -16,10 +16,14 @@ const putcharBufferSize = 120
 
 // Using global variables to avoid heap allocation.
 var (
-	putcharStdout        = stdout.GetStdout()
-	putcharBuffer        = [putcharBufferSize]byte{}
-	putcharPosition uint = 0
+	putcharStdout   stdout.OutputStream
+	putcharBuffer   [putcharBufferSize]byte
+	putcharPosition uint
 )
+
+func init() {
+	putcharStdout = stdout.GetStdout()
+}
 
 func putchar(c byte) {
 	putcharBuffer[putcharPosition] = c

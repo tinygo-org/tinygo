@@ -61,8 +61,9 @@ var (
 	// extends from this offset until heapEnd (exclusive).
 	heapStart = uintptr(unsafe.Pointer(&heapStartSymbol))
 
-	// heapEnd is the current memory length in bytes.
-	heapEnd = uintptr(wasm_memory_size(wasmMemoryIndex) * wasmPageSize)
+	// heapEnd is the current memory length in bytes. The entry points in
+	// runtime_wasmentry.go set it before initHeap.
+	heapEnd uintptr
 
 	globalsStart = uintptr(unsafe.Pointer(&globalsStartSymbol))
 	globalsEnd   = uintptr(unsafe.Pointer(&heapStartSymbol))
