@@ -101,6 +101,51 @@ func stateByteHasMark(stateByte byte) bool {
 	return stateByte&(stateByte>>blocksPerStateByte) != 0
 }
 
+// A state word is a pointer-sized group of state bytes, read with one load.
+const (
+	stateWordBytes      = unsafe.Sizeof(uintptr(0))
+	blocksPerStateWord  = gcBlock(blocksPerStateByte * stateWordBytes)
+	stateWordLowNibbles = ^uintptr(0) / 0xff * blockStateEach
+	stateWordAllTails   = ^uintptr(0) / 0xff * uintptr(blockStateByteAllTails)
+)
+
+// stateWordHasMark reports whether any block in a state word is marked.
+func stateWordHasMark(w uintptr) bool {
+	return w&(w>>blocksPerStateByte)&stateWordLowNibbles != 0
+}
+
+// stateWordBelow returns the state word that holds the blocksPerStateWord
+// blocks just below block b, or nil if those blocks do not fill an aligned
+// word.
+func stateWordBelow(b gcBlock) *uintptr {
+	if b < blocksPerStateWord || b%blocksPerStateByte != 0 {
+		return nil
+	}
+	end := uintptr(metadataStart) + uintptr(b)/blocksPerStateByte
+	if end%stateWordBytes != 0 {
+		return nil
+	}
+	return (*uintptr)(unsafe.Pointer(end - stateWordBytes))
+}
+
+// freeStatesBelow frees the blocks just below block b if they hold no marked
+// block, a state word or a state byte at a time. It returns how many blocks it
+// freed, or 0 if it could not take a whole word or byte.
+func freeStatesBelow(b gcBlock) gcBlock {
+	if w := stateWordBelow(b); w != nil && !stateWordHasMark(*w) {
+		*w = 0
+		return blocksPerStateWord
+	}
+	if b%blocksPerStateByte == 0 && b > 0 {
+		p := (*uint8)(unsafe.Add(metadataStart, (b-1)/blocksPerStateByte))
+		if !stateByteHasMark(*p) {
+			*p = 0
+			return blocksPerStateByte
+		}
+	}
+	return 0
+}
+
 // String returns a human-readable version of the block state, for debugging.
 func (s blockState) String() string {
 	switch s {
@@ -178,9 +223,22 @@ func (b gcBlock) findHead() gcBlock {
 }
 
 // findStart returns the first block of the object whose head is b. Like
-// findHead, it skips a whole state byte of tails at a time.
+// findHead, it skips a whole state word or byte of tails at a time.
 func (b gcBlock) findStart() gcBlock {
+	start, _ := b.findStartSteps()
+	return start
+}
+
+// findStartSteps is findStart, and also returns the number of steps it took,
+// for the lazy sweep budget.
+func (b gcBlock) findStartSteps() (gcBlock, uintptr) {
+	var steps uintptr
 	for b > 0 {
+		steps++
+		if w := stateWordBelow(b); w != nil && *w == stateWordAllTails {
+			b -= blocksPerStateWord
+			continue
+		}
 		prev := b - 1
 		if prev%blocksPerStateByte == blocksPerStateByte-1 && prev.stateByte() == blockStateByteAllTails {
 			b -= blocksPerStateByte
@@ -191,7 +249,7 @@ func (b gcBlock) findStart() gcBlock {
 		}
 		b--
 	}
-	return b
+	return b, steps
 }
 
 func (b gcBlock) stateByte() byte {
@@ -521,13 +579,31 @@ func alloc(size uintptr, layout unsafe.Pointer) unsafe.Pointer {
 		if pointer != nil {
 			break
 		}
+		if lazySweep && sweepActive {
+			pointer = allocPendingRun(neededBlocks)
+			if pointer != nil {
+				break
+			}
+			var t0 int64
+			if gcPauseStats {
+				t0 = nanotime()
+			}
+			sweepSome(sweepStep(neededBlocks))
+			if gcPauseStats {
+				sweepSomeCalls++
+				pauseRecord(&sweepSomeHist, &sweepSomeMax, nanotime()-t0)
+			}
+			continue
+		}
 
 		if !ranGC {
 			// Run the collector and try again.
 			freeBytes := runGC()
 			ranGC = true
 			heapSize := uintptr(metadataStart) - heapStart
-			if freeBytes < heapSize/2 {
+			if lazySweep {
+				sweepGrowCheck = true
+			} else if freeBytes < heapSize/2 {
 				// Keep at least half the heap free, so a program can allocate
 				// about as much as its live data between collections.
 				if growHeap() && (gcStats || gcDebug) {
@@ -637,7 +713,9 @@ func free(ptr unsafe.Pointer) {
 		runtimeFatal("free: invalid pointer")
 	}
 	setBlockStates(firstBlock, lastBlock+1, 0)
-	insertFreeRange(firstBlock.pointer(), uintptr(lastBlock-firstBlock+1))
+	if !(lazySweep && sweepActive && lastBlock < sweepCursor) {
+		insertFreeRange(firstBlock.pointer(), uintptr(lastBlock-firstBlock+1))
+	}
 	gcLock.Unlock()
 }
 
@@ -651,7 +729,9 @@ func freeTaskStack(addr uintptr) {
 	}
 	lastBlock := firstBlock.findHead()
 	setBlockStates(firstBlock, lastBlock+1, 0)
-	insertFreeRange(ptr, uintptr(lastBlock-firstBlock+1))
+	if !(lazySweep && sweepActive && lastBlock < sweepCursor) {
+		insertFreeRange(ptr, uintptr(lastBlock-firstBlock+1))
+	}
 	gcLock.Unlock()
 }
 
@@ -659,6 +739,7 @@ func freeTaskStack(addr uintptr) {
 func GC() {
 	gcLock.Lock()
 	runGC()
+	finishSweep()
 	gcLock.Unlock()
 
 	// If the GC queued any finalizers, run them now that gcLock is free.
@@ -677,6 +758,12 @@ func runGC() (freeBytes uintptr) {
 	if gcDebug {
 		println("running collection cycle...")
 	}
+
+	var pauseStart int64
+	if gcPauseStats {
+		pauseStart = nanotime()
+	}
+	finishSweep()
 
 	// Mark phase: mark all reachable objects, recursively.
 	gcMarkReachable()
@@ -724,7 +811,14 @@ func runGC() (freeBytes uintptr) {
 
 	// Sweep phase: free all non-marked objects and unmark marked objects for
 	// the next collection cycle. This also rebuilds the free ranges list.
-	freeBytes = sweep()
+	if lazySweep {
+		startSweep()
+	} else {
+		freeBytes = sweep()
+	}
+	if gcPauseStats {
+		pauseRecord(&gcPauseHist, &gcPauseMax, nanotime()-pauseStart)
+	}
 
 	if gcDebugVerbose {
 		dumpHeap()
@@ -888,17 +982,13 @@ func sweep() uintptr {
 	var freeBlocks uintptr
 	for {
 		// Scan backwards until we find a marked head.
-		// Free the blocks as we go, a whole state byte at a time if it holds
-		// no marked block.
+		// Free the blocks as we go, a whole state word or byte at a time if it
+		// holds no marked block.
 		freeEnd := block
 		for block > 0 {
-			if block%blocksPerStateByte == 0 {
-				p := (*uint8)(unsafe.Add(metadataStart, (block-1)/blocksPerStateByte))
-				if !stateByteHasMark(*p) {
-					*p = 0
-					block -= blocksPerStateByte
-					continue
-				}
+			if freed := freeStatesBelow(block); freed != 0 {
+				block -= freed
+				continue
 			}
 			if (block - 1).state() == blockStateMark {
 				break
@@ -935,6 +1025,179 @@ func sweep() uintptr {
 	}
 
 	return freeBlocks * bytesPerBlock
+}
+
+// Incremental sweep state, used when lazySweep is set. Blocks below sweepCursor
+// have not been swept yet, and allocation never uses them.
+var (
+	sweepActive    bool
+	sweepCursor    gcBlock
+	sweepFreeEnd   gcBlock // end of the pending free run that ends at sweepCursor
+	sweepFreed     uintptr // blocks freed by the current sweep
+	sweepGrowCheck bool    // apply the headroom check when the sweep ends
+)
+
+// EXPERIMENT: pause histograms, log2 buckets of nanoseconds.
+var (
+	gcPauseHist    [40]uint32
+	gcPauseMax     int64
+	sweepSomeHist  [40]uint32
+	sweepSomeMax   int64
+	sweepSomeCalls uint32
+)
+
+func pauseRecord(hist *[40]uint32, max *int64, ns int64) {
+	b := 0
+	for v := ns; v > 1 && b < 39; v >>= 1 {
+		b++
+	}
+	hist[b]++
+	if ns > *max {
+		*max = ns
+	}
+}
+
+func pausePercentile(hist *[40]uint32, p uint32) int64 {
+	var total uint32
+	for _, c := range hist {
+		total += c
+	}
+	if total == 0 {
+		return 0
+	}
+	want := (total*p + 99) / 100
+	var seen uint32
+	for b, c := range hist {
+		seen += c
+		if seen >= want {
+			return int64(1) << b
+		}
+	}
+	return 0
+}
+
+//go:linkname gcPauseReport
+func gcPauseReport() {
+	var n uint32
+	for _, c := range gcPauseHist {
+		n += c
+	}
+	println("collections:", n, " pause p50 <", pausePercentile(&gcPauseHist, 50), "ns  p99 <", pausePercentile(&gcPauseHist, 99), "ns  max", gcPauseMax, "ns")
+	println("sweepSome calls:", sweepSomeCalls, " p50 <", pausePercentile(&sweepSomeHist, 50), "ns  p99 <", pausePercentile(&sweepSomeHist, 99), "ns  max", sweepSomeMax, "ns")
+}
+
+// sweepChunk is the least sweep work done after a failed pop, counted as in
+// sweepSome. Larger requests do sweepScale times their size, so they need fewer
+// steps.
+const (
+	sweepChunk     = 1024
+	sweepHeapShift = 4 // baremetal does at most 1/16 of the heap's blocks in work per step
+	sweepScale     = 4
+)
+
+// sweepStep returns the sweep work to do after a failed pop. A small baremetal
+// heap cannot grow, so there a step is a fixed fraction of the heap.
+func sweepStep(neededBlocks uintptr) uintptr {
+	n := uintptr(sweepChunk)
+	if baremetal {
+		n = min(n, max(uintptr(endBlock)>>sweepHeapShift, 1))
+	}
+	return max(n, sweepScale*neededBlocks)
+}
+
+// startSweep starts an incremental sweep after a mark phase.
+func startSweep() {
+	freeRanges = nil
+	sweepActive = true
+	sweepCursor = endBlock
+	sweepFreeEnd = endBlock
+	sweepFreed = 0
+}
+
+// allocPendingRun takes n blocks from the top of the pending free run, which
+// is swept but not on the free list. The sweep keeps extending the run down
+// from the cursor, so nothing has to be merged later. It returns nil if the
+// run is too short.
+func allocPendingRun(n uintptr) unsafe.Pointer {
+	if uintptr(sweepFreeEnd-sweepCursor) < n {
+		return nil
+	}
+	sweepFreeEnd -= gcBlock(n)
+	sweepFreed += n
+	return sweepFreeEnd.pointer()
+}
+
+// sweepSome does about n units of sweep work, the same way sweep does. Each
+// state word or byte freed whole, each block handled alone and each step over
+// a live object's tails costs one unit. The tails of the last object are always
+// skipped in full, so a step can go over n by one object. A free run that
+// reaches the cursor is kept pending until a live object ends it, so free
+// ranges are not split. Allocation can take blocks from the pending run in
+// the meantime, see allocPendingRun.
+func sweepSome(n uintptr) {
+	block := sweepCursor
+	freeEnd := sweepFreeEnd
+	for {
+		for block > 0 {
+			if n != 0 {
+				if freed := freeStatesBelow(block); freed != 0 {
+					n--
+					block -= freed
+					continue
+				}
+			}
+			if (block - 1).state() == blockStateMark {
+				break
+			}
+			if n == 0 {
+				sweepCursor = block
+				sweepFreeEnd = freeEnd
+				return
+			}
+			n--
+			block--
+			block.free()
+		}
+		if freeLen := uintptr(freeEnd - block); freeLen > 0 {
+			sweepFreed += freeLen
+			insertFreeRange(block.pointer(), freeLen)
+		}
+		if block == 0 {
+			break
+		}
+		block--
+		header := (*objHeader)(unsafe.Add(block.pointer(), bytesPerBlock-unsafe.Sizeof(objHeader{})))
+		if header.next != 1 {
+			block.unmark()
+		}
+		var steps uintptr
+		block, steps = block.findStartSteps()
+		n -= min(n, steps)
+		freeEnd = block
+		if n == 0 {
+			sweepCursor = block
+			sweepFreeEnd = freeEnd
+			return
+		}
+		n--
+	}
+	sweepActive = false
+	sweepCursor = 0
+	sweepFreeEnd = 0
+	if sweepGrowCheck {
+		sweepGrowCheck = false
+		heapSize := uintptr(metadataStart) - heapStart
+		if sweepFreed*bytesPerBlock < heapSize/2 {
+			growHeap()
+		}
+	}
+}
+
+// finishSweep sweeps the rest of the heap.
+func finishSweep() {
+	if lazySweep && sweepActive {
+		sweepSome(^uintptr(0))
+	}
 }
 
 // freeRangeStats returns the total number of free blocks and the length of the
@@ -991,6 +1254,7 @@ func dumpHeap() {
 // call to ReadMemStats. This would not do GC implicitly for you.
 func ReadMemStats(m *MemStats) {
 	gcLock.Lock()
+	finishSweep()
 
 	// Calculate the raw size of the heap.
 	heapEnd := heapEnd
