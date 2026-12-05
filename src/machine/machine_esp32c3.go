@@ -303,51 +303,6 @@ func busFor(bus *esp.UART_Type) registerSet {
 	}
 }
 
-func (uart *UART) configure(config UARTConfig, regs registerSet) error {
-	// - disable TX/RX clock to make sure the UART transmitter or receiver is not at work during configuration
-	uart.Bus.SetCLK_CONF_TX_SCLK_EN(0)
-	uart.Bus.SetCLK_CONF_RX_SCLK_EN(0)
-
-	// Configure static registers (Ref: Configuring URATn Communication)
-
-	// - default clock source: 1=APB_CLK, 2=FOSC_CLK, 3=XTAL_CLK
-	uart.Bus.SetCLK_CONF_SCLK_SEL(1)
-	// reset divisor of the divider via UART_SCLK_DIV_NUM, UART_SCLK_DIV_A, and UART_SCLK_DIV_B
-	uart.Bus.SetCLK_CONF_SCLK_DIV_NUM(0)
-	uart.Bus.SetCLK_CONF_SCLK_DIV_A(0)
-	uart.Bus.SetCLK_CONF_SCLK_DIV_B(0)
-
-	// - the baud rate
-	uart.SetBaudRate(config.BaudRate)
-	// - the data format
-	uart.setFormat(defaultDataBits, defaultStopBit, defaultParity)
-	// - set UART mode
-	uart.Bus.SetRS485_CONF_RS485_EN(0)
-	uart.Bus.SetRS485_CONF_RS485TX_RX_EN(0)
-	uart.Bus.SetRS485_CONF_RS485RXBY_TX_EN(0)
-	uart.Bus.SetCONF0_IRDA_EN(0)
-	// - disable hw-flow control
-	uart.Bus.SetCONF0_TX_FLOW_EN(0)
-	uart.Bus.SetCONF1_RX_FLOW_EN(0)
-
-	// synchronize values into Core Clock
-	uart.Bus.SetID_REG_UPDATE(1)
-
-	uart.setupPins(config, regs)
-	uart.configureInterrupt(regs)
-	uart.enableTransmitter()
-	uart.enableReceiver()
-
-	// Start TX/RX
-	uart.Bus.SetCLK_CONF_TX_SCLK_EN(1)
-	uart.Bus.SetCLK_CONF_RX_SCLK_EN(1)
-	return nil
-}
-
-// uartSync does nothing. The C3 configuration registers do not need a sync.
-// See ESP-IDF hal/esp32c3/include/hal/uart_ll.h uart_ll_set_data_bit_num.
-func uartSync(bus *esp.UART_Type) {}
-
 func initUARTClock(bus *esp.UART_Type, regs registerSet) {
 	uartClock := &esp.SYSTEM.PERIP_CLK_EN0
 	uartClockReset := &esp.SYSTEM.PERIP_RST_EN0
@@ -371,6 +326,10 @@ func initUARTClock(bus *esp.UART_Type, regs registerSet) {
 	for bus.GetID_REG_UPDATE() > 0 {
 		riscv.Asm("nop")
 	}
+	bus.SetCLK_CONF_SCLK_SEL(1)
+	bus.SetCLK_CONF_SCLK_DIV_NUM(0)
+	bus.SetCLK_CONF_SCLK_DIV_A(0)
+	bus.SetCLK_CONF_SCLK_DIV_B(0)
 }
 
 func (uart *UART) SetBaudRate(baudRate uint32) {
