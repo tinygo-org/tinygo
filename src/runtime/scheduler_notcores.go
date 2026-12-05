@@ -24,7 +24,7 @@ func sleepWoken(core uint32) bool {
 
 // Only the ESP interrupt.Enable calls this, through go:linkname, and only when
 // currentCPU() is not 0, which does not occur without the cores scheduler.
-func enableInterruptOnCore0(num uint32) {
+func enableInterruptOnCore0(num uintptr) {
 }
 
 func waitForSecondaryCoresReady() {}
