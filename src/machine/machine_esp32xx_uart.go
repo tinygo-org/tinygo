@@ -4,6 +4,7 @@ package machine
 
 import (
 	"device/esp"
+	"errors"
 	"runtime/interrupt"
 )
 
@@ -28,6 +29,13 @@ const (
 		esp.UART_INT_ENA_GLITCH_DET
 
 	uart_empty_thresh_default = 10
+)
+
+var (
+	errSamePins         = errors.New("UART: invalid pin combination")
+	errWrongUART        = errors.New("UART: unsupported UARTn")
+	errWrongBitSize     = errors.New("UART: invalid data size")
+	errWrongStopBitSize = errors.New("UART: invalid bit size")
 )
 
 func (uart *UART) Configure(config UARTConfig) error {
@@ -71,6 +79,21 @@ func validateFormat(dataBits, stopBits int) error {
 	return nil
 }
 
+func (uart *UART) setFormat(dataBits, stopBits int, parity UARTParity) {
+	uart.Bus.SetCONF0_BIT_NUM(uint32(dataBits - 5))
+	uart.Bus.SetCONF0_STOP_BIT_NUM(uint32(stopBits))
+	switch parity {
+	case ParityNone:
+		uart.Bus.SetCONF0_PARITY_EN(0)
+	case ParityEven:
+		uart.Bus.SetCONF0_PARITY_EN(1)
+		uart.Bus.SetCONF0_PARITY(0)
+	case ParityOdd:
+		uart.Bus.SetCONF0_PARITY_EN(1)
+		uart.Bus.SetCONF0_PARITY(1)
+	}
+}
+
 func (uart *UART) setupPins(config UARTConfig, regs registerSet) {
 	config.RX.Configure(PinConfig{Mode: PinInputPullup})
 	config.TX.Configure(PinConfig{Mode: PinInputPullup})
@@ -99,14 +122,14 @@ func (uart *UART) configureInterrupt(regs registerSet) {
 }
 
 func (uart *UART) enableTransmitter() {
-	uartSetTXFIFORST(uart.Bus, 1)
-	uartSetTXFIFORST(uart.Bus, 0)
+	uart.Bus.SetCONF0_TXFIFO_RST(1)
+	uart.Bus.SetCONF0_TXFIFO_RST(0)
 	uart.Bus.SetCONF1_TXFIFO_EMPTY_THRHD(uart_empty_thresh_default)
 }
 
 func (uart *UART) enableReceiver() {
-	uartSetRXFIFORST(uart.Bus, 1)
-	uartSetRXFIFORST(uart.Bus, 0)
+	uart.Bus.SetCONF0_RXFIFO_RST(1)
+	uart.Bus.SetCONF0_RXFIFO_RST(0)
 	uart.Bus.SetCONF1_RXFIFO_FULL_THRHD(1)
 	uart.Bus.SetINT_ENA_RXFIFO_FULL(1)
 	uart.Bus.SetINT_ENA_FRM_ERR(1)
