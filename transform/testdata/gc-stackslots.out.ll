@@ -169,8 +169,6 @@ define ptr @duplicateAcrossBranches(i1 %condition) {
 entry:
   %gc.stackobject = alloca { ptr, ptr }, align 8
   %0 = load ptr, ptr @runtime.stackChainStart, align 4
-  store ptr %0, ptr %gc.stackobject, align 4
-  store ptr %gc.stackobject, ptr @runtime.stackChainStart, align 4
   %original = call ptr @getPointer()
   br i1 %condition, label %left, label %right
 
@@ -181,6 +179,8 @@ right:                                            ; preds = %entry
   br label %join
 
 join:                                             ; preds = %right, %left
+  store ptr %0, ptr %gc.stackobject, align 4
+  store ptr %gc.stackobject, ptr @runtime.stackChainStart, align 4
   %1 = getelementptr { ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
   store ptr %original, ptr %1, align 4
   %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
@@ -220,8 +220,6 @@ define ptr @duplicateAcyclicPhi(i1 %condition) {
 entry:
   %gc.stackobject = alloca { ptr, ptr }, align 8
   %0 = load ptr, ptr @runtime.stackChainStart, align 4
-  store ptr %0, ptr %gc.stackobject, align 4
-  store ptr %gc.stackobject, ptr @runtime.stackChainStart, align 4
   br i1 %condition, label %left, label %right
 
 left:                                             ; preds = %entry
@@ -234,6 +232,8 @@ right:                                            ; preds = %entry
 
 join:                                             ; preds = %right, %left
   %merged = phi ptr [ %left.ptr, %left ], [ %right.ptr, %right ]
+  store ptr %0, ptr %gc.stackobject, align 4
+  store ptr %gc.stackobject, ptr @runtime.stackChainStart, align 4
   %1 = getelementptr { ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
   store ptr %merged, ptr %1, align 4
   %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
@@ -366,12 +366,12 @@ define ptr @storeOnlyOnSlowPath(i1 %fast) {
 entry:
   %gc.stackobject = alloca { ptr, ptr }, align 8
   %0 = load ptr, ptr @runtime.stackChainStart, align 4
-  store ptr %0, ptr %gc.stackobject, align 4
-  store ptr %gc.stackobject, ptr @runtime.stackChainStart, align 4
   %ptr = call ptr @getPointer()
   br i1 %fast, label %return, label %slow
 
 slow:                                             ; preds = %entry
+  store ptr %0, ptr %gc.stackobject, align 4
+  store ptr %gc.stackobject, ptr @runtime.stackChainStart, align 4
   %1 = getelementptr { ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
   store ptr %ptr, ptr %1, align 4
   %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
@@ -386,12 +386,12 @@ define ptr @storeHoistedOutOfLoop(i1 %skip, i32 %n) {
 entry:
   %gc.stackobject = alloca { ptr, ptr }, align 8
   %0 = load ptr, ptr @runtime.stackChainStart, align 4
-  store ptr %0, ptr %gc.stackobject, align 4
-  store ptr %gc.stackobject, ptr @runtime.stackChainStart, align 4
   %ptr = call ptr @getPointer()
   br i1 %skip, label %return, label %preheader
 
 preheader:                                        ; preds = %entry
+  store ptr %0, ptr %gc.stackobject, align 4
+  store ptr %gc.stackobject, ptr @runtime.stackChainStart, align 4
   %1 = getelementptr { ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
   store ptr %ptr, ptr %1, align 4
   br label %loop
@@ -653,6 +653,26 @@ define ptr @inlineAsmSafePoint() {
   store ptr %ptr, ptr %2, align 4
   call void asm "", ""()
   store ptr %1, ptr @runtime.stackChainStart, align 4
+  ret ptr %ptr
+}
+
+define ptr @pushOnlyOnSlowPath(i1 %fast) {
+entry:
+  %gc.stackobject = alloca { ptr, ptr }, align 8
+  %0 = load ptr, ptr @runtime.stackChainStart, align 4
+  %ptr = call ptr @getPointer()
+  br i1 %fast, label %fast.return, label %slow
+
+fast.return:                                      ; preds = %entry
+  ret ptr %ptr
+
+slow:                                             ; preds = %entry
+  store ptr %0, ptr %gc.stackobject, align 4
+  store ptr %gc.stackobject, ptr @runtime.stackChainStart, align 4
+  %1 = getelementptr { ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
+  store ptr %ptr, ptr %1, align 4
+  %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  store ptr %0, ptr @runtime.stackChainStart, align 4
   ret ptr %ptr
 }
 

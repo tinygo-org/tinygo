@@ -523,3 +523,19 @@ define ptr @inlineAsmSafePoint() {
   call void asm "", ""()
   ret ptr %ptr
 }
+
+; The stack object is only linked on the path that can allocate, and the
+; return on the other path does not unlink it.
+define ptr @pushOnlyOnSlowPath(i1 %fast) {
+entry:
+  %ptr = call ptr @getPointer()
+  call void @runtime.trackPointer(ptr %ptr)
+  br i1 %fast, label %fast.return, label %slow
+
+fast.return:
+  ret ptr %ptr
+
+slow:
+  %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  ret ptr %ptr
+}

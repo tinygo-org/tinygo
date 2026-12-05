@@ -307,6 +307,7 @@ func MakeGCStackSlots(mod llvm.Module) bool {
 
 		// Link the stack object into the chain.
 		parent := builder.CreateLoad(stackChainStartType, stackChainStart, "")
+		builder.SetInsertPointBefore(layout.pushBefore)
 		builder.CreateStore(parent, stackObject)
 		builder.CreateStore(stackObject, stackChainStart)
 
@@ -329,6 +330,9 @@ func MakeGCStackSlots(mod llvm.Module) bool {
 		// Make sure this stack object is popped from the linked list of stack
 		// objects at return.
 		for _, ret := range returns {
+			if !layout.popBlocks[ret.InstructionParent()] {
+				continue
+			}
 			// Check for any tail calls at this return.
 			prev := llvm.PrevInstruction(ret)
 			if !prev.IsNil() && !prev.IsABitCastInst().IsNil() {
