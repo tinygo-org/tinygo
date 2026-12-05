@@ -73,3 +73,7 @@ func callFooMethod(itf fooInterface) uint8 {
 func callErrorMethod(itf error) string {
 	return itf.Error()
 }
+
+func equal(x, y any) bool {
+	return x == y
+}

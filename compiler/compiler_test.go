@@ -204,7 +204,7 @@ func TestCompiler(t *testing.T) {
 		{"goroutine.go", "cortex-m-qemu", "tasks"},
 		{"channel.go", "", ""},
 		{"gc.go", "", ""},
-		{"zeromap.go", "", ""},
+		{"map.go", "", ""},
 		{"generics.go", "", ""},
 		{"large.go", "", ""},
 		{"memcmp.go", "", ""},

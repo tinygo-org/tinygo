@@ -46,17 +46,6 @@ func suspendIndirectABIRoots(mod llvm.Module) func() {
 	}
 }
 
-// OptimizePackage runs optimization passes over the LLVM module for the given
-// Go package.
-func OptimizePackage(mod llvm.Module, config *compileopts.Config) {
-	_, speedLevel, _ := config.OptLevel()
-
-	// Run TinyGo-specific optimization passes.
-	if speedLevel > 0 {
-		OptimizeMaps(mod)
-	}
-}
-
 // Optimize runs a number of optimization and transformation passes over the
 // given module. Some passes are specific to TinyGo, others are generic LLVM
 // passes.

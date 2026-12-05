@@ -3,9 +3,9 @@ package reflectlite
 import (
 	"internal/abi"
 	"internal/gclayout"
+	"internal/hashmap"
 	"internal/itoa"
 	"math"
-	"tinygo"
 	"unsafe"
 )
 
@@ -186,15 +186,17 @@ func valueInterfaceUnsafe(v Value) interface{} {
 		//     }
 		return *(*interface{})(v.value)
 	}
-	if v.isIndirect() && v.typecode.Size() <= unsafe.Sizeof(uintptr(0)) {
-		// Value was indirect but must be put back directly in the interface
-		// value.
-		v.value = loadInlineValue(v.value, v.typecode)
-	} else if v.isIndirect() {
+	if v.isIndirect() {
 		size := v.typecode.Size()
-		value := alloc(size, v.typecode.gcLayout())
-		memcpy(value, v.value, size)
-		v.value = value
+		if size <= unsafe.Sizeof(unsafe.Pointer(nil)) {
+			// Value was indirect but must be put back directly in the interface
+			// value.
+			v.value = loadInlineValue(v.value, v.typecode)
+		} else {
+			value := alloc(size, v.typecode.gcLayout())
+			memcpy(value, v.value, size)
+			v.value = value
+		}
 	}
 	return composeInterface(unsafe.Pointer(v.typecode), v.value)
 }
@@ -819,9 +821,6 @@ func (v Value) Slice3(i, j, k int) Value {
 	panic(&ValueError{Method: "reflect.Value.Slice3", Kind: v.Kind()})
 }
 
-//go:linkname maplen runtime.hashmapLen
-func maplen(p unsafe.Pointer) int
-
 //go:linkname chanlen runtime.chanLen
 func chanlen(p unsafe.Pointer) int
 
@@ -839,7 +838,7 @@ func (v Value) Len() int {
 	case Chan:
 		return chanlen(v.pointer())
 	case Map:
-		return maplen(v.pointer())
+		return (*hashmap.Map)(v.pointer()).Len()
 	case Slice:
 		return int((*sliceHeader)(v.value).len)
 	case String:
@@ -872,16 +871,15 @@ func (v Value) Cap() int {
 	}
 }
 
-//go:linkname mapclear runtime.hashmapClear
-func mapclear(p unsafe.Pointer)
-
 // Clear clears the contents of a map or zeros the contents of a slice
 //
 // It panics if v's Kind is not Map or Slice.
 func (v Value) Clear() {
 	switch v.typecode.Kind() {
 	case Map:
-		mapclear(v.pointer())
+		t := (*mapType)(unsafe.Pointer(v.typecode.underlying()))
+		m := (*hashmap.Map)(v.pointer())
+		m.Clear(t.layout)
 	case Slice:
 		hdr := (*sliceHeader)(v.value)
 		elemSize := v.typecode.underlying().elem().Size()
@@ -1138,110 +1136,61 @@ func (v Value) MapKeys() []Value {
 	}
 
 	keys := make([]Value, 0, v.Len())
-
-	it := hashmapNewIterator()
-	k := New(v.typecode.Key())
-	e := New(v.typecode.Elem())
-
-	for hashmapNext(v.pointer(), it, k.value, e.value) {
-		keys = append(keys, k.Elem())
-		k = New(v.typecode.Key())
+	var iter hashmap.Iterator
+	m := (*hashmap.Map)(v.pointer())
+	t := (*mapType)(unsafe.Pointer(v.typecode.underlying()))
+	l := t.layout
+	kt := t.key
+	for {
+		key, _ := m.Next(l, &iter)
+		if key == nil {
+			break
+		}
+		keys = append(keys, kt.loadValue(key))
 	}
-
 	return keys
 }
 
-//go:linkname hashmapStringGet runtime.hashmapStringGet
-func hashmapStringGet(m unsafe.Pointer, key string, value unsafe.Pointer, valueSize uintptr) bool
-
-//go:linkname hashmapBinaryGet runtime.hashmapBinaryGet
-func hashmapBinaryGet(m unsafe.Pointer, key, value unsafe.Pointer, valueSize uintptr) bool
-
-//go:linkname hashmapGenericGet runtime.hashmapGenericGet
-func hashmapGenericGet(m unsafe.Pointer, key, value unsafe.Pointer, valueSize uintptr) bool
-
-// genericKeyPtr returns a pointer to key data suitable for passing to the
-// hashmapGeneric* functions. When the map's key type is an interface,
-// special handling is needed: if the key Value already holds an interface
-// (e.g. from MapKeys iteration), its memory already contains the
-// {typecode, data} pair the hashmap expects, so we use it directly.
-// If the key is a concrete type being assigned to an interface-keyed map,
-// we compose the interface first.
-func genericKeyPtr(vkey *RawType, key Value) unsafe.Pointer {
-	if vkey.Kind() == Interface {
-		if key.Kind() == Interface {
-			// Key is already an interface value stored indirectly;
-			// key.value points to {typecode, data}.
-			return key.value
-		}
-		// Concrete value being used as an interface key.
-		// For small addressable values, key.value is a pointer to
-		// the data, but the interface value field stores the data
-		// directly; load it using the same endian-safe approach as
-		// valueInterfaceUnsafe.
-		val := key.value
-		if key.isIndirect() && key.typecode.Size() <= unsafe.Sizeof(uintptr(0)) {
-			val = loadInlineValue(key.value, key.typecode)
-		}
-		intf := composeInterface(unsafe.Pointer(key.typecode), val)
-		return unsafe.Pointer(&intf)
-	}
-	if key.isIndirect() || key.typecode.Size() > unsafe.Sizeof(uintptr(0)) {
-		return key.value
-	}
-	return unsafe.Pointer(&key.value)
-}
 func (v Value) MapIndex(key Value) Value {
 	if v.Kind() != Map {
 		panic(&ValueError{Method: "MapIndex", Kind: v.Kind()})
 	}
-
-	vkey := v.typecode.key()
+	t := (*mapType)(unsafe.Pointer(v.typecode.underlying()))
 
 	// compare key type with actual key type of map
+	vkey := t.key
 	if !key.typecode.AssignableTo(vkey) {
 		panic("reflect.Value.MapIndex: value of type " + key.typecode.String() + " is not assignable to type " + vkey.String())
 	}
 
-	elemType := v.typecode.Elem()
-	elem := New(elemType)
+	m := (*hashmap.Map)(v.pointer())
+	kptr := key.value
+	switch {
+	case vkey.Kind() == Interface:
+		if key.Kind() != Interface {
+			// Concrete value being used as an interface key.
+			// For small addressable values, key.value is a pointer to
+			// the data, but the interface value field stores the data
+			// directly; load it using the same endian-safe approach as
+			// valueInterfaceUnsafe.
+			val := key.value
+			if key.isIndirect() && key.typecode.Size() <= unsafe.Sizeof(uintptr(0)) {
+				val = loadInlineValue(key.value, key.typecode)
+			}
+			intf := composeInterface(unsafe.Pointer(key.typecode), val)
+			kptr = unsafe.Pointer(&intf)
+		}
 
-	if vkey.Kind() == String {
-		if ok := hashmapStringGet(v.pointer(), *(*string)(key.value), elem.value, elemType.Size()); !ok {
-			return Value{}
-		}
-		return elem.Elem()
-	} else if vkey.isBinary() {
-		var keyptr unsafe.Pointer
-		if key.isIndirect() || key.typecode.Size() > unsafe.Sizeof(uintptr(0)) {
-			keyptr = key.value
-		} else {
-			keyptr = unsafe.Pointer(&key.value)
-		}
-		if ok := hashmapBinaryGet(v.pointer(), keyptr, elem.value, elemType.Size()); !ok {
-			return Value{}
-		}
-		return elem.Elem()
-	} else {
-		// Compiler-generated hash/equal path: keys are stored at their
-		// actual type. Use hashmapGenericGet which dispatches through the
-		// map's own keyHash/keyEqual function pointers.
-		keyptr := genericKeyPtr(vkey, key)
-		if ok := hashmapGenericGet(v.pointer(), keyptr, elem.value, elemType.Size()); !ok {
-			return Value{}
-		}
-		return elem.Elem()
+	case !key.isIndirect() && key.typecode.Size() <= unsafe.Sizeof(unsafe.Pointer(nil)):
+		buf := kptr
+		kptr = unsafe.Pointer(&buf)
 	}
+	value := m.Get(t.layout, kptr)
+	if value == nil {
+		return Value{}
+	}
+	return t.elem.loadValue(value)
 }
-
-//go:linkname hashmapNewIterator runtime.hashmapNewIterator
-func hashmapNewIterator() unsafe.Pointer
-
-//go:linkname hashmapResetIterator runtime.hashmapResetIterator
-func hashmapResetIterator(it unsafe.Pointer) unsafe.Pointer
-
-//go:linkname hashmapNext runtime.hashmapNext
-func hashmapNext(m unsafe.Pointer, it unsafe.Pointer, key, value unsafe.Pointer) bool
 
 func (v Value) MapRange() *MapIter {
 	iter := &MapIter{}
@@ -1250,42 +1199,46 @@ func (v Value) MapRange() *MapIter {
 }
 
 type MapIter struct {
-	m   Value
-	it  unsafe.Pointer
-	key Value
-	val Value
-
-	started bool
-	valid   bool
+	t     *mapType
+	m     *hashmap.Map
+	key   unsafe.Pointer
+	value unsafe.Pointer
+	it    hashmap.Iterator
+	flags valueFlags
 }
 
 func (it *MapIter) Key() Value {
-	if !it.started {
+	if !it.it.Started() {
 		panic("reflect: MapIter.Key called before Next")
 	}
-	if !it.valid {
+	if it.flags == 0 {
 		panic("reflect: MapIter.Key called on exhausted iterator")
 	}
+	return it.keyValue()
+}
 
-	key := it.key.Elem()
-	key.flags |= it.m.flags & valueFlagRO
-	return key
+func (it *MapIter) keyValue() Value {
+	return Value{
+		typecode: it.t.key,
+		value:    it.key,
+		flags:    it.flags,
+	}
 }
 
 func (v Value) SetIterKey(iter *MapIter) {
-	if !iter.started {
+	if !iter.it.Started() {
 		panic("reflect: Value.SetIterKey called before Next")
 	}
-	if !iter.valid {
+	if iter.flags == 0 {
 		panic("reflect: Value.SetIterKey called on exhausted iterator")
 	}
 	if !v.isIndirect() {
 		panic("reflect.Value.SetIterKey using unaddressable value")
 	}
-	if v.isRO() || iter.m.isRO() {
+	if v.isRO() || iter.flags&valueFlagRO != 0 {
 		panic("reflect.Value.SetIterKey using value obtained using unexported field")
 	}
-	key := iter.key.Elem()
+	key := iter.keyValue()
 	if !key.typecode.AssignableTo(v.typecode) {
 		panic("reflect.Value.SetIterKey: value of type " + key.typecode.String() + " is not assignable to type " + v.typecode.String())
 	}
@@ -1293,32 +1246,37 @@ func (v Value) SetIterKey(iter *MapIter) {
 }
 
 func (it *MapIter) Value() Value {
-	if !it.started {
+	if !it.it.Started() {
 		panic("reflect: MapIter.Value called before Next")
 	}
-	if !it.valid {
+	if it.flags == 0 {
 		panic("reflect: MapIter.Value called on exhausted iterator")
 	}
+	return it.valueValue()
+}
 
-	value := it.val.Elem()
-	value.flags |= it.m.flags & valueFlagRO
-	return value
+func (it *MapIter) valueValue() Value {
+	return Value{
+		typecode: it.t.elem,
+		value:    it.value,
+		flags:    it.flags,
+	}
 }
 
 func (v Value) SetIterValue(iter *MapIter) {
-	if !iter.started {
+	if !iter.it.Started() {
 		panic("reflect: Value.SetIterValue called before Next")
 	}
-	if !iter.valid {
+	if iter.flags == 0 {
 		panic("reflect: Value.SetIterValue called on exhausted iterator")
 	}
 	if !v.isIndirect() {
 		panic("reflect.Value.SetIterValue using unaddressable value")
 	}
-	if v.isRO() || iter.m.isRO() {
+	if v.isRO() || iter.flags&valueFlagRO != 0 {
 		panic("reflect.Value.SetIterValue using value obtained using unexported field")
 	}
-	value := iter.val.Elem()
+	value := iter.valueValue()
 	if !value.typecode.AssignableTo(v.typecode) {
 		panic("reflect.Value.SetIterValue: value of type " + value.typecode.String() + " is not assignable to type " + v.typecode.String())
 	}
@@ -1326,33 +1284,56 @@ func (v Value) SetIterValue(iter *MapIter) {
 }
 
 func (it *MapIter) Next() bool {
-	if !it.m.IsValid() {
+	if it.t == nil {
 		panic("reflect: MapIter.Next called on an iterator that does not have an associated map Value")
 	}
-	if it.started && !it.valid {
+	if it.flags == 0 {
 		panic("reflect: MapIter.Next called on exhausted iterator")
 	}
-	it.key = New(it.m.typecode.Key())
-	it.val = New(it.m.typecode.Elem())
+	key, value := it.m.Next(it.t.layout, &it.it)
+	if key == nil {
+		it.flags = 0
+		return false
+	}
+	it.key = it.t.key.loadOrClone(key)
+	it.value = it.t.elem.loadOrClone(value)
+	return true
+}
 
-	it.started = true
-	it.valid = hashmapNext(it.m.pointer(), it.it, it.key.value, it.val.value)
-	return it.valid
+func (t *RawType) loadValue(ptr unsafe.Pointer) Value {
+	return Value{
+		typecode: t,
+		value:    t.loadOrClone(ptr),
+		flags:    valueFlagExported,
+	}
+}
+
+func (t *RawType) loadOrClone(ptr unsafe.Pointer) unsafe.Pointer {
+	if size := t.Size(); size <= unsafe.Sizeof(ptr) {
+		return loadInlineValue(ptr, t)
+	} else {
+		buf := alloc(size, t.gcLayout())
+		memcpy(buf, ptr, size)
+		return buf
+	}
 }
 
 func (iter *MapIter) Reset(v Value) {
-	if v.IsValid() && v.Kind() != Map {
+	if !v.IsValid() {
+		// Calling reset with Value{} clears the iter state.
+		*iter = MapIter{}
+		return
+	}
+
+	if v.Kind() != Map {
 		panic(&ValueError{Method: "MapRange", Kind: v.Kind()})
 	}
 
-	if v.IsValid() || iter.it != nil {
-		iter.it = hashmapResetIterator(iter.it)
+	*iter = MapIter{
+		t:     (*mapType)(unsafe.Pointer(v.typecode.underlying())),
+		m:     (*hashmap.Map)(v.pointer()),
+		flags: (v.flags & valueFlagRO) | valueFlagExported,
 	}
-	iter.m = v
-	iter.key = Value{}
-	iter.val = Value{}
-	iter.started = false
-	iter.valid = false
 }
 
 func (v Value) Set(x Value) {
@@ -2297,105 +2278,66 @@ func (v Value) Grow(n int) {
 	slice.cap = newslice.cap
 }
 
-//go:linkname hashmapStringSet runtime.hashmapStringSet
-func hashmapStringSet(m unsafe.Pointer, key string, value unsafe.Pointer)
-
-//go:linkname hashmapBinarySet runtime.hashmapBinarySet
-func hashmapBinarySet(m unsafe.Pointer, key, value unsafe.Pointer)
-
-//go:linkname hashmapGenericSet runtime.hashmapGenericSet
-func hashmapGenericSet(m unsafe.Pointer, key, value unsafe.Pointer)
-
-//go:linkname hashmapStringDelete runtime.hashmapStringDelete
-func hashmapStringDelete(m unsafe.Pointer, key string)
-
-//go:linkname hashmapBinaryDelete runtime.hashmapBinaryDelete
-func hashmapBinaryDelete(m unsafe.Pointer, key unsafe.Pointer)
-
-//go:linkname hashmapGenericDelete runtime.hashmapGenericDelete
-func hashmapGenericDelete(m unsafe.Pointer, key unsafe.Pointer)
-
 func (v Value) SetMapIndex(key, elem Value) {
+	// TODO: Does checkRO actually apply here?
 	v.checkRO()
 	if v.Kind() != Map {
 		panic(&ValueError{Method: "SetMapIndex", Kind: v.Kind()})
 	}
-
-	vkey := v.typecode.key()
+	t := (*mapType)(unsafe.Pointer(v.typecode.underlying()))
 
 	// compare key type with actual key type of map
+	vkey := t.key
 	if !key.typecode.AssignableTo(vkey) {
 		panic("reflect.Value.SetMapIndex: value of type " + key.typecode.String() + " is not assignable to type " + vkey.String())
 	}
 
-	// if elem is the zero Value, it means delete
-	del := elem == Value{}
-
-	if !del && !elem.typecode.AssignableTo(v.typecode.elem()) {
+	// compare element type with actual element type of map
+	if elem.IsValid() && !elem.typecode.AssignableTo(v.typecode.elem()) {
 		panic("reflect.Value.SetMapIndex: value of type " + elem.typecode.String() + " is not assignable to type " + v.typecode.elem().String())
 	}
 
-	// make elem an interface if it needs to be converted
-	if !del && v.typecode.elem().Kind() == Interface && elem.typecode.Kind() != Interface {
-		val := elem.value
-		if elem.isIndirect() && elem.typecode.Size() <= unsafe.Sizeof(uintptr(0)) {
-			val = loadInlineValue(elem.value, elem.typecode)
+	m := (*hashmap.Map)(v.pointer())
+	kptr := key.value
+	switch {
+	case vkey.Kind() == Interface:
+		if key.Kind() != Interface {
+			// Concrete value being used as an interface key.
+			// For small addressable values, key.value is a pointer to
+			// the data, but the interface value field stores the data
+			// directly; load it using the same endian-safe approach as
+			// valueInterfaceUnsafe.
+			val := key.value
+			if key.isIndirect() && key.typecode.Size() <= unsafe.Sizeof(uintptr(0)) {
+				val = loadInlineValue(key.value, key.typecode)
+			}
+			intf := composeInterface(unsafe.Pointer(key.typecode), val)
+			kptr = unsafe.Pointer(&intf)
 		}
-		intf := composeInterface(unsafe.Pointer(elem.typecode), val)
-		elem = Value{
-			typecode: v.typecode.elem(),
-			value:    unsafe.Pointer(&intf),
-		}
+
+	case !key.isIndirect() && key.typecode.Size() <= unsafe.Sizeof(unsafe.Pointer(nil)):
+		buf := kptr
+		kptr = unsafe.Pointer(&buf)
 	}
-
-	if vkey.Kind() == String {
-		if del {
-			hashmapStringDelete(v.pointer(), *(*string)(key.value))
-		} else {
-			var elemptr unsafe.Pointer
-			if elem.isIndirect() || elem.typecode.Size() > unsafe.Sizeof(uintptr(0)) {
-				elemptr = elem.value
-			} else {
-				elemptr = unsafe.Pointer(&elem.value)
-			}
-			hashmapStringSet(v.pointer(), *(*string)(key.value), elemptr)
-		}
-
-	} else if vkey.isBinary() {
-		var keyptr unsafe.Pointer
-		if key.isIndirect() || key.typecode.Size() > unsafe.Sizeof(uintptr(0)) {
-			keyptr = key.value
-		} else {
-			keyptr = unsafe.Pointer(&key.value)
-		}
-
-		if del {
-			hashmapBinaryDelete(v.pointer(), keyptr)
-		} else {
-			var elemptr unsafe.Pointer
-			if elem.isIndirect() || elem.typecode.Size() > unsafe.Sizeof(uintptr(0)) {
-				elemptr = elem.value
-			} else {
-				elemptr = unsafe.Pointer(&elem.value)
-			}
-			hashmapBinarySet(v.pointer(), keyptr, elemptr)
-		}
+	if !elem.IsValid() {
+		// This is a delete.
+		m.Delete(t.layout, kptr)
 	} else {
-		// Compiler-generated hash/equal path.
-		keyptr := genericKeyPtr(vkey, key)
-
-		if del {
-			hashmapGenericDelete(v.pointer(), keyptr)
-		} else {
-			var elemptr unsafe.Pointer
-			if elem.isIndirect() || elem.typecode.Size() > unsafe.Sizeof(uintptr(0)) {
-				elemptr = elem.value
-			} else {
-				elemptr = unsafe.Pointer(&elem.value)
-			}
-
-			hashmapGenericSet(v.pointer(), keyptr, elemptr)
+		// This is a set.
+		dst := m.Set(t.layout, kptr)
+		if v.typecode.elem().Kind() == Interface && elem.typecode.Kind() != Interface {
+			// Special case: cast to interface.
+			*(*any)(dst) = elem.Interface()
+			return
 		}
+		elemSize := elem.typecode.Size()
+		var elemptr unsafe.Pointer
+		if elem.isIndirect() || elemSize > unsafe.Sizeof(uintptr(0)) {
+			elemptr = elem.value
+		} else {
+			elemptr = unsafe.Pointer(&elem.value)
+		}
+		memcpy(dst, elemptr, elemSize)
 	}
 }
 
@@ -2469,12 +2411,6 @@ func (v Value) FieldByNameFunc(match func(string) bool) Value {
 	return Value{}
 }
 
-//go:linkname hashmapMake runtime.hashmapMake
-func hashmapMake(keySize, valueSize uintptr, sizeHint uintptr, typeInfo unsafe.Pointer, alg uint8) unsafe.Pointer
-
-//go:linkname hashmapMakeReflect runtime.hashmapMakeReflect
-func hashmapMakeReflect(keySize, valueSize, sizeHint uintptr, typeInfo, keyType unsafe.Pointer) unsafe.Pointer
-
 //go:linkname chanMake runtime.chanMake
 func chanMake(elementSize uintptr, bufSize uintptr, elementLayout unsafe.Pointer) unsafe.Pointer
 
@@ -2520,26 +2456,12 @@ func MakeMapWithSize(typ Type, n int) Value {
 		panic("reflect.MakeMapWithSize: negative size hint")
 	}
 
-	key := typ.Key().(*RawType)
-	val := typ.Elem().(*RawType)
-	typeInfo := typ.(*RawType).hashmapTypeInfo()
-
-	var m unsafe.Pointer
-
-	if key.Kind() == String {
-		m = hashmapMake(key.Size(), val.Size(), uintptr(n), typeInfo, uint8(tinygo.HashmapAlgorithmString))
-	} else if key.isBinary() {
-		m = hashmapMake(key.Size(), val.Size(), uintptr(n), typeInfo, uint8(tinygo.HashmapAlgorithmBinary))
-	} else {
-		// Composite key type (struct with strings, floats, etc.).
-		// Use runtime-generated hash/equal closures that walk the
-		// type structure, matching the compiler-generated functions.
-		m = hashmapMakeReflect(key.Size(), val.Size(), uintptr(n), typeInfo, unsafe.Pointer(key))
-	}
-
+	rt := typ.(*RawType)
+	mt := (*mapType)(unsafe.Pointer(rt.underlying()))
+	hint := uintptr(min(uint64(n), uint64(^uintptr(0))))
 	return Value{
-		typecode: typ.(*RawType),
-		value:    m,
+		typecode: rt,
+		value:    unsafe.Pointer(mt.layout.Make(hint)),
 		flags:    valueFlagExported,
 	}
 }
@@ -2547,6 +2469,25 @@ func MakeMapWithSize(typ Type, n int) Value {
 // MakeMap creates a new map with the specified type.
 func MakeMap(typ Type) Value {
 	return MakeMapWithSize(typ, 8)
+}
+
+//go:linkname mapClone maps.clone
+func mapClone(src any) any {
+	// TODO: remove the need for this
+	typecode, ptr := decomposeInterface(src)
+	t := (*mapType)(unsafe.Pointer((*RawType)(typecode).underlying()))
+	m := (*hashmap.Map)(ptr)
+	n := m.Clone(t.layout)
+	return composeInterface(typecode, unsafe.Pointer(n))
+}
+
+//go:linkname maps_grow maps.grow
+func maps_grow(intf any, n int) {
+	// TODO: remove the need for this
+	typecode, ptr := decomposeInterface(intf)
+	t := (*mapType)(unsafe.Pointer((*RawType)(typecode).underlying()))
+	m := (*hashmap.Map)(ptr)
+	m.GrowToFit(t.layout, n)
 }
 
 // MakeChan creates a new channel with the specified type and buffer size.

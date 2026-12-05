@@ -4,6 +4,7 @@ package runtime
 // standard library.
 
 import (
+	"internal/hashmap"
 	"unsafe"
 )
 
@@ -59,11 +60,13 @@ func xorshiftMult64(x uint64) uint64 {
 }
 
 // This function is used by hash/maphash.
-func memhash(p unsafe.Pointer, seed, s uintptr) uintptr {
-	if unsafe.Sizeof(uintptr(0)) > 4 {
-		return uintptr(hash64(p, s, seed))
+func memhash(ptr unsafe.Pointer, seed, size uintptr) uintptr {
+	hash := hashBytes(hashmap.Hash(seed), ptr, size)
+	if uint64(^uintptr(0)) <= uint64(^uint32(0)) {
+		return uintptr(hash.Finish32())
+	} else {
+		return uintptr(hash.Finish64())
 	}
-	return uintptr(hash32(p, s, seed))
 }
 
 // Function that's called from various packages starting with Go 1.22.

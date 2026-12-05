@@ -766,8 +766,8 @@ func (c *context) getParamInfo(t llvm.Type, name string, goType types.Type) para
 			info.elemSize = c.targetData.TypeAllocSize(c.getLLVMRuntimeType("channel"))
 		case *types.Map:
 			// Maps are similar to channels: they are implemented as a
-			// *runtime.hashmap.
-			info.elemSize = c.targetData.TypeAllocSize(c.getLLVMRuntimeType("hashmap"))
+			// *runtime.hashmapState.
+			info.elemSize = c.targetData.TypeAllocSize(c.getLLVMRuntimeType("hashmapState"))
 		}
 	}
 	return info

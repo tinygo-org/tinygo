@@ -1005,9 +1005,14 @@ func runPlatTests(options compileopts.Options, tests []string, t *testing.T) {
 			case "chanrecover.go", "finalizerinvariants.go", "finalizerlarge.go", "interface.go", "interface-blank.go":
 				testOptions.Tags = append(append([]string(nil), options.Tags...), "runtime_asserts")
 			}
-			if testOptions.Target == "simavr" && (name == "math.go" || name == "string.go") {
+			if testOptions.Target == "simavr" {
 				// These tests exceed simavr's default 384-byte goroutine stack.
-				testOptions.StackSize = 512
+				switch name {
+				case "math.go", "string.go":
+					testOptions.StackSize = 512
+				case "interface-blank.go":
+					testOptions.StackSize = 1024
+				}
 			}
 			if testOptions.Target == "cortex-m-qemu" && name == "reflect-method-values.go" {
 				testOptions.StackSize = 8192
@@ -1056,7 +1061,12 @@ func runPlatTests(options compileopts.Options, tests []string, t *testing.T) {
 	}
 	t.Run("recover.go", func(t *testing.T) {
 		t.Parallel()
-		runTest("recover.go", options, t, nil, nil)
+		testOptions := options
+		if testOptions.Target == "simavr" {
+			// These tests exceed simavr's default 384-byte goroutine stack.
+			testOptions.StackSize = 512
+		}
+		runTest("recover.go", testOptions, t, nil, nil)
 	})
 	if isWebAssembly && options.Target != "wasip3" {
 		t.Run("recover-explicit.go", func(t *testing.T) {
