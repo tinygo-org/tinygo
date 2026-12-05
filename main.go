@@ -2403,6 +2403,10 @@ func main() {
 		}
 	case "clean":
 		// remove cache directory
+		if err := goenv.CheckCacheDir(); err != nil {
+			fmt.Fprintln(os.Stderr, "cannot clean cache:", err)
+			os.Exit(1)
+		}
 		err := os.RemoveAll(goenv.CacheDir())
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "cannot clean cache:", err)

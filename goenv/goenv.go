@@ -193,6 +193,15 @@ func CacheDir() string {
 	return filepath.Join(dir, "tinygo")
 }
 
+// CheckCacheDir returns an error if TINYGOCACHE is set to a relative path,
+// like the go command does for GOCACHE.
+func CheckCacheDir() error {
+	if dir := os.Getenv("TINYGOCACHE"); dir != "" && dir != "off" && !filepath.IsAbs(dir) {
+		return errors.New("TINYGOCACHE is not an absolute path")
+	}
+	return nil
+}
+
 // SplitFlags splits a quoted flag list the same way as the go command.
 // See src/cmd/internal/quoted/quoted.go in the Go source tree.
 func SplitFlags(s string) ([]string, error) {
