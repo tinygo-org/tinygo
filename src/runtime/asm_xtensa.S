@@ -24,7 +24,7 @@ __xtensa_libgcc_window_spill:
 // Literal data for l32r (must be at a lower address than the l32r).
 .balign 4
 .Llongjmp_addr:
-    .word longjmp
+    .long longjmp
 .global tinygo_longjmp
 .type tinygo_longjmp, %function
 tinygo_longjmp:
