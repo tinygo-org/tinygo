@@ -263,6 +263,7 @@ func TestBuild(t *testing.T) {
 	tests := []string{
 		"aggregatestorage.go",
 		"alias.go",
+		"arraycompare.go",
 		"atomic.go",
 		"binop.go",
 		"calls.go",
