@@ -413,6 +413,9 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	if opts.bench || (opts.mode != modeFull && !wasi) {
 		r.skipPackage("io/fs")
 	}
+	if opts.mode == modeFull && !opts.bench && hosted && !wasi {
+		r.includePackage("./tests/stackbuffer")
+	}
 	if !opts.bench && (wasip1 || (wasip2 && opts.mode == modeFast)) {
 		r.includePackage("./tests/runtime_wasi")
 	}
@@ -536,7 +539,7 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	)
 	r.skipTests("slices", "TestGrow", "TestInsert", "TestConcat")
 	r.skipTests("sort", "TestSearchWrappersDontAlloc")
-	r.skipTests("strconv", "TestCountMallocs", "TestAllocationsFromBytes")
+	r.skipTests("strconv", "TestCountMallocs")
 	r.skipTests("strings",
 		"TestBuilderAllocs",
 		"TestBuilderGrow",
