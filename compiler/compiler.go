@@ -2913,7 +2913,7 @@ func (b *builder) createExpr(expr ssa.Value) (llvm.Value, error) {
 			llvmType := b.getLLVMType(innerType)
 			largeArray := false
 			if _, ok := innerType.Underlying().(*types.Array); ok {
-				largeArray = b.targetData.TypeAllocSize(llvmType) > b.MaxStackAlloc
+				largeArray = b.MaxStackAlloc != 0 && b.targetData.TypeAllocSize(llvmType) > b.MaxStackAlloc
 			}
 			pattern := b.memCmpPattern(innerType)
 			var x, y llvm.Value
