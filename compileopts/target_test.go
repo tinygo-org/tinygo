@@ -81,33 +81,22 @@ func TestLoadTarget(t *testing.T) {
 }
 
 func TestGetTargetSpecs_InheritableOnlyTargetsExcluded(t *testing.T) {
-	specs, err := GetTargetSpecs()
+	specs, err := GetTargetSpecs("testdata")
 	if err != nil {
 		t.Fatal("GetTargetSpecs failed:", err)
 	}
-
-	// Inheritable-only processor-level targets should not appear in the listing.
-	inheritableOnlyTargets := []string{"esp32", "esp32c3", "esp32s3", "esp8266", "rp2040", "rp2350", "rp2350b"}
-	for _, name := range inheritableOnlyTargets {
-		if _, ok := specs[name]; ok {
-			t.Errorf("inheritable-only target %q should not appear in GetTargetSpecs", name)
-		}
+	if _, ok := specs["chip"]; ok {
+		t.Error("inheritable-only target chip should not appear in GetTargetSpecs")
 	}
-
-	// Board targets that inherit from inheritable-only targets should still appear.
-	boardTargets := []string{"esp32-coreboard-v2", "pico"}
-	for _, name := range boardTargets {
-		if _, ok := specs[name]; !ok {
-			t.Errorf("board target %q should appear in GetTargetSpecs", name)
-		}
+	if _, ok := specs["board"]; !ok {
+		t.Error("target board should appear in GetTargetSpecs")
 	}
 }
 
 func TestLoadTarget_InheritableOnlyTargetStillLoadable(t *testing.T) {
-	// Inheritable-only targets should still be loadable directly (for building).
-	_, err := LoadTarget(&Options{Target: "esp32"})
+	_, err := LoadTarget(&Options{Target: "testdata/targets/chip.json"})
 	if err != nil {
-		t.Errorf("LoadTarget should still load inheritable-only target esp32: %v", err)
+		t.Errorf("LoadTarget should still load inheritable-only target chip: %v", err)
 	}
 }
 

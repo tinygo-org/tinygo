@@ -1,0 +1,4 @@
+{
+	"inherits": ["testdata/targets/chip.json"],
+	"opt": "z"
+}
