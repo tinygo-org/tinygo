@@ -23,6 +23,8 @@ func gcMarkReachable() {
 func markStack() {
 	// Scan the current stack, and all current registers.
 	scanCurrentStack()
+	// Stacks reserved outside the heap are not reachable as GC objects.
+	scanStackWindow()
 
 	if !task.OnSystemStack() {
 		// Mark system stack.
