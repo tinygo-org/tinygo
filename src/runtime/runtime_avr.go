@@ -109,8 +109,9 @@ func abort() {
 	}
 }
 
-var ticksCount int64                // nanoseconds since start
-var nanosecondsInTick int64 = 256 * 1e9 / int64(machine.CPUFrequency()) // Timer0 overflows every 256 CPU cycles
+var ticksCount int64 // nanoseconds since start
+// Timer0 overflows every 256 CPU cycles.
+var nanosecondsInTick int64 = 256 * 1e9 / int64(machine.CPUFrequency())
 
 func initMonotonicTimer() {
 	ticksCount = 0
