@@ -555,3 +555,16 @@ entry:
   %load = load ptr, ptr %load.addr, align 4
   ret ptr %load
 }
+
+declare void @hostCall(ptr) #0
+
+; A host import is a safe point even if it only accesses argument memory,
+; since the host can call back into Go.
+define ptr @hostImportSafePoint() {
+  %ptr = call ptr @getPointer()
+  call void @runtime.trackPointer(ptr %ptr)
+  call void @hostCall(ptr null)
+  ret ptr %ptr
+}
+
+attributes #0 = { memory(argmem: readwrite) "wasm-import-module"="env" "wasm-import-name"="hostCall" }

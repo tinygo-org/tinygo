@@ -264,7 +264,7 @@ define ptr @getAndPause() {
   ret ptr %ptr
 }
 
-; Function Attrs: memory(readwrite)
+; Function Attrs: memory(argmem: readwrite)
 declare void @externCallWithMemAttr() #0
 
 define ptr @getAndCallWithMemAttr() {
@@ -618,6 +618,19 @@ entry:
   ret ptr %load
 }
 
-attributes #0 = { memory(readwrite) }
+; Function Attrs: memory(argmem: readwrite)
+declare void @hostCall(ptr) #0
+
+define ptr @hostImportSafePoint() {
+  %gc.stackobject = alloca [1 x ptr], align 4
+  store volatile ptr %gc.stackobject, ptr @runtime.gcStackObjects, align 4
+  %ptr = call ptr @getPointer()
+  %1 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr %ptr, ptr %1, align 4
+  call void @hostCall(ptr null)
+  ret ptr %ptr
+}
+
+attributes #0 = { memory(argmem: readwrite) "wasm-import-module"="env" "wasm-import-name"="hostCall" }
 attributes #1 = { nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none) }
 attributes #2 = { nocallback nofree nounwind willreturn memory(argmem: readwrite) }
