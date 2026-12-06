@@ -15,7 +15,7 @@ func (i Interrupt) Enable() error {
 	// so the other cores ask core 0 to enable the line.
 	switch currentCPU() {
 	case 0:
-		enableLine(int(i.num))
+		enableLine(i.num)
 	default:
 		enableOnCore0(i.num)
 	}
