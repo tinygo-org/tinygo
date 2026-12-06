@@ -272,11 +272,11 @@ func loadTarget(options *Options) (*TargetSpec, error) {
 	return spec, nil
 }
 
-// GetTargetSpecs retrieves target specifications from the TINYGOROOT targets
-// directory.  Only valid target JSON files are considered, and the function
+// GetTargetSpecs retrieves target specifications from the targets directory
+// under root.  Only valid target JSON files are considered, and the function
 // returns a map of target names to their respective TargetSpec.
-func GetTargetSpecs() (map[string]*TargetSpec, error) {
-	dir := filepath.Join(goenv.Get("TINYGOROOT"), "targets")
+func GetTargetSpecs(root string) (map[string]*TargetSpec, error) {
+	dir := filepath.Join(root, "targets")
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("could not list targets: %w", err)

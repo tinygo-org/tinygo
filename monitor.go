@@ -21,6 +21,7 @@ import (
 
 	"github.com/mattn/go-tty"
 	"github.com/tinygo-org/tinygo/compileopts"
+	"github.com/tinygo-org/tinygo/goenv"
 
 	"go.bug.st/serial"
 	"go.bug.st/serial/enumerator"
@@ -244,7 +245,7 @@ type SerialPortInfo struct {
 // ListSerialPort returns serial port information and any detected TinyGo
 // target.
 func ListSerialPorts() ([]SerialPortInfo, error) {
-	maps, err := compileopts.GetTargetSpecs()
+	maps, err := compileopts.GetTargetSpecs(goenv.Get("TINYGOROOT"))
 	if err != nil {
 		return nil, err
 	}
