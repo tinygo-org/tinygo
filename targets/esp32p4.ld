@@ -39,7 +39,9 @@ MEMORY
      * ROM uses 0x4FF2BBD0–0x4FF40000 for BSS, data and stack, so start above
      * that range to avoid placing the stack or heap on ROM data.
      */
-    SRAM  (rwx) : ORIGIN = 0x4FF40000, LENGTH = 0x6DFC0
+    /* P4 rev<3 keeps the top of SRAM for the L2 cache; ESP-IDF memory.ld.in
+     * SRAM_HIGH_END is 0x4FF40000 + 0x80000 - L2 size (256K), i.e. 0x4FF80000. */
+    SRAM  (rwx) : ORIGIN = 0x4FF40000, LENGTH = 0x40000
 
     /* Flash-mapped via unified SPI0 MMU.
      * A single region covers both IROM (code) and DROM (rodata).
