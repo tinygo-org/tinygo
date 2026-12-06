@@ -1578,6 +1578,50 @@ func (b *builder) createFunction() {
 	if b.info.wasmExport != "" {
 		b.createWasmExport()
 	}
+
+	if b.fn.Synthetic == "package initializer" && b.fn.Pkg.Pkg.Path() == "runtime" && !b.usesExplicitUnwind() {
+		b.splitInitVars()
+	}
+}
+
+// splitInitVars replaces <pkg>.init with a function that calls <pkg>.init$vars,
+// the go/ssa package initializer without its init#N calls, then each init#N.
+func (b *builder) splitInitVars() {
+	vars := b.llvmFn
+	name := vars.Name()
+	var calls []llvm.Value
+	for bb := vars.FirstBasicBlock(); !bb.IsNil(); bb = llvm.NextBasicBlock(bb) {
+		for inst := bb.FirstInstruction(); !inst.IsNil(); inst = llvm.NextInstruction(inst) {
+			if !inst.IsACallInst().IsNil() && strings.HasPrefix(inst.CalledValue().Name(), name+"#") {
+				calls = append(calls, inst)
+			}
+		}
+	}
+	for i, call := range calls {
+		next := llvm.NextInstruction(call)
+		if (i+1 < len(calls) && next != calls[i+1]) || (i+1 == len(calls) && next.IsAReturnInst().IsNil()) {
+			panic("init functions are not at the end of " + name)
+		}
+	}
+
+	vars.SetName(name + "$vars")
+	fn := llvm.AddFunction(b.mod, name, b.llvmFnType)
+	fn.SetLinkage(vars.Linkage())
+	fn.SetVisibility(vars.Visibility())
+	fn.SetUnnamedAddr(true)
+	b.addStandardAttributes(fn)
+	vars.SetLinkage(llvm.InternalLinkage)
+	vars.SetVisibility(llvm.DefaultVisibility)
+
+	irbuilder := b.ctx.NewBuilder()
+	defer irbuilder.Dispose()
+	irbuilder.SetInsertPointAtEnd(b.ctx.AddBasicBlock(fn, "entry"))
+	irbuilder.CreateCall(b.llvmFnType, vars, []llvm.Value{llvm.Undef(b.dataPtrType)}, "")
+	for _, call := range calls {
+		irbuilder.CreateCall(call.CalledFunctionType(), call.CalledValue(), []llvm.Value{llvm.Undef(b.dataPtrType)}, "")
+		call.EraseFromParentAsInstruction()
+	}
+	irbuilder.CreateRetVoid()
 }
 
 // posser is an interface that's implemented by both ssa.Value and
