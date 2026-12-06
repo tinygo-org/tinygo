@@ -87,10 +87,17 @@ func TestGetTargetSpecs_InheritableOnlyTargetsExcluded(t *testing.T) {
 	}
 
 	// Inheritable-only processor-level targets should not appear in the listing.
-	inheritableOnlyTargets := []string{"cortex-m", "esp32", "esp32c3", "esp32s3", "esp8266", "riscv", "rp2040", "rp2350", "rp2350b"}
+	inheritableOnlyTargets := []string{"esp32", "esp32c3", "esp32s3", "esp8266", "rp2040", "rp2350", "rp2350b"}
 	for _, name := range inheritableOnlyTargets {
 		if _, ok := specs[name]; ok {
 			t.Errorf("inheritable-only target %q should not appear in GetTargetSpecs", name)
+		}
+	}
+
+	// Architecture-level parent targets should also stay hidden.
+	for _, name := range []string{"cortex-m", "riscv"} {
+		if _, ok := specs[name]; ok {
+			t.Errorf("parent target %q should not appear in GetTargetSpecs", name)
 		}
 	}
 
