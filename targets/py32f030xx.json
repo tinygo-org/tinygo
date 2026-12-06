@@ -2,6 +2,7 @@
     "inherits": [
         "py32"
     ],
+    "inheritable-only": true,
     "serial": "uart",
     "build-tags": [
         "py32f030xx",

@@ -28,12 +28,13 @@ type device struct {
 }
 
 type target struct {
-	Inherits     []string `json:"inherits"`
-	Serial       string   `json:"serial,omitempty"`
-	BuildTags    []string `json:"build-tags,omitempty"`
-	LinkerScript string   `json:"linkerscript,omitempty"`
-	ExtraFiles   []string `json:"extra-files,omitempty"`
-	FlashCommand string   `json:"flash-command,omitempty"`
+	Inherits        []string `json:"inherits"`
+	InheritableOnly bool     `json:"inheritable-only,omitempty"`
+	Serial          string   `json:"serial,omitempty"`
+	BuildTags       []string `json:"build-tags,omitempty"`
+	LinkerScript    string   `json:"linkerscript,omitempty"`
+	ExtraFiles      []string `json:"extra-files,omitempty"`
+	FlashCommand    string   `json:"flash-command,omitempty"`
 }
 
 var orphanFamilies = map[string]string{
@@ -204,7 +205,9 @@ func generate(out string, devices []device) error {
 	}
 	families := make(map[string]string, len(orphanFamilies))
 	maps.Copy(families, orphanFamilies)
+	deviceFamilies := make(map[string]bool)
 	for _, device := range devices {
+		deviceFamilies[device.Family] = true
 		if core, ok := families[device.Family]; ok && core != device.Core {
 			return fmt.Errorf("family %q mixes %s and %s cores", device.Family, core, device.Core)
 		}
@@ -222,9 +225,10 @@ func generate(out string, devices []device) error {
 			base = "py32-m4"
 		}
 		spec := target{
-			Inherits:   []string{base},
-			BuildTags:  familyBuildTags(family),
-			ExtraFiles: []string{"src/device/py32/" + family + ".s"},
+			Inherits:        []string{base},
+			InheritableOnly: deviceFamilies[family],
+			BuildTags:       familyBuildTags(family),
+			ExtraFiles:      []string{"src/device/py32/" + family + ".s"},
 		}
 		if !noUART[family] {
 			spec.Serial = "uart"
