@@ -388,6 +388,45 @@ define i32 @copyToSlice(ptr %src.ptr, i32 %src.len, i32 %src.cap) {
   ret i32 %minLen
 }
 
+define void @runtime.lookupPanic() {
+  %unused = call ptr @runtime.alloc(i32 4, ptr null)
+  ret void
+}
+
+define ptr @onlyPanics(i1 %fail) {
+  %ptr = call ptr @getPointer()
+  br i1 %fail, label %throw, label %done
+
+throw:                                            ; preds = %0
+  call void @runtime.lookupPanic()
+  unreachable
+
+done:                                             ; preds = %0
+  ret ptr %ptr
+}
+
+define ptr @panicsAndAllocates(i1 %fail) {
+  %gc.stackobject = alloca { ptr, i32, ptr }, align 8
+  store { ptr, i32, ptr } { ptr null, i32 1, ptr null }, ptr %gc.stackobject, align 4
+  %1 = load ptr, ptr @runtime.stackChainStart, align 4
+  %2 = getelementptr { ptr, i32, ptr }, ptr %gc.stackobject, i32 0, i32 0
+  store ptr %1, ptr %2, align 4
+  store ptr %gc.stackobject, ptr @runtime.stackChainStart, align 4
+  %ptr = call ptr @getPointer()
+  %3 = getelementptr { ptr, i32, ptr }, ptr %gc.stackobject, i32 0, i32 2
+  store ptr %ptr, ptr %3, align 4
+  br i1 %fail, label %throw, label %done
+
+throw:                                            ; preds = %0
+  call void @runtime.lookupPanic()
+  unreachable
+
+done:                                             ; preds = %0
+  %unused = call ptr @runtime.alloc(i32 4, ptr null)
+  store ptr %1, ptr @runtime.stackChainStart, align 4
+  ret ptr %ptr
+}
+
 ; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)
 declare i32 @llvm.umin.i32(i32, i32) #1
 
