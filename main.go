@@ -320,6 +320,23 @@ func Test(pkgName string, standardPackage bool, stdout, stderr io.Writer, option
 	if testConfig.Shuffle != "" {
 		flags = append(flags, "-test.shuffle="+testConfig.Shuffle)
 	}
+	if testConfig.CPUProfile != "" {
+		// The test binary runs in the package directory (cmd.Dir below), but
+		// go test writes the profile where it was invoked, so a relative path
+		// has to be made absolute here rather than left to the binary.
+		cpuprofile := testConfig.CPUProfile
+		if !filepath.IsAbs(cpuprofile) {
+			wd, err := os.Getwd()
+			if err != nil {
+				return false, err
+			}
+			cpuprofile = filepath.Join(wd, cpuprofile)
+		}
+		flags = append(flags, "-test.cpuprofile="+cpuprofile)
+	}
+	if testConfig.Timeout != 0 {
+		flags = append(flags, "-test.timeout="+testConfig.Timeout.String())
+	}
 
 	// Set the benchmark header values at link time.
 	testingGlobals := map[string]string{"benchPkgName": strings.TrimSuffix(pkgName, ".test")}
@@ -1970,16 +1987,16 @@ func main() {
 	ocdCommandsString := flag.String("ocd-commands", "", "OpenOCD commands, overriding target spec (can specify multiple separated by commas)")
 	ocdOutput := flag.Bool("ocd-output", false, "print OCD daemon output during debug")
 	port := flag.String("port", "", "flash port (can specify multiple candidates separated by commas)")
-	timeout := flag.Duration("timeout", 20*time.Second, "the length of time to retry locating the MSD volume to be used for flashing")
+	timeout := flag.Duration("volume-timeout", 20*time.Second, "the length of time to retry locating the MSD volume to be used for flashing")
 	programmer := flag.String("programmer", "", "which hardware programmer to use")
 	ldflags := flag.String("ldflags", "", "Go link tool compatible ldflags")
 	llvmFeatures := flag.String("llvm-features", "", "comma separated LLVM features to enable")
-	cpuprofile := flag.String("cpuprofile", "", "cpuprofile output")
 	monitor := flag.Bool("monitor", false, "enable serial monitor")
 	baudrate := flag.Int("baudrate", 0, "baudrate of serial monitor (default 115200, 9600 for ATmega targets)")
 	gocompatibility := flag.Bool("go-compatibility", true, "enable to check for Go versions compatibility, you can also configure this by setting the TINYGO_GOCOMPATIBILITY environment variable")
 
 	// Internal flags, that are only intended for TinyGo development.
+	cpuprofile := flag.String("internal-cpuprofile", "", "write a CPU profile of the tinygo process itself")
 	printIR := flag.Bool("internal-printir", false, "print LLVM IR")
 	dumpSSA := flag.Bool("internal-dumpssa", false, "dump internal Go SSA")
 	verifyIR := flag.Bool("internal-verifyir", false, "run extra verification steps on LLVM IR")
@@ -2026,6 +2043,8 @@ func main() {
 		flag.StringVar(&testConfig.BenchTime, "benchtime", "", "run each benchmark for duration `d`")
 		flag.BoolVar(&testConfig.BenchMem, "benchmem", false, "show memory stats for benchmarks")
 		flag.StringVar(&testConfig.Shuffle, "shuffle", "", "shuffle the order the tests and benchmarks run")
+		flag.StringVar(&testConfig.CPUProfile, "cpuprofile", "", "write a CPU profile to the named file")
+		flag.DurationVar(&testConfig.Timeout, "timeout", 0, "panic the test binary after duration `d`; unset leaves the timeout disabled, unlike go test")
 	}
 
 	// Early command processing, before commands are interpreted by the Go flag
@@ -2220,6 +2239,13 @@ func main() {
 
 		if outpath != "" && len(explicitPkgNames) > 1 {
 			fmt.Println("cannot use -o flag with multiple packages")
+			os.Exit(1)
+		}
+
+		if testConfig.CPUProfile != "" && len(explicitPkgNames) > 1 {
+			// go test refuses this: the packages run concurrently and would
+			// overwrite one profile file.
+			fmt.Println("cannot use -cpuprofile flag with multiple packages")
 			os.Exit(1)
 		}
 
