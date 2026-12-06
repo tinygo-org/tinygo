@@ -95,6 +95,9 @@ type gcFrameLayout struct {
 	numSlots int
 	clears   []gcFrameStore // emitted before the stores
 	stores   []gcFrameStore
+
+	// The address of the stack object is published just before escapeBefore.
+	escapeBefore llvm.Value
 }
 
 // gcFrameStore says that the pointer at path in root must be stored into slot
@@ -718,6 +721,7 @@ func planGCFrame(fn llvm.Value, tracked []llvm.Value, builder llvm.Builder, ptrT
 			hasSafePoint = hasSafePoint || inst.safePoint
 		}
 	}
+	pinnedFrom := numSlots
 	for _, r := range defOrder {
 		if !pinned.has(r) || !hasSafePoint {
 			continue
@@ -738,13 +742,36 @@ func planGCFrame(fn llvm.Value, tracked []llvm.Value, builder llvm.Builder, ptrT
 		return layout
 	}
 
-	layout.clears = planGCFrameClears(blocks, slot, numSlots, layout.stores)
+	// Publish the stack object where all safe points are still ahead, outside
+	// any loop. Paths that never reach a safe point then skip it.
+	push := -1
+	for bi, b := range blocks {
+		for _, inst := range b.insts {
+			if inst.safePoint {
+				if push < 0 {
+					push = bi
+				} else {
+					push = intersectDom(blocks, push, bi)
+				}
+				break
+			}
+		}
+	}
+	for b := push; b != 0; {
+		b = blocks[b].idom
+		if blocks[b].loopDepth < blocks[push].loopDepth {
+			push = b
+		}
+	}
+	layout.escapeBefore = blocks[push].insts[0].value
+
+	layout.clears = planGCFrameClears(blocks, slot, numSlots, pinnedFrom, layout.stores, push)
 	return layout
 }
 
 // planGCFrameClears returns null stores for slots whose root has died, where
 // a safe point could still see the slot before it is written again.
-func planGCFrameClears(blocks []*gcFrameBlock, slot []int, numSlots int, stores []gcFrameStore) []gcFrameStore {
+func planGCFrameClears(blocks []*gcFrameBlock, slot []int, numSlots, pinnedFrom int, stores []gcFrameStore, push int) []gcFrameStore {
 	type pos struct{ block, inst int }
 	position := map[llvm.Value]pos{}
 	for bi, b := range blocks {
@@ -833,9 +860,14 @@ func planGCFrameClears(blocks []*gcFrameBlock, slot []int, numSlots int, stores 
 			})
 		}
 	}
-	// Slots hold stale stack contents at function entry.
+	// Slots hold stale stack contents until the stack object is published. A
+	// pinned slot may be stored before that, so it is cleared at entry.
 	for s := range numSlots {
-		addWant(pos{0, 0}, s)
+		if s < pinnedFrom {
+			addWant(pos{push, 0}, s)
+		} else {
+			addWant(pos{0, 0}, s)
+		}
 	}
 
 	var clears []gcFrameStore
