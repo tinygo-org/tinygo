@@ -159,7 +159,7 @@ var (
 )
 
 func init() {
-	interrupt.New(irq_USART1_RX, _UART1.handleInterrupt)
-	interrupt.New(irq_USART2_RX, _UART2.handleInterrupt)
-	interrupt.New(irq_USART3_RX, _UART3.handleInterrupt)
+	interrupt.New(irq_USART1_RX, _UART1.handleInterrupt).Enable()
+	interrupt.New(irq_USART2_RX, _UART2.handleInterrupt).Enable()
+	interrupt.New(irq_USART3_RX, _UART3.handleInterrupt).Enable()
 }

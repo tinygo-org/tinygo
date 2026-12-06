@@ -2,7 +2,6 @@ package compiler
 
 import (
 	"strconv"
-	"strings"
 
 	"golang.org/x/tools/go/ssa"
 	"tinygo.org/x/go-llvm"
@@ -78,20 +77,6 @@ func (b *builder) createInterruptGlobal(instr *ssa.CallCommon) (llvm.Value, erro
 	// member of type uintptr.
 	num := llvm.ConstPtrToInt(global, b.uintptrType)
 	interrupt := llvm.ConstNamedStruct(b.mod.GetTypeByName("runtime/interrupt.Interrupt"), []llvm.Value{num})
-
-	// Add dummy "use" call for AVR, because interrupts may be used even though
-	// they are never referenced again. This is unlike Cortex-M or the RISC-V
-	// PLIC where each interrupt must be enabled using the interrupt number, and
-	// thus keeps the Interrupt object alive.
-	// This call is removed during interrupt lowering.
-	if strings.HasPrefix(b.Triple, "avr") {
-		useFn := b.mod.NamedFunction("runtime/interrupt.use")
-		if useFn.IsNil() {
-			useFnType := llvm.FunctionType(b.void, []llvm.Type{interrupt.Type()}, false)
-			useFn = llvm.AddFunction(b.mod, "runtime/interrupt.use", useFnType)
-		}
-		b.CreateCall(useFn.GlobalValueType(), useFn, []llvm.Value{interrupt}, "")
-	}
 
 	return interrupt, nil
 }
