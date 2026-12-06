@@ -415,7 +415,12 @@ func (c *context) canonicalFunctionName(f *ssa.Function) string {
 		for i, ta := range typeArgs {
 			parts[i], _ = c.getTypeCodeName(ta)
 		}
-		name = f.Origin().RelString(nil) + "[" + strings.Join(parts, ",") + "]"
+		args := "[" + strings.Join(parts, ",") + "]"
+		if origin := f.Origin(); origin != nil {
+			name = origin.RelString(nil) + args
+		} else {
+			name = c.genericMethodWrapperName(f, args)
+		}
 	} else if recv := f.Signature.Recv(); recv != nil && f.Synthetic != "" {
 		t := types.Unalias(recv.Type())
 		if ptr, ok := t.(*types.Pointer); ok {
@@ -429,6 +434,23 @@ func (c *context) canonicalFunctionName(f *ssa.Function) string {
 		}
 	}
 	return name + methodPackageQualifier(f)
+}
+
+// genericMethodWrapperName names a $bound or $thunk wrapper of a generic
+// method instance, which has type arguments but no origin function.
+func (c *context) genericMethodWrapperName(f *ssa.Function, args string) string {
+	var recv types.Type
+	suffix := ""
+	switch {
+	case strings.HasSuffix(f.Name(), "$bound"):
+		recv, suffix = f.FreeVars[0].Type(), "$bound"
+	case strings.HasSuffix(f.Name(), "$thunk"):
+		recv, suffix = f.Signature.Params().At(0).Type(), "$thunk"
+	default:
+		return f.RelString(nil)
+	}
+	receiver, _ := c.getTypeCodeName(recv)
+	return "(" + receiver + ")." + f.Object().Name() + args + suffix
 }
 
 // methodPackageQualifier adds the declaring package to an unexported method

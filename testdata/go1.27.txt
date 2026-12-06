@@ -1,0 +1,11 @@
+method value: 3
+method expression: 7
+pointer method value: 7
+pointer method expression: 8
+direct call: a 1
+generic receiver: b true
+promoted method value: 9
+promoted method expression: 10
+local type: c 3
+other local type: d e
+in a generic function: 11
