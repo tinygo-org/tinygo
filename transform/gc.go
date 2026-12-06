@@ -20,11 +20,11 @@ func MakeGCStackSlots(mod llvm.Module) bool {
 		for _, call := range getUses(mod.NamedFunction("runtime.trackPointer")) {
 			call.EraseFromParentAsInstruction()
 		}
-		stackChainStart := mod.NamedGlobal("runtime.stackChainStart")
-		if !stackChainStart.IsNil() {
-			stackChainStart.SetLinkage(llvm.InternalLinkage)
-			stackChainStart.SetInitializer(llvm.ConstNull(stackChainStart.GlobalValueType()))
-			stackChainStart.SetGlobalConstant(true)
+		stackObjects := mod.NamedGlobal("runtime.gcStackObjects")
+		if !stackObjects.IsNil() {
+			stackObjects.SetLinkage(llvm.InternalLinkage)
+			stackObjects.SetInitializer(llvm.ConstNull(stackObjects.GlobalValueType()))
+			stackObjects.SetGlobalConstant(true)
 		}
 		return hasGlobalRoots
 	}
@@ -37,9 +37,6 @@ func MakeGCStackSlots(mod llvm.Module) bool {
 	ctx := mod.Context()
 	builder := mod.NewBuilder()
 	defer builder.Dispose()
-	targetData := llvm.NewTargetData(mod.DataLayout())
-	defer targetData.Dispose()
-	uintptrType := ctx.IntType(targetData.PointerSize() * 8)
 
 	// All functions that call runtime.alloc needs stack objects.
 	trackFuncs := map[llvm.Value]struct{}{}
@@ -60,7 +57,7 @@ func MakeGCStackSlots(mod llvm.Module) bool {
 			continue
 		}
 
-		if readMemoryEffects(fn).onlyAccessesArgMem() {
+		if readMemoryEffects(fn).onlyAccessesArgMem() && !isWasmImport(fn) {
 			// This does not access non-argument memory.
 			// Exclude it.
 			continue
@@ -97,8 +94,8 @@ func MakeGCStackSlots(mod llvm.Module) bool {
 	}
 
 	// Collect some variables used below in the loop.
-	stackChainStart := mod.NamedGlobal("runtime.stackChainStart")
-	if stackChainStart.IsNil() {
+	stackObjects := mod.NamedGlobal("runtime.gcStackObjects")
+	if stackObjects.IsNil() {
 		// This may be reached in a weird scenario where we call runtime.alloc but the garbage collector is unreachable.
 		// This can be accomplished by allocating 0 bytes.
 		// There is no point in tracking anything.
@@ -107,9 +104,28 @@ func MakeGCStackSlots(mod llvm.Module) bool {
 		}
 		return hasGlobalRoots
 	}
-	stackChainStart.SetLinkage(llvm.InternalLinkage)
-	stackChainStartType := stackChainStart.GlobalValueType()
-	stackChainStart.SetInitializer(llvm.ConstNull(stackChainStartType))
+	stackObjects.SetLinkage(llvm.InternalLinkage)
+	stackObjects.SetInitializer(llvm.ConstNull(stackObjects.GlobalValueType()))
+	ptrType := llvm.PointerType(ctx.Int8Type(), 0)
+
+	// isSafePoint reports whether a garbage collection can happen during a
+	// call. It is the per-call form of the test used for trackFuncs above.
+	isSafePoint := func(call llvm.Value) bool {
+		callee := call.CalledValue()
+		if callee.IsAFunction().IsNil() {
+			return true // function pointer
+		}
+		if callee == alloc {
+			return true
+		}
+		if _, ok := trackFuncs[callee]; ok {
+			return true
+		}
+		if callee.FirstBasicBlock().IsNil() && callee != trackPointer {
+			return !readMemoryEffects(callee).onlyAccessesArgMem() || isWasmImport(callee)
+		}
+		return false
+	}
 
 	// Iterate until runtime.trackPointer has no uses left.
 	for use := trackPointer.FirstUse(); !use.IsNil(); use = trackPointer.FirstUse() {
@@ -136,16 +152,16 @@ func MakeGCStackSlots(mod llvm.Module) bool {
 
 		// Find all calls to runtime.trackPointer in this function.
 		var calls []llvm.Value
-		var returns []llvm.Value
+		var safePoints []llvm.Value
 		for bb := range llvmutil.BasicBlocks(fn) {
 			for inst := range llvmutil.Instructions(bb) {
-				switch inst.InstructionOpcode() {
-				case llvm.Call:
-					if inst.CalledValue() == trackPointer {
-						calls = append(calls, inst)
-					}
-				case llvm.Ret:
-					returns = append(returns, inst)
+				if inst.InstructionOpcode() != llvm.Call {
+					continue
+				}
+				if inst.CalledValue() == trackPointer {
+					calls = append(calls, inst)
+				} else if isSafePoint(inst) {
+					safePoints = append(safePoints, inst)
 				}
 			}
 		}
@@ -270,72 +286,39 @@ func MakeGCStackSlots(mod llvm.Module) bool {
 			continue
 		}
 
-		// Determine the type of the required stack slot.
-		fields := []llvm.Type{
-			stackChainStartType, // Pointer to parent frame.
-			uintptrType,         // Number of elements in this frame.
+		layout := planGCFrame(fn, pointers, builder, ptrType, isSafePoint)
+		if layout.numSlots == 0 {
+			// No pointer is live across a point where the GC can run.
+			continue
 		}
-		for _, ptr := range pointers {
-			fields = append(fields, ptr.Type())
-		}
-		stackObjectType := ctx.StructType(fields, false)
 
-		// Create the stack object at the function entry.
+		// Storing the address in a global makes the slots escape, so LLVM keeps
+		// their stores. It is volatile so that a store inlined later can't kill it.
+		stackObjectType := llvm.ArrayType(ptrType, layout.numSlots)
 		builder.SetInsertPointBefore(fn.EntryBasicBlock().FirstInstruction())
 		stackObject := builder.CreateAlloca(stackObjectType, "gc.stackobject")
-		initialStackObject := llvm.ConstNull(stackObjectType)
-		numSlots := (targetData.TypeAllocSize(stackObjectType) - uint64(targetData.PointerSize())*2) / uint64(targetData.ABITypeAlignment(uintptrType))
-		numSlotsValue := llvm.ConstInt(uintptrType, numSlots, false)
-		initialStackObject = builder.CreateInsertValue(initialStackObject, numSlotsValue, 1, "")
-		builder.CreateStore(initialStackObject, stackObject)
+		builder.SetInsertPointBefore(layout.escapeBefore)
+		builder.CreateStore(stackObject, stackObjects).SetVolatile(true)
 
-		// Update stack start.
-		parent := builder.CreateLoad(stackChainStartType, stackChainStart, "")
-		gep := builder.CreateGEP(stackObjectType, stackObject, []llvm.Value{
-			llvm.ConstInt(ctx.Int32Type(), 0, false),
-			llvm.ConstInt(ctx.Int32Type(), 0, false),
-		}, "")
-		builder.CreateStore(parent, gep)
-		builder.CreateStore(stackObject, stackChainStart)
-
-		// Do a store to the stack object after each new pointer that is created.
-		pointerStores := make(map[llvm.Value]struct{})
-		for i, ptr := range pointers {
-			// Insert the store after the pointer value is created.
-			insertionPoint := llvm.NextInstruction(ptr)
-			for !insertionPoint.IsAPHINode().IsNil() {
-				// PHI nodes are required to be at the start of the block.
-				// Insert after the last PHI node.
-				insertionPoint = llvm.NextInstruction(insertionPoint)
+		for _, store := range append(layout.clears, layout.stores...) {
+			value := store.root
+			if value.IsNil() {
+				value = llvm.ConstNull(ptrType)
 			}
-			builder.SetInsertPointBefore(insertionPoint)
-
-			// Extract a pointer to the appropriate section of the stack object.
+			builder.SetInsertPointBefore(store.before)
+			for _, index := range store.path {
+				value = builder.CreateExtractValue(value, index, "")
+			}
 			gep := builder.CreateGEP(stackObjectType, stackObject, []llvm.Value{
 				llvm.ConstInt(ctx.Int32Type(), 0, false),
-				llvm.ConstInt(ctx.Int32Type(), uint64(2+i), false),
+				llvm.ConstInt(ctx.Int32Type(), uint64(store.slot), false),
 			}, "")
-
-			// Store the pointer into the stack slot.
-			store := builder.CreateStore(ptr, gep)
-			pointerStores[store] = struct{}{}
+			builder.CreateStore(value, gep)
 		}
 
-		// Make sure this stack object is popped from the linked list of stack
-		// objects at return.
-		for _, ret := range returns {
-			// Check for any tail calls at this return.
-			prev := llvm.PrevInstruction(ret)
-			if !prev.IsNil() && !prev.IsABitCastInst().IsNil() {
-				// A bitcast can appear before a tail call, so skip backwards more.
-				prev = llvm.PrevInstruction(prev)
-			}
-			if !prev.IsNil() && !prev.IsACallInst().IsNil() {
-				// This is no longer a tail call.
-				prev.SetTailCall(false)
-			}
-			builder.SetInsertPointBefore(ret)
-			builder.CreateStore(parent, stackChainStart)
+		// A tail call promises not to touch the caller's allocas.
+		for _, call := range safePoints {
+			call.SetTailCall(false)
 		}
 	}
 
@@ -492,6 +475,12 @@ func appendGCGlobalRootOffsets(offsets []uint64, typ llvm.Type, targetData llvm.
 		}
 	}
 	return offsets
+}
+
+// isWasmImport reports whether fn is a host import. The host can call back
+// into exported Go functions, so its memory attributes don't rule out a GC.
+func isWasmImport(fn llvm.Value) bool {
+	return !fn.GetStringAttributeAtIndex(-1, "wasm-import-module").IsNil()
 }
 
 // markParentFunctions traverses all parent function calls (recursively) and

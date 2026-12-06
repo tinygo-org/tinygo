@@ -1,7 +1,7 @@
 target datalayout = "e-m:e-p:32:32-i64:64-n32:64-S128"
 target triple = "wasm32-unknown-unknown-wasm"
 
-@runtime.stackChainStart = external global ptr
+@runtime.gcStackObjects = external global ptr
 
 declare void @runtime.trackPointer(ptr nocapture readonly)
 
@@ -63,4 +63,30 @@ latch:
 
 end:
   ret ptr %original
+}
+
+define void @sharedSlot() {
+  %a = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  call void @runtime.trackPointer(ptr %a)
+  %unused1 = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  store i8 1, ptr %a
+  %b = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  call void @runtime.trackPointer(ptr %b)
+  %unused2 = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  store i8 1, ptr %b
+  ret void
+}
+
+define void @noSharedSlot() {
+  %a = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  call void @runtime.trackPointer(ptr %a)
+  %b = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  call void @runtime.trackPointer(ptr %b)
+  %c = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  call void @runtime.trackPointer(ptr %c)
+  %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  store i8 1, ptr %a
+  store i8 1, ptr %b
+  store i8 1, ptr %c
+  ret void
 }
