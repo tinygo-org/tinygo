@@ -1,0 +1,11 @@
+{
+    "inherits": [
+        "rp2350b"
+    ],
+    "build-tags": ["rp2350b_mini_a", "machine.psram"],
+    "ldflags": [
+        "--defsym=__flash_size=16M",
+        "--defsym=__psram_size=8M"
+    ],
+    "default-stack-size": 8192
+}
