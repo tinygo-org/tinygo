@@ -39,7 +39,7 @@ func sleep(duration int64) {
 		return
 	}
 
-	sleepTicks(nanosecondsToTicks(duration))
+	sleepTicks(nanosecondsToSleepTicks(duration))
 }
 
 func deadlock() {

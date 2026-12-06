@@ -235,7 +235,7 @@ func sleep(duration int64) {
 		return
 	}
 
-	wakeup := ticks() + nanosecondsToTicks(duration)
+	wakeup := ticks() + nanosecondsToSleepTicks(duration)
 
 	// While the scheduler is locked:
 	// - add this task to the sleep queue
