@@ -1598,6 +1598,9 @@ func (b *builder) createInitVars() {
 	vars.SetName(name + "$vars")
 	vars.SetLinkage(llvm.InternalLinkage)
 	vars.SetVisibility(llvm.DefaultVisibility)
+	// initHeap and other functions in package runtime read package variables
+	// before runtime.initAll, so interp must evaluate runtime.init$vars completely.
+	vars.AddFunctionAttr(b.ctx.CreateStringAttribute("tinygo-noruntime", ""))
 
 	fn := llvm.AddFunction(b.mod, name, b.llvmFnType)
 	fn.SetLinkage(linkage)
