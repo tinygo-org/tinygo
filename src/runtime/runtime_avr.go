@@ -110,7 +110,7 @@ func abort() {
 }
 
 var ticksCount int64                // nanoseconds since start
-var nanosecondsInTick int64 = 16000 // nanoseconds per each tick
+var nanosecondsInTick int64 = 256 * 1e9 / int64(machine.CPUFrequency()) // Timer0 overflows every 256 CPU cycles
 
 func initMonotonicTimer() {
 	ticksCount = 0
@@ -133,9 +133,6 @@ func initMonotonicTimer() {
 	avr.TCCR0A.Set(avr.TCCR0A_WGM00 | avr.TCCR0A_WGM01)
 	// - Set prescaler 1
 	avr.TCCR0B.Set(avr.TCCR0B_CS00)
-
-	// Timer0 overflows every 256 CPU cycles. The default 16000 ns is right only at 16 MHz.
-	nanosecondsInTick = 256 * 1e9 / int64(machine.CPUFrequency())
 
 	// - Unmask interrupt
 	avr.TIMSK0.SetBits(avr.TIMSK0_TOIE0)
