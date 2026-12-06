@@ -224,11 +224,11 @@ _double_vector:
 // Literal data for l32r (must be at a lower address than the l32r).
     .balign 4
 .LhandleInterrupt_addr:
-    .word   handleInterrupt
+    .long   handleInterrupt
 .Lrtc_store0_addr:
-    .word   0x3FF4804C
+    .long   0x3FF4804C
 .Lrtc_options0_addr:
-    .word   0x3FF48000
+    .long   0x3FF48000
 
 // -----------------------------------------------------------------------
 // Kernel exception handler (out-of-table).
@@ -507,13 +507,13 @@ _xt_alloca_exc:
     rsync
 
     // Dispatch on the call size in bits 31:30 of the interruptee's a0; plain `j`
-    // because _bbci.l's 8-bit range cannot reach the underflow vectors.
+    // because bbci's 8-bit range cannot reach the underflow vectors.
     // Xtensa ISA Reference Manual, RETW, section 8.3.253, p.565 (a0 encoding).
-    _bbsi.l a4, 31, 1f
+    bbsi    a4, 31, 1f
     j       _window_underflow4
 1:
     rotw    -1                  // interruptee's a0 moves to a8
-    _bbsi.l a8, 30, 2f
+    bbsi    a8, 30, 2f
     j       _window_underflow8
 2:
     rotw    -1
