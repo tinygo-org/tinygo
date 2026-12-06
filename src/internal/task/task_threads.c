@@ -100,9 +100,9 @@ static void* start_wrapper(void *arg) {
     current_task = state->task;
     current_start = (uintptr_t)start;
 
-    // Save the current stack pointer in the goroutine state, for the GC.
-    int stackAddr;
-    *(state->stackTop) = (uintptr_t)(&stackAddr);
+    // Save the stack top for the GC. Use the frame address: args may lie above any
+    // local and may be the only reference to the goroutine's closure.
+    *(state->stackTop) = (uintptr_t)__builtin_frame_address(0);
 
     #if __linux__
     tinygo_cpuprof_thread_start();
