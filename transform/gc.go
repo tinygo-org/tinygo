@@ -57,7 +57,7 @@ func MakeGCStackSlots(mod llvm.Module) bool {
 			continue
 		}
 
-		if readMemoryEffects(fn).onlyAccessesArgMem() {
+		if readMemoryEffects(fn).onlyAccessesArgMem() && !isWasmImport(fn) {
 			// This does not access non-argument memory.
 			// Exclude it.
 			continue
@@ -125,7 +125,7 @@ func MakeGCStackSlots(mod llvm.Module) bool {
 			return true
 		}
 		if callee.FirstBasicBlock().IsNil() && callee != trackPointer {
-			return !readMemoryEffects(callee).onlyAccessesArgMem()
+			return !readMemoryEffects(callee).onlyAccessesArgMem() || isWasmImport(callee)
 		}
 		return false
 	}
@@ -493,6 +493,12 @@ var unwindOnlyPanics = map[string]bool{
 	"runtime.slicePanic":               true,
 	"runtime.sliceToArrayPointerPanic": true,
 	"runtime.unsafeSlicePanic":         true,
+}
+
+// isWasmImport reports whether fn is a host import. The host can call back
+// into exported Go functions, so its memory attributes don't rule out a GC.
+func isWasmImport(fn llvm.Value) bool {
+	return !fn.GetStringAttributeAtIndex(-1, "wasm-import-module").IsNil()
 }
 
 // markParentFunctions traverses all parent function calls (recursively) and
