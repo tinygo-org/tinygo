@@ -20,11 +20,11 @@ func MakeGCStackSlots(mod llvm.Module) bool {
 		for _, call := range getUses(mod.NamedFunction("runtime.trackPointer")) {
 			call.EraseFromParentAsInstruction()
 		}
-		stackChainStart := mod.NamedGlobal("runtime.stackChainStart")
-		if !stackChainStart.IsNil() {
-			stackChainStart.SetLinkage(llvm.InternalLinkage)
-			stackChainStart.SetInitializer(llvm.ConstNull(stackChainStart.GlobalValueType()))
-			stackChainStart.SetGlobalConstant(true)
+		stackObjects := mod.NamedGlobal("runtime.gcStackObjects")
+		if !stackObjects.IsNil() {
+			stackObjects.SetLinkage(llvm.InternalLinkage)
+			stackObjects.SetInitializer(llvm.ConstNull(stackObjects.GlobalValueType()))
+			stackObjects.SetGlobalConstant(true)
 		}
 		return hasGlobalRoots
 	}
@@ -94,8 +94,8 @@ func MakeGCStackSlots(mod llvm.Module) bool {
 	}
 
 	// Collect some variables used below in the loop.
-	stackChainStart := mod.NamedGlobal("runtime.stackChainStart")
-	if stackChainStart.IsNil() {
+	stackObjects := mod.NamedGlobal("runtime.gcStackObjects")
+	if stackObjects.IsNil() {
 		// This may be reached in a weird scenario where we call runtime.alloc but the garbage collector is unreachable.
 		// This can be accomplished by allocating 0 bytes.
 		// There is no point in tracking anything.
@@ -104,9 +104,8 @@ func MakeGCStackSlots(mod llvm.Module) bool {
 		}
 		return hasGlobalRoots
 	}
-	stackChainStart.SetLinkage(llvm.InternalLinkage)
-	stackChainStartType := stackChainStart.GlobalValueType()
-	stackChainStart.SetInitializer(llvm.ConstNull(stackChainStartType))
+	stackObjects.SetLinkage(llvm.InternalLinkage)
+	stackObjects.SetInitializer(llvm.ConstNull(stackObjects.GlobalValueType()))
 	ptrType := llvm.PointerType(ctx.Int8Type(), 0)
 
 	// isSafePoint reports whether a garbage collection can happen during a
@@ -156,16 +155,16 @@ func MakeGCStackSlots(mod llvm.Module) bool {
 
 		// Find all calls to runtime.trackPointer in this function.
 		var calls []llvm.Value
-		var returns []llvm.Value
+		var safePoints []llvm.Value
 		for bb := range llvmutil.BasicBlocks(fn) {
 			for inst := range llvmutil.Instructions(bb) {
-				switch inst.InstructionOpcode() {
-				case llvm.Call:
-					if inst.CalledValue() == trackPointer {
-						calls = append(calls, inst)
-					}
-				case llvm.Ret:
-					returns = append(returns, inst)
+				if inst.InstructionOpcode() != llvm.Call {
+					continue
+				}
+				if inst.CalledValue() == trackPointer {
+					calls = append(calls, inst)
+				} else if isSafePoint(inst) {
+					safePoints = append(safePoints, inst)
 				}
 			}
 		}
@@ -296,22 +295,13 @@ func MakeGCStackSlots(mod llvm.Module) bool {
 			continue
 		}
 
-		// The stack object is the parent frame followed by the slots. The chain
-		// only makes it escape, so that LLVM keeps the slot stores.
-		fields := []llvm.Type{stackChainStartType}
-		for range layout.numSlots {
-			fields = append(fields, ptrType)
-		}
-		stackObjectType := ctx.StructType(fields, false)
-
-		// Create the stack object at the function entry.
+		// Storing the address in a global makes the slots escape, so LLVM keeps
+		// their stores. It is volatile so that a store inlined later can't kill it.
+		stackObjectType := llvm.ArrayType(ptrType, layout.numSlots)
 		builder.SetInsertPointBefore(fn.EntryBasicBlock().FirstInstruction())
 		stackObject := builder.CreateAlloca(stackObjectType, "gc.stackobject")
-
-		// Link the stack object into the chain.
-		parent := builder.CreateLoad(stackChainStartType, stackChainStart, "")
-		builder.CreateStore(parent, stackObject)
-		builder.CreateStore(stackObject, stackChainStart)
+		builder.SetInsertPointBefore(layout.escapeBefore)
+		builder.CreateStore(stackObject, stackObjects).SetVolatile(true)
 
 		for _, store := range append(layout.clears, layout.stores...) {
 			value := store.root
@@ -324,26 +314,14 @@ func MakeGCStackSlots(mod llvm.Module) bool {
 			}
 			gep := builder.CreateGEP(stackObjectType, stackObject, []llvm.Value{
 				llvm.ConstInt(ctx.Int32Type(), 0, false),
-				llvm.ConstInt(ctx.Int32Type(), uint64(1+store.slot), false),
+				llvm.ConstInt(ctx.Int32Type(), uint64(store.slot), false),
 			}, "")
 			builder.CreateStore(value, gep)
 		}
 
-		// Make sure this stack object is popped from the linked list of stack
-		// objects at return.
-		for _, ret := range returns {
-			// Check for any tail calls at this return.
-			prev := llvm.PrevInstruction(ret)
-			if !prev.IsNil() && !prev.IsABitCastInst().IsNil() {
-				// A bitcast can appear before a tail call, so skip backwards more.
-				prev = llvm.PrevInstruction(prev)
-			}
-			if !prev.IsNil() && !prev.IsACallInst().IsNil() {
-				// This is no longer a tail call.
-				prev.SetTailCall(false)
-			}
-			builder.SetInsertPointBefore(ret)
-			builder.CreateStore(parent, stackChainStart)
+		// A tail call promises not to touch the caller's allocas.
+		for _, call := range safePoints {
+			call.SetTailCall(false)
 		}
 	}
 
