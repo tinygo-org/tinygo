@@ -1,4 +1,5 @@
 {
+    "inheritable-only": true,
     "inherits": ["stm32l0"],
     "build-tags": ["stm32l0x2"],
     "extra-files": [

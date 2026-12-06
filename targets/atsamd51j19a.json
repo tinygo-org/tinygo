@@ -1,4 +1,5 @@
 {
+	"inheritable-only": true,
 	"inherits": ["cortex-m4"],
 	"build-tags": ["atsamd51j19a", "atsamd51j19", "atsamd51", "sam", "machine.uart", "machine.spi", "machine.i2c", "machine.watchdog", "machine.flash"],
 	"linkerscript": "targets/atsamd51.ld",

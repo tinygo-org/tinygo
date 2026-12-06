@@ -1,4 +1,5 @@
 {
+	"inheritable-only": true,
 	"inherits": [
 		"riscv64"
 	],

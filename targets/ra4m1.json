@@ -1,4 +1,5 @@
 {
+  "inheritable-only": true,
   "inherits": ["cortex-m4"],
   "build-tags": ["ra4m1", "machine.uart", "r7fa4m1ab", "renesas"],
   "linkerscript": "targets/ra4m1.ld",

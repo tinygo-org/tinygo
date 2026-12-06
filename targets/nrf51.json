@@ -1,4 +1,5 @@
 {
+	"inheritable-only": true,
 	"inherits": ["cortex-m0"],
 	"build-tags": ["nrf51822", "nrf51", "nrf", "machine.uart", "machine.spi", "machine.i2c", "machine.flash"],
 	"cflags": [
