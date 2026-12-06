@@ -59,3 +59,5 @@ ok: aliasMethod[float32] accepts own
 ok: aliasMethod[float64] accepts own
 ok: aliasMethod[float32] rejects [float64]
 ok: aliasMethod[float64] rejects [float32]
+ok: Promoted.Value
+ok: local Promoted.Value
