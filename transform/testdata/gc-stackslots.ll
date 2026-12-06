@@ -1,7 +1,7 @@
 target datalayout = "e-m:e-p:32:32-i64:64-n32:64-S128"
 target triple = "wasm32-unknown-unknown-wasm"
 
-@runtime.stackChainStart = external global ptr
+@runtime.gcStackObjects = external global ptr
 @someGlobal = global i8 3
 @ptrGlobal = global ptr null
 @arrGlobal = global [8 x i8] zeroinitializer
@@ -556,6 +556,22 @@ define ptr @inlineAsmSafePoint() {
   %ptr = call ptr @getPointer()
   call void @runtime.trackPointer(ptr %ptr)
   call void asm "", ""()
+  ret ptr %ptr
+}
+
+; The stack object is only linked on the path that can allocate, and the
+; return on the other path does not unlink it.
+define ptr @pushOnlyOnSlowPath(i1 %fast) {
+entry:
+  %ptr = call ptr @getPointer()
+  call void @runtime.trackPointer(ptr %ptr)
+  br i1 %fast, label %fast.return, label %slow
+
+fast.return:
+  ret ptr %ptr
+
+slow:
+  %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
   ret ptr %ptr
 }
 

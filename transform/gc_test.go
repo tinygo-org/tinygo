@@ -74,7 +74,7 @@ func stackSlotCount(fn llvm.Value) int {
 		if inst.IsAAllocaInst().IsNil() || inst.Name() != "gc.stackobject" {
 			continue
 		}
-		return inst.AllocatedType().StructElementTypesCount() - 1
+		return inst.AllocatedType().ArrayLength()
 	}
 	return 0
 }

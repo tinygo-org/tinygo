@@ -1,7 +1,7 @@
 target datalayout = "e-m:e-p:32:32-i64:64-n32:64-S128"
 target triple = "wasm32-unknown-unknown-wasm"
 
-@runtime.stackChainStart = internal global ptr null
+@runtime.gcStackObjects = internal global ptr null
 @someGlobal = global i8 3
 @ptrGlobal = global ptr null
 @arrGlobal = global [8 x i8] zeroinitializer
@@ -47,16 +47,13 @@ define ptr @needsStackSlots() {
 }
 
 define ptr @needsStackSlots2() {
-  %gc.stackobject = alloca { ptr, ptr }, align 8
-  %1 = load ptr, ptr @runtime.stackChainStart, align 4
-  store ptr %1, ptr %gc.stackobject, align 4
-  store ptr %gc.stackobject, ptr @runtime.stackChainStart, align 4
+  %gc.stackobject = alloca [1 x ptr], align 4
+  store volatile ptr %gc.stackobject, ptr @runtime.gcStackObjects, align 4
   %ptr1 = call ptr @getPointer()
-  %2 = getelementptr { ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr %ptr1, ptr %2, align 4
+  %1 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr %ptr1, ptr %1, align 4
   %ptr2 = getelementptr i8, ptr @someGlobal, i32 0
   %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
-  store ptr %1, ptr @runtime.stackChainStart, align 4
   ret ptr %ptr1
 }
 
@@ -76,17 +73,15 @@ define ptr @fibNext(ptr %x, ptr %y) {
 
 define ptr @allocLoop() {
 entry:
-  %gc.stackobject = alloca { ptr, ptr, ptr }, align 8
-  %0 = load ptr, ptr @runtime.stackChainStart, align 4
-  store ptr %0, ptr %gc.stackobject, align 4
-  store ptr %gc.stackobject, ptr @runtime.stackChainStart, align 4
-  %1 = getelementptr { ptr, ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
+  %gc.stackobject = alloca [2 x ptr], align 4
+  store volatile ptr %gc.stackobject, ptr @runtime.gcStackObjects, align 4
+  %0 = getelementptr [2 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr null, ptr %0, align 4
+  %1 = getelementptr [2 x ptr], ptr %gc.stackobject, i32 0, i32 1
   store ptr null, ptr %1, align 4
-  %2 = getelementptr { ptr, ptr, ptr }, ptr %gc.stackobject, i32 0, i32 2
-  store ptr null, ptr %2, align 4
   %entry.x = call ptr @runtime.alloc(i32 1, ptr inttoptr (i32 3 to ptr))
-  %3 = getelementptr { ptr, ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr %entry.x, ptr %3, align 4
+  %2 = getelementptr [2 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr %entry.x, ptr %2, align 4
   %entry.y = call ptr @runtime.alloc(i32 1, ptr inttoptr (i32 3 to ptr))
   store i8 1, ptr %entry.y, align 1
   br label %loop
@@ -94,56 +89,50 @@ entry:
 loop:                                             ; preds = %loop, %entry
   %prev.y = phi ptr [ %entry.y, %entry ], [ %prev.x, %loop ]
   %prev.x = phi ptr [ %entry.x, %entry ], [ %next.x, %loop ]
-  %4 = getelementptr { ptr, ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr %prev.y, ptr %4, align 4
-  %5 = getelementptr { ptr, ptr, ptr }, ptr %gc.stackobject, i32 0, i32 2
-  store ptr %prev.x, ptr %5, align 4
+  %3 = getelementptr [2 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr %prev.y, ptr %3, align 4
+  %4 = getelementptr [2 x ptr], ptr %gc.stackobject, i32 0, i32 1
+  store ptr %prev.x, ptr %4, align 4
   %next.x = call ptr @fibNext(ptr %prev.x, ptr %prev.y)
   %next.x.val = load i8, ptr %next.x, align 1
   %loop.done = icmp ult i8 40, %next.x.val
   br i1 %loop.done, label %end, label %loop
 
 end:                                              ; preds = %loop
-  store ptr %0, ptr @runtime.stackChainStart, align 4
   ret ptr %next.x
 }
 
 define ptr @loopPhiUntrackedInput(i1 %repeat) {
 entry:
-  %gc.stackobject = alloca { ptr, ptr }, align 8
-  %0 = load ptr, ptr @runtime.stackChainStart, align 4
-  store ptr %0, ptr %gc.stackobject, align 4
-  store ptr %gc.stackobject, ptr @runtime.stackChainStart, align 4
-  %1 = getelementptr { ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr null, ptr %1, align 4
+  %gc.stackobject = alloca [1 x ptr], align 4
+  store volatile ptr %gc.stackobject, ptr @runtime.gcStackObjects, align 4
+  %0 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr null, ptr %0, align 4
   %loop.entry = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
   br label %loop
 
 loop:                                             ; preds = %loop, %entry
   %loop.cur = phi ptr [ %loop.entry, %entry ], [ %loop.next, %loop ]
-  %2 = getelementptr { ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr %loop.cur, ptr %2, align 4
+  %1 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr %loop.cur, ptr %1, align 4
   %loop.next = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
   br i1 %repeat, label %loop, label %end
 
 end:                                              ; preds = %loop
-  store ptr %0, ptr @runtime.stackChainStart, align 4
   ret ptr %loop.cur
 }
 
 define ptr @nestedLoopPhiUntrackedInput(i1 %repeat.inner, i1 %repeat.outer) {
 entry:
-  %gc.stackobject = alloca { ptr, ptr, ptr }, align 8
-  %0 = load ptr, ptr @runtime.stackChainStart, align 4
-  store ptr %0, ptr %gc.stackobject, align 4
-  store ptr %gc.stackobject, ptr @runtime.stackChainStart, align 4
-  %1 = getelementptr { ptr, ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
+  %gc.stackobject = alloca [2 x ptr], align 4
+  store volatile ptr %gc.stackobject, ptr @runtime.gcStackObjects, align 4
+  %0 = getelementptr [2 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr null, ptr %0, align 4
+  %1 = getelementptr [2 x ptr], ptr %gc.stackobject, i32 0, i32 1
   store ptr null, ptr %1, align 4
-  %2 = getelementptr { ptr, ptr, ptr }, ptr %gc.stackobject, i32 0, i32 2
-  store ptr null, ptr %2, align 4
   %original = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
-  %3 = getelementptr { ptr, ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr %original, ptr %3, align 4
+  %2 = getelementptr [2 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr %original, ptr %2, align 4
   br label %outer
 
 outer:                                            ; preds = %latch, %entry
@@ -152,8 +141,8 @@ outer:                                            ; preds = %latch, %entry
 
 inner:                                            ; preds = %inner, %outer
   %inner.ptr = phi ptr [ %outer.ptr, %outer ], [ %next, %inner ]
-  %4 = getelementptr { ptr, ptr, ptr }, ptr %gc.stackobject, i32 0, i32 2
-  store ptr %inner.ptr, ptr %4, align 4
+  %3 = getelementptr [2 x ptr], ptr %gc.stackobject, i32 0, i32 1
+  store ptr %inner.ptr, ptr %3, align 4
   %next = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
   br i1 %repeat.inner, label %inner, label %latch
 
@@ -161,16 +150,12 @@ latch:                                            ; preds = %inner
   br i1 %repeat.outer, label %outer, label %end
 
 end:                                              ; preds = %latch
-  store ptr %0, ptr @runtime.stackChainStart, align 4
   ret ptr %original
 }
 
 define ptr @duplicateAcrossBranches(i1 %condition) {
 entry:
-  %gc.stackobject = alloca { ptr, ptr }, align 8
-  %0 = load ptr, ptr @runtime.stackChainStart, align 4
-  store ptr %0, ptr %gc.stackobject, align 4
-  store ptr %gc.stackobject, ptr @runtime.stackChainStart, align 4
+  %gc.stackobject = alloca [1 x ptr], align 4
   %original = call ptr @getPointer()
   br i1 %condition, label %left, label %right
 
@@ -181,19 +166,17 @@ right:                                            ; preds = %entry
   br label %join
 
 join:                                             ; preds = %right, %left
-  %1 = getelementptr { ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr %original, ptr %1, align 4
+  store volatile ptr %gc.stackobject, ptr @runtime.gcStackObjects, align 4
+  %0 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr %original, ptr %0, align 4
   %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
-  store ptr %0, ptr @runtime.stackChainStart, align 4
   ret ptr %original
 }
 
 define ptr @duplicateNestedLoopPhis(i1 %repeat.inner, i1 %repeat.outer) {
 entry:
-  %gc.stackobject = alloca { ptr, ptr }, align 8
-  %0 = load ptr, ptr @runtime.stackChainStart, align 4
-  store ptr %0, ptr %gc.stackobject, align 4
-  store ptr %gc.stackobject, ptr @runtime.stackChainStart, align 4
+  %gc.stackobject = alloca [1 x ptr], align 4
+  store volatile ptr %gc.stackobject, ptr @runtime.gcStackObjects, align 4
   %original = call ptr @getPointer()
   br label %outer
 
@@ -203,8 +186,8 @@ outer:                                            ; preds = %latch, %entry
 
 inner:                                            ; preds = %inner, %outer
   %inner.ptr = phi ptr [ %outer.ptr, %outer ], [ %next, %inner ]
-  %1 = getelementptr { ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr %inner.ptr, ptr %1, align 4
+  %0 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr %inner.ptr, ptr %0, align 4
   %next = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
   br i1 %repeat.inner, label %inner, label %latch
 
@@ -212,16 +195,12 @@ latch:                                            ; preds = %inner
   br i1 %repeat.outer, label %outer, label %end
 
 end:                                              ; preds = %latch
-  store ptr %0, ptr @runtime.stackChainStart, align 4
   ret ptr %inner.ptr
 }
 
 define ptr @duplicateAcyclicPhi(i1 %condition) {
 entry:
-  %gc.stackobject = alloca { ptr, ptr }, align 8
-  %0 = load ptr, ptr @runtime.stackChainStart, align 4
-  store ptr %0, ptr %gc.stackobject, align 4
-  store ptr %gc.stackobject, ptr @runtime.stackChainStart, align 4
+  %gc.stackobject = alloca [1 x ptr], align 4
   br i1 %condition, label %left, label %right
 
 left:                                             ; preds = %entry
@@ -234,10 +213,10 @@ right:                                            ; preds = %entry
 
 join:                                             ; preds = %right, %left
   %merged = phi ptr [ %left.ptr, %left ], [ %right.ptr, %right ]
-  %1 = getelementptr { ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr %merged, ptr %1, align 4
+  store volatile ptr %gc.stackobject, ptr @runtime.gcStackObjects, align 4
+  %0 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr %merged, ptr %0, align 4
   %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
-  store ptr %0, ptr @runtime.stackChainStart, align 4
   ret ptr %merged
 }
 
@@ -255,17 +234,14 @@ define void @someArbitraryFunction() {
 }
 
 define void @earlyPopRegression() {
-  %gc.stackobject = alloca { ptr, ptr }, align 8
-  %1 = load ptr, ptr @runtime.stackChainStart, align 4
-  store ptr %1, ptr %gc.stackobject, align 4
-  store ptr %gc.stackobject, ptr @runtime.stackChainStart, align 4
-  %2 = getelementptr { ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr null, ptr %2, align 4
+  %gc.stackobject = alloca [1 x ptr], align 4
+  store volatile ptr %gc.stackobject, ptr @runtime.gcStackObjects, align 4
+  %1 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr null, ptr %1, align 4
   %x.alloc = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
-  %3 = getelementptr { ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr %x.alloc, ptr %3, align 4
+  %2 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr %x.alloc, ptr %2, align 4
   call void @allocAndSave(ptr %x.alloc)
-  store ptr %1, ptr @runtime.stackChainStart, align 4
   ret void
 }
 
@@ -279,15 +255,12 @@ define void @allocAndSave(ptr %x) {
 declare void @"(internal/task).Pause"()
 
 define ptr @getAndPause() {
-  %gc.stackobject = alloca { ptr, ptr }, align 8
-  %1 = load ptr, ptr @runtime.stackChainStart, align 4
-  store ptr %1, ptr %gc.stackobject, align 4
-  store ptr %gc.stackobject, ptr @runtime.stackChainStart, align 4
+  %gc.stackobject = alloca [1 x ptr], align 4
+  store volatile ptr %gc.stackobject, ptr @runtime.gcStackObjects, align 4
   %ptr = call ptr @getPointer()
-  %2 = getelementptr { ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr %ptr, ptr %2, align 4
+  %1 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr %ptr, ptr %1, align 4
   call void @"(internal/task).Pause"()
-  store ptr %1, ptr @runtime.stackChainStart, align 4
   ret ptr %ptr
 }
 
@@ -295,15 +268,12 @@ define ptr @getAndPause() {
 declare void @externCallWithMemAttr() #0
 
 define ptr @getAndCallWithMemAttr() {
-  %gc.stackobject = alloca { ptr, ptr }, align 8
-  %1 = load ptr, ptr @runtime.stackChainStart, align 4
-  store ptr %1, ptr %gc.stackobject, align 4
-  store ptr %gc.stackobject, ptr @runtime.stackChainStart, align 4
+  %gc.stackobject = alloca [1 x ptr], align 4
+  store volatile ptr %gc.stackobject, ptr @runtime.gcStackObjects, align 4
   %ptr = call ptr @getPointer()
-  %2 = getelementptr { ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr %ptr, ptr %2, align 4
+  %1 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr %ptr, ptr %1, align 4
   call void @externCallWithMemAttr()
-  store ptr %1, ptr @runtime.stackChainStart, align 4
   ret ptr %ptr
 }
 
@@ -338,10 +308,7 @@ done:                                             ; preds = %0
 }
 
 define ptr @panicsAndAllocates(i1 %fail) {
-  %gc.stackobject = alloca { ptr, ptr }, align 8
-  %1 = load ptr, ptr @runtime.stackChainStart, align 4
-  store ptr %1, ptr %gc.stackobject, align 4
-  store ptr %gc.stackobject, ptr @runtime.stackChainStart, align 4
+  %gc.stackobject = alloca [1 x ptr], align 4
   %ptr = call ptr @getPointer()
   br i1 %fail, label %throw, label %done
 
@@ -350,10 +317,10 @@ throw:                                            ; preds = %0
   unreachable
 
 done:                                             ; preds = %0
-  %2 = getelementptr { ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr %ptr, ptr %2, align 4
+  store volatile ptr %gc.stackobject, ptr @runtime.gcStackObjects, align 4
+  %1 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr %ptr, ptr %1, align 4
   %unused = call ptr @runtime.alloc(i32 4, ptr null)
-  store ptr %1, ptr @runtime.stackChainStart, align 4
   ret ptr %ptr
 }
 
@@ -364,73 +331,62 @@ declare i32 @llvm.umin.i32(i32, i32) #1
 declare void @llvm.memmove.p0.p0.i32(ptr writeonly captures(none), ptr readonly captures(none), i32, i1 immarg) #2
 
 define i8 @derivedPointerKeepsBase() {
-  %gc.stackobject = alloca { ptr, ptr }, align 8
-  %1 = load ptr, ptr @runtime.stackChainStart, align 4
-  store ptr %1, ptr %gc.stackobject, align 4
-  store ptr %gc.stackobject, ptr @runtime.stackChainStart, align 4
-  %2 = getelementptr { ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr null, ptr %2, align 4
+  %gc.stackobject = alloca [1 x ptr], align 4
+  store volatile ptr %gc.stackobject, ptr @runtime.gcStackObjects, align 4
+  %1 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr null, ptr %1, align 4
   %base = call ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
-  %3 = getelementptr { ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr %base, ptr %3, align 4
+  %2 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr %base, ptr %2, align 4
   %field = getelementptr i8, ptr %base, i32 4
   %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
   %val = load i8, ptr %field, align 1
-  store ptr %1, ptr @runtime.stackChainStart, align 4
   ret i8 %val
 }
 
 define i8 @ptrToIntKeepsBase() {
-  %gc.stackobject = alloca { ptr, ptr }, align 8
-  %1 = load ptr, ptr @runtime.stackChainStart, align 4
-  store ptr %1, ptr %gc.stackobject, align 4
-  store ptr %gc.stackobject, ptr @runtime.stackChainStart, align 4
-  %2 = getelementptr { ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr null, ptr %2, align 4
+  %gc.stackobject = alloca [1 x ptr], align 4
+  store volatile ptr %gc.stackobject, ptr @runtime.gcStackObjects, align 4
+  %1 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr null, ptr %1, align 4
   %base = call ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
-  %3 = getelementptr { ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr %base, ptr %3, align 4
+  %2 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr %base, ptr %2, align 4
   %int = ptrtoint ptr %base to i32
   %int.field = add i32 %int, 4
   %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
   %field = inttoptr i32 %int.field to ptr
   %val = load i8, ptr %field, align 1
-  store ptr %1, ptr @runtime.stackChainStart, align 4
   ret i8 %val
 }
 
 define ptr @storeOnlyOnSlowPath(i1 %fast) {
 entry:
-  %gc.stackobject = alloca { ptr, ptr }, align 8
-  %0 = load ptr, ptr @runtime.stackChainStart, align 4
-  store ptr %0, ptr %gc.stackobject, align 4
-  store ptr %gc.stackobject, ptr @runtime.stackChainStart, align 4
+  %gc.stackobject = alloca [1 x ptr], align 4
   %ptr = call ptr @getPointer()
   br i1 %fast, label %return, label %slow
 
 slow:                                             ; preds = %entry
-  %1 = getelementptr { ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr %ptr, ptr %1, align 4
+  store volatile ptr %gc.stackobject, ptr @runtime.gcStackObjects, align 4
+  %0 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr %ptr, ptr %0, align 4
   %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
   br label %return
 
 return:                                           ; preds = %slow, %entry
-  store ptr %0, ptr @runtime.stackChainStart, align 4
   ret ptr %ptr
 }
 
 define ptr @storeHoistedOutOfLoop(i1 %skip, i32 %n) {
 entry:
-  %gc.stackobject = alloca { ptr, ptr }, align 8
-  %0 = load ptr, ptr @runtime.stackChainStart, align 4
-  store ptr %0, ptr %gc.stackobject, align 4
-  store ptr %gc.stackobject, ptr @runtime.stackChainStart, align 4
+  %gc.stackobject = alloca [1 x ptr], align 4
   %ptr = call ptr @getPointer()
   br i1 %skip, label %return, label %preheader
 
 preheader:                                        ; preds = %entry
-  %1 = getelementptr { ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr %ptr, ptr %1, align 4
+  store volatile ptr %gc.stackobject, ptr @runtime.gcStackObjects, align 4
+  %0 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr %ptr, ptr %0, align 4
   br label %loop
 
 loop:                                             ; preds = %loop, %preheader
@@ -441,18 +397,15 @@ loop:                                             ; preds = %loop, %preheader
   br i1 %done, label %return, label %loop
 
 return:                                           ; preds = %loop, %entry
-  store ptr %0, ptr @runtime.stackChainStart, align 4
   ret ptr %ptr
 }
 
 define i8 @mergedInteriorPointer(i1 %condition) {
 entry:
-  %gc.stackobject = alloca { ptr, ptr }, align 8
-  %0 = load ptr, ptr @runtime.stackChainStart, align 4
-  store ptr %0, ptr %gc.stackobject, align 4
-  store ptr %gc.stackobject, ptr @runtime.stackChainStart, align 4
-  %1 = getelementptr { ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr null, ptr %1, align 4
+  %gc.stackobject = alloca [1 x ptr], align 4
+  store volatile ptr %gc.stackobject, ptr @runtime.gcStackObjects, align 4
+  %0 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr null, ptr %0, align 4
   br i1 %condition, label %left, label %right
 
 left:                                             ; preds = %entry
@@ -468,95 +421,80 @@ right:                                            ; preds = %entry
 join:                                             ; preds = %right, %left
   %gc.base = phi ptr [ %left.base, %left ], [ %right.base, %right ]
   %field = phi ptr [ %left.field, %left ], [ %right.field, %right ]
-  %2 = getelementptr { ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr %gc.base, ptr %2, align 4
+  %1 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr %gc.base, ptr %1, align 4
   %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
   %val = load i8, ptr %field, align 1
-  store ptr %0, ptr @runtime.stackChainStart, align 4
   ret i8 %val
 }
 
 define void @clearDeadSlot(i1 %repeat) {
 entry:
-  %gc.stackobject = alloca { ptr, ptr }, align 8
-  %0 = load ptr, ptr @runtime.stackChainStart, align 4
-  store ptr %0, ptr %gc.stackobject, align 4
-  store ptr %gc.stackobject, ptr @runtime.stackChainStart, align 4
-  %1 = getelementptr { ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr null, ptr %1, align 4
+  %gc.stackobject = alloca [1 x ptr], align 4
+  store volatile ptr %gc.stackobject, ptr @runtime.gcStackObjects, align 4
+  %0 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr null, ptr %0, align 4
   br label %loop
 
 loop:                                             ; preds = %loop, %entry
   %result = call ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
-  %2 = getelementptr { ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr %result, ptr %2, align 4
+  %1 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr %result, ptr %1, align 4
   %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
-  %3 = getelementptr { ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr null, ptr %3, align 4
+  %2 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr null, ptr %2, align 4
   store i8 1, ptr %result, align 1
   br i1 %repeat, label %loop, label %end
 
 end:                                              ; preds = %loop
-  store ptr %0, ptr @runtime.stackChainStart, align 4
   ret void
 }
 
 define void @noClearAtEnd() {
-  %gc.stackobject = alloca { ptr, ptr }, align 8
-  %1 = load ptr, ptr @runtime.stackChainStart, align 4
-  store ptr %1, ptr %gc.stackobject, align 4
-  store ptr %gc.stackobject, ptr @runtime.stackChainStart, align 4
-  %2 = getelementptr { ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr null, ptr %2, align 4
+  %gc.stackobject = alloca [1 x ptr], align 4
+  store volatile ptr %gc.stackobject, ptr @runtime.gcStackObjects, align 4
+  %1 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr null, ptr %1, align 4
   %result = call ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
-  %3 = getelementptr { ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr %result, ptr %3, align 4
+  %2 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr %result, ptr %2, align 4
   %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
   store i8 1, ptr %result, align 1
-  store ptr %1, ptr @runtime.stackChainStart, align 4
   ret void
 }
 
 define { ptr, i32, i32 } @aggregateUseKeepsRoot() {
-  %gc.stackobject = alloca { ptr, ptr }, align 8
-  %1 = load ptr, ptr @runtime.stackChainStart, align 4
-  store ptr %1, ptr %gc.stackobject, align 4
-  store ptr %gc.stackobject, ptr @runtime.stackChainStart, align 4
+  %gc.stackobject = alloca [1 x ptr], align 4
+  store volatile ptr %gc.stackobject, ptr @runtime.gcStackObjects, align 4
   %slice = call { ptr, i32, i32 } @getSlice()
-  %2 = extractvalue { ptr, i32, i32 } %slice, 0
-  %3 = getelementptr { ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr %2, ptr %3, align 4
+  %1 = extractvalue { ptr, i32, i32 } %slice, 0
+  %2 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr %1, ptr %2, align 4
   %slice.ptr = extractvalue { ptr, i32, i32 } %slice, 0
   %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
-  store ptr %1, ptr @runtime.stackChainStart, align 4
   ret { ptr, i32, i32 } %slice
 }
 
 define i8 @secondExtractKeepsRoot() {
-  %gc.stackobject = alloca { ptr, ptr }, align 8
-  %1 = load ptr, ptr @runtime.stackChainStart, align 4
-  store ptr %1, ptr %gc.stackobject, align 4
-  store ptr %gc.stackobject, ptr @runtime.stackChainStart, align 4
+  %gc.stackobject = alloca [1 x ptr], align 4
+  store volatile ptr %gc.stackobject, ptr @runtime.gcStackObjects, align 4
   %slice = call { ptr, i32, i32 } @getSlice()
-  %2 = extractvalue { ptr, i32, i32 } %slice, 0
-  %3 = getelementptr { ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr %2, ptr %3, align 4
+  %1 = extractvalue { ptr, i32, i32 } %slice, 0
+  %2 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr %1, ptr %2, align 4
   %slice.ptr = extractvalue { ptr, i32, i32 } %slice, 0
   %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
   %again = extractvalue { ptr, i32, i32 } %slice, 0
   %val = load i8, ptr %again, align 1
-  store ptr %1, ptr @runtime.stackChainStart, align 4
   ret i8 %val
 }
 
 define { ptr, i32, i32 } @aggregatePhi(i1 %condition) {
 entry:
-  %gc.stackobject = alloca { ptr, ptr }, align 8
-  %0 = load ptr, ptr @runtime.stackChainStart, align 4
-  store ptr %0, ptr %gc.stackobject, align 4
-  store ptr %gc.stackobject, ptr @runtime.stackChainStart, align 4
-  %1 = getelementptr { ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr null, ptr %1, align 4
+  %gc.stackobject = alloca [1 x ptr], align 4
+  store volatile ptr %gc.stackobject, ptr @runtime.gcStackObjects, align 4
+  %0 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr null, ptr %0, align 4
   br i1 %condition, label %left, label %right
 
 left:                                             ; preds = %entry
@@ -572,29 +510,26 @@ right:                                            ; preds = %entry
 join:                                             ; preds = %right, %left
   %gc.base = phi ptr [ %left.ptr, %left ], [ %right.ptr, %right ]
   %slice = phi { ptr, i32, i32 } [ %left.slice, %left ], [ %right.slice, %right ]
-  %2 = getelementptr { ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr %gc.base, ptr %2, align 4
+  %1 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr %gc.base, ptr %1, align 4
   %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
-  store ptr %0, ptr @runtime.stackChainStart, align 4
   ret { ptr, i32, i32 } %slice
 }
 
 define { ptr, ptr } @aggregatePhiTwoPointers(i1 %condition) {
 entry:
-  %gc.stackobject = alloca { ptr, ptr, ptr }, align 8
-  %0 = load ptr, ptr @runtime.stackChainStart, align 4
-  store ptr %0, ptr %gc.stackobject, align 4
-  store ptr %gc.stackobject, ptr @runtime.stackChainStart, align 4
-  %1 = getelementptr { ptr, ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
+  %gc.stackobject = alloca [2 x ptr], align 4
+  store volatile ptr %gc.stackobject, ptr @runtime.gcStackObjects, align 4
+  %0 = getelementptr [2 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr null, ptr %0, align 4
+  %1 = getelementptr [2 x ptr], ptr %gc.stackobject, i32 0, i32 1
   store ptr null, ptr %1, align 4
-  %2 = getelementptr { ptr, ptr, ptr }, ptr %gc.stackobject, i32 0, i32 2
-  store ptr null, ptr %2, align 4
   br i1 %condition, label %left, label %right
 
 left:                                             ; preds = %entry
   %left.a = call ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
-  %3 = getelementptr { ptr, ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr %left.a, ptr %3, align 4
+  %2 = getelementptr [2 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr %left.a, ptr %2, align 4
   %left.b = call ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
   %left.0 = insertvalue { ptr, ptr } zeroinitializer, ptr %left.a, 0
   %left.pair = insertvalue { ptr, ptr } %left.0, ptr %left.b, 1
@@ -602,8 +537,8 @@ left:                                             ; preds = %entry
 
 right:                                            ; preds = %entry
   %right.a = call ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
-  %4 = getelementptr { ptr, ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr %right.a, ptr %4, align 4
+  %3 = getelementptr [2 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr %right.a, ptr %3, align 4
   %right.b = call ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
   %right.0 = insertvalue { ptr, ptr } zeroinitializer, ptr %right.a, 0
   %right.pair = insertvalue { ptr, ptr } %right.0, ptr %right.b, 1
@@ -611,25 +546,22 @@ right:                                            ; preds = %entry
 
 join:                                             ; preds = %right, %left
   %pair = phi { ptr, ptr } [ %left.pair, %left ], [ %right.pair, %right ]
-  %5 = extractvalue { ptr, ptr } %pair, 0
-  %6 = getelementptr { ptr, ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr %5, ptr %6, align 4
-  %7 = extractvalue { ptr, ptr } %pair, 1
-  %8 = getelementptr { ptr, ptr, ptr }, ptr %gc.stackobject, i32 0, i32 2
-  store ptr %7, ptr %8, align 4
+  %4 = extractvalue { ptr, ptr } %pair, 0
+  %5 = getelementptr [2 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr %4, ptr %5, align 4
+  %6 = extractvalue { ptr, ptr } %pair, 1
+  %7 = getelementptr [2 x ptr], ptr %gc.stackobject, i32 0, i32 1
+  store ptr %6, ptr %7, align 4
   %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
-  store ptr %0, ptr @runtime.stackChainStart, align 4
   ret { ptr, ptr } %pair
 }
 
 define i8 @integerPhi(i1 %condition) {
 entry:
-  %gc.stackobject = alloca { ptr, ptr }, align 8
-  %0 = load ptr, ptr @runtime.stackChainStart, align 4
-  store ptr %0, ptr %gc.stackobject, align 4
-  store ptr %gc.stackobject, ptr @runtime.stackChainStart, align 4
-  %1 = getelementptr { ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr null, ptr %1, align 4
+  %gc.stackobject = alloca [1 x ptr], align 4
+  store volatile ptr %gc.stackobject, ptr @runtime.gcStackObjects, align 4
+  %0 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr null, ptr %0, align 4
   br i1 %condition, label %left, label %right
 
 left:                                             ; preds = %entry
@@ -647,69 +579,76 @@ right:                                            ; preds = %entry
 join:                                             ; preds = %right, %left
   %gc.base = phi ptr [ %left.base, %left ], [ %right.base, %right ]
   %end = phi i32 [ %left.end, %left ], [ %right.end, %right ]
-  %2 = getelementptr { ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr %gc.base, ptr %2, align 4
+  %1 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr %gc.base, ptr %1, align 4
   %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
   %last.int = sub i32 %end, 1
   %last = inttoptr i32 %last.int to ptr
   %val = load i8, ptr %last, align 1
-  store ptr %0, ptr @runtime.stackChainStart, align 4
   ret i8 %val
 }
 
 define void @loopBasePhi(i1 %repeat) {
 entry:
-  %gc.stackobject = alloca { ptr, ptr }, align 8
-  %0 = load ptr, ptr @runtime.stackChainStart, align 4
-  store ptr %0, ptr %gc.stackobject, align 4
-  store ptr %gc.stackobject, ptr @runtime.stackChainStart, align 4
+  %gc.stackobject = alloca [1 x ptr], align 4
+  store volatile ptr %gc.stackobject, ptr @runtime.gcStackObjects, align 4
   br label %loop
 
 loop:                                             ; preds = %loop, %entry
   %gc.base = phi ptr [ null, %entry ], [ %next, %loop ]
   %field = phi ptr [ @someGlobal, %entry ], [ %next.field, %loop ]
-  %1 = getelementptr { ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr %gc.base, ptr %1, align 4
+  %0 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr %gc.base, ptr %0, align 4
   %next = call ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
   store i8 1, ptr %field, align 1
   %next.field = getelementptr i8, ptr %next, i32 4
   br i1 %repeat, label %loop, label %end
 
 end:                                              ; preds = %loop
-  store ptr %0, ptr @runtime.stackChainStart, align 4
   ret void
 }
 
 define ptr @inlineAsmSafePoint() {
-  %gc.stackobject = alloca { ptr, ptr }, align 8
-  %1 = load ptr, ptr @runtime.stackChainStart, align 4
-  store ptr %1, ptr %gc.stackobject, align 4
-  store ptr %gc.stackobject, ptr @runtime.stackChainStart, align 4
+  %gc.stackobject = alloca [1 x ptr], align 4
+  store volatile ptr %gc.stackobject, ptr @runtime.gcStackObjects, align 4
   %ptr = call ptr @getPointer()
-  %2 = getelementptr { ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr %ptr, ptr %2, align 4
+  %1 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr %ptr, ptr %1, align 4
   call void asm "", ""()
-  store ptr %1, ptr @runtime.stackChainStart, align 4
+  ret ptr %ptr
+}
+
+define ptr @pushOnlyOnSlowPath(i1 %fast) {
+entry:
+  %gc.stackobject = alloca [1 x ptr], align 4
+  %ptr = call ptr @getPointer()
+  br i1 %fast, label %fast.return, label %slow
+
+fast.return:                                      ; preds = %entry
+  ret ptr %ptr
+
+slow:                                             ; preds = %entry
+  store volatile ptr %gc.stackobject, ptr @runtime.gcStackObjects, align 4
+  %0 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr %ptr, ptr %0, align 4
+  %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
   ret ptr %ptr
 }
 
 define ptr @storedInAlloca(i1 %which) {
 entry:
-  %gc.stackobject = alloca { ptr, ptr }, align 8
-  %0 = load ptr, ptr @runtime.stackChainStart, align 4
-  store ptr %0, ptr %gc.stackobject, align 4
-  store ptr %gc.stackobject, ptr @runtime.stackChainStart, align 4
+  %gc.stackobject = alloca [1 x ptr], align 4
+  store volatile ptr %gc.stackobject, ptr @runtime.gcStackObjects, align 4
   %array = alloca [2 x ptr], align 4
   %ptr = call ptr @getPointer()
-  %1 = getelementptr { ptr, ptr }, ptr %gc.stackobject, i32 0, i32 1
-  store ptr %ptr, ptr %1, align 4
+  %0 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr %ptr, ptr %0, align 4
   %elem = getelementptr inbounds [2 x ptr], ptr %array, i32 0, i32 1
   store ptr %ptr, ptr %elem, align 4
   %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
   %index = zext i1 %which to i32
   %load.addr = getelementptr inbounds [2 x ptr], ptr %array, i32 0, i32 %index
   %load = load ptr, ptr %load.addr, align 4
-  store ptr %0, ptr @runtime.stackChainStart, align 4
   ret ptr %load
 }
 

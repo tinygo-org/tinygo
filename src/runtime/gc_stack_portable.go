@@ -13,14 +13,11 @@ func gcMarkReachable() {
 	markGlobals()
 }
 
-//go:extern runtime.stackChainStart
-var stackChainStart *stackChainObject
-
-// stackChainObject is the header of a stack object. The pointer slots follow
-// it and are scanned along with the rest of the stack.
-type stackChainObject struct {
-	parent *stackChainObject
-}
+// gcStackObjects receives the address of each function's GC stack slots, so
+// that LLVM keeps the stores to them. Nothing reads it.
+//
+//go:extern runtime.gcStackObjects
+var gcStackObjects unsafe.Pointer
 
 // markStack marks all root pointers found on the stack.
 //
@@ -29,16 +26,11 @@ type stackChainObject struct {
 //   - The system stack (aka startup stack) is not heap allocated, so even
 //     though it may be referenced it will not be scanned by default.
 //
-// The compiler also inserts code to store all globals in a chain via
-// stackChainStart. Luckily we don't need to scan these, as these globals are
-// stored on the goroutine stack and are therefore already getting scanned.
+// The compiler stores pointers that are live across a GC in stack slots, which
+// are scanned along with the rest of the stack.
 func markStack() {
-	// Hack to force LLVM to consider stackChainStart to be live.
-	// Without this hack, loads and stores may be considered dead and objects on
-	// the stack might not be correctly tracked. With this volatile load, LLVM
-	// is forced to consider stackChainStart (and everything it points to) as
-	// live.
-	volatile.LoadUint32((*uint32)(unsafe.Pointer(&stackChainStart)))
+	// Make LLVM assume the stack slots published in gcStackObjects are read.
+	volatile.LoadUint32((*uint32)(unsafe.Pointer(&gcStackObjects)))
 
 	// Scan the system stack.
 	var sysSP uintptr
@@ -58,12 +50,6 @@ func markStack() {
 // construction. Calls to it are later replaced with regular stack bookkeeping
 // code.
 func trackPointer(ptr, alloca unsafe.Pointer)
-
-// swapStackChain swaps the stack chain.
-// This is called from internal/task when switching goroutines.
-func swapStackChain(dst **stackChainObject) {
-	*dst, stackChainStart = stackChainStart, *dst
-}
 
 func gcResumeWorld() {
 	// Nothing to do here (single threaded).
