@@ -863,6 +863,130 @@ func TestDarwinCgoImportDynamicErrors(t *testing.T) {
 	}
 }
 
+func TestAutomaticInlining(t *testing.T) {
+	alwaysInlineKind := llvm.AttributeKindID("alwaysinline")
+	noInlineKind := llvm.AttributeKindID("noinline")
+	for _, opt := range []struct {
+		level   string
+		enabled bool
+	}{
+		{level: "0"},
+		{level: "1"},
+		{level: "2", enabled: true},
+		{level: "s", enabled: true},
+		{level: "z", enabled: true},
+	} {
+		t.Run(opt.level, func(t *testing.T) {
+			options := &compileopts.Options{
+				Target: "wasm",
+				Opt:    opt.level,
+			}
+			mod, errs := testCompilePackage(t, options, "inline-heuristic.go")
+			if len(errs) != 0 {
+				for _, err := range errs {
+					t.Error(err)
+				}
+				return
+			}
+			defer mod.Dispose()
+
+			for _, test := range []struct {
+				name     string
+				noInline bool
+			}{
+				{name: "main.inlineFastPath"},
+				{name: "main.inlineSingleCall"},
+				{name: "main.inlineConstructor"},
+				{name: "main.inlineConstructorWrapper"},
+				{name: "main.inlineConstructorChecked"},
+				{name: "main.inlineConstructorExpensive"},
+				{name: "main.inlineNonAllocatingPointer"},
+				{name: "main.inlineComplexSlowPath"},
+				{name: "main.inlineExpensiveSlowPath"},
+				{name: "main.inlineTooExpensive"},
+				{name: "main.inlineRecursive"},
+				{name: "main.inlineMutualA"},
+				{name: "main.inlineMutualB"},
+				{name: "main.inlineWithDefer"},
+				{name: "main.inlineWithGo"},
+				{name: "main.inlineWithRecover", noInline: true},
+				{name: "main.inlineDisabled", noInline: true},
+			} {
+				fn := mod.NamedFunction(test.name)
+				if fn.IsNil() {
+					t.Fatalf("missing function %s", test.name)
+				}
+				if got := !fn.GetEnumFunctionAttribute(alwaysInlineKind).IsNil(); got {
+					t.Errorf("%s has function-wide alwaysinline", test.name)
+				}
+				if got := !fn.GetEnumFunctionAttribute(noInlineKind).IsNil(); got != test.noInline {
+					t.Errorf("%s noinline: got %v, want %v", test.name, got, test.noInline)
+				}
+			}
+
+			mainFn := mod.NamedFunction("main.main")
+			if mainFn.IsNil() {
+				t.Fatal("missing function main.main")
+			}
+			for fn := range llvmutil.Functions(mod) {
+				for block := range llvmutil.BasicBlocks(fn) {
+					for instruction := range llvmutil.Instructions(block) {
+						if instruction.IsACallInst().IsNil() {
+							continue
+						}
+						callee := instruction.CalledValue()
+						if callee.IsAFunction().IsNil() || callee.GetEnumFunctionAttribute(noInlineKind).IsNil() {
+							continue
+						}
+						if !instruction.GetCallSiteEnumAttribute(-1, alwaysInlineKind).IsNil() {
+							t.Errorf("%s forces inlining of noinline function %s", fn.Name(), callee.Name())
+						}
+					}
+				}
+			}
+			callSites := make(map[string][]bool)
+			for block := range llvmutil.BasicBlocks(mainFn) {
+				for instruction := range llvmutil.Instructions(block) {
+					if instruction.IsACallInst().IsNil() {
+						continue
+					}
+					callee := instruction.CalledValue()
+					if callee.IsAFunction().IsNil() {
+						continue
+					}
+					name := callee.Name()
+					callSites[name] = append(callSites[name],
+						!instruction.GetCallSiteEnumAttribute(-1, alwaysInlineKind).IsNil())
+				}
+			}
+			for _, test := range []struct {
+				name string
+				want []bool
+			}{
+				{name: "main.inlineFastPath", want: []bool{opt.enabled, opt.enabled}},
+				{name: "main.inlineSingleCall", want: []bool{false}},
+				{name: "main.inlineConstructor", want: []bool{opt.enabled}},
+				{name: "main.inlineConstructorWrapper", want: []bool{opt.enabled}},
+				{name: "main.inlineConstructorChecked", want: []bool{opt.enabled}},
+				{name: "main.inlineConstructorExpensive", want: []bool{false}},
+				{name: "main.inlineNonAllocatingPointer", want: []bool{false}},
+				{name: "main.inlineComplexSlowPath", want: []bool{false}},
+				{name: "main.inlineTooExpensive", want: []bool{false}},
+				{name: "main.inlineRecursive", want: []bool{false}},
+				{name: "main.inlineMutualA", want: []bool{false}},
+				{name: "main.inlineWithDefer", want: []bool{false}},
+				{name: "main.inlineWithGo", want: []bool{false}},
+				{name: "main.inlineWithRecover", want: []bool{false}},
+				{name: "main.inlineDisabled", want: []bool{false}},
+			} {
+				if got := callSites[test.name]; !slices.Equal(got, test.want) {
+					t.Errorf("%s call-site attributes: got %v, want %v", test.name, got, test.want)
+				}
+			}
+		})
+	}
+}
+
 func TestCompilerErrors(t *testing.T) {
 	t.Parallel()
 
@@ -955,6 +1079,10 @@ func testCompilePackageWithDebug(t *testing.T, options *compileopts.Options, fil
 		Options: options,
 		Target:  target,
 	}
+	var speedLevel, sizeLevel int
+	if options.Opt != "" {
+		_, speedLevel, sizeLevel = config.OptLevel()
+	}
 	compilerConfig := &Config{
 		Triple:             config.Triple(),
 		Features:           config.Features(),
@@ -963,6 +1091,8 @@ func testCompilePackageWithDebug(t *testing.T, options *compileopts.Options, fil
 		GOARCH:             config.GOARCH(),
 		CodeModel:          config.CodeModel(),
 		RelocationModel:    config.RelocationModel(),
+		SpeedLevel:         speedLevel,
+		SizeLevel:          sizeLevel,
 		Scheduler:          config.Scheduler(),
 		AutomaticStackSize: config.AutomaticStackSize(),
 		DefaultStackSize:   config.StackSize(),
