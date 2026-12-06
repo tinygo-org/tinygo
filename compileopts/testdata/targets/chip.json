@@ -1,0 +1,5 @@
+{
+	"inheritable-only": true,
+	"llvm-target": "thumbv6m-unknown-unknown-eabi",
+	"flash-method": "openocd"
+}

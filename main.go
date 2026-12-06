@@ -2302,7 +2302,7 @@ func main() {
 			fmt.Printf("%-20s %4s:%4s %s\n", s.Name, s.VID, s.PID, s.Target)
 		}
 	case "targets":
-		specs, err := compileopts.GetTargetSpecs()
+		specs, err := compileopts.GetTargetSpecs(goenv.Get("TINYGOROOT"))
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "could not list targets:", err)
 			os.Exit(1)
