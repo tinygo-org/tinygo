@@ -2118,6 +2118,17 @@ type valueStorage struct {
 	temporary bool
 }
 
+// getComparisonValueStorage returns operand memory for a single comparison.
+func (b *builder) getComparisonValueStorage(value ssa.Value, name string) valueStorage {
+	if ptr, ok := b.indirectValues[value]; ok {
+		return valueStorage{ptr: ptr}
+	}
+	typ := b.getLLVMType(value.Type())
+	ptr, size := b.createTemporaryAlloca(typ, name)
+	b.storeValue(ptr, value)
+	return valueStorage{ptr: ptr, size: size, temporary: true}
+}
+
 func (b *builder) getValueStorage(value ssa.Value, name string) valueStorage {
 	typ := b.getLLVMType(value.Type())
 	if b.isIndirectAggregate(typ) {
@@ -2911,10 +2922,12 @@ func (b *builder) createExpr(expr ssa.Value) (llvm.Value, error) {
 		if b.isMemComparison(expr) {
 			innerType := expr.X.Type()
 			pattern := b.memCmpPattern(innerType)
-			x := b.getValuePointer(expr.X)
-			y := b.getValuePointer(expr.Y)
+			xStorage := b.getComparisonValueStorage(expr.X, "cmp.x")
+			yStorage := b.getComparisonValueStorage(expr.Y, "cmp.y")
 			align := b.targetData.ABITypeAlignment(b.getLLVMType(innerType))
-			result := b.memCmpWithPattern(pattern, x, y, uint64(align), "")
+			result := b.memCmpWithPattern(pattern, xStorage.ptr, yStorage.ptr, uint64(align), "")
+			b.endValueStorage(yStorage)
+			b.endValueStorage(xStorage)
 			if expr.Op == token.NEQ {
 				result = b.CreateNot(result, "")
 			}
