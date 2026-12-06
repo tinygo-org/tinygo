@@ -305,6 +305,25 @@ func aliasMethodCaller64() (any, checker) {
 	}
 }
 
+type promotedInner struct{ V []int }
+
+func (p promotedInner) Value() int { return len(p.V) }
+
+type valuer interface{ Value() int }
+
+type Promoted struct {
+	Name string
+	promotedInner
+}
+
+func localPromoted() valuer {
+	type Promoted struct {
+		Name string
+		promotedInner
+	}
+	return Promoted{"local", promotedInner{[]int{1, 2}}}
+}
+
 func main() {
 	expect("issue5180 TestCopy1", issue5180Copy1())
 	expect("issue5180 TestCopyIgnoreNilMembers", issue5180CopyIgnoreNilMembers())
@@ -405,4 +424,9 @@ func main() {
 	expect("aliasMethod[float64] accepts own", aliasMethodCheck64(aliasMethod64))
 	expect("aliasMethod[float32] rejects [float64]", !aliasMethodCheck32(aliasMethod64))
 	expect("aliasMethod[float64] rejects [float32]", !aliasMethodCheck64(aliasMethod32))
+
+	// A local type and a package type with the same name have separate promoted methods.
+	var pv valuer = Promoted{"global", promotedInner{[]int{1}}}
+	expect("Promoted.Value", pv.Value() == 1)
+	expect("local Promoted.Value", localPromoted().Value() == 2)
 }

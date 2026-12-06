@@ -421,9 +421,11 @@ func (c *context) canonicalFunctionName(f *ssa.Function) string {
 		if ptr, ok := t.(*types.Pointer); ok {
 			t = types.Unalias(ptr.Elem())
 		}
-		if named, ok := t.(*types.Named); ok && named.TypeArgs().Len() != 0 {
-			receiver, _ := c.getTypeCodeName(recv.Type())
-			name = "(" + receiver + ")." + f.Name()
+		if named, ok := t.(*types.Named); ok {
+			receiver, isLocal := c.getTypeCodeName(recv.Type())
+			if isLocal || named.TypeArgs().Len() != 0 {
+				name = "(" + receiver + ")." + f.Name()
+			}
 		}
 	}
 	return name + methodPackageQualifier(f)
