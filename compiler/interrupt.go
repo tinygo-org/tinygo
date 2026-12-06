@@ -55,7 +55,7 @@ func (b *builder) createInterruptGlobal(instr *ssa.CallCommon) (llvm.Value, erro
 	initializer = b.CreateInsertValue(initializer, funcContext, 0, "")
 	initializer = b.CreateInsertValue(initializer, funcPtr, 1, "")
 	initializer = b.CreateInsertValue(initializer, llvm.ConstNamedStruct(globalLLVMType.StructTypeAtIndex(2), []llvm.Value{
-		llvm.ConstInt(b.intType, uint64(id.Int64()), true),
+		llvm.ConstInt(b.uintptrType, uint64(id.Int64()), true),
 	}), 2, "")
 	global.SetInitializer(initializer)
 
@@ -75,8 +75,8 @@ func (b *builder) createInterruptGlobal(instr *ssa.CallCommon) (llvm.Value, erro
 	}
 
 	// Create the runtime/interrupt.Interrupt type. It is a struct with a single
-	// member of type int.
-	num := llvm.ConstPtrToInt(global, b.intType)
+	// member of type uintptr.
+	num := llvm.ConstPtrToInt(global, b.uintptrType)
 	interrupt := llvm.ConstNamedStruct(b.mod.GetTypeByName("runtime/interrupt.Interrupt"), []llvm.Value{num})
 
 	// Add dummy "use" call for AVR, because interrupts may be used even though
