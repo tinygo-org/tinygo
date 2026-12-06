@@ -81,6 +81,7 @@ func TestGenerate(t *testing.T) {
 	checkTarget(t, filepath.Join(out, "py32f030x8.json"), "py32f030xx", "targets/py32f030x8.ld", "pyocd load -t py32f030x8 {bin}")
 	checkTarget(t, filepath.Join(out, "py32f410xx.json"), "py32-m4", "", "")
 	checkInheritableOnly(t, filepath.Join(out, "py32f410xx.json"), true)
+	checkInheritableOnly(t, filepath.Join(out, "py32f001xx.json"), true)
 	checkInheritableOnly(t, filepath.Join(out, "py32e407xc.json"), false)
 	checkBuildTags(t, filepath.Join(out, "py32e407xx.json"), "py32e407xx", "py32_gpio_ospdder", "py32_gpio_clock_ahb2", "py32_no_hsi_fs", "py32_usart_split_data", "py32_uart_clock_apb2", "machine.uart")
 	checkBuildTags(t, filepath.Join(out, "py32f001cxx.json"), "py32f001cxx", "py32_no_gpio_afrh", "py32_usart1_clock_literal", "machine.uart")

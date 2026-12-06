@@ -205,9 +205,7 @@ func generate(out string, devices []device) error {
 	}
 	families := make(map[string]string, len(orphanFamilies))
 	maps.Copy(families, orphanFamilies)
-	deviceFamilies := make(map[string]bool)
 	for _, device := range devices {
-		deviceFamilies[device.Family] = true
 		if core, ok := families[device.Family]; ok && core != device.Core {
 			return fmt.Errorf("family %q mixes %s and %s cores", device.Family, core, device.Core)
 		}
@@ -226,7 +224,7 @@ func generate(out string, devices []device) error {
 		}
 		spec := target{
 			Inherits:        []string{base},
-			InheritableOnly: deviceFamilies[family],
+			InheritableOnly: true,
 			BuildTags:       familyBuildTags(family),
 			ExtraFiles:      []string{"src/device/py32/" + family + ".s"},
 		}
