@@ -45,6 +45,40 @@ The system and interrupt stack is sized from available RAM: targets with up to
 4 KiB. This linker-defined stack is distinct from goroutine fallback stacks
 selected by TinyGo's `--stack-size` option.
 
+## PY32F403 clock and timing profiles
+
+Application-owned custom targets can select these optional profiles.
+They do not define a board, GPIO aliases, or USB identity.
+
+The `py32f403_hse12_72mhz` tag selects a 12 MHz HSE and a 72 MHz system clock.
+It configures the PLL, flash latency, and peripheral clocks.
+It supplies a 48 MHz USB clock through PLL division.
+Startup checks have bounded waits and report failures through panic.
+
+The `py32f403_hsi_72mhz` tag selects the internal 8 MHz HSI and a PLL multiplier
+of nine. No external crystal is required.
+It supplies a nominal 72 MHz CPU clock.
+This clock is not synchronized to USB.
+
+The reference manual's clock diagram and Puya's
+[`LL_RCC_PLLSOURCE_HSI_DIV1`](https://github.com/OpenPuya/PY32F4xx_Firmware/blob/982757404a416dd1e0fde921750d61167aed09ee/Drivers/PY32F403_HAL_Driver/Inc/py32f403_ll_rcc.h#L411-L415)
+definition specify HSI without division as a PLL source.
+This conflicts with the reserved entry in the manual's PLLSRC register table.
+
+The `py32f403_highres` tag selects 16-bit TIM2 at 1 MHz for microsecond timing.
+It requires 72 MHz HCLK and APB1 and reserves TIM2.
+Use this profile with `scheduler=none`.
+It rounds positive sleeps up to microseconds and waits with interrupts enabled.
+Do not change TIM2 or mask interrupts for 65.536 ms or longer.
+Other PY32 targets retain their existing clock and shared SysTick implementation.
+
+The internal-RC profile started on one PY32F403 without an external crystal.
+Register reads confirmed HSI as the PLL source and a multiplier of nine.
+The HSE profile is compile-tested only.
+Environmental clock accuracy and timer behavior still require measurement.
+PY32F403 reference manual p26, RCC pp75-90, and chapter 14 define the relevant
+flash, clock, and timer settings.
+
 ## Machine support status
 
 A minimal program compiles for all 87 concrete targets. GPIO, RCC, runtime
@@ -57,3 +91,4 @@ not expose the M0+ `ICSCR.HSI_FS` selector, so the runtime preserves their reset
 clock configuration and initially reports the vendor-defined 8 MHz reset
 frequency. Custom clock HALs must update TinyGo's internal clock state, then
 reconfigure SysTick and frequency-dependent peripherals.
+
