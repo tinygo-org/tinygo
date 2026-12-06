@@ -109,8 +109,9 @@ func abort() {
 	}
 }
 
-var ticksCount int64                // nanoseconds since start
-var nanosecondsInTick int64 = 16000 // nanoseconds per each tick
+var ticksCount int64 // nanoseconds since start
+// Timer0 overflows every 256 CPU cycles.
+var nanosecondsInTick int64 = 256 * 1e9 / int64(machine.CPUFrequency())
 
 func initMonotonicTimer() {
 	ticksCount = 0
@@ -140,9 +141,9 @@ func initMonotonicTimer() {
 
 //go:linkname adjustMonotonicTimer machine.adjustMonotonicTimer
 func adjustMonotonicTimer() {
-	// adjust the nanosecondsInTick using volatile
+	// AVR has no 64-bit store, so assign with interrupts off.
 	mask := interrupt.Disable()
-	volatile.StoreUint64((*uint64)(unsafe.Pointer(&nanosecondsInTick)), uint64(currentNanosecondsInTick()))
+	nanosecondsInTick = currentNanosecondsInTick()
 	interrupt.Restore(mask)
 }
 
