@@ -39,6 +39,10 @@ const (
 	//
 	// See https://www.w3.org/TR/wasm-core-1/#page-size
 	wasmPageSize = 64 * 1024
+
+	// wasmMaxPages is the most pages the heap can use. A 4 GiB memory would
+	// end at address 1<<32, which a 32-bit uintptr can't hold.
+	wasmMaxPages = 1<<16 - 1
 )
 
 // wasm_memory_size invokes the "memory.size" instruction, which returns the
@@ -93,14 +97,22 @@ func saveStackPointer() {
 // otherwise.
 func growHeap() bool {
 	// Grow memory by the available size, which means the heap size is doubled.
-	memorySize := wasm_memory_size(wasmMemoryIndex)
-	result := wasm_memory_grow(wasmMemoryIndex, memorySize)
+	// The end of the heap is a uintptr, so the memory can't reach 4 GiB.
+	memorySize := uint32(wasm_memory_size(wasmMemoryIndex))
+	if memorySize >= wasmMaxPages {
+		return false
+	}
+	delta := memorySize
+	if memorySize+delta > wasmMaxPages {
+		delta = wasmMaxPages - memorySize
+	}
+	result := wasm_memory_grow(wasmMemoryIndex, int32(delta))
 	if result == -1 {
 		// Grow failed.
 		return false
 	}
 
-	setHeapEnd(uintptr(wasm_memory_size(wasmMemoryIndex) * wasmPageSize))
+	setHeapEnd(uintptr(memorySize+delta) * wasmPageSize)
 
 	// Heap has grown successfully.
 	return true
