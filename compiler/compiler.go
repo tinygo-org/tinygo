@@ -1916,13 +1916,6 @@ func isUntypedNil(v ssa.Value) bool {
 	return ok && basic.Kind() == types.UntypedNil
 }
 
-func boolToUint64(b bool) uint64 {
-	if b {
-		return 1
-	}
-	return 0
-}
-
 func (c *context) isMemComparison(expr *ssa.BinOp) bool {
 	return (expr.Op == token.EQL || expr.Op == token.NEQ) && directEqualCost(expr.X.Type()) > maxDirectEqualCost
 }
@@ -2906,7 +2899,10 @@ func (b *builder) createExpr(expr ssa.Value) (llvm.Value, error) {
 	case *ssa.BinOp:
 		if isUntypedNil(expr.X) && isUntypedNil(expr.Y) {
 			// go/ssa gives a constant nil compared against nil the type untyped nil.
-			return llvm.ConstInt(b.ctx.Int1Type(), boolToUint64(expr.Op == token.EQL), false), nil
+			if expr.Op == token.EQL {
+				return b.i1True, nil
+			}
+			return b.i1False, nil
 		}
 		if b.isMemComparison(expr) {
 			innerType := expr.X.Type()
@@ -3885,11 +3881,10 @@ func (c *context) createConst(expr *ssa.Const, pos token.Pos) llvm.Value {
 	case *types.Basic:
 		llvmType := c.getLLVMType(typ)
 		if typ.Info()&types.IsBoolean != 0 {
-			n := uint64(0)
 			if constant.BoolVal(expr.Value) {
-				n = 1
+				return c.i1True
 			}
-			return llvm.ConstInt(llvmType, n, false)
+			return c.i1False
 		} else if typ.Info()&types.IsString != 0 {
 			str := constant.StringVal(expr.Value)
 			strLen := llvm.ConstInt(c.uintptrType, uint64(len(str)), false)
