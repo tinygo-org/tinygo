@@ -772,6 +772,19 @@ func (c *context) checkWasmImportExport(f *ssa.Function, pragma string) {
 // This previously reflected the additional restrictions documented here:
 // https://github.com/golang/go/issues/59149
 func (c *context) isValidWasmType(typ types.Type, site wasmSite) bool {
+	return c.isValidWasmTypeRec(typ, site, map[*types.Named]bool{})
+}
+
+// isValidWasmTypeRec is isValidWasmType with the set of named types being
+// checked. A type that refers to itself is valid if the rest of it is.
+func (c *context) isValidWasmTypeRec(typ types.Type, site wasmSite, visiting map[*types.Named]bool) bool {
+	if named, ok := types.Unalias(typ).(*types.Named); ok {
+		if visiting[named] {
+			return true
+		}
+		visiting[named] = true
+		defer delete(visiting, named)
+	}
 	switch typ := typ.Underlying().(type) {
 	case *types.Basic:
 		switch typ.Kind() {
@@ -790,7 +803,7 @@ func (c *context) isValidWasmType(typ types.Type, site wasmSite) bool {
 			return site == siteParam || site == siteIndirect
 		}
 	case *types.Array:
-		return site == siteIndirect && c.isValidWasmType(typ.Elem(), siteIndirect)
+		return site == siteIndirect && c.isValidWasmTypeRec(typ.Elem(), siteIndirect, visiting)
 	case *types.Struct:
 		if site != siteIndirect {
 			return false
@@ -812,13 +825,13 @@ func (c *context) isValidWasmType(typ types.Type, site wasmSite) bool {
 				hasHostLayout = true
 				continue
 			}
-			if !c.isValidWasmType(ftyp, siteIndirect) {
+			if !c.isValidWasmTypeRec(ftyp, siteIndirect, visiting) {
 				return false
 			}
 		}
 		return hasHostLayout
 	case *types.Pointer:
-		return c.isValidWasmType(typ.Elem(), siteIndirect)
+		return c.isValidWasmTypeRec(typ.Elem(), siteIndirect, visiting)
 	}
 	return false
 }

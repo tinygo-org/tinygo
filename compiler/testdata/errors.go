@@ -45,6 +45,23 @@ func invalidparam(a [4]uint32, b []byte, c struct{ a int }, d chan struct{}, e f
 //go:wasmimport modulename invalidparam_no_hostlayout
 func invalidparam_no_hostlayout(a *struct{ int }, b *struct{ string })
 
+type Node struct {
+	_    structs.HostLayout
+	Next *Node
+}
+
+type BadNode struct {
+	Next *BadNode
+}
+
+//go:wasmimport modulename validparam_recursive
+func validparam_recursive(a *Node)
+
+// ERROR: //go:wasmimport modulename invalidparam_recursive: unsupported parameter type *main.BadNode
+//
+//go:wasmimport modulename invalidparam_recursive
+func invalidparam_recursive(a *BadNode)
+
 //go:wasmimport modulename validreturn_int32
 func validreturn_int32() int32
 
