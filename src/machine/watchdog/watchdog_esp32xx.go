@@ -1,4 +1,4 @@
-//go:build esp32 || esp32c3 || esp32c6 || esp32s3
+//go:build esp32 || esp32c3 || esp32c5 || esp32c6 || esp32s3
 
 package watchdog
 
@@ -13,8 +13,8 @@ const (
 
 	wdtWriteKey = 0x50D83AA1
 
-	// 80 MHz clock / 40000 gives a 0.5 ms tick, the same as ESP-IDF.
-	wdtPrescaler  = 40000
+	// The prescaler gives a 0.5 ms tick, the same as ESP-IDF.
+	wdtPrescaler  = wdtClockMHz * 500
 	wdtTicksPerMs = 2
 
 	// Stage action 3 resets the main system, length 7 is a 3.2 µs pulse.
