@@ -179,7 +179,6 @@ func TestClangAttributes(t *testing.T) {
 		"esp32c6",
 		"esp32h2",
 		"esp32p4",
-		"esp32s3",
 		"fe310",
 		"gameboy-advance",
 		"k210",
@@ -195,7 +194,7 @@ func TestClangAttributes(t *testing.T) {
 	if hasBuiltinTools {
 		// hasBuiltinTools is set when TinyGo is statically linked with LLVM,
 		// which also implies it was built with Xtensa support.
-		targetNames = append(targetNames, "esp32", "esp8266")
+		targetNames = append(targetNames, "esp32", "esp32s3", "esp8266")
 	}
 	for _, targetName := range targetNames {
 		t.Run(targetName, func(t *testing.T) {
