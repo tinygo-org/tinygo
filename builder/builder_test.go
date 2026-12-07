@@ -178,7 +178,7 @@ func TestClangAttributes(t *testing.T) {
 		"esp32c3",
 		"esp32c6",
 		"esp32h2",
-		"esp32s3",
+		"esp32p4",
 		"fe310",
 		"gameboy-advance",
 		"k210",
@@ -194,7 +194,7 @@ func TestClangAttributes(t *testing.T) {
 	if hasBuiltinTools {
 		// hasBuiltinTools is set when TinyGo is statically linked with LLVM,
 		// which also implies it was built with Xtensa support.
-		targetNames = append(targetNames, "esp32", "esp8266")
+		targetNames = append(targetNames, "esp32", "esp32s3", "esp8266")
 	}
 	for _, targetName := range targetNames {
 		t.Run(targetName, func(t *testing.T) {
@@ -298,6 +298,7 @@ func testClangAttributes(t *testing.T, options *compileopts.Options) {
 	if cpu != config.CPU() {
 		t.Errorf("target has CPU %#v but Clang makes it CPU %#v", config.CPU(), cpu)
 	}
+	testFeatureInlining(t, &config, cpu, features)
 	if features != config.Features() {
 		if hasBuiltinTools || runtime.GOOS != "linux" {
 			// Skip this step when using an external Clang invocation on Linux.
@@ -438,4 +439,76 @@ func TestMain(m *testing.M) {
 
 	// Run normal tests.
 	os.Exit(m.Run())
+}
+
+func testFeatureInlining(t *testing.T, config *compileopts.Config, cpu, features string) {
+	t.Helper()
+
+	ctx := llvm.NewContext()
+	defer ctx.Dispose()
+
+	mod := ctx.NewModule("inline-test")
+	defer mod.Dispose()
+
+	target, err := llvm.GetTargetFromTriple(config.Triple())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	machine := target.CreateTargetMachine(
+		config.Triple(), config.CPU(), config.Features(),
+		llvm.CodeGenLevelDefault, llvm.RelocStatic, llvm.CodeModelDefault,
+	)
+	defer machine.Dispose()
+
+	data := machine.CreateTargetData()
+	defer data.Dispose()
+
+	mod.SetTarget(compileopts.LLVMTriple(config.Triple()))
+	mod.SetDataLayout(data.String())
+
+	i32 := ctx.Int32Type()
+	typ := llvm.FunctionType(i32, []llvm.Type{i32}, false)
+
+	caller := llvm.AddFunction(mod, "caller", typ)
+	callee := llvm.AddFunction(mod, "callee", typ)
+	callee.SetLinkage(llvm.InternalLinkage)
+
+	setAttrs := func(fn llvm.Value, cpu, features string) {
+		if cpu != "" {
+			fn.AddFunctionAttr(ctx.CreateStringAttribute("target-cpu", cpu))
+		}
+		if features != "" {
+			fn.AddFunctionAttr(ctx.CreateStringAttribute("target-features", features))
+		}
+	}
+
+	setAttrs(caller, config.CPU(), config.Features())
+	setAttrs(callee, cpu, features)
+
+	b := ctx.NewBuilder()
+	defer b.Dispose()
+
+	b.SetInsertPointAtEnd(ctx.AddBasicBlock(callee, "entry"))
+	b.CreateRet(b.CreateAdd(callee.Param(0), llvm.ConstInt(i32, 1, false), ""))
+
+	b.SetInsertPointAtEnd(ctx.AddBasicBlock(caller, "entry"))
+	b.CreateRet(b.CreateCall(typ, callee, []llvm.Value{caller.Param(0)}, ""))
+
+	opts := llvm.NewPassBuilderOptions()
+	defer opts.Dispose()
+
+	if err := mod.RunPasses("cgscc(inline)", machine, opts); err != nil {
+		t.Fatal(err)
+	}
+
+	for bb := caller.FirstBasicBlock(); !bb.IsNil(); bb = llvm.NextBasicBlock(bb) {
+		for inst := bb.FirstInstruction(); !inst.IsNil(); inst = llvm.NextInstruction(inst) {
+			if !inst.IsACallInst().IsNil() {
+				t.Errorf("C to Go inlining failed\n\ttarget features: %s\n\tclang features: %s", config.Features(), features)
+				return
+			}
+		}
+	}
+
 }

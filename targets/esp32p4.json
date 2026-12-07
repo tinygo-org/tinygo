@@ -3,7 +3,7 @@
 		"riscv32"
 	],
 	"inheritable-only": true,
-	"arch": "rv32imafc",
+	"arch": "rv32imafc_zicsr_zifencei",
 	"features": "+32bit,+a,+c,+f,+m,+zaamo,+zalrsc,+zcf,+zmmul,+zicsr,+zifencei,-relax",
 	"build-tags": [
 		"esp32p4",
