@@ -37,8 +37,8 @@ var libVersions = map[string]int{
 	"picolibc":         2,
 	"wasmbuiltins":     1,
 	"compiler-rt":      1,
-	"wasi-libc":        1,
-	"wasi-libc-wasip2": 1,
+	"wasi-libc":        2,
+	"wasi-libc-wasip2": 2,
 }
 
 // Config keeps all configuration affecting the build in a single struct.

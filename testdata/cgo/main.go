@@ -227,6 +227,8 @@ func main() {
 	// libc: test libm functions (normally bundled in libc)
 	println("CGo sqrt(3):", C.sqrt(3))
 	println("C   sqrt(3):", C.doSqrt(3))
+	println("CGo fmax(1, 2):", C.fmax(1, 2))
+	println("CGo fmin(1, 2):", C.fmin(1, 2))
 
 	// libc: test basic stdio functionality
 	putsBuf := []byte("line written using C puts\x00")
