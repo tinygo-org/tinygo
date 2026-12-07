@@ -2,7 +2,7 @@
 	"inherits": [
 		"riscv64"
 	],
-	"features": "+64bit,+a,+c,+d,+f,+m,+zaamo,+zalrsc,+zicsr,+zifencei,+zmmul,-relax",
+	"features": "+64bit,+a,+c,+d,+f,+m,+zaamo,+zalrsc,+zcd,+zicsr,+zifencei,+zmmul,-relax",
 	"build-tags": [
 		"k210",
 		"machine.uart",
