@@ -1,4 +1,4 @@
-//go:build esp32p4
+//go:build esp32c5 || esp32p4
 
 package interrupt
 
@@ -94,10 +94,9 @@ func clicClearPending(n uintptr) {
 }
 
 // Enable registers a CPU interrupt.
-// The ESP32-P4 CLIC supports up to 48 interrupt sources.
 func (i Interrupt) Enable() error {
-	if i.num < 1 || i.num > 47 {
-		return errors.New("interrupt for ESP32-P4 must be in range of 1 through 47")
+	if i.num < 1 || i.num >= numCPUInterrupts {
+		return errors.New("interrupt number out of range")
 	}
 	// The CLIC is per core and peripherals are routed to core 0, so core 1
 	// asks core 0 to enable the line.
@@ -118,11 +117,11 @@ func enableLocal(num uintptr) {
 	// Enable interrupt via CLIC.
 	clicSetEnable(num, true)
 
-	// Set rising-edge triggered. TRIG field is at bits[2:1]; rising edge =
-	// 0b01 << 1 = 0x02. MODE bits [7:6] are read-only and fixed to 0b11, and
-	// SHV (bit 0) stays 0 so dispatch uses the classic MTVEC jump table.
+	// Set the trigger type in TRIG, bits [2:1]. MODE bits [7:6] are read-only
+	// and fixed to 0b11, and SHV (bit 0) stays 0 so dispatch uses the classic
+	// MTVEC jump table.
 	attrReg := (*volatile.Register8)(unsafe.Pointer(clicIntBase + src*4 + 2))
-	attrReg.Set(0xC2) // machine mode, rising-edge triggered, non-vectored
+	attrReg.Set(clicAttr)
 
 	// Set priority above threshold.
 	clicSetPriority(num, defaultThreshold)
