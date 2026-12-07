@@ -176,6 +176,7 @@ func TestClangAttributes(t *testing.T) {
 		"cortex-m4",
 		"cortex-m7",
 		"esp32c3",
+		"esp32c5",
 		"esp32c6",
 		"esp32h2",
 		"esp32p4",

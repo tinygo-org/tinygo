@@ -1,4 +1,4 @@
-//go:build esp32c6 || esp32h2
+//go:build esp32c5 || esp32c6 || esp32h2
 
 package machine
 
@@ -31,11 +31,11 @@ func (usbdev *USB_DEVICE) configure(config UARTConfig) error {
 	// Clear any pending interrupts.
 	usbdev.Bus.INT_CLR.Set(0xFFFFFFFF)
 
-	// Enable the RX-packet-received interrupt.
-	usbdev.Bus.SetINT_ENA_SERIAL_OUT_RECV_PKT(1)
+	// Enable only the RX-packet-received interrupt. The ROM can leave others on.
+	usbdev.Bus.INT_ENA.Set(esp.USB_DEVICE_INT_ENA_SERIAL_OUT_RECV_PKT)
 
 	// Map the USB peripheral interrupt to CPU interrupt cpuInterruptFromUSB.
-	esp.INTERRUPT_CORE0.CORE_0_INTR_MAP[esp.IRQ_USB_DEVICE].Set(cpuInterruptFromUSB)
+	interruptMap(esp.IRQ_USB_DEVICE).Set(cpuInterruptFromUSB + cpuInterruptMapOffset)
 
 	_ = interrupt.New(cpuInterruptFromUSB, func(interrupt.Interrupt) {
 		_USBCDC.handleInterrupt()
