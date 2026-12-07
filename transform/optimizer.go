@@ -235,11 +235,9 @@ func Optimize(mod llvm.Module, config *compileopts.Config) []error {
 		}
 	}
 
-	var hasGCPass bool
-	if config.ShadowStack() {
-		hasGCPass = MakeGCStackSlotsWithSites(mod)
-	} else {
-		hasGCPass = MakeGCStackSlots(mod)
+	hasGCPass := MakeGCStackSlots(mod)
+	if config.ShadowStack() && MakeShadowFrames(mod) {
+		hasGCPass = true
 	}
 	if hasGCPass {
 		if err := llvm.VerifyModule(mod, llvm.PrintMessageAction); err != nil {

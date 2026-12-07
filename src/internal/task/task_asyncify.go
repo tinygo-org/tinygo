@@ -218,6 +218,7 @@ func (t *Task) Resume() {
 		saveStackPointer()
 	}
 	t.gcData.swap()
+	t.shadowData.swap()
 	currentTask = t
 	t.state.running = true
 	if !t.state.launched {
@@ -229,6 +230,7 @@ func (t *Task) Resume() {
 	t.state.running = false
 	currentTask = prevTask
 	t.gcData.swap()
+	t.shadowData.swap()
 	if uintptr(t.state.asyncifysp) > uintptr(t.state.csp) {
 		runtimeFatal("stack overflow")
 	}
@@ -236,6 +238,7 @@ func (t *Task) Resume() {
 		releaseStack(t.state.stackBase, t.state.stackSize)
 		t.state = state{}
 		t.gcData = gcData{}
+		t.shadowData = shadowData{}
 		t.DeferFrame = nil
 	} else if t.state.finishing {
 		// The task is complete. Clear stale stack pointers and release its argument bundle.
