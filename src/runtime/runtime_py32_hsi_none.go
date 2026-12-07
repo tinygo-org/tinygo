@@ -1,4 +1,4 @@
-//go:build py32 && py32_no_hsi_fs
+//go:build py32 && py32_no_hsi_fs && !py32f403_hse12_72mhz && !py32f403_hsi_72mhz
 
 package runtime
 

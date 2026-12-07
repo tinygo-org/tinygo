@@ -1,4 +1,4 @@
-//go:build cortexm && (ra4m1 || py32 || qemu)
+//go:build cortexm && (ra4m1 || (py32 && !py32f403_highres) || qemu)
 
 package runtime
 
