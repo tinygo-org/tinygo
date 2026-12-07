@@ -16,6 +16,7 @@ type __wasi_iovec_t struct {
 }
 
 //go:wasmimport wasi_snapshot_preview1 fd_write
+//go:noescape
 func fd_write(id uint32, iovs *__wasi_iovec_t, iovs_len uint, nwritten *uint) (errno uint)
 
 // See:

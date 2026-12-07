@@ -24,6 +24,7 @@ type __wasi_fdstat_t struct {
 var _ [0]byte = [24 - unsafe.Sizeof(__wasi_fdstat_t{})]byte{}
 
 //go:wasmimport wasi_snapshot_preview1 fd_fdstat_get
+//go:noescape
 func fd_fdstat_get(fd int32, out *__wasi_fdstat_t) uint16
 
 //go:wasmimport wasi_snapshot_preview1 fd_fdstat_set_flags
