@@ -688,6 +688,10 @@ func (b *builder) createRunDefers() {
 			// Extract the params from the struct.
 			forwardParams := b.loadDeferredCallParams(deferredCallType, deferData)
 
+			if b.createDeferredVolatileCall(callback, forwardParams) {
+				break
+			}
+
 			// Plain TinyGo functions add some extra parameters to implement async functionality and function receivers.
 			// These parameters should not be supplied when calling into an external C/ASM function.
 			if !exported {

@@ -90,3 +90,15 @@ func store32Unsafe(p unsafe.Pointer, v uint32) {
 func regGetUnsafe(p unsafe.Pointer) uint32 {
 	return (*volatile.Register32)(p).Get()
 }
+
+func deferRegSet(p *peripheral) {
+	defer p.CTRL.Set(0)
+}
+
+func deferRegPointerSetBits(r *volatile.Register32, v uint32) {
+	defer r.SetBits(v)
+}
+
+func deferStore32(p *uint32) {
+	defer volatile.StoreUint32(p, 1)
+}

@@ -37,7 +37,7 @@ func (b *builder) createVolatileCall(instr *ssa.CallCommon, name string) (llvm.V
 			// wrappers use the normal call path.
 			return llvm.Value{}, false, nil
 		}
-		val, err := b.createVolatileRegisterOp(name, instr.Args, pos)
+		val, err := b.createVolatileRegisterOp(name, instr.StaticCallee().Signature, instr.Args, pos)
 		return val, true, err
 	default:
 		return llvm.Value{}, false, nil
@@ -46,12 +46,8 @@ func (b *builder) createVolatileCall(instr *ssa.CallCommon, name string) (llvm.V
 
 // createVolatileRegisterOp emits a volatile.RegisterN method as volatile loads
 // and stores of its Reg field. args holds the receiver and the arguments.
-func (b *builder) createVolatileRegisterOp(name string, args []ssa.Value, pos token.Pos) (llvm.Value, error) {
-	method := name[strings.LastIndex(name, ".")+1:]
+func (b *builder) createVolatileRegisterOp(name string, sig *types.Signature, args []ssa.Value, pos token.Pos) (llvm.Value, error) {
 	recv := args[0]
-	regType := recv.Type().Underlying().(*types.Pointer).Elem()
-	fieldType := regType.Underlying().(*types.Struct).Field(0).Type()
-	valType := b.getLLVMType(fieldType)
 	// Reg is the only field, so the receiver is the register address.
 	addr := b.getValue(recv, pos)
 	switch recv.(type) {
@@ -63,6 +59,20 @@ func (b *builder) createVolatileRegisterOp(name string, args []ssa.Value, pos to
 	default:
 		b.createNilCheck(recv, addr, "deref")
 	}
+	values := make([]llvm.Value, len(args)-1)
+	for i, arg := range args[1:] {
+		values[i] = b.getValue(arg, pos)
+	}
+	return b.emitVolatileRegisterOp(name, sig, addr, values, pos)
+}
+
+// emitVolatileRegisterOp emits a volatile.RegisterN method on the register at
+// addr. args holds the arguments after the receiver.
+func (b *builder) emitVolatileRegisterOp(name string, sig *types.Signature, addr llvm.Value, args []llvm.Value, pos token.Pos) (llvm.Value, error) {
+	method := name[strings.LastIndex(name, ".")+1:]
+	regType := sig.Recv().Type().Underlying().(*types.Pointer).Elem()
+	fieldType := regType.Underlying().(*types.Struct).Field(0).Type()
+	valType := b.getLLVMType(fieldType)
 	load := func() llvm.Value {
 		val := b.CreateLoad(valType, addr, "")
 		val.SetVolatile(true)
@@ -73,25 +83,22 @@ func (b *builder) createVolatileRegisterOp(name string, args []ssa.Value, pos to
 		st.SetVolatile(true)
 		return st
 	}
-	arg := func(i int) llvm.Value {
-		return b.getValue(args[i], pos)
-	}
 	switch method {
 	case "Get":
 		return load(), nil
 	case "Set":
-		return store(arg(1)), nil
+		return store(args[0]), nil
 	case "SetBits":
-		return store(b.CreateOr(load(), arg(1), "")), nil
+		return store(b.CreateOr(load(), args[0], "")), nil
 	case "ClearBits":
-		return store(b.CreateAnd(load(), b.CreateNot(arg(1), ""), "")), nil
+		return store(b.CreateAnd(load(), b.CreateNot(args[0], ""), "")), nil
 	case "HasBits":
-		bits := b.CreateAnd(load(), arg(1), "")
+		bits := b.CreateAnd(load(), args[0], "")
 		return b.CreateICmp(llvm.IntNE, bits, llvm.ConstInt(valType, 0, false), ""), nil
 	case "ReplaceBits":
-		value, mask, shift := arg(1), arg(2), arg(3)
+		value, mask, shift := args[0], args[1], args[2]
 		old := load()
-		shiftType := args[3].Type()
+		shiftType := sig.Params().At(2).Type()
 		shiftedMask, err := b.createBinOp(token.SHL, fieldType, shiftType, mask, shift, pos)
 		if err != nil {
 			return llvm.Value{}, err
@@ -107,6 +114,36 @@ func (b *builder) createVolatileRegisterOp(name string, args []ssa.Value, pos to
 	}
 }
 
+// createDeferredVolatileCall emits a deferred call to runtime/volatile as
+// volatile loads and stores. It returns false for other callees.
+func (b *builder) createDeferredVolatileCall(fn *ssa.Function, args []llvm.Value) bool {
+	name := fn.RelString(nil)
+	isFunc := strings.HasPrefix(name, "runtime/volatile.Load") || strings.HasPrefix(name, "runtime/volatile.Store")
+	isMethod := strings.HasPrefix(name, "(*runtime/volatile.Register")
+	if fn.Blocks != nil || !(isFunc || isMethod) {
+		return false
+	}
+	// The deferred calls are emitted after the function body. The nil check
+	// must not change the exit block of the last body block.
+	if b.currentBlockInfo != nil {
+		exit := b.currentBlockInfo.exit
+		defer func() { b.currentBlockInfo.exit = exit }()
+	}
+	b.createNilCheckPointer(args[0], "deref")
+	switch {
+	case strings.HasPrefix(name, "runtime/volatile.Load"):
+		valType := b.getLLVMType(fn.Signature.Params().At(0).Type().Underlying().(*types.Pointer).Elem())
+		b.CreateLoad(valType, args[0], "").SetVolatile(true)
+	case strings.HasPrefix(name, "runtime/volatile.Store"):
+		b.CreateStore(args[1], args[0]).SetVolatile(true)
+	default:
+		if _, err := b.emitVolatileRegisterOp(name, fn.Signature, args[0], args[1:], fn.Pos()); err != nil {
+			b.addError(fn.Pos(), err.Error())
+		}
+	}
+	return true
+}
+
 // createVolatileRegisterMethod defines a RegisterN method for method values, interfaces, defer and go.
 // Depending on the optimization level, these calls may not be inlined.
 func (b *builder) createVolatileRegisterMethod() {
@@ -115,7 +152,7 @@ func (b *builder) createVolatileRegisterMethod() {
 	for i, param := range b.fn.Params {
 		params[i] = param
 	}
-	val, err := b.createVolatileRegisterOp(b.fn.RelString(nil), params, getPos(b.fn))
+	val, err := b.createVolatileRegisterOp(b.fn.RelString(nil), b.fn.Signature, params, getPos(b.fn))
 	if err != nil {
 		b.addError(b.fn.Pos(), err.Error())
 		b.CreateUnreachable()
