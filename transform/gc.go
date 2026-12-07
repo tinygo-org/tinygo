@@ -108,6 +108,8 @@ func MakeGCStackSlots(mod llvm.Module) bool {
 	stackObjects.SetInitializer(llvm.ConstNull(stackObjects.GlobalValueType()))
 	ptrType := llvm.PointerType(ctx.Int8Type(), 0)
 
+	keepPointersInMemory(mod, builder, stackObjects, trackFuncs)
+
 	// isSafePoint reports whether a garbage collection can happen during a
 	// call. It is the per-call form of the test used for trackFuncs above.
 	isSafePoint := func(call llvm.Value) bool {
@@ -326,6 +328,122 @@ func MakeGCStackSlots(mod llvm.Module) bool {
 	}
 
 	return true
+}
+
+// keepPointersInMemory deals with LTO, which runs after this pass and may
+// move pointers from stack memory, which the GC scans, to registers.
+func keepPointersInMemory(mod llvm.Module, builder llvm.Builder, stackObjects llvm.Value, trackFuncs map[llvm.Value]struct{}) {
+	targetData := llvm.NewTargetData(mod.DataLayout())
+	defer targetData.Dispose()
+	ptrSize := uint64(targetData.PointerSize())
+	readonly := llvm.AttributeKindID("readonly")
+	readnone := llvm.AttributeKindID("readnone")
+
+	// An alloca whose address is stored in a global is not promoted.
+	escaped := map[llvm.Value]bool{}
+	escape := func(ptr llvm.Value) {
+		for _, alloca := range pointerBases(ptr) {
+			if !isAlloca(alloca) || escaped[alloca] {
+				continue
+			}
+			escaped[alloca] = true
+			before := llvm.NextInstruction(alloca)
+			for isAlloca(before) {
+				before = llvm.NextInstruction(before)
+			}
+			builder.SetInsertPointBefore(before)
+			builder.CreateStore(alloca, stackObjects).SetVolatile(true)
+		}
+	}
+
+	for fn := range trackFuncs {
+		for bb := range llvmutil.BasicBlocks(fn) {
+			for inst := range llvmutil.Instructions(bb) {
+				switch {
+				case inst.IsACallInst().IsNil():
+				case isMemTransfer(inst):
+					// Copied pointers are not values that can get a slot.
+					size := inst.Operand(2)
+					if size.IsAConstantInt().IsNil() || size.ZExtValue() >= ptrSize {
+						for _, alloca := range pointerBases(inst.Operand(0)) {
+							if isAlloca(alloca) && allocaMayHoldPointers(alloca) {
+								escape(alloca)
+							}
+						}
+					}
+				case inst.IsAIntrinsicInst().IsNil():
+					// A callee that is inlined later may store pointers that
+					// have no slot here, such as its own parameters.
+					callee := inst.CalledValue()
+					isFunction := !callee.IsAFunction().IsNil()
+					if isFunction && callee.FirstBasicBlock().IsNil() {
+						continue
+					}
+					for i := 0; i < inst.OperandsCount()-1; i++ {
+						arg := inst.Operand(i)
+						if arg.Type().TypeKind() != llvm.PointerTypeKind {
+							continue
+						}
+						if isFunction && i < callee.ParamsCount() &&
+							(!callee.GetEnumAttributeAtIndex(i+1, readonly).IsNil() ||
+								!callee.GetEnumAttributeAtIndex(i+1, readnone).IsNil()) {
+							continue
+						}
+						escape(arg)
+					}
+				}
+			}
+		}
+	}
+}
+
+// isMemTransfer reports whether inst is a call to llvm.memcpy or llvm.memmove.
+func isMemTransfer(inst llvm.Value) bool {
+	if inst.IsACallInst().IsNil() {
+		return false
+	}
+	callee := inst.CalledValue()
+	if callee.IsAFunction().IsNil() {
+		return false
+	}
+	name := callee.Name()
+	return strings.HasPrefix(name, "llvm.memcpy.") || strings.HasPrefix(name, "llvm.memmove.")
+}
+
+// allocaMayHoldPointers reports whether pointers may be read from an alloca.
+// The alloca type does not tell, as heap to stack conversion makes byte arrays.
+func allocaMayHoldPointers(alloca llvm.Value) bool {
+	work := []llvm.Value{alloca}
+	for len(work) != 0 {
+		ptr := work[len(work)-1]
+		work = work[:len(work)-1]
+		for user := range llvmutil.Uses(ptr) {
+			switch {
+			case !user.IsAGetElementPtrInst().IsNil(), !user.IsABitCastInst().IsNil():
+				work = append(work, user)
+			case !user.IsALoadInst().IsNil():
+				if typeHasPointers(user.Type()) {
+					return true
+				}
+			case !user.IsAStoreInst().IsNil():
+				if user.Operand(0) == ptr || typeHasPointers(user.Operand(0).Type()) {
+					return true
+				}
+			case isMemTransfer(user):
+				if user.Operand(1) == ptr {
+					return true
+				}
+			case !user.IsAIntrinsicInst().IsNil():
+				// Such as llvm.memset and lifetime markers.
+				if user.IsAMemIntrinsic().IsNil() && !strings.HasPrefix(user.CalledValue().Name(), "llvm.lifetime.") {
+					return true
+				}
+			default:
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func makeGCGlobalRoots(mod llvm.Module) bool {

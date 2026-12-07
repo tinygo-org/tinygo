@@ -559,8 +559,7 @@ define ptr @inlineAsmSafePoint() {
   ret ptr %ptr
 }
 
-; The stack object is only linked on the path that can allocate, and the
-; return on the other path does not unlink it.
+; The stack object is only published on the path that can allocate.
 define ptr @pushOnlyOnSlowPath(i1 %fast) {
 entry:
   %ptr = call ptr @getPointer()
@@ -589,6 +588,186 @@ entry:
   %load.addr = getelementptr inbounds [2 x ptr], ptr %array, i32 0, i32 %index
   %load = load ptr, ptr %load.addr, align 4
   ret ptr %load
+}
+
+; A pointer stored through a pointer parameter needs no slot, as the caller
+; keeps the memory it points to. See passedToCallee.
+define void @storedInParam(ptr %out) {
+  %ptr = call ptr @getPointer()
+  call void @runtime.trackPointer(ptr %ptr)
+  %field = getelementptr i8, ptr %out, i32 4
+  store ptr %ptr, ptr %field, align 4
+  %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  ret void
+}
+
+; An alloca passed to a function that may write to it escapes, so that it
+; stays in memory when the callee is inlined later. A read only one does not.
+define ptr @passedToCallee() {
+entry:
+  %written = alloca ptr, align 4
+  %read = alloca ptr, align 4
+  call void @storedInParam(ptr %written)
+  call void @readsParam(ptr readonly %read)
+  %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  %load = load ptr, ptr %written, align 4
+  call void @runtime.trackPointer(ptr %load)
+  ret ptr %load
+}
+
+define void @readsParam(ptr readonly %in) {
+  %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  ret void
+}
+
+; Copied pointers have no value to give a slot, so the alloca escapes.
+define ptr @copiedIntoAlloca(ptr %src) {
+entry:
+  %array = alloca [2 x ptr], align 4
+  call void @llvm.memmove.p0.p0.i32(ptr %array, ptr %src, i32 8, i1 false)
+  %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  %load = load ptr, ptr %array, align 4
+  call void @runtime.trackPointer(ptr %load)
+  ret ptr %load
+}
+
+; An alloca that only holds bytes may be promoted.
+define i8 @copiedIntoBytes(ptr %src) {
+entry:
+  %array = alloca [8 x i8], align 1
+  call void @llvm.memmove.p0.p0.i32(ptr %array, ptr %src, i32 8, i1 false)
+  %ptr = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  call void @runtime.trackPointer(ptr %ptr)
+  %load = load i8, ptr %array, align 1
+  ret i8 %load
+}
+
+declare { ptr, ptr } @getPair()
+
+; A block with two edges to the phi gives the base phi one value for both.
+define i8 @switchBasePhi(i1 %which, i32 %x) {
+entry:
+  br i1 %which, label %first, label %other
+
+first:
+  %slice = call { ptr, i32, i32 } @getSlice()
+  %slice.ptr = extractvalue { ptr, i32, i32 } %slice, 0
+  call void @runtime.trackPointer(ptr %slice.ptr)
+  %slice.field = getelementptr i8, ptr %slice.ptr, i32 4
+  switch i32 %x, label %join [
+    i32 0, label %join
+  ]
+
+other:
+  %other.ptr = call ptr @getPointer()
+  call void @runtime.trackPointer(ptr %other.ptr)
+  %other.field = getelementptr i8, ptr %other.ptr, i32 4
+  br label %join
+
+join:
+  %field = phi ptr [ %slice.field, %first ], [ %slice.field, %first ], [ %other.field, %other ]
+  %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  %val = load i8, ptr %field
+  ret i8 %val
+}
+
+; An integer phi derived from two roots on each edge gets two base phis.
+define i8 @integerPhiPair(i1 %condition) {
+entry:
+  br i1 %condition, label %left, label %right
+
+left:
+  %left.pair = call { ptr, ptr } @getPair()
+  %left.first = extractvalue { ptr, ptr } %left.pair, 0
+  call void @runtime.trackPointer(ptr %left.first)
+  %left.second = extractvalue { ptr, ptr } %left.pair, 1
+  call void @runtime.trackPointer(ptr %left.second)
+  %left.int = ptrtoint ptr %left.first to i32
+  %left.int2 = ptrtoint ptr %left.second to i32
+  %left.end = xor i32 %left.int, %left.int2
+  br label %join
+
+right:
+  %right.pair = call { ptr, ptr } @getPair()
+  %right.first = extractvalue { ptr, ptr } %right.pair, 0
+  call void @runtime.trackPointer(ptr %right.first)
+  %right.second = extractvalue { ptr, ptr } %right.pair, 1
+  call void @runtime.trackPointer(ptr %right.second)
+  %right.int = ptrtoint ptr %right.first to i32
+  %right.int2 = ptrtoint ptr %right.second to i32
+  %right.end = xor i32 %right.int, %right.int2
+  br label %join
+
+join:
+  %end = phi i32 [ %left.end, %left ], [ %right.end, %right ]
+  %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  %last.int = sub i32 %end, 1
+  %last = inttoptr i32 %last.int to ptr
+  %val = load i8, ptr %last
+  ret i8 %val
+}
+
+; A tracked phi of a derived pointer keeps the base alive instead of itself,
+; as a pointer past the end of an object does not.
+define i8 @derivedTrackedPhi(i1 %condition) {
+entry:
+  %base = call ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
+  call void @runtime.trackPointer(ptr %base)
+  %end = getelementptr i8, ptr %base, i32 8
+  br i1 %condition, label %other, label %join
+
+other:
+  %other.ptr = call ptr @getPointer()
+  call void @runtime.trackPointer(ptr %other.ptr)
+  br label %join
+
+join:
+  %ptr = phi ptr [ %end, %entry ], [ %other.ptr, %other ]
+  call void @runtime.trackPointer(ptr %ptr)
+  %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  %last = getelementptr i8, ptr %ptr, i32 -1
+  %val = load i8, ptr %last
+  ret i8 %val
+}
+
+; A phi of exact pointers is a root itself, so its inputs share its slot.
+define ptr @exactPhi(i1 %condition) {
+entry:
+  %first = call ptr @getPointer()
+  call void @runtime.trackPointer(ptr %first)
+  br i1 %condition, label %other, label %join
+
+other:
+  %second = call ptr @getPointer()
+  call void @runtime.trackPointer(ptr %second)
+  br label %join
+
+join:
+  %ptr = phi ptr [ %first, %entry ], [ %second, %other ]
+  %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  ret ptr %ptr
+}
+
+; A loop pointer that is either advanced or replaced has one base, which is
+; a phi of the base of the select.
+define void @loopSelectBase(i1 %which, i1 %repeat) {
+entry:
+  %first = call ptr @getPointer()
+  call void @runtime.trackPointer(ptr %first)
+  br label %loop
+
+loop:
+  %ptr = phi ptr [ %first, %entry ], [ %next, %loop ]
+  %other = call ptr @getPointer()
+  call void @runtime.trackPointer(ptr %other)
+  %advanced = getelementptr i8, ptr %ptr, i32 4
+  %next = select i1 %which, ptr %advanced, ptr %other
+  %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  store i8 1, ptr %next
+  br i1 %repeat, label %loop, label %end
+
+end:
+  ret void
 }
 
 declare void @hostCall(ptr) #0

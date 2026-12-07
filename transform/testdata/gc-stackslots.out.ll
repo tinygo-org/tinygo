@@ -508,10 +508,10 @@ right:                                            ; preds = %entry
   br label %join
 
 join:                                             ; preds = %right, %left
-  %gc.base = phi ptr [ %left.ptr, %left ], [ %right.ptr, %right ]
   %slice = phi { ptr, i32, i32 } [ %left.slice, %left ], [ %right.slice, %right ]
-  %1 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
-  store ptr %gc.base, ptr %1, align 4
+  %1 = extractvalue { ptr, i32, i32 } %slice, 0
+  %2 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr %1, ptr %2, align 4
   %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
   ret { ptr, i32, i32 } %slice
 }
@@ -650,6 +650,197 @@ entry:
   %load.addr = getelementptr inbounds [2 x ptr], ptr %array, i32 0, i32 %index
   %load = load ptr, ptr %load.addr, align 4
   ret ptr %load
+}
+
+define void @storedInParam(ptr %out) {
+  %ptr = call ptr @getPointer()
+  %field = getelementptr i8, ptr %out, i32 4
+  store ptr %ptr, ptr %field, align 4
+  %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  ret void
+}
+
+define ptr @passedToCallee() {
+entry:
+  %written = alloca ptr, align 4
+  %read = alloca ptr, align 4
+  store volatile ptr %written, ptr @runtime.gcStackObjects, align 4
+  call void @storedInParam(ptr %written)
+  call void @readsParam(ptr readonly %read)
+  %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  %load = load ptr, ptr %written, align 4
+  ret ptr %load
+}
+
+define void @readsParam(ptr readonly %in) {
+  %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  ret void
+}
+
+define ptr @copiedIntoAlloca(ptr %src) {
+entry:
+  %array = alloca [2 x ptr], align 4
+  store volatile ptr %array, ptr @runtime.gcStackObjects, align 4
+  call void @llvm.memmove.p0.p0.i32(ptr %array, ptr %src, i32 8, i1 false)
+  %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  %load = load ptr, ptr %array, align 4
+  ret ptr %load
+}
+
+define i8 @copiedIntoBytes(ptr %src) {
+entry:
+  %array = alloca [8 x i8], align 1
+  call void @llvm.memmove.p0.p0.i32(ptr %array, ptr %src, i32 8, i1 false)
+  %ptr = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  %load = load i8, ptr %array, align 1
+  ret i8 %load
+}
+
+declare { ptr, ptr } @getPair()
+
+define i8 @switchBasePhi(i1 %which, i32 %x) {
+entry:
+  %gc.stackobject = alloca [1 x ptr], align 4
+  br i1 %which, label %first, label %other
+
+first:                                            ; preds = %entry
+  %slice = call { ptr, i32, i32 } @getSlice()
+  %slice.ptr = extractvalue { ptr, i32, i32 } %slice, 0
+  %slice.field = getelementptr i8, ptr %slice.ptr, i32 4
+  %0 = extractvalue { ptr, i32, i32 } %slice, 0
+  switch i32 %x, label %join [
+    i32 0, label %join
+  ]
+
+other:                                            ; preds = %entry
+  %other.ptr = call ptr @getPointer()
+  %other.field = getelementptr i8, ptr %other.ptr, i32 4
+  br label %join
+
+join:                                             ; preds = %other, %first, %first
+  %gc.base = phi ptr [ %0, %first ], [ %0, %first ], [ %other.ptr, %other ]
+  %field = phi ptr [ %slice.field, %first ], [ %slice.field, %first ], [ %other.field, %other ]
+  store volatile ptr %gc.stackobject, ptr @runtime.gcStackObjects, align 4
+  %1 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr %gc.base, ptr %1, align 4
+  %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  %val = load i8, ptr %field, align 1
+  ret i8 %val
+}
+
+define i8 @integerPhiPair(i1 %condition) {
+entry:
+  %gc.stackobject = alloca [2 x ptr], align 4
+  store volatile ptr %gc.stackobject, ptr @runtime.gcStackObjects, align 4
+  %0 = getelementptr [2 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr null, ptr %0, align 4
+  %1 = getelementptr [2 x ptr], ptr %gc.stackobject, i32 0, i32 1
+  store ptr null, ptr %1, align 4
+  br i1 %condition, label %left, label %right
+
+left:                                             ; preds = %entry
+  %left.pair = call { ptr, ptr } @getPair()
+  %left.first = extractvalue { ptr, ptr } %left.pair, 0
+  %left.second = extractvalue { ptr, ptr } %left.pair, 1
+  %left.int = ptrtoint ptr %left.first to i32
+  %left.int2 = ptrtoint ptr %left.second to i32
+  %left.end = xor i32 %left.int, %left.int2
+  %2 = extractvalue { ptr, ptr } %left.pair, 0
+  %3 = extractvalue { ptr, ptr } %left.pair, 1
+  br label %join
+
+right:                                            ; preds = %entry
+  %right.pair = call { ptr, ptr } @getPair()
+  %right.first = extractvalue { ptr, ptr } %right.pair, 0
+  %right.second = extractvalue { ptr, ptr } %right.pair, 1
+  %right.int = ptrtoint ptr %right.first to i32
+  %right.int2 = ptrtoint ptr %right.second to i32
+  %right.end = xor i32 %right.int, %right.int2
+  %4 = extractvalue { ptr, ptr } %right.pair, 0
+  %5 = extractvalue { ptr, ptr } %right.pair, 1
+  br label %join
+
+join:                                             ; preds = %right, %left
+  %gc.base = phi ptr [ %2, %left ], [ %4, %right ]
+  %gc.base1 = phi ptr [ %3, %left ], [ %5, %right ]
+  %end = phi i32 [ %left.end, %left ], [ %right.end, %right ]
+  %6 = getelementptr [2 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr %gc.base, ptr %6, align 4
+  %7 = getelementptr [2 x ptr], ptr %gc.stackobject, i32 0, i32 1
+  store ptr %gc.base1, ptr %7, align 4
+  %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  %last.int = sub i32 %end, 1
+  %last = inttoptr i32 %last.int to ptr
+  %val = load i8, ptr %last, align 1
+  ret i8 %val
+}
+
+define i8 @derivedTrackedPhi(i1 %condition) {
+entry:
+  %gc.stackobject = alloca [1 x ptr], align 4
+  store volatile ptr %gc.stackobject, ptr @runtime.gcStackObjects, align 4
+  %0 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr null, ptr %0, align 4
+  %base = call ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
+  %end = getelementptr i8, ptr %base, i32 8
+  br i1 %condition, label %other, label %join
+
+other:                                            ; preds = %entry
+  %other.ptr = call ptr @getPointer()
+  br label %join
+
+join:                                             ; preds = %other, %entry
+  %gc.base = phi ptr [ %base, %entry ], [ %other.ptr, %other ]
+  %ptr = phi ptr [ %end, %entry ], [ %other.ptr, %other ]
+  %1 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr %gc.base, ptr %1, align 4
+  %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  %last = getelementptr i8, ptr %ptr, i32 -1
+  %val = load i8, ptr %last, align 1
+  ret i8 %val
+}
+
+define ptr @exactPhi(i1 %condition) {
+entry:
+  %gc.stackobject = alloca [1 x ptr], align 4
+  %first = call ptr @getPointer()
+  br i1 %condition, label %other, label %join
+
+other:                                            ; preds = %entry
+  %second = call ptr @getPointer()
+  br label %join
+
+join:                                             ; preds = %other, %entry
+  %ptr = phi ptr [ %first, %entry ], [ %second, %other ]
+  store volatile ptr %gc.stackobject, ptr @runtime.gcStackObjects, align 4
+  %0 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr %ptr, ptr %0, align 4
+  %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  ret ptr %ptr
+}
+
+define void @loopSelectBase(i1 %which, i1 %repeat) {
+entry:
+  %gc.stackobject = alloca [1 x ptr], align 4
+  store volatile ptr %gc.stackobject, ptr @runtime.gcStackObjects, align 4
+  %first = call ptr @getPointer()
+  br label %loop
+
+loop:                                             ; preds = %loop, %entry
+  %gc.base1 = phi ptr [ %first, %entry ], [ %gc.base, %loop ]
+  %ptr = phi ptr [ %first, %entry ], [ %next, %loop ]
+  %other = call ptr @getPointer()
+  %advanced = getelementptr i8, ptr %ptr, i32 4
+  %next = select i1 %which, ptr %advanced, ptr %other
+  %gc.base = select i1 %which, ptr %gc.base1, ptr %other
+  %0 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr %gc.base, ptr %0, align 4
+  %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  store i8 1, ptr %next, align 1
+  br i1 %repeat, label %loop, label %end
+
+end:                                              ; preds = %loop
+  ret void
 }
 
 ; Function Attrs: memory(argmem: readwrite)
