@@ -25,7 +25,6 @@ const (
 	errChannelTooBig       = plainError("new channel is too big")
 	errNegativeShift       = plainError(runtimeErrorPrefix + "negative shift")
 	errDivideByZero        = plainError(runtimeErrorPrefix + "integer divide by zero")
-	errBlockingExported    = plainError("trying to do blocking operation in exported function")
 	errTimersUnsupported   = plainError("timers not supported without a scheduler")
 	errIntegerOverflow     = plainError(runtimeErrorPrefix + "integer overflow")
 	errUnsupportedSignal   = plainError("unsupported signal number")

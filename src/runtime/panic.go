@@ -313,12 +313,6 @@ func divideByZeroPanic() {
 	runtimePanicAt(returnAddress(0), errDivideByZero)
 }
 
-//go:noinline
-//go:noheap
-func blockingPanic() {
-	runtimePanicAt(returnAddress(0), errBlockingExported)
-}
-
 //go:linkname fips_fatal crypto/internal/fips140.fatal
 func fips_fatal(msg string) {
 	runtimeFatal(msg)
