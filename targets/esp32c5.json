@@ -7,7 +7,8 @@
 	"build-tags": [
 		"esp32c5",
 		"esp",
-		"machine.uart"
+		"machine.uart",
+		"machine.i2c"
 	],
 	"serial": "usb",
 	"rtlib": "compiler-rt",
