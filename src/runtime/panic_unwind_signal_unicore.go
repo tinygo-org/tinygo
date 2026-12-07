@@ -12,6 +12,7 @@ func getUnwindSignal() bool {
 }
 
 //go:inline
+//go:noheap
 func setUnwindSignal(unwinding bool) {
 	unwindPendingSignal = unwinding
 }

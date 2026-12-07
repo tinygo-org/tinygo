@@ -534,8 +534,8 @@ func appendGCGlobalRootOffsets(offsets []uint64, typ llvm.Type, targetData llvm.
 	return offsets
 }
 
-// These panic helpers only return while a panic unwinds, which does not allocate
-// before the deferred calls run, so calling them does not need stack slots.
+// These panic helpers either do not return or return only during a panic unwind.
+// That path is //go:noheap, so calls to them need no stack slots.
 var unwindOnlyPanics = map[string]bool{
 	"runtime.blockingPanic":            true,
 	"runtime.chanMakePanic":            true,

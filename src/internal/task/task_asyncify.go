@@ -146,6 +146,8 @@ func Pause() {
 
 // PanicUnwind starts an Asyncify unwind without pausing the task. A defer
 // frame stops the unwind before it reaches the scheduler.
+//
+//go:noheap
 func PanicUnwind() {
 	currentTask.state.panicCapturing = true
 	panicStackState.asyncifysp = currentTask.state.asyncifysp
@@ -170,6 +172,7 @@ func StopPanicUnwind(replay, target uintptr) {
 	panicStackState = stackState{}
 }
 
+//go:noheap
 func ClearPanicReplay() {
 	if currentTask == nil {
 		return
