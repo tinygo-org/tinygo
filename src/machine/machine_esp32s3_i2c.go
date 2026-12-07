@@ -6,6 +6,8 @@ import (
 	"device/esp"
 )
 
+const i2cClockFreq = 40_000_000 // XTAL_CLK
+
 const (
 	I2CEXT0_SCL_OUT_IDX = 89
 	I2CEXT0_SDA_OUT_IDX = 90

@@ -26,12 +26,10 @@ type I2CConfig struct {
 	SDA       Pin
 }
 
-const (
-	// 0 is XTAL_CLK in the I2C, C6 PCR and P4 HP_SYS_CLKRST clock selects. See ESP-IDF
-	// hal/{esp32c3,esp32c6,esp32s3,esp32p4}/include/hal/i2c_ll.h i2c_ll_set_source_clk.
-	i2cClockSource = 0
-	i2cClockFreq   = 40_000_000 // XTAL_CLK on the C3, C6, S3 and P4.
-)
+// 0 is XTAL_CLK in the I2C, C6 PCR and P4 HP_SYS_CLKRST clock selects. See ESP-IDF
+// hal/{esp32c3,esp32c6,esp32s3,esp32p4}/include/hal/i2c_ll.h i2c_ll_set_source_clk.
+// Each chip sets i2cClockFreq to its XTAL_CLK frequency.
+const i2cClockSource = 0
 
 // Configure configures the I2C bus for use.
 func (i2c *I2C) Configure(config I2CConfig) error {
