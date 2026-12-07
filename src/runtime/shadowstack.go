@@ -4,6 +4,22 @@ package runtime
 
 import "unsafe"
 
+// shadowChainStart is the innermost frame of the shadow stack, which the
+// compiler maintains, see transform/shadowstack.go. Each frame holds the
+// parent frame and the current call site.
+var shadowChainStart unsafe.Pointer
+
+type shadowChainFrame struct {
+	parent unsafe.Pointer
+	site   uintptr
+}
+
+// swapShadowChain swaps the chain. It is called from internal/task when
+// switching goroutines.
+func swapShadowChain(dst *unsafe.Pointer) {
+	*dst, shadowChainStart = shadowChainStart, *dst
+}
+
 // The call site tables of the shadow stack, defined by the compiler. Site id
 // has the frames from shadowSites[id-1] up to shadowSites[id].
 

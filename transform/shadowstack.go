@@ -1,7 +1,7 @@
 package transform
 
-// Call sites for the heap profile on wasm, recorded in the GC stack objects
-// so the runtime can walk them from runtime.stackChainStart.
+// Call sites for the heap profile on wasm, recorded in a chain of frames that
+// the runtime walks from runtime.shadowChainStart.
 
 import (
 	"path/filepath"
@@ -42,57 +42,86 @@ func (s *shadowSites) id(fn, call llvm.Value) uint32 {
 	return id
 }
 
-// addCallSites stores the call site before each call, and makes the stack
-// object the chain start again, which keeps the chain right after a recover.
-func addCallSites(mod llvm.Module, sites *shadowSites, builder llvm.Builder, stackChainStart llvm.Value, objects map[llvm.Value]llvm.Value, objectTypes map[llvm.Value]llvm.Type, createStackObject func(llvm.Value, []llvm.Value)) {
+// MakeShadowFrames gives every function that makes calls a small frame on the
+// stack, linked into a chain that the heap profiler walks. The frame is
+// separate from the GC stack slots and holds the parent frame and the current
+// call site.
+func MakeShadowFrames(mod llvm.Module) bool {
+	chain := mod.NamedGlobal("runtime.shadowChainStart")
+	if chain.IsNil() {
+		return false
+	}
 	ctx := mod.Context()
-	calls := map[llvm.Value][]llvm.Value{}
-	var fns []llvm.Value
+	targetData := llvm.NewTargetData(mod.DataLayout())
+	defer targetData.Dispose()
+	uintptrType := ctx.IntType(targetData.PointerSize() * 8)
+	ptrType := llvm.PointerType(ctx.Int8Type(), 0)
+	frameType := ctx.StructType([]llvm.Type{ptrType, uintptrType}, false)
+	builder := mod.NewBuilder()
+	defer builder.Dispose()
+
+	var sites shadowSites
 	for fn := range llvmutil.Functions(mod) {
 		if fn.IsDeclaration() || fn.Subprogram().C == nil {
 			// Functions without debug info are compiler glue. Asyncify may run
 			// their entry again on a rewind, which would break the chain.
 			continue
 		}
+		var calls, returns []llvm.Value
 		for bb := range llvmutil.BasicBlocks(fn) {
 			for inst := range llvmutil.Instructions(bb) {
-				if inst.IsACallInst().IsNil() {
-					continue
+				switch inst.InstructionOpcode() {
+				case llvm.Ret:
+					returns = append(returns, inst)
+				case llvm.Call:
+					callee := inst.CalledValue()
+					if !callee.IsAInlineAsm().IsNil() {
+						continue
+					}
+					if !callee.IsAFunction().IsNil() && strings.HasPrefix(callee.Name(), "llvm.") {
+						continue
+					}
+					calls = append(calls, inst)
 				}
-				callee := inst.CalledValue()
-				if !callee.IsAInlineAsm().IsNil() {
-					continue
-				}
-				if !callee.IsAFunction().IsNil() && strings.HasPrefix(callee.Name(), "llvm.") {
-					continue
-				}
-				calls[fn] = append(calls[fn], inst)
 			}
 		}
-		if len(calls[fn]) != 0 {
-			fns = append(fns, fn)
+		if len(calls) == 0 {
+			continue
 		}
-	}
-	for _, fn := range fns {
-		if _, ok := objects[fn]; !ok {
-			createStackObject(fn, nil)
-		}
-		object, objectType := objects[fn], objectTypes[fn]
-		builder.SetInsertPointBefore(llvm.NextInstruction(object))
-		sitePtr := builder.CreateGEP(objectType, object, []llvm.Value{
-			llvm.ConstInt(ctx.Int32Type(), 0, false),
-			llvm.ConstInt(ctx.Int32Type(), 2, false),
-		}, "")
-		siteType := objectType.StructElementTypes()[2]
-		for _, call := range calls[fn] {
+
+		builder.SetInsertPointBefore(fn.EntryBasicBlock().FirstInstruction())
+		frame := builder.CreateAlloca(frameType, "shadow.frame")
+		parent := builder.CreateLoad(ptrType, chain, "shadow.parent")
+		parent.SetVolatile(true)
+		builder.CreateStore(llvm.ConstNull(frameType), frame)
+		parentPtr := builder.CreateStructGEP(frameType, frame, 0, "")
+		builder.CreateStore(parent, parentPtr)
+		builder.CreateStore(frame, chain).SetVolatile(true)
+		sitePtr := builder.CreateStructGEP(frameType, frame, 1, "")
+
+		for _, call := range calls {
 			// A tail callee may not read the caller's allocas, so LLVM could
 			// drop the site store before it.
 			call.SetTailCall(false)
 			builder.SetInsertPointBefore(call)
-			builder.CreateStore(llvm.ConstInt(siteType, uint64(sites.id(fn, call)), false), sitePtr)
-			builder.CreateStore(object, stackChainStart)
+			builder.CreateStore(llvm.ConstInt(uintptrType, uint64(sites.id(fn, call)), false), sitePtr)
+			// Makes this frame the chain start again after a recover.
+			builder.CreateStore(frame, chain).SetVolatile(true)
+		}
+		for _, ret := range returns {
+			prev := llvm.PrevInstruction(ret)
+			if !prev.IsNil() && !prev.IsABitCastInst().IsNil() {
+				prev = llvm.PrevInstruction(prev)
+			}
+			if !prev.IsNil() && !prev.IsACallInst().IsNil() {
+				prev.SetTailCall(false)
+			}
+			builder.SetInsertPointBefore(ret)
+			builder.CreateStore(parent, chain).SetVolatile(true)
 		}
 	}
+	defineShadowTables(mod, sites.frames)
+	return true
 }
 
 // callFrames returns the functions of a call site, innermost first.

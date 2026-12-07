@@ -7,25 +7,17 @@ import (
 	"unsafe"
 )
 
-// With sites, a stack object starts with the parent object, the number of
-// slots and the current call site. See transform/shadowstack.go.
-type stackChainSiteObject struct {
-	parent   *stackChainObject
-	numSlots uintptr
-	site     uintptr
-}
-
 // memProfileCallers stores the call sites of the callers of alloc in stk. It
-// skips the stack objects of memProfileAlloc and alloc.
+// skips the frames of memProfileAlloc and alloc.
 //
 //go:noinline
 func memProfileCallers(stk []uintptr) int {
-	// This function may get a stack object too. Before any call, its site is 0.
-	obj := (*stackChainSiteObject)(unsafe.Pointer(stackChainStart))
+	// This function may get a frame too. Before any call, its site is 0.
+	obj := (*shadowChainFrame)(shadowChainStart)
 	if obj != nil && obj.site == 0 {
-		obj = (*stackChainSiteObject)(unsafe.Pointer(obj.parent))
+		obj = (*shadowChainFrame)(obj.parent)
 	}
-	// The objects of the callers are on the current stack, above this frame.
+	// The frames of the callers are on the current stack, above this frame.
 	lo, hi := getCurrentStackPointer(), stackTop
 	if !task.OnSystemStack() {
 		hi = task.StackTop()
@@ -51,7 +43,7 @@ func memProfileCallers(stk []uintptr) int {
 			n++
 		}
 		// Callers are higher up the stack.
-		parent := (*stackChainSiteObject)(unsafe.Pointer(obj.parent))
+		parent := (*shadowChainFrame)(obj.parent)
 		if uintptr(unsafe.Pointer(parent)) <= uintptr(unsafe.Pointer(obj)) {
 			break
 		}

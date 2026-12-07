@@ -15,6 +15,9 @@ type Task struct {
 	// gcData holds data for the GC.
 	gcData gcData
 
+	// shadowData holds the shadow stack chain of the heap profiler.
+	shadowData shadowData
+
 	// state is the underlying running state of the task.
 	state state
 
