@@ -1,5 +1,7 @@
 package riscv
 
+import "C"
+
 // Run the given assembly code. The code will be marked as having side effects,
 // as it doesn't produce output and thus would normally be eliminated by the
 // optimizer.
@@ -22,13 +24,12 @@ func AsmFull(asm string, regs map[string]interface{}) uintptr
 
 // DisableInterrupts disables all interrupts, and returns the old interrupt
 // state.
-func DisableInterrupts() uintptr {
-	return MSTATUS.ClearBits(1 << 3) // clear the MIE bit
-}
+//
+//export DisableInterrupts
+func DisableInterrupts() uintptr
 
 // EnableInterrupts enables all interrupts again. The value passed in must be
 // the mask returned by DisableInterrupts.
-func EnableInterrupts(mask uintptr) {
-	mask &= 1 << 3        // clear all bits except for the MIE bit
-	MSTATUS.SetBits(mask) // set the MIE bit, if it was previously cleared
-}
+//
+//export EnableInterrupts
+func EnableInterrupts(mask uintptr)
