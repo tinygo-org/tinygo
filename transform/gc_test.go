@@ -67,7 +67,7 @@ func TestGCStackSlotCounts(t *testing.T) {
 }
 
 // stackSlotCount returns the number of pointer slots in the gc.stackobject of
-// fn, which is {parent, slots...}. A function without one has no slots.
+// fn, which is an array of slots. A function without one has no slots.
 func stackSlotCount(fn llvm.Value) int {
 	entry := fn.EntryBasicBlock()
 	for inst := entry.FirstInstruction(); !inst.IsNil(); inst = llvm.NextInstruction(inst) {

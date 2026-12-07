@@ -45,6 +45,14 @@ func (s bitset) subtract(o bitset) {
 	}
 }
 
+func (s bitset) count() int {
+	n := 0
+	for _, w := range s {
+		n += bits.OnesCount64(w)
+	}
+	return n
+}
+
 func (s bitset) equal(o bitset) bool {
 	for i := range s {
 		if s[i] != o[i] {
@@ -111,39 +119,73 @@ type gcFrameStore struct {
 
 // gcFrameRoot is a pointer that may need a slot.
 type gcFrameRoot struct {
-	def  llvm.Value // instruction that defines the root
-	path []int      // extractvalue indices from def to the pointer
-	base bool       // the root is the base phi of the derived phi def
-	dead bool       // a base that was replaced by roots for def itself
-	phi  llvm.Value // the base phi, once created
+	def   llvm.Value    // instruction that defines the root
+	path  []int         // extractvalue indices from def to the pointer
+	base  bool          // the root is a base of the merge in def
+	merge *gcFrameMerge // for a base
+	edge  int           // for a base, which root of each input it carries
+	dead  bool          // dropped, as other roots cover the pointer
+	value llvm.Value    // the base phi or select, once created
 }
 
-// newGCFrameRoot looks through extractvalue, casts and zero GEPs, so that a
-// use of the value a tracked pointer was taken from also keeps the root live.
+// gcFrameMerge is the pointer or integer at path in a phi or select.
+type gcFrameMerge struct {
+	inst  llvm.Value
+	path  []int
+	self  bool  // the merge is a root itself
+	bases []int // roots that carry the roots of the inputs otherwise
+}
+
+const maxMergeBases = 4
+
+// newGCFrameRoot returns the root for a tracked pointer. See resolveValue.
 func newGCFrameRoot(value llvm.Value) gcFrameRoot {
-	var path []int
+	def, path := resolveValue(value, nil)
+	return gcFrameRoot{def: def, path: path}
+}
+
+// resolveValue finds where the part of value at path comes from. It looks
+// through extractvalue, insertvalue, casts and zero GEPs.
+func resolveValue(value llvm.Value, path []int) (llvm.Value, []int) {
 	for {
-		var src llvm.Value
+		if value.IsAInstruction().IsNil() {
+			return value, path
+		}
 		switch value.InstructionOpcode() {
-		case llvm.ExtractValue, llvm.BitCast:
-			src = value.Operand(0)
-		case llvm.GetElementPtr:
-			if hasAllZeroIndices(value) {
-				src = value.Operand(0)
-			}
-		}
-		if src.IsNil() || src.IsAInstruction().IsNil() || !src.IsAAllocaInst().IsNil() {
-			return gcFrameRoot{def: value, path: path}
-		}
-		if value.InstructionOpcode() == llvm.ExtractValue {
+		case llvm.ExtractValue:
 			var indices []int
 			for _, i := range value.Indices() {
 				indices = append(indices, int(i))
 			}
 			path = append(indices, path...)
+		case llvm.InsertValue:
+			indices := value.Indices()
+			common := 0
+			for common < len(indices) && common < len(path) && int(indices[common]) == path[common] {
+				common++
+			}
+			switch {
+			case common == len(indices):
+				value, path = value.Operand(1), path[common:]
+				continue
+			case common == len(path):
+				// The inserted value is only a part of what is asked for.
+				return value, path
+			}
+		case llvm.BitCast:
+		case llvm.GetElementPtr:
+			if !hasAllZeroIndices(value) {
+				return value, path
+			}
+		default:
+			return value, path
 		}
-		value = src
+		value = value.Operand(0)
 	}
+}
+
+func hasPathPrefix(path, prefix []int) bool {
+	return len(path) >= len(prefix) && slices.Equal(path[:len(prefix)], prefix)
 }
 
 func hasAllZeroIndices(gep llvm.Value) bool {
@@ -156,21 +198,30 @@ func hasAllZeroIndices(gep llvm.Value) bool {
 	return true
 }
 
-// pointerPaths returns the extractvalue paths of all pointers in a type.
-func pointerPaths(t llvm.Type, prefix []int, paths [][]int) [][]int {
+// scalarPaths returns the extractvalue paths of all pointers and integers in
+// a type.
+func scalarPaths(t llvm.Type, prefix []int, paths [][]int) [][]int {
 	switch t.TypeKind() {
-	case llvm.PointerTypeKind:
+	case llvm.PointerTypeKind, llvm.IntegerTypeKind:
 		paths = append(paths, slices.Clone(prefix))
 	case llvm.StructTypeKind:
 		for i, field := range t.StructElementTypes() {
-			paths = pointerPaths(field, append(prefix, i), paths)
+			paths = scalarPaths(field, append(prefix, i), paths)
 		}
 	case llvm.ArrayTypeKind:
 		for i := range t.ArrayLength() {
-			paths = pointerPaths(t.ElementType(), append(prefix, i), paths)
+			paths = scalarPaths(t.ElementType(), append(prefix, i), paths)
 		}
 	}
 	return paths
+}
+
+// elementAt returns the type at an extractvalue path in t.
+func elementAt(t llvm.Type, path []int) llvm.Type {
+	for _, i := range path {
+		t = elementType(t, i)
+	}
+	return t
 }
 
 // planGCFrame computes the shadow stack layout for the tracked pointers of fn.
@@ -219,13 +270,10 @@ func planGCFrame(fn llvm.Value, tracked []llvm.Value, builder llvm.Builder, ptrT
 	computeDominators(blocks)
 	computeLoopDepth(blocks)
 
-	var all, phis []llvm.Value
+	var all []llvm.Value
 	for _, b := range blocks {
 		for inst := range llvmutil.Instructions(b.bb) {
 			all = append(all, inst)
-			if !inst.IsAPHINode().IsNil() {
-				phis = append(phis, inst)
-			}
 		}
 	}
 
@@ -235,142 +283,196 @@ func planGCFrame(fn llvm.Value, tracked []llvm.Value, builder llvm.Builder, ptrT
 		path string
 	}
 	seen := map[rootKey]bool{}
-	addRoot := func(root gcFrameRoot) {
+	rootsOf := map[llvm.Value][]int{}
+	addRoot := func(root gcFrameRoot) bool {
 		key := rootKey{root.def, fmt.Sprint(root.path)}
-		if !seen[key] {
-			seen[key] = true
-			roots = append(roots, root)
+		if seen[key] {
+			return false
 		}
+		seen[key] = true
+		rootsOf[root.def] = append(rootsOf[root.def], len(roots))
+		roots = append(roots, root)
+		return true
 	}
 	for _, value := range tracked {
-		addRoot(newGCFrameRoot(value))
+		root := newGCFrameRoot(value)
+		if !root.def.IsAInstruction().IsNil() && root.def.IsAAllocaInst().IsNil() {
+			addRoot(root)
+		}
 	}
 
-	// Compute which roots each value is derived from. A use of a derived value
-	// keeps its roots live. See phiMode for roots that do not dominate a phi.
-	const (
-		phiInherit = iota // all incoming roots dominate the phi
-		phiBase           // one root per edge, carried by a base phi
-		phiSelf           // the pointers in the phi are roots themselves
-	)
-	phiMode := map[llvm.Value]int{}
-	phiBaseRoot := map[llvm.Value]int{}
+	// A merge is one pointer or integer in a phi or select. It starts out as
+	// self if it is a pointer, which means it only merges exact values.
+	var merges []*gcFrameMerge
+	mergesOf := map[llvm.Value][]*gcFrameMerge{}
+	for _, inst := range all {
+		if op := inst.InstructionOpcode(); op != llvm.PHI && op != llvm.Select {
+			continue
+		}
+		for _, path := range scalarPaths(inst.Type(), nil, nil) {
+			self := elementAt(inst.Type(), path).TypeKind() == llvm.PointerTypeKind
+			merge := &gcFrameMerge{inst: inst, path: path, self: self}
+			merges = append(merges, merge)
+			mergesOf[inst] = append(mergesOf[inst], merge)
+		}
+	}
+
+	// derived holds the roots a value is computed from, which a use keeps live.
+	// A value without any is exact. Only a slot with an exact pointer is a root.
 	var rootSets, derived map[llvm.Value]bitset
-	var rootBlock []int
 	var n int
-	operandRoots := func(op llvm.Value) bitset {
-		set, d := rootSets[op], derived[op]
-		if set == nil {
-			return d
+	// nodeRoots returns the roots behind the part of value at path.
+	nodeRoots := func(value llvm.Value, path []int) bitset {
+		value, path = resolveValue(value, path)
+		nodes := mergesOf[value]
+		if nodes == nil && rootSets[value] == nil {
+			return derived[value]
 		}
-		if d == nil {
-			return set
+		if nodes == nil && len(path) == 0 {
+			return rootSets[value]
 		}
-		set = slices.Clone(set)
-		set.union(d)
+		var set bitset
+		add := func(r int) {
+			if set == nil {
+				set = newBitset(n)
+			}
+			set.add(r)
+		}
+		for _, r := range rootsOf[value] {
+			if root := &roots[r]; !root.dead && !root.base && hasPathPrefix(root.path, path) {
+				add(r)
+			}
+		}
+		for _, merge := range nodes {
+			if !merge.self && hasPathPrefix(merge.path, path) {
+				for _, r := range merge.bases {
+					add(r)
+				}
+			}
+		}
 		return set
 	}
-	dominatesPhi := func(r int, phiBlock int) bool {
-		b := rootBlock[r]
-		return b >= 0 && b != phiBlock && dominates(blocks, b, phiBlock)
+	operandRoots := func(op llvm.Value) bitset {
+		return nodeRoots(op, nil)
 	}
+	// mergeInputs calls f for the inputs of a merge. The block is the
+	// predecessor for a phi.
+	mergeInputs := func(merge *gcFrameMerge, f func(value llvm.Value, pred llvm.BasicBlock)) {
+		inst := merge.inst
+		if inst.IsAPHINode().IsNil() {
+			f(inst.Operand(1), llvm.BasicBlock{})
+			f(inst.Operand(2), llvm.BasicBlock{})
+			return
+		}
+		for i := 0; i < inst.IncomingCount(); i++ {
+			if pred := inst.IncomingBlock(i); visited[pred] {
+				f(inst.IncomingValue(i), pred)
+			}
+		}
+	}
+	// A self merge is its own root, so its inputs can die there. Any other
+	// merge gets bases, which are merges of the roots of its inputs.
 	for {
 		n = len(roots)
 		rootSets = map[llvm.Value]bitset{}
-		rootBlock = make([]int, n)
-		origin := map[llvm.Value]bool{} // root defs that inherit nothing
 		for i, root := range roots {
-			rootBlock[i] = -1
-			if root.dead {
-				continue
-			}
-			if b, ok := blockIndex[root.def.InstructionParent()]; ok {
-				rootBlock[i] = b
-			}
-			if root.base {
+			if root.dead || root.base {
 				continue
 			}
 			if rootSets[root.def] == nil {
 				rootSets[root.def] = newBitset(n)
 			}
 			rootSets[root.def].add(i)
-			if len(root.path) == 0 || !root.def.IsAPHINode().IsNil() {
-				origin[root.def] = true
-			}
 		}
 		derived = map[llvm.Value]bitset{}
-		need := map[llvm.Value]int{}
 		for changed := true; changed; {
 			changed = false
 			for _, inst := range all {
-				if origin[inst] {
+				if op := inst.InstructionOpcode(); op == llvm.PHI || op == llvm.Select {
 					continue
 				}
-				s := derived[inst]
-				add := func(o bitset) {
-					if s == nil {
-						s = newBitset(n)
-						derived[inst] = s
-					}
-					if s.union(o) {
-						changed = true
-					}
-				}
-				if inst.IsAPHINode().IsNil() {
-					for _, op := range derivationOperands(inst) {
-						if o := operandRoots(op); o != nil {
-							add(o)
-						}
-					}
-					continue
-				}
-				phiBlock := blockIndex[inst.InstructionParent()]
-				inherit := newBitset(n)
-				if phiMode[inst] == phiBase {
-					inherit.add(phiBaseRoot[inst])
-				}
-				for i := 0; i < inst.IncomingCount(); i++ {
-					if _, ok := blockIndex[inst.IncomingBlock(i)]; !ok {
-						continue
-					}
-					o := operandRoots(inst.IncomingValue(i))
+				for _, op := range derivationOperands(inst) {
+					o := operandRoots(op)
 					if o == nil {
 						continue
 					}
-					count := 0
-					o.forEach(func(r int) {
-						if dominatesPhi(r, phiBlock) {
-							inherit.add(r)
-						} else {
-							count++
-						}
-					})
-					need[inst] = max(need[inst], count)
+					if derived[inst] == nil {
+						derived[inst] = newBitset(n)
+					}
+					if derived[inst].union(o) {
+						changed = true
+					}
 				}
-				add(inherit)
 			}
 		}
+		inexact := func(value llvm.Value, path []int) bool {
+			value, path = resolveValue(value, path)
+			for _, merge := range mergesOf[value] {
+				if !merge.self && hasPathPrefix(merge.path, path) {
+					return true
+				}
+			}
+			return mergesOf[value] == nil && derived[value] != nil
+		}
 
-		// Give phis that merge roots which do not dominate them a base phi,
-		// or make their own pointers roots if one base is not enough.
+		// A merge with an inexact input is no longer self and loses its root.
 		grew := false
-		for _, phi := range phis {
-			switch {
-			case need[phi] == 0 || phiMode[phi] == phiSelf:
-			case need[phi] == 1 && phiMode[phi] == phiInherit:
-				phiMode[phi] = phiBase
-				phiBaseRoot[phi] = len(roots)
-				roots = append(roots, gcFrameRoot{def: phi, base: true})
+		for _, merge := range merges {
+			if !merge.self {
+				continue
+			}
+			mergeInputs(merge, func(value llvm.Value, pred llvm.BasicBlock) {
+				merge.self = merge.self && !inexact(value, merge.path)
+			})
+			if merge.self {
+				continue
+			}
+			for _, r := range rootsOf[merge.inst] {
+				if slices.Equal(roots[r].path, merge.path) {
+					roots[r].dead = true
+				}
+			}
+			grew = true
+		}
+		if grew {
+			continue
+		}
+
+		// A tracked value that is derived from other roots is covered by them.
+		for i := range roots {
+			root := &roots[i]
+			if !root.dead && !root.base && mergesOf[root.def] == nil && derived[root.def] != nil {
+				root.dead = true
 				grew = true
-			case need[phi] > 1:
-				if phiMode[phi] == phiBase {
-					roots[phiBaseRoot[phi]].dead = true
+			}
+		}
+		if grew {
+			continue
+		}
+
+		// Count the roots of the inputs first, as new roots change the sets.
+		needs := make([]int, len(merges))
+		for i, merge := range merges {
+			mergeInputs(merge, func(value llvm.Value, pred llvm.BasicBlock) {
+				if o := nodeRoots(value, merge.path); o != nil {
+					needs[i] = max(needs[i], o.count())
 				}
-				phiMode[phi] = phiSelf
-				// An integer phi gets no roots, as uintptr keeps nothing alive.
-				for _, path := range pointerPaths(phi.Type(), nil, nil) {
-					addRoot(gcFrameRoot{def: phi, path: path})
+			})
+		}
+		for i, merge := range merges {
+			need := needs[i]
+			if merge.self {
+				// A self merge of roots is a root, also if it was not tracked.
+				if need != 0 && addRoot(gcFrameRoot{def: merge.inst, path: merge.path}) {
+					grew = true
 				}
+				continue
+			}
+			// Only integer arithmetic on several pointers can need more and
+			// more bases. A uintptr keeps nothing alive, so there is a limit.
+			for len(merge.bases) < min(need, maxMergeBases) {
+				roots = append(roots, gcFrameRoot{def: merge.inst, base: true, merge: merge, edge: len(merge.bases)})
+				merge.bases = append(merge.bases, len(roots)-1)
 				grew = true
 			}
 		}
@@ -391,32 +493,54 @@ func planGCFrame(fn llvm.Value, tracked []llvm.Value, builder llvm.Builder, ptrT
 			}
 			return value
 		}
-		if !root.phi.IsNil() {
-			return root.phi
+		if !root.value.IsNil() {
+			return root.value
 		}
-		phi := root.def
-		phiBlock := blockIndex[phi.InstructionParent()]
-		builder.SetInsertPointBefore(phi)
-		root.phi = builder.CreatePHI(ptrType, "gc.base")
+		// inputValue returns the root of an input that this base carries.
+		inputValue := func(input, before llvm.Value) llvm.Value {
+			value := llvm.ConstNull(ptrType)
+			if o := nodeRoots(input, root.merge.path); o != nil {
+				edge := 0
+				o.forEach(func(in int) {
+					if edge == root.edge {
+						value = rootValue(in, before)
+					}
+					edge++
+				})
+			}
+			return value
+		}
+		inst := root.def
+		if inst.IsAPHINode().IsNil() {
+			// The base is created first, as its inputs may depend on it.
+			null := llvm.ConstNull(ptrType)
+			builder.SetInsertPointBefore(llvm.NextInstruction(inst))
+			root.value = builder.CreateSelect(inst.Operand(0), null, null, "gc.base")
+			root.value.SetOperand(1, inputValue(inst.Operand(1), inst))
+			root.value.SetOperand(2, inputValue(inst.Operand(2), inst))
+			return root.value
+		}
+		builder.SetInsertPointBefore(inst)
+		root.value = builder.CreatePHI(ptrType, "gc.base")
 		var values []llvm.Value
 		var preds []llvm.BasicBlock
-		for i := 0; i < phi.IncomingCount(); i++ {
-			pred := phi.IncomingBlock(i)
-			value := llvm.ConstNull(ptrType)
-			if _, ok := blockIndex[pred]; ok {
-				if o := operandRoots(phi.IncomingValue(i)); o != nil {
-					o.forEach(func(in int) {
-						if !dominatesPhi(in, phiBlock) {
-							value = rootValue(in, pred.LastInstruction())
-						}
-					})
+		// A block with several edges to the phi must give the same value.
+		byPred := map[llvm.BasicBlock]llvm.Value{}
+		for i := 0; i < inst.IncomingCount(); i++ {
+			pred := inst.IncomingBlock(i)
+			value, ok := byPred[pred]
+			if !ok {
+				value = llvm.ConstNull(ptrType)
+				if visited[pred] {
+					value = inputValue(inst.IncomingValue(i), pred.LastInstruction())
 				}
+				byPred[pred] = value
 			}
 			values = append(values, value)
 			preds = append(preds, pred)
 		}
-		root.phi.AddIncoming(values, preds)
-		return root.phi
+		root.value.AddIncoming(values, preds)
+		return root.value
 	}
 
 	// Gather per-instruction uses and defs.
@@ -446,10 +570,10 @@ func planGCFrame(fn llvm.Value, tracked []llvm.Value, builder llvm.Builder, ptrT
 			if set := rootSets[inst]; set != nil {
 				set.forEach(func(r int) { fi.defs = append(fi.defs, r) })
 			}
+			for _, merge := range mergesOf[inst] {
+				fi.defs = append(fi.defs, merge.bases...)
+			}
 			if !inst.IsAPHINode().IsNil() {
-				if phiMode[inst] == phiBase {
-					fi.defs = append(fi.defs, phiBaseRoot[inst])
-				}
 				b.phis = append(b.phis, fi)
 				continue
 			}
@@ -458,7 +582,7 @@ func planGCFrame(fn llvm.Value, tracked []llvm.Value, builder llvm.Builder, ptrT
 				fi.safePoint = isSafePoint(inst)
 			}
 			fi.uses = usesOf(inst, ops)
-			if !inst.IsAStoreInst().IsNil() && isAllocaBased(inst.Operand(1)) {
+			if !inst.IsAStoreInst().IsNil() && slices.ContainsFunc(pointerBases(inst.Operand(1)), isAlloca) {
 				if o := operandRoots(inst.Operand(0)); o != nil {
 					pinned.union(o)
 				}
@@ -891,22 +1015,40 @@ func planGCFrameClears(blocks []*gcFrameBlock, slot []int, numSlots, pinnedFrom 
 const (
 	opAddrSpaceCast llvm.Opcode = 60
 	opFreeze        llvm.Opcode = 68
+	opPtrToAddr     llvm.Opcode = 69 // LLVM 22 and later
 )
 
-// isAllocaBased reports whether ptr points into a stack allocation.
-func isAllocaBased(ptr llvm.Value) bool {
-	for {
+// pointerBases returns the values ptr may point into, looking through GEPs,
+// casts, phis and selects.
+func pointerBases(ptr llvm.Value) []llvm.Value {
+	var bases []llvm.Value
+	var seen map[llvm.Value]bool
+	work := []llvm.Value{ptr}
+	for len(work) != 0 {
+		ptr = work[len(work)-1]
+		work = work[:len(work)-1]
 		switch {
-		case !ptr.IsAAllocaInst().IsNil():
-			return true
 		case !ptr.IsAGetElementPtrInst().IsNil(), !ptr.IsABitCastInst().IsNil():
-			ptr = ptr.Operand(0)
+			work = append(work, ptr.Operand(0))
 		case !ptr.IsAInstruction().IsNil() && ptr.InstructionOpcode() == opAddrSpaceCast:
-			ptr = ptr.Operand(0)
+			work = append(work, ptr.Operand(0))
+		case !ptr.IsAPHINode().IsNil(), !ptr.IsASelectInst().IsNil():
+			if seen == nil {
+				seen = map[llvm.Value]bool{}
+			}
+			if !seen[ptr] {
+				seen[ptr] = true
+				work = append(work, derivationOperands(ptr)...)
+			}
 		default:
-			return false
+			bases = append(bases, ptr)
 		}
 	}
+	return bases
+}
+
+func isAlloca(value llvm.Value) bool {
+	return !value.IsAAllocaInst().IsNil()
 }
 
 // derivationOperands returns the operands a value may be derived from, so that
@@ -914,7 +1056,7 @@ func isAllocaBased(ptr llvm.Value) bool {
 func derivationOperands(inst llvm.Value) []llvm.Value {
 	switch inst.InstructionOpcode() {
 	case llvm.GetElementPtr, llvm.BitCast, opAddrSpaceCast, llvm.PtrToInt,
-		llvm.IntToPtr, opFreeze, llvm.ZExt, llvm.SExt, llvm.Trunc:
+		opPtrToAddr, llvm.IntToPtr, opFreeze, llvm.ZExt, llvm.SExt, llvm.Trunc:
 		return []llvm.Value{inst.Operand(0)}
 	case llvm.PHI:
 		ops := make([]llvm.Value, inst.IncomingCount())
