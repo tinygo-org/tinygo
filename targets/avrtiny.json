@@ -1,4 +1,5 @@
 {
+	"inheritable-only": true,
 	"llvm-target": "avr",
 	"build-tags": ["avr", "avrtiny", "baremetal", "linux", "arm"],
 	"goos": "linux",

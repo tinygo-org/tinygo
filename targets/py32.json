@@ -2,6 +2,7 @@
     "inherits": [
         "cortex-m0plus"
     ],
+    "inheritable-only": true,
     "scheduler": "none",
     "gc": "none",
     "build-tags": [
