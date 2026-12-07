@@ -1758,7 +1758,7 @@ var (
 func usage(command string) {
 	val, ok := commandHelp[command]
 	if !ok {
-		fmt.Fprintf(os.Stderr, usageDefault, goenv.Version(), os.Args[0], goenv.Get("GOCACHE"))
+		fmt.Fprintf(os.Stderr, usageDefault, goenv.Version(), os.Args[0], goenv.Get("TINYGOCACHE"))
 		if flag.Parsed() {
 			fmt.Fprintln(os.Stderr, "\nflags:")
 			flag.PrintDefaults()
@@ -2404,11 +2404,13 @@ func main() {
 			os.Exit(1)
 		}
 	case "clean":
-		// remove cache directory
-		err := os.RemoveAll(goenv.Get("GOCACHE"))
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "cannot clean cache:", err)
-			os.Exit(1)
+		// remove cache directory, unless the cache is disabled
+		if cacheDir := goenv.Get("TINYGOCACHE"); cacheDir != "off" {
+			err := os.RemoveAll(cacheDir)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "cannot clean cache:", err)
+				os.Exit(1)
+			}
 		}
 	case "help":
 		command := ""

@@ -25,7 +25,7 @@ var Keys = []string{
 	"GOARCH",
 	"GOROOT",
 	"GOPATH",
-	"GOCACHE",
+	"TINYGOCACHE",
 	"CGO_ENABLED",
 	"TINYGOROOT",
 }
@@ -102,6 +102,16 @@ func readGoEnvVars() error {
 
 // Get returns a single environment variable, possibly calculating it on-demand.
 // The empty string is returned for unknown environment variables.
+// CacheDir returns the directory for cache files. With TINYGOCACHE=off the
+// build cache is disabled and callers that still need a directory get a
+// temporary one.
+func CacheDir() string {
+	if dir := Get("TINYGOCACHE"); dir != "off" {
+		return dir
+	}
+	return filepath.Join(os.TempDir(), "tinygo")
+}
+
 func Get(name string) string {
 	switch name {
 	case "GOOS":
@@ -145,8 +155,11 @@ func Get(name string) string {
 	case "GOPATH":
 		readGoEnvVars()
 		return goEnvVars.GOPATH
-	case "GOCACHE":
+	case "TINYGOCACHE":
 		// Get the cache directory, usually ~/.cache/tinygo
+		if dir := os.Getenv("TINYGOCACHE"); dir != "" {
+			return dir
+		}
 		dir, err := os.UserCacheDir()
 		if err != nil {
 			panic("could not find cache dir: " + err.Error())

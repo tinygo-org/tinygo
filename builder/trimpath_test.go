@@ -27,7 +27,7 @@ func TestTrimPathCFlagsMapTinyGoSource(t *testing.T) {
 			t.Setenv("HOME", home)
 			t.Setenv("XDG_CACHE_HOME", home)
 			t.Setenv("LocalAppData", home)
-			cache := goenv.Get("GOCACHE")
+			cache := goenv.CacheDir()
 			tinygoRoot := filepath.Join(filepath.Dir(cache), "source")
 			if tc.overlap {
 				tinygoRoot = cache + "-source"

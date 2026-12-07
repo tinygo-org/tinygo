@@ -138,7 +138,7 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 
 	// Look up the build cache directory, which is used to speed up incremental
 	// builds.
-	cacheDir := goenv.Get("GOCACHE")
+	cacheDir := goenv.Get("TINYGOCACHE")
 	if cacheDir == "off" {
 		// Use temporary build directory instead, effectively disabling the
 		// build cache.
