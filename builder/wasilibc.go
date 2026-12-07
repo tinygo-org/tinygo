@@ -217,7 +217,7 @@ func newWasiLibc(preview, name string) Library {
 					"fabsf.c", "fabs.c",
 					"copysignf.c", "copysign.c",
 					"fminf.c", "fmaxf.c",
-					"fmin.c", "fmax.c,",
+					"fmin.c", "fmax.c",
 				}},
 				{glob: "libc-top-half/musl/src/multibyte/*.c"},
 				{glob: "libc-top-half/musl/src/stdio/*.c", exclude: []string{
