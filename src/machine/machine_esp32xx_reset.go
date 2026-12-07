@@ -1,17 +1,14 @@
-//go:build esp32 || esp32c3 || esp32c6 || esp32s3
+//go:build esp32 || esp32c3 || esp32c5 || esp32c6 || esp32s3
 
 package machine
 
 import "runtime/interrupt"
 
-//export software_reset
-func romSoftwareReset()
-
 // CPUReset performs a system reset. It resets the CPU and all digital
 // peripherals, and keeps the RTC domain.
 func CPUReset() {
 	interrupt.Disable()
-	romSoftwareReset()
+	cpuReset()
 	for {
 	}
 }

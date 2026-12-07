@@ -159,6 +159,9 @@ _stack_size = 4K;
  * See ESP-IDF components/esp_rom/esp32c5/ld/esp32c5.rom.ld.
  */
 PROVIDE( ets_delay_us = 0x4000003c );
+software_reset = 0x40000094;
+software_reset_cpu = 0x40000098;
+Cache_Disable_Cache = 0x400006ac;
 
 /* SPI flash ROM functions.
  * See ESP-IDF components/esp_rom/esp32c5/ld/esp32c5.rom.spiflash.ld.

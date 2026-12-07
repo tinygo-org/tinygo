@@ -47,3 +47,37 @@ _vector_table:
     .option pop
 
 .size _vector_table, .-_vector_table
+
+// Restart the CPU like esp_restart_noos in ESP-IDF esp_system/port/soc/esp32c5/system_internal.c.
+// It runs from IRAM because it turns off the flash cache.
+.section .iram.tinygo_esp32c5_restart,"ax",@progbits
+.global tinygo_esp32c5_restart
+.type tinygo_esp32c5_restart,@function
+tinygo_esp32c5_restart:
+    call Cache_Disable_Cache
+
+    // Reset MSPI, UART0, UART1 and SYSTIMER in PCR.
+    li t0, 0x60096000
+    li t1, 2              // RST_EN
+    .irp off, 0x18, 0x00, 0x0c, 0x6c
+    lw t2, \off(t0)
+    or t2, t2, t1
+    sw t2, \off(t0)
+    .endr
+    .irp off, 0x18, 0x00, 0x0c, 0x6c
+    lw t2, \off(t0)
+    not t3, t1
+    and t2, t2, t3
+    sw t2, \off(t0)
+    .endr
+
+    // The ROM UART needs its sclk, which UART reset does not restore.
+    lw t2, 0x04(t0)
+    li t1, 1 << 22        // PCR_UART0_SCLK_EN
+    or t2, t2, t1
+    sw t2, 0x04(t0)
+
+    li a0, 0
+    call software_reset_cpu
+1:
+    j 1b
