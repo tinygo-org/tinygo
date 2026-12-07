@@ -609,6 +609,13 @@ ifneq ($(XTENSA), 0)
 	@$(MD5SUM) $(SMOKE_OUT).bin
 	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target mch2022             examples/machinetest
 	@$(MD5SUM) $(SMOKE_OUT).bin
+	# xiao-esp32c5
+	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=xiao-esp32c5      	examples/blinky1
+	@$(MD5SUM) $(SMOKE_OUT).bin
+	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=xiao-esp32c5      	examples/echo
+	@$(MD5SUM) $(SMOKE_OUT).bin
+	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=xiao-esp32c5      	examples/machinetest
+	@$(MD5SUM) $(SMOKE_OUT).bin
 	# xiao-esp32c6
 	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=xiao-esp32c6      	examples/blinky1
 	@$(MD5SUM) $(SMOKE_OUT).bin
