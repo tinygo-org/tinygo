@@ -2,10 +2,12 @@
 
 package runtime
 
+//go:noheap
 func startUnwind(frame *deferFrame) bool {
 	return false
 }
 
+//go:noheap
 func clearPanicReplay() {
 }
 

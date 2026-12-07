@@ -13,6 +13,7 @@ func asyncifyStopUnwindImport()
 //go:wasmimport asyncify start_rewind
 func asyncifyStartRewindImport(state unsafe.Pointer)
 
+//go:noheap
 func startUnwind(frame *deferFrame) bool {
 	frame.PanicState |= panicUnwinding
 	setUnwindSignal(true)
@@ -28,6 +29,7 @@ func savePanicReplay(replay, target uintptr) {
 	task.StopPanicUnwind(replay, target)
 }
 
+//go:noheap
 func clearPanicReplay() {
 	task.ClearPanicReplay()
 }
