@@ -3,7 +3,8 @@
 // Shared regI2C-based ADC calibration helpers for ESP32-S3, ESP32-C3 and ESP32-C6.
 //
 // The SAR ADC trim register layout is identical across these chips. Each chip
-// provides writeMask and sarEnable for its own regI2C master.
+// provides writeMask and sarEnable for its own regI2C master, and the ENCAL_GND
+// bit positions, which moved on the ESP32-C5.
 
 package machine
 
@@ -30,14 +31,6 @@ const (
 	adc2DrefAddr = uint8(0x5)
 	adc2DrefMSB  = uint8(6)
 	adc2DrefLSB  = uint8(4)
-
-	// ENCAL_GND: routes internal ground to ADC input during self-calibration.
-	adc1EncalGndAddr = uint8(0x7)
-	adc1EncalGndMSB  = uint8(5)
-	adc1EncalGndLSB  = uint8(5)
-	adc2EncalGndAddr = uint8(0x7)
-	adc2EncalGndMSB  = uint8(7)
-	adc2EncalGndLSB  = uint8(7)
 
 	// INIT_CODE (offset) high/low for ADC1 and ADC2.
 	adc1InitCodeHighAddr = uint8(0x1)

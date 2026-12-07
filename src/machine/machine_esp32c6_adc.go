@@ -9,6 +9,17 @@ import (
 	"unsafe"
 )
 
+// ENCAL_GND routes internal ground to the ADC input during self-calibration.
+// See ESP-IDF soc/esp32c6/include/soc/regi2c_saradc.h.
+const (
+	adc1EncalGndAddr = uint8(0x7)
+	adc1EncalGndMSB  = uint8(5)
+	adc1EncalGndLSB  = uint8(5)
+	adc2EncalGndAddr = uint8(0x7)
+	adc2EncalGndMSB  = uint8(7)
+	adc2EncalGndLSB  = uint8(7)
+)
+
 // newRegI2C returns the regI2C configured for ESP32-C6: hostID=0, drefInit=1.
 // I2C_SAR_ADC_HOSTID = 0 per soc/esp32c6/include/soc/regi2c_saradc.h.
 func newRegI2C() regI2C { return regI2C{hostID: 0, drefInit: 1} }
