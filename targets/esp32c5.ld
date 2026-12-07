@@ -125,7 +125,12 @@ SECTIONS
     {
         *(.rodata*)
         . = ALIGN (4);
+        _erodata = ABSOLUTE(.);
     } > FLASH
+
+    PROVIDE(__flash_data_start = ALIGN(_erodata, 4096));
+    PROVIDE(__flash_data_end = 0x42000000 + 4M);
+    PROVIDE(__flash_data_phys = __flash_data_start - 0x42000000);
 
     /DISCARD/ :
     {
@@ -155,7 +160,17 @@ _stack_size = 4K;
  */
 PROVIDE( ets_delay_us = 0x4000003c );
 
+/* SPI flash ROM functions.
+ * See ESP-IDF components/esp_rom/esp32c5/ld/esp32c5.rom.spiflash.ld.
+ */
+esp_rom_spiflash_erase_sector = 0x40000154;
+esp_rom_spiflash_write = 0x4000015c;
+esp_rom_spiflash_read = 0x40000160;
+esp_rom_spiflash_unlock = 0x40000164;
+rom_spiflash_legacy_data = 0x4085ffec;
+
 /* Cache ROM functions */
+Cache_Invalidate_Addr = 0x40000650;
 Cache_Invalidate_All = 0x40000660;
 Cache_Suspend_Cache = 0x400006b4;
 Cache_Resume_Cache = 0x400006b8;

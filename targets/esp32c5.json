@@ -8,6 +8,7 @@
 		"esp32c5",
 		"esp",
 		"machine.uart",
+		"machine.flash",
 		"machine.i2c",
 		"machine.spi"
 	],
