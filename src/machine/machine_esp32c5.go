@@ -79,6 +79,16 @@ const (
 	GPIO28 Pin = 28
 )
 
+// ADC1 channels 0 to 5 are on GPIO1 to GPIO6.
+const (
+	ADC0 Pin = GPIO1
+	ADC1 Pin = GPIO2
+	ADC2 Pin = GPIO3
+	ADC3 Pin = GPIO4
+	ADC4 Pin = GPIO5
+	ADC5 Pin = GPIO6
+)
+
 type PinChange uint8
 
 // Pin change interrupt constants for SetInterrupt.

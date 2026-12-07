@@ -1,4 +1,4 @@
-//go:build esp32s3 || esp32c3 || esp32c6
+//go:build esp32s3 || esp32c3 || esp32c5 || esp32c6
 
 // Shared regI2C-based ADC calibration helpers for ESP32-S3, ESP32-C3 and ESP32-C6.
 //
