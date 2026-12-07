@@ -1,5 +1,6 @@
 {
 	"inherits": ["cortex-m4"],
+	"inheritable-only": true,
 	"default-stack-size": 8192,
 	"build-tags": ["nrf52840", "nrf", "machine.uart", "machine.spi", "machine.i2c", "machine.watchdog", "machine.flash", "machine.i2s"],
 	"cflags": [

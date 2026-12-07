@@ -1,5 +1,6 @@
 {
     "inherits": ["stm32wlx"],
+    "inheritable-only": true,
     "build-tags": ["stm32wl5x_cm4"],
     "extra-files": [
       "src/device/stm32/stm32wl5x_cm4.s"

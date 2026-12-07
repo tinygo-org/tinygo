@@ -1,5 +1,6 @@
 {
 	"inherits": ["avr"],
+	"inheritable-only": true,
 	"cpu": "atmega328p",
 	"build-tags": ["atmega328p", "atmega", "machine.uart", "machine.spi", "machine.i2c"],
 	"serial": "uart",
