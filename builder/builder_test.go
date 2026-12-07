@@ -298,9 +298,7 @@ func testClangAttributes(t *testing.T, options *compileopts.Options) {
 	if cpu != config.CPU() {
 		t.Errorf("target has CPU %#v but Clang makes it CPU %#v", config.CPU(), cpu)
 	}
-	if hasBuiltinTools || runtime.GOOS != "linux" {
-		testFeatureInlining(t, &config, cpu, features)
-	}
+	testFeatureInlining(t, &config, cpu, features)
 	if features != config.Features() {
 		if hasBuiltinTools || runtime.GOOS != "linux" {
 			// Skip this step when using an external Clang invocation on Linux.
