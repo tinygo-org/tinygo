@@ -93,7 +93,7 @@ func OptimizeAllocs(mod llvm.Module, printAllocs *regexp.Regexp, maxStackAlloc u
 				atPos := getPosition(at)
 				msg := "escapes at unknown line"
 				if atPos.Line != 0 {
-					msg = fmt.Sprintf("escapes at line %d", atPos.Line)
+					msg = fmt.Sprintf("escapes at %s:%d", atPos.Filename, atPos.Line)
 				}
 				report(msg)
 			}

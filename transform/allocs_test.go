@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/token"
 	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -286,8 +287,13 @@ func TestAllocs2(t *testing.T) {
 		reason string
 	}
 	var reports []report
+	testdataDir, err := filepath.Abs("testdata")
+	if err != nil {
+		t.Fatal(err)
+	}
 	transform.OptimizeAllocs(mod, regexp.MustCompile("."), 256, func(pos token.Position, reason string) {
 		pos.Filename = goFile
+		reason = strings.ReplaceAll(reason, testdataDir+string(filepath.Separator), "")
 		reports = append(reports, report{pos, reason})
 	})
 	sort.Slice(reports, func(i, j int) bool { return reports[i].pos.Line < reports[j].pos.Line })

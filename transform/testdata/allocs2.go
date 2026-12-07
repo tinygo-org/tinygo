@@ -26,14 +26,14 @@ func main() {
 	s4 := make([]byte, 300) // OUT: object size 300 exceeds maximum stack allocation size 256
 	readByteSlice(s4)
 
-	s5 := make([]int, 4) // OUT: escapes at line 30
+	s5 := make([]int, 4) // OUT: escapes at allocs2.go:30
 	_ = append(s5, 5)
 
 	s6 := make([]int, 3)
 	s7 := []int{1, 2, 3}
 	copySlice(s6, s7)
 
-	c1 := getComplex128() // OUT: escapes at line 37
+	c1 := getComplex128() // OUT: escapes at allocs2.go:37
 	useInterface(c1)
 
 	n3 := 5
@@ -41,13 +41,13 @@ func main() {
 		return n3
 	}()
 
-	callVariadic(3, 5, 8) // OUT: escapes at line 44
+	callVariadic(3, 5, 8) // OUT: escapes at allocs2.go:44
 
-	s8 := []int{3, 5, 8} // OUT: escapes at line 47
+	s8 := []int{3, 5, 8} // OUT: escapes at allocs2.go:47
 	callVariadic(s8...)
 
-	n4 := 3 // OUT: escapes at line 51
-	n5 := 7 // OUT: escapes at line 51
+	n4 := 3 // OUT: escapes at allocs2.go:51
+	n5 := 7 // OUT: escapes at allocs2.go:51
 	func() {
 		n4 = n5
 	}()
@@ -104,14 +104,14 @@ func nonEscapingReturnedPointer() vector3 {
 var escapedSlice []int
 
 func escapingReturnedSlice() {
-	s := make([]int, 3) // OUT: escapes at line 108
+	s := make([]int, 3) // OUT: escapes at allocs2.go:108
 	escapedSlice = returnIntSlice(s)
 }
 
 var escapedVector3 *vector3
 
 func escapingReturnedPointer() {
-	b := vector3{4, 5, 6} // OUT: escapes at line 117
+	b := vector3{4, 5, 6} // OUT: escapes at allocs2.go:117
 
 	c := scaleVector3(&b, 0.5)
 	escapedVector3 = c
@@ -201,43 +201,43 @@ var globalErr error
 // The pointer is returned as one of multiple return values, wrapped in an
 // interface, slice, struct or array, and then escapes from the caller.
 func escapingMultiReturn() error {
-	e := &errT{} // OUT: escapes at line 206
+	e := &errT{} // OUT: escapes at allocs2.go:206
 	_, err := wrapError(e)
 	return err
 }
 
 func escapingMultiReturnFirst() error {
-	e := &errT{} // OUT: escapes at line 212
+	e := &errT{} // OUT: escapes at allocs2.go:212
 	err, _ := wrapErrorFirst(e)
 	return err
 }
 
 func escapingMultiReturnAny() any {
-	e := &errT{} // OUT: escapes at line 218
+	e := &errT{} // OUT: escapes at allocs2.go:218
 	_, v := wrapAny(e)
 	return v
 }
 
 func escapingMultiReturnSlice() []byte {
-	b := make([]byte, 8) // OUT: escapes at line 224
+	b := make([]byte, 8) // OUT: escapes at allocs2.go:224
 	_, s := wrapSlice(b)
 	return s
 }
 
 func escapingMultiReturnStruct() *errT {
-	e := &errT{} // OUT: escapes at line 195
+	e := &errT{} // OUT: escapes at allocs2.go:195
 	_, s := wrapStruct(e)
 	return s.p
 }
 
 func escapingMultiReturnArray() *errT {
-	e := &errT{} // OUT: escapes at line 236
+	e := &errT{} // OUT: escapes at allocs2.go:236
 	_, a := wrapArray(e)
 	return a[0]
 }
 
 func escapingMultiReturnGlobal() {
-	e := &errT{} // OUT: escapes at line 242
+	e := &errT{} // OUT: escapes at allocs2.go:242
 	_, err := wrapError(e)
 	globalErr = err
 }
@@ -279,42 +279,42 @@ func forwardError(e *errT) error {
 }
 
 func escapingSingleArray() error {
-	e := &errT{} // OUT: escapes at line 284
+	e := &errT{} // OUT: escapes at allocs2.go:284
 	a := wrapSingleArray(e)
 	return a[0]
 }
 
 func escapingNestedArray() [2]*errT {
-	e := &errT{} // OUT: escapes at line 290
+	e := &errT{} // OUT: escapes at allocs2.go:290
 	_, a := wrapNestedArray(e)
 	return a[1]
 }
 
 func escapingForwardedError() error {
-	e := &errT{} // OUT: escapes at line 295
+	e := &errT{} // OUT: escapes at allocs2.go:295
 	return forwardError(e)
 }
 
 func escapingMultiReturnField() *int {
-	e := &errT{} // OUT: escapes at line 301
+	e := &errT{} // OUT: escapes at allocs2.go:301
 	_, a := wrapArray(e)
 	return &a[0].x[1]
 }
 
 func escapingMultiReturnCall() {
-	e := &errT{} // OUT: escapes at line 307
+	e := &errT{} // OUT: escapes at allocs2.go:307
 	_, err := wrapError(e)
 	useInterface(err)
 }
 
 func escapingMultiReturnClosure() func() error {
-	e := &errT{}           // OUT: escapes at line 312
-	_, err := wrapError(e) // OUT: escapes at line 313
+	e := &errT{}           // OUT: escapes at allocs2.go:312
+	_, err := wrapError(e) // OUT: escapes at allocs2.go:313
 	return func() error { return err }
 }
 
 func escapingMultiReturnPhi(cond bool) error {
-	e := &errT{} // OUT: escapes at line 322
+	e := &errT{} // OUT: escapes at allocs2.go:322
 	_, err := wrapError(e)
 	if cond {
 		err = nil
@@ -361,6 +361,6 @@ func nonEscapingPointerFreeArray() [2]int {
 // The min and max builtins on strings use a select over the string value.
 // runtime.stringLess is only declared in this test, so the call escapes.
 func minStringSelect(s string) byte {
-	b := make([]byte, 4) // OUT: escapes at line 365
+	b := make([]byte, 4) // OUT: escapes at allocs2.go:365
 	return min(unsafe.String(&b[0], len(b)), s)[0]
 }
