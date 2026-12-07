@@ -154,7 +154,7 @@ call_start_cpu0:
     sub  a2, a2, a3
     beqz a2, .Lskip_drom
     addi a2, a2, -1
-    srli a2, a2, 16
+    extui a2, a2, 16, 16
     addi a2, a2, 1
 
     movi a6, 0
@@ -174,7 +174,7 @@ call_start_cpu0:
     sub  a2, a2, a3
     beqz a2, .Lskip_irom
     addi a2, a2, -1
-    srli a2, a2, 16
+    extui a2, a2, 16, 16
     addi a2, a2, 1
 
     l32r a9, .Lrodata_end
@@ -184,7 +184,7 @@ call_start_cpu0:
     l32i a3, a3, 0
     beqz a9, .Lirom_paddr_ready
     addi a9, a9, -1
-    srli a9, a9, 16
+    extui a9, a9, 16, 16
     addi a9, a9, 1
     slli a9, a9, 16
     add  a3, a3, a9

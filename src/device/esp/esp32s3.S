@@ -291,7 +291,7 @@ call_start_cpu0:
     mov  a10, a8
     l32r a9, .Lirom_flash_addr
     l32i a9, a9, 0
-    srli a9, a9, 16
+    extui a9, a9, 16, 16
     l32r a2, .Lirom_mmu_pages
 .Lirom_map_loop:
     beqz a2, .Lirom_map_done
@@ -306,7 +306,7 @@ call_start_cpu0:
     addx4 a10, a10, a8
     l32r a9, .Ldrom_flash_addr
     l32i a9, a9, 0
-    srli a9, a9, 16
+    extui a9, a9, 16, 16
     l32r a2, .Ldrom_mmu_pages
 .Ldrom_map_loop:
     beqz a2, .Ldrom_map_done
@@ -320,7 +320,7 @@ call_start_cpu0:
     l32r a10, .Lflash_data_mmu_index
     addx4 a10, a10, a8
     l32r a9, .Lflash_data_phys
-    srli a9, a9, 16
+    extui a9, a9, 16, 16
     l32r a2, .Lflash_data_mmu_pages
 .Lflash_data_map_loop:
     beqz a2, .Lflash_data_map_done
