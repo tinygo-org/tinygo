@@ -188,7 +188,6 @@ const (
 	PE28
 )
 
-//go:inline
 func (p Pin) reg() (*nxp.GPIO_Type, *volatile.Register32, uint8) {
 	var gpio *nxp.GPIO_Type
 	var pcr *nxp.PORT_Type
