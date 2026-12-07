@@ -66,9 +66,11 @@ type wasiIovec struct {
 // the wire layout is identical.
 //
 //go:wasmimport wasi_snapshot_preview1 fd_read
+//go:noescape
 func wasi_fd_read(fd int32, iovs unsafe.Pointer, iovsLen uint32, nread unsafe.Pointer) uint32
 
 //go:wasmimport wasi_snapshot_preview1 fd_write
+//go:noescape
 func wasi_fd_write(fd int32, iovs unsafe.Pointer, iovsLen uint32, nwritten unsafe.Pointer) uint32
 
 // sock_recv / sock_send are the socket-data wasi syscalls used when the
@@ -77,9 +79,11 @@ func wasi_fd_write(fd int32, iovs unsafe.Pointer, iovsLen uint32, nwritten unsaf
 // access to the EAGAIN signal without libc's translation layer.
 //
 //go:wasmimport wasi_snapshot_preview1 sock_recv
+//go:noescape
 func wasi_sock_recv(fd int32, riData unsafe.Pointer, riDataLen uint32, riFlags uint32, roDatalen unsafe.Pointer, roFlags unsafe.Pointer) uint32
 
 //go:wasmimport wasi_snapshot_preview1 sock_send
+//go:noescape
 func wasi_sock_send(fd int32, siData unsafe.Pointer, siDataLen uint32, siFlags uint32, soDatalen unsafe.Pointer) uint32
 
 // SysFile carries per-FD bookkeeping that upstream Go's poll.FD uses to
