@@ -122,11 +122,15 @@ func makeESPFirmwareImage(infile, outfile, format string) error {
 		}
 		segments = ramSegments
 
-	case "esp32c6", "esp32h2":
+	case "esp32c5", "esp32c6", "esp32h2":
 		// Flash window from SOC_IROM_LOW to SOC_IROM_HIGH in ESP-IDF soc.h.
+		windowEnd := uint32(0x43000000)
+		if chip == "esp32c5" {
+			windowEnd = 0x44000000
+		}
 		var ramSegments []*espImageSegment
 		for _, seg := range segments {
-			if seg.addr >= 0x42000000 && seg.addr < 0x43000000 {
+			if seg.addr >= 0x42000000 && seg.addr < windowEnd {
 				flashSegments = append(flashSegments, seg)
 			} else {
 				ramSegments = append(ramSegments, seg)
@@ -352,6 +356,7 @@ func makeESPFirmwareImage(infile, outfile, format string) error {
 	chip_id := map[string]uint16{
 		"esp32":   0x0000,
 		"esp32c3": 0x0005,
+		"esp32c5": 0x0017,
 		"esp32c6": 0x000d,
 		"esp32h2": 0x0010,
 		"esp32s3": 0x0009,
@@ -365,6 +370,7 @@ func makeESPFirmwareImage(infile, outfile, format string) error {
 	spiSpeedSize := map[string]uint8{
 		"esp32":   0x1f, // 80MHz=0x0F, 2MB=0x10
 		"esp32c3": 0x1f, // 80MHz=0x0F, 2MB=0x10
+		"esp32c5": 0x1f, // 80MHz=0x0F, 2MB=0x10
 		"esp32c6": 0x10, // 80MHz=0x00, 2MB=0x10 (C6 uses different freq encoding)
 		"esp32h2": 0x1f, // 48MHz=0x0F, 2MB=0x10
 		"esp32s3": 0x1f, // 80MHz=0x0F, 2MB=0x10
@@ -373,7 +379,7 @@ func makeESPFirmwareImage(infile, outfile, format string) error {
 
 	// Image header.
 	switch chip {
-	case "esp32", "esp32c3", "esp32s3", "esp32c6", "esp32h2", "esp32p4":
+	case "esp32", "esp32c3", "esp32s3", "esp32c5", "esp32c6", "esp32h2", "esp32p4":
 		// Header format:
 		// https://github.com/espressif/esp-idf/blob/v4.3/components/bootloader_support/include/esp_app_format.h#L71
 		// Note: not adding a SHA256 hash as the binary is modified by
@@ -539,9 +545,12 @@ func makeESPFirmwareImage(infile, outfile, format string) error {
 
 	// The startup code maps flash 1:1 at windowBase and this image starts at
 	// flash offset imageStart. See src/device/esp/esp32c6.S and esp32p4.S.
-	if chip == "esp32c6" || chip == "esp32h2" || chip == "esp32p4" {
+	if chip == "esp32c5" || chip == "esp32c6" || chip == "esp32h2" || chip == "esp32p4" {
 		windowBase, imageStart := uint32(0x42000000), 0
-		if chip == "esp32p4" {
+		switch chip {
+		case "esp32c5":
+			imageStart = 0x2000
+		case "esp32p4":
 			windowBase, imageStart = 0x40000000, 0x2000
 		}
 		sort.SliceStable(flashSegments, func(i, j int) bool {
