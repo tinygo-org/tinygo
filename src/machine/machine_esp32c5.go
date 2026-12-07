@@ -331,3 +331,23 @@ func GetRNG() (ret uint32, err error) {
 	}
 	return esp.LPPERI.GetRNG_DATA(), nil
 }
+
+// ResetReasonRaw returns the chip specific reset code.
+func ResetReasonRaw() uint32 {
+	return esp.LP_CLKRST.GetRESET_CAUSE()
+}
+
+//export tinygo_esp32c5_restart
+func esp32c5Restart()
+
+// cpuReset moves the CPU to XTAL and resets it, as ESP-IDF esp_restart_noos does.
+// A system reset left the ROM hung on the next boot until a chip reset.
+func cpuReset() {
+	esp.PCR.SetCPU_FREQ_CONF_CPU_DIV_NUM(0)
+	esp.PCR.SetAHB_FREQ_CONF_AHB_DIV_NUM(0)
+	esp.PCR.SetSYSCLK_CONF_SOC_CLK_SEL(0)
+	esp.PCR.SetBUS_CLK_UPDATE_BUS_CLOCK_UPDATE(1)
+	for esp.PCR.GetBUS_CLK_UPDATE_BUS_CLOCK_UPDATE() != 0 {
+	}
+	esp32c5Restart()
+}
