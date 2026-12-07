@@ -99,6 +99,7 @@ func OpenFile(name string, flag int, perm FileMode) (*File, error) {
 	}
 	f := NewFile(handle, name)
 	f.appendMode = (flag & O_APPEND) != 0
+	f.setOpenDir()
 	return f, nil
 }
 

@@ -50,6 +50,9 @@ type file struct {
 	// appendMode rather than at the end.
 	pfd pollFD
 
+	// dir is only used on WASI, where File.Chdir needs the path.
+	dir openDir
+
 	appendMode bool
 }
 
@@ -194,11 +197,7 @@ func (f *File) chdir() error {
 		return ErrClosed
 	}
 
-	// TODO: use syscall.Fchdir instead
-	longName := fixLongPath(f.name)
-	e := ignoringEINTR(func() error {
-		return syscall.Chdir(longName)
-	})
+	e := ignoringEINTR(f.fchdir)
 	if e != nil {
 		return &PathError{Op: "chdir", Path: f.name, Err: e}
 	}
