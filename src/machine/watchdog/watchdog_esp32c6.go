@@ -8,6 +8,8 @@ import "device/esp"
 // see ESP-IDF hal/esp32c6/include/hal/mwdt_ll.h.
 const wdtConfUpdate = esp.TIMG_WDTCONFIG0_WDT_CONF_UPDATE_EN
 
+const wdtClockMHz = 80
+
 // MWDT1 uses PLL_F80M, clock select 1 in mwdt_ll_set_clock_source. The XTAL
 // default would make every timeout twice as long.
 func wdtClockInit() {

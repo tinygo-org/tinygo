@@ -10,7 +10,8 @@
 		"machine.uart",
 		"machine.flash",
 		"machine.i2c",
-		"machine.spi"
+		"machine.spi",
+		"machine.watchdog"
 	],
 	"serial": "usb",
 	"rtlib": "compiler-rt",

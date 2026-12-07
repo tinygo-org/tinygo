@@ -8,6 +8,8 @@ import "device/esp"
 // hal/esp32s3/include/hal/mwdt_ll.h.
 const wdtConfUpdate = 0
 
+const wdtClockMHz = 80
+
 func wdtClockInit() {
 	esp.SYSTEM.SetPERIP_CLK_EN0_TIMERGROUP1_CLK_EN(1)
 	esp.SYSTEM.SetPERIP_RST_EN0_TIMERGROUP1_RST(0)
