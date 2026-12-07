@@ -518,11 +518,15 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 					// Compile the code (if there is any) to bitcode.
 					flags := append([]string{"-c", "-emit-llvm", "-o", f.Name() + ".bc", f.Name()}, pkg.CFlags...)
 					flags = append(flags, "-working-directory="+tmpdir)
+					// clang records -working-directory as DW_AT_comp_dir, and the
+					// temporary directory is random per run, so map it either way.
+					remapDir := pkg.RecordedDir()
 					if config.TrimPath() {
-						flags = append(flags,
-							compileopts.FilePrefixMap(tmpdir, config.CSourcePath(pkg.RecordedDir())),
-						)
+						remapDir = config.CSourcePath(remapDir)
+					} else {
+						flags = append(flags, "-fdebug-compilation-dir="+remapDir)
 					}
+					flags = append(flags, compileopts.FilePrefixMap(tmpdir, remapDir))
 					if config.Options.PrintCommands != nil {
 						config.Options.PrintCommands("clang", flags...)
 					}
