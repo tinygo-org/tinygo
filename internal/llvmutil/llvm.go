@@ -403,3 +403,7 @@ func ByteOrder(target string) binary.ByteOrder {
 // never through ones marked readonly. LLVM ignores it. The transform passes
 // use it where LLVM cannot infer this, for example across indirect calls.
 const WritesArgsOnlyAttrName = "tinygo-writes-args-only"
+
+// NoHeapAttrName is a string function attribute set by the compiler on
+// functions with the //go:noheap pragma. LLVM ignores it.
+const NoHeapAttrName = "tinygo-noheap"

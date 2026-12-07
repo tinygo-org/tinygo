@@ -87,7 +87,7 @@ deref.throw:                                      ; preds = %deref.next, %entry
 ; Function Attrs: allockind("alloc,zeroed") allocsize(0)
 declare noalias nonnull ptr @runtime.alloc(i16, ptr, ptr) addrspace(1) #1
 
-declare void @runtime.nilPanic(ptr) addrspace(1)
+declare void @runtime.nilPanic(ptr) addrspace(1) #2
 
 ; Function Attrs: nounwind
 define hidden i32 @main.unexpandedArg(%main.sliceField %s, ptr %context) unnamed_addr addrspace(1) #0 {
@@ -154,7 +154,7 @@ entry:
 }
 
 ; Function Attrs: nocallback nofree nounwind willreturn memory(argmem: write)
-declare void @llvm.memset.p0.i16(ptr writeonly captures(none), i8, i16, i1 immarg) addrspace(1) #2
+declare void @llvm.memset.p0.i16(ptr writeonly captures(none), i8, i16, i1 immarg) addrspace(1) #3
 
 ; Function Attrs: nounwind
 define hidden i32 @main.receiverArg(ptr %s.data, i16 %s.len, i16 %s.cap, ptr %context) unnamed_addr addrspace(1) #0 {
@@ -176,4 +176,5 @@ entry:
 
 attributes #0 = { nounwind }
 attributes #1 = { allockind("alloc,zeroed") allocsize(0) "alloc-family"="runtime.alloc" }
-attributes #2 = { nocallback nofree nounwind willreturn memory(argmem: write) }
+attributes #2 = { "tinygo-noheap" }
+attributes #3 = { nocallback nofree nounwind willreturn memory(argmem: write) }

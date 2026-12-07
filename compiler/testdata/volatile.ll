@@ -22,14 +22,14 @@ deref.next:                                       ; preds = %entry
   ret i8 %1
 
 deref.throw:                                      ; preds = %entry
-  call void @runtime.nilPanic(ptr undef) #2
+  call void @runtime.nilPanic(ptr undef) #3
   br label %unwind.return
 
 unwind.return:                                    ; preds = %deref.throw
   ret i8 undef
 }
 
-declare void @runtime.nilPanic(ptr) #0
+declare void @runtime.nilPanic(ptr) #2
 
 ; Function Attrs: nounwind
 define hidden i32 @main.load32(ptr dereferenceable_or_null(4) %p, ptr %context) unnamed_addr #1 {
@@ -42,7 +42,7 @@ deref.next:                                       ; preds = %entry
   ret i32 %1
 
 deref.throw:                                      ; preds = %entry
-  call void @runtime.nilPanic(ptr undef) #2
+  call void @runtime.nilPanic(ptr undef) #3
   br label %unwind.return
 
 unwind.return:                                    ; preds = %deref.throw
@@ -60,7 +60,7 @@ deref.next:                                       ; preds = %entry
   ret void
 
 deref.throw:                                      ; preds = %entry
-  call void @runtime.nilPanic(ptr undef) #2
+  call void @runtime.nilPanic(ptr undef) #3
   br label %unwind.return
 
 unwind.return:                                    ; preds = %deref.throw
@@ -78,7 +78,7 @@ deref.next:                                       ; preds = %entry
   ret void
 
 deref.throw:                                      ; preds = %entry
-  call void @runtime.nilPanic(ptr undef) #2
+  call void @runtime.nilPanic(ptr undef) #3
   br label %unwind.return
 
 unwind.return:                                    ; preds = %deref.throw
@@ -96,7 +96,7 @@ gep.next:                                         ; preds = %entry
   ret i32 %1
 
 gep.throw:                                        ; preds = %entry
-  call void @runtime.nilPanic(ptr undef) #2
+  call void @runtime.nilPanic(ptr undef) #3
   br label %unwind.return
 
 unwind.return:                                    ; preds = %gep.throw
@@ -114,7 +114,7 @@ gep.next:                                         ; preds = %entry
   ret void
 
 gep.throw:                                        ; preds = %entry
-  call void @runtime.nilPanic(ptr undef) #2
+  call void @runtime.nilPanic(ptr undef) #3
   br label %unwind.return
 
 unwind.return:                                    ; preds = %gep.throw
@@ -134,7 +134,7 @@ gep.next:                                         ; preds = %entry
   ret void
 
 gep.throw:                                        ; preds = %entry
-  call void @runtime.nilPanic(ptr undef) #2
+  call void @runtime.nilPanic(ptr undef) #3
   br label %unwind.return
 
 unwind.return:                                    ; preds = %gep.throw
@@ -155,7 +155,7 @@ gep.next:                                         ; preds = %entry
   ret void
 
 gep.throw:                                        ; preds = %entry
-  call void @runtime.nilPanic(ptr undef) #2
+  call void @runtime.nilPanic(ptr undef) #3
   br label %unwind.return
 
 unwind.return:                                    ; preds = %gep.throw
@@ -176,7 +176,7 @@ gep.next:                                         ; preds = %entry
   ret i1 %4
 
 gep.throw:                                        ; preds = %entry
-  call void @runtime.nilPanic(ptr undef) #2
+  call void @runtime.nilPanic(ptr undef) #3
   br label %unwind.return
 
 unwind.return:                                    ; preds = %gep.throw
@@ -206,7 +206,7 @@ gep.next:                                         ; preds = %entry
   ret void
 
 gep.throw:                                        ; preds = %entry
-  call void @runtime.nilPanic(ptr undef) #2
+  call void @runtime.nilPanic(ptr undef) #3
   br label %unwind.return
 
 unwind.return:                                    ; preds = %gep.throw
@@ -224,7 +224,7 @@ deref.next:                                       ; preds = %entry
   ret void
 
 deref.throw:                                      ; preds = %entry
-  call void @runtime.nilPanic(ptr undef) #2
+  call void @runtime.nilPanic(ptr undef) #3
   br label %unwind.return
 
 unwind.return:                                    ; preds = %deref.throw
@@ -241,12 +241,12 @@ entry:
 gep.next:                                         ; preds = %entry
   %1 = insertvalue { ptr, ptr } undef, ptr %p, 0
   %2 = insertvalue { ptr, ptr } %1, ptr @"(*runtime/volatile.Register32).Set$bound", 1
-  call void @runtime.trackPointer(ptr nonnull %p, ptr nonnull %stackalloc, ptr undef) #2
-  call void @runtime.trackPointer(ptr nonnull @"(*runtime/volatile.Register32).Set$bound", ptr nonnull %stackalloc, ptr undef) #2
+  call void @runtime.trackPointer(ptr nonnull %p, ptr nonnull %stackalloc, ptr undef) #3
+  call void @runtime.trackPointer(ptr nonnull @"(*runtime/volatile.Register32).Set$bound", ptr nonnull %stackalloc, ptr undef) #3
   ret { ptr, ptr } %2
 
 gep.throw:                                        ; preds = %entry
-  call void @runtime.nilPanic(ptr undef) #2
+  call void @runtime.nilPanic(ptr undef) #3
   br label %unwind.return
 
 unwind.return:                                    ; preds = %gep.throw
@@ -264,7 +264,7 @@ deref.next:                                       ; preds = %entry
   ret void
 
 deref.throw:                                      ; preds = %entry
-  call void @runtime.nilPanic(ptr undef) #2
+  call void @runtime.nilPanic(ptr undef) #3
   br label %unwind.return
 
 unwind.return:                                    ; preds = %deref.throw
@@ -277,8 +277,8 @@ entry:
   %stackalloc = alloca i8, align 1
   %0 = insertvalue { ptr, ptr } undef, ptr %r, 0
   %1 = insertvalue { ptr, ptr } %0, ptr @"(*runtime/volatile.Register32).Set$bound", 1
-  call void @runtime.trackPointer(ptr %r, ptr nonnull %stackalloc, ptr undef) #2
-  call void @runtime.trackPointer(ptr nonnull @"(*runtime/volatile.Register32).Set$bound", ptr nonnull %stackalloc, ptr undef) #2
+  call void @runtime.trackPointer(ptr %r, ptr nonnull %stackalloc, ptr undef) #3
+  call void @runtime.trackPointer(ptr nonnull @"(*runtime/volatile.Register32).Set$bound", ptr nonnull %stackalloc, ptr undef) #3
   ret { ptr, ptr } %1
 }
 
@@ -290,13 +290,13 @@ entry:
   br i1 %0, label %gep.throw, label %gep.next
 
 gep.next:                                         ; preds = %entry
-  call void @runtime.trackPointer(ptr nonnull %p, ptr nonnull %stackalloc, ptr undef) #2
-  call void @runtime.trackPointer(ptr nonnull @"(*runtime/volatile.Register32).Set$bound", ptr nonnull %stackalloc, ptr undef) #2
+  call void @runtime.trackPointer(ptr nonnull %p, ptr nonnull %stackalloc, ptr undef) #3
+  call void @runtime.trackPointer(ptr nonnull @"(*runtime/volatile.Register32).Set$bound", ptr nonnull %stackalloc, ptr undef) #3
   call void @"(*runtime/volatile.Register32).Set$bound"(i32 %v, ptr nonnull %p)
   ret void
 
 gep.throw:                                        ; preds = %entry
-  call void @runtime.nilPanic(ptr undef) #2
+  call void @runtime.nilPanic(ptr undef) #3
   br label %unwind.return
 
 unwind.return:                                    ; preds = %gep.throw
@@ -314,7 +314,7 @@ deref.next:                                       ; preds = %entry
   ret i32 %1
 
 deref.throw:                                      ; preds = %entry
-  call void @runtime.nilPanic(ptr undef) #2
+  call void @runtime.nilPanic(ptr undef) #3
   br label %unwind.return
 
 unwind.return:                                    ; preds = %deref.throw
@@ -332,7 +332,7 @@ deref.next:                                       ; preds = %entry
   ret i32 %1
 
 deref.throw:                                      ; preds = %entry
-  call void @runtime.nilPanic(ptr undef) #2
+  call void @runtime.nilPanic(ptr undef) #3
   br label %unwind.return
 
 unwind.return:                                    ; preds = %deref.throw
@@ -343,7 +343,7 @@ unwind.return:                                    ; preds = %deref.throw
 define hidden i32 @main.load32Unsafe(ptr %p, ptr %context) unnamed_addr #1 {
 entry:
   %stackalloc = alloca i8, align 1
-  call void @runtime.trackPointer(ptr %p, ptr nonnull %stackalloc, ptr undef) #2
+  call void @runtime.trackPointer(ptr %p, ptr nonnull %stackalloc, ptr undef) #3
   %0 = load volatile i32, ptr %p, align 4
   ret i32 %0
 }
@@ -352,7 +352,7 @@ entry:
 define hidden void @main.store32Unsafe(ptr %p, i32 %v, ptr %context) unnamed_addr #1 {
 entry:
   %stackalloc = alloca i8, align 1
-  call void @runtime.trackPointer(ptr %p, ptr nonnull %stackalloc, ptr undef) #2
+  call void @runtime.trackPointer(ptr %p, ptr nonnull %stackalloc, ptr undef) #3
   store volatile i32 %v, ptr %p, align 4
   ret void
 }
@@ -361,11 +361,12 @@ entry:
 define hidden i32 @main.regGetUnsafe(ptr %p, ptr %context) unnamed_addr #1 {
 entry:
   %stackalloc = alloca i8, align 1
-  call void @runtime.trackPointer(ptr %p, ptr nonnull %stackalloc, ptr undef) #2
+  call void @runtime.trackPointer(ptr %p, ptr nonnull %stackalloc, ptr undef) #3
   %0 = load volatile i32, ptr %p, align 4
   ret i32 %0
 }
 
 attributes #0 = { "target-features"="+bulk-memory,+bulk-memory-opt,+call-indirect-overlong,+mutable-globals,+nontrapping-fptoint,+sign-ext,-multivalue,-reference-types" }
 attributes #1 = { nounwind "target-features"="+bulk-memory,+bulk-memory-opt,+call-indirect-overlong,+mutable-globals,+nontrapping-fptoint,+sign-ext,-multivalue,-reference-types" }
-attributes #2 = { nounwind }
+attributes #2 = { "target-features"="+bulk-memory,+bulk-memory-opt,+call-indirect-overlong,+mutable-globals,+nontrapping-fptoint,+sign-ext,-multivalue,-reference-types" "tinygo-noheap" }
+attributes #3 = { nounwind }

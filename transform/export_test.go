@@ -4,4 +4,5 @@ package transform
 var (
 	IsLocalAlloca     = isLocalAlloca
 	IsArgumentPointer = isArgumentPointer
+	UnwindOnlyPanics  = unwindOnlyPanics
 )

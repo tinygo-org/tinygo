@@ -610,6 +610,7 @@ var unwindOnlyPanics = map[string]bool{
 	"runtime.negativeShiftPanic":       true,
 	"runtime.nilMapPanic":              true,
 	"runtime.nilPanic":                 true,
+	"runtime.runtimePanicAt":           true,
 	"runtime.slicePanic":               true,
 	"runtime.sliceToArrayPointerPanic": true,
 	"runtime.unsafeSlicePanic":         true,
