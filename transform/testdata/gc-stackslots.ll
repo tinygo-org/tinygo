@@ -770,6 +770,29 @@ end:
   ret void
 }
 
+; A pointer created in a loop is stored many times, which one slot can't
+; hold. The alloca escapes instead, so that it keeps all of them in memory.
+define ptr @storedInAllocaLoop(i1 %repeat) {
+entry:
+  %array = alloca [2 x ptr], align 4
+  br label %loop
+
+loop:
+  %index = phi i32 [ 0, %entry ], [ %next, %loop ]
+  %ptr = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  call void @runtime.trackPointer(ptr %ptr)
+  %elem = getelementptr inbounds [2 x ptr], ptr %array, i32 0, i32 %index
+  store ptr %ptr, ptr %elem, align 4
+  %next = add i32 %index, 1
+  br i1 %repeat, label %loop, label %end
+
+end:
+  %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  %load = load ptr, ptr %array, align 4
+  call void @runtime.trackPointer(ptr %load)
+  ret ptr %load
+}
+
 declare void @hostCall(ptr) #0
 
 ; A host import is a safe point even if it only accesses argument memory,

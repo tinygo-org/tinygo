@@ -843,6 +843,26 @@ end:                                              ; preds = %loop
   ret void
 }
 
+define ptr @storedInAllocaLoop(i1 %repeat) {
+entry:
+  %array = alloca [2 x ptr], align 4
+  store volatile ptr %array, ptr @runtime.gcStackObjects, align 4
+  br label %loop
+
+loop:                                             ; preds = %loop, %entry
+  %index = phi i32 [ 0, %entry ], [ %next, %loop ]
+  %ptr = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  %elem = getelementptr inbounds [2 x ptr], ptr %array, i32 0, i32 %index
+  store ptr %ptr, ptr %elem, align 4
+  %next = add i32 %index, 1
+  br i1 %repeat, label %loop, label %end
+
+end:                                              ; preds = %loop
+  %unused = call ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  %load = load ptr, ptr %array, align 4
+  ret ptr %load
+}
+
 ; Function Attrs: memory(argmem: readwrite)
 declare void @hostCall(ptr) #0
 

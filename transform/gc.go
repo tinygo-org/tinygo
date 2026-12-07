@@ -108,7 +108,23 @@ func MakeGCStackSlots(mod llvm.Module) bool {
 	stackObjects.SetInitializer(llvm.ConstNull(stackObjects.GlobalValueType()))
 	ptrType := llvm.PointerType(ctx.Int8Type(), 0)
 
-	keepPointersInMemory(mod, builder, stackObjects, trackFuncs)
+	// An alloca whose address is stored in a global is not promoted.
+	escaped := map[llvm.Value]bool{}
+	escape := func(ptr llvm.Value) {
+		for _, alloca := range pointerBases(ptr) {
+			if !isAlloca(alloca) || escaped[alloca] {
+				continue
+			}
+			escaped[alloca] = true
+			before := llvm.NextInstruction(alloca)
+			for isAlloca(before) {
+				before = llvm.NextInstruction(before)
+			}
+			builder.SetInsertPointBefore(before)
+			builder.CreateStore(alloca, stackObjects).SetVolatile(true)
+		}
+	}
+	keepPointersInMemory(mod, escape, trackFuncs)
 
 	// isSafePoint reports whether a garbage collection can happen during a
 	// call. It is the per-call form of the test used for trackFuncs above.
@@ -292,6 +308,9 @@ func MakeGCStackSlots(mod llvm.Module) bool {
 		}
 
 		layout := planGCFrame(fn, pointers, builder, ptrType, isSafePoint)
+		for _, alloca := range layout.keep {
+			escape(alloca)
+		}
 		if layout.numSlots == 0 {
 			// No pointer is live across a point where the GC can run.
 			continue
@@ -332,29 +351,12 @@ func MakeGCStackSlots(mod llvm.Module) bool {
 
 // keepPointersInMemory deals with LTO, which runs after this pass and may
 // move pointers from stack memory, which the GC scans, to registers.
-func keepPointersInMemory(mod llvm.Module, builder llvm.Builder, stackObjects llvm.Value, trackFuncs map[llvm.Value]struct{}) {
+func keepPointersInMemory(mod llvm.Module, escape func(ptr llvm.Value), trackFuncs map[llvm.Value]struct{}) {
 	targetData := llvm.NewTargetData(mod.DataLayout())
 	defer targetData.Dispose()
 	ptrSize := uint64(targetData.PointerSize())
 	readonly := llvm.AttributeKindID("readonly")
 	readnone := llvm.AttributeKindID("readnone")
-
-	// An alloca whose address is stored in a global is not promoted.
-	escaped := map[llvm.Value]bool{}
-	escape := func(ptr llvm.Value) {
-		for _, alloca := range pointerBases(ptr) {
-			if !isAlloca(alloca) || escaped[alloca] {
-				continue
-			}
-			escaped[alloca] = true
-			before := llvm.NextInstruction(alloca)
-			for isAlloca(before) {
-				before = llvm.NextInstruction(before)
-			}
-			builder.SetInsertPointBefore(before)
-			builder.CreateStore(alloca, stackObjects).SetVolatile(true)
-		}
-	}
 
 	for fn := range trackFuncs {
 		for bb := range llvmutil.BasicBlocks(fn) {
