@@ -6,6 +6,8 @@ import (
 	"device/esp"
 )
 
+const i2cClockFreq = 40_000_000 // XTAL_CLK
+
 // GPIO matrix signals, see ESP-IDF components/soc/esp32p4/include/soc/gpio_sig_map.h.
 const (
 	I2C0_SCL_PAD_OUT_IDX = 68

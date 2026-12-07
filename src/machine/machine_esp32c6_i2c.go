@@ -6,6 +6,8 @@ import (
 	"device/esp"
 )
 
+const i2cClockFreq = 40_000_000 // XTAL_CLK
+
 // GPIO matrix signal indices for I2C0 on ESP32-C6.
 const (
 	I2CEXT0_SCL_OUT_IDX = 45
