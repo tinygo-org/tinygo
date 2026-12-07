@@ -1,5 +1,6 @@
 {
 	"inherits": ["riscv"],
+	"inheritable-only": true,
 	"llvm-target": "riscv32-unknown-none",
 	"cpu": "generic-rv32",
 	"target-abi": "ilp32",
