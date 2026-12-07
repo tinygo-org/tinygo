@@ -11,6 +11,9 @@ import (
 )
 
 const deviceName = esp.Device
+
+// The app image header is at the start of flash.
+const flashImageOffset = 0
 const maxPin = 22
 const cpuInterruptFromPin = 6
 

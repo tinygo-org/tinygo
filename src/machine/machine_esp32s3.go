@@ -13,6 +13,9 @@ import (
 
 const deviceName = esp.Device
 
+// The app image header is at the start of flash.
+const flashImageOffset = 0
+
 const xtalClock = 40_000000       // 40MHz
 const apbClock = 80_000000        // 80MHz
 const cryptoPWMClock = 160_000000 // 160MHz

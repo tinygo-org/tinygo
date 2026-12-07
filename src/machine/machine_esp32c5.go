@@ -12,6 +12,10 @@ import (
 
 const deviceName = esp.Device
 
+// The ROM loads the app image from flash offset 0x2000.
+// See ESP-IDF components/bootloader/Kconfig.projbuild BOOTLOADER_OFFSET_IN_FLASH.
+const flashImageOffset = 0x2000
+
 // sigGPIOOut is SIG_GPIO_OUT_IDX in ESP-IDF soc/esp32c5/include/soc/gpio_sig_map.h.
 const sigGPIOOut = 256
 const maxPin = 29
