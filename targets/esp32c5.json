@@ -8,7 +8,8 @@
 		"esp32c5",
 		"esp",
 		"machine.uart",
-		"machine.i2c"
+		"machine.i2c",
+		"machine.spi"
 	],
 	"serial": "usb",
 	"rtlib": "compiler-rt",
