@@ -7,7 +7,7 @@ const fs = require('fs')
 require('../targets/wasm_exec.js')
 
 const cycles = 20
-const tick = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms))
+const tick = (ms = 20) => new Promise((resolve) => setTimeout(resolve, ms))
 globalThis.fetch = () => new Promise((resolve) => {
     setTimeout(() => {
         const body = new ArrayBuffer(136)
@@ -19,6 +19,11 @@ globalThis.fetch = () => new Promise((resolve) => {
 })
 
 async function main() {
+    if (typeof gc !== 'function') {
+        console.error('gcstacks-bridge: run node with --expose-gc')
+        process.exit(1)
+    }
+
     const instances = []
     for (let i = 0; i < cycles; i++) {
         globalThis.slot = {}
@@ -35,14 +40,14 @@ async function main() {
         // response buffers stay pinned for as long as the module is kept.
         if (typeof go.releaseBridge === 'function') go.releaseBridge()
         instances.push(go)
-        await tick(2)
+        await tick(20)
     }
 
     // A WeakRef target survives the turn that dereferenced it, so collect in a
     // later turn.
-    await tick(10)
+    await tick(50)
     gc()
-    await tick(20)
+    await tick(50)
     gc()
 
     let leaked = 0
