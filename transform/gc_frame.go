@@ -62,6 +62,12 @@ func (s bitset) equal(o bitset) bool {
 	return true
 }
 
+func (s bitset) list() []int {
+	var l []int
+	s.forEach(func(i int) { l = append(l, i) })
+	return l
+}
+
 func (s bitset) forEach(f func(int)) {
 	for i, w := range s {
 		for w != 0 {
@@ -106,6 +112,9 @@ type gcFrameLayout struct {
 
 	// The address of the stack object is published just before escapeBefore.
 	escapeBefore llvm.Value
+
+	// Allocas that must stay in memory, see keepPointersInMemory.
+	keep []llvm.Value
 }
 
 // gcFrameStore says that the pointer at path in root must be stored into slot
@@ -559,6 +568,17 @@ func planGCFrame(fn llvm.Value, tracked []llvm.Value, builder llvm.Builder, ptrT
 		return s
 	}
 	pinned := newBitset(n)
+	var keep []llvm.Value
+	inCycle := map[llvm.BasicBlock]bool{}
+	repeats := func(r int) bool {
+		bb := roots[r].def.InstructionParent()
+		cyclic, ok := inCycle[bb]
+		if !ok {
+			cyclic = bb.InCycle()
+			inCycle[bb] = cyclic
+		}
+		return cyclic
+	}
 	for _, b := range blocks {
 		b.phiOut = newBitset(n)
 		b.liveIn = newBitset(n)
@@ -582,8 +602,16 @@ func planGCFrame(fn llvm.Value, tracked []llvm.Value, builder llvm.Builder, ptrT
 				fi.safePoint = isSafePoint(inst)
 			}
 			fi.uses = usesOf(inst, ops)
-			if !inst.IsAStoreInst().IsNil() && slices.ContainsFunc(pointerBases(inst.Operand(1)), isAlloca) {
-				if o := operandRoots(inst.Operand(0)); o != nil {
+			if !inst.IsAStoreInst().IsNil() {
+				bases := pointerBases(inst.Operand(1))
+				o := operandRoots(inst.Operand(0))
+				switch {
+				case o == nil || !slices.ContainsFunc(bases, isAlloca):
+				case slices.ContainsFunc(o.list(), repeats):
+					// A slot holds one value, but a root defined in a loop
+					// can store many, so the alloca has to hold them.
+					keep = append(keep, bases...)
+				default:
 					pinned.union(o)
 				}
 			}
@@ -828,7 +856,7 @@ func planGCFrame(fn llvm.Value, tracked []llvm.Value, builder llvm.Builder, ptrT
 		numSlots = max(numSlots, c+1)
 	}
 
-	var layout gcFrameLayout
+	layout := gcFrameLayout{keep: keep}
 	for _, r := range defOrder {
 		if slot[r] < 0 {
 			continue
