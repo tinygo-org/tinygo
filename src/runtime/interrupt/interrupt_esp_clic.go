@@ -9,23 +9,6 @@ import (
 	"unsafe"
 )
 
-// State represents the previous global interrupt state.
-type State uintptr
-
-// Disable disables all interrupts and returns the previous interrupt state.
-func Disable() (state State) {
-	return State(riscv.DisableInterrupts())
-}
-
-// Restore restores interrupts to what they were before. Give the previous state
-// returned by Disable as a parameter.
-func Restore(state State) {
-	riscv.EnableInterrupts(uintptr(state))
-}
-
-//go:extern tinygo_saved_ra
-var tinygo_saved_ra uintptr
-
 // interruptDepth counts nested interrupt handlers per core. In() uses it
 // instead of reading mcause, because on the CLIC mcause must retain the
 // pre-interrupt priority so that `mret` can restore the CPU threshold.
@@ -358,25 +341,5 @@ func handleInterrupt() {
 		riscv.MEPC.Set(mepc)
 	} else {
 		handleException(mcause)
-	}
-}
-
-func handleException(mcause uintptr) {
-	println("*** Exception:     pc:", riscv.MEPC.Get())
-	println("*** Exception:   code:", uint32(mcause&0x1f))
-	println("*** Exception: mcause:", mcause)
-	println("*** Exception:     ra:", tinygo_saved_ra)
-	switch uint32(mcause & 0x1f) {
-	case riscv.InstructionAccessFault:
-		println("***    virtual address:", riscv.MTVAL.Get())
-	case riscv.IllegalInstruction:
-		println("***            opcode:", riscv.MTVAL.Get())
-	case riscv.LoadAccessFault:
-		println("***      read address:", riscv.MTVAL.Get())
-	case riscv.StoreOrAMOAccessFault:
-		println("***     write address:", riscv.MTVAL.Get())
-	}
-	for {
-		riscv.Asm("wfi")
 	}
 }

@@ -9,9 +9,6 @@ import (
 	"unsafe"
 )
 
-//go:extern tinygo_saved_ra
-var tinygo_saved_ra uintptr
-
 // plicType maps the PLIC (Platform-Level Interrupt Controller) machine-mode
 // registers. The ESP32-C6 and ESP32-H2 use the PLIC, not the INTPRI/INTC
 // block of the ESP32-C3, as the CPU interrupt controller
@@ -224,25 +221,5 @@ func handleInterrupt() {
 		riscv.MEPC.Set(mepc)
 	} else {
 		handleException(mcause)
-	}
-}
-
-func handleException(mcause uintptr) {
-	println("*** Exception:     pc:", riscv.MEPC.Get())
-	println("*** Exception:   code:", uint32(mcause&0x1f))
-	println("*** Exception: mcause:", mcause)
-	println("*** Exception:     ra:", tinygo_saved_ra)
-	switch uint32(mcause & 0x1f) {
-	case riscv.InstructionAccessFault:
-		println("***    virtual address:", riscv.MTVAL.Get())
-	case riscv.IllegalInstruction:
-		println("***            opcode:", riscv.MTVAL.Get())
-	case riscv.LoadAccessFault:
-		println("***      read address:", riscv.MTVAL.Get())
-	case riscv.StoreOrAMOAccessFault:
-		println("***     write address:", riscv.MTVAL.Get())
-	}
-	for {
-		riscv.Asm("wfi")
 	}
 }
