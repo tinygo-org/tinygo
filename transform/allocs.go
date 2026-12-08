@@ -48,6 +48,10 @@ func OptimizeAllocs(mod llvm.Module, printAllocs *regexp.Regexp, maxStackAlloc u
 	complex128Type := ctx.StructType([]llvm.Type{ctx.DoubleType(), ctx.DoubleType()}, false)
 	maxAlign := int64(targetData.ABITypeAlignment(complex128Type))
 
+	// Compiler storage for aggregates that used to be SSA values is not
+	// limited by maxStackAlloc. See createIndirectStorage.
+	noStackCapKind := ctx.MDKindID("tinygo.nostackcap")
+
 	// Find all allocator calls.
 	var heapallocs []llvm.Value
 	for _, allocator := range allocators {
@@ -68,7 +72,8 @@ func OptimizeAllocs(mod llvm.Module, printAllocs *regexp.Regexp, maxStackAlloc u
 		}
 
 		size := heapalloc.Operand(0).ZExtValue()
-		if size > maxStackAlloc {
+		noStackCap := !heapalloc.Metadata(noStackCapKind).IsNil()
+		if size > maxStackAlloc && !noStackCap {
 			// The maximum size for a stack allocation.
 			if logAllocs {
 				report(fmt.Sprintf("object size %d exceeds maximum stack allocation size %d", size, maxStackAlloc))
@@ -119,16 +124,111 @@ func OptimizeAllocs(mod llvm.Module, printAllocs *regexp.Regexp, maxStackAlloc u
 		alloca := builder.CreateAlloca(allocaType, "stackalloc")
 		alloca.SetAlignment(alignment)
 
+		// Mark the lifetime of compiler temporaries so their stack slots can be shared.
+		var lastUse llvm.Value
+		allocaSize := llvm.ConstInt(ctx.Int64Type(), size, false)
+		if noStackCap {
+			lastUse = lastUseInBlock(heapalloc)
+		}
+
 		// Zero the allocation inside the block where the value was originally allocated.
-		zero := llvm.ConstNull(alloca.AllocatedType())
 		builder.SetInsertPointBefore(heapalloc)
-		store := builder.CreateStore(zero, alloca)
-		store.SetAlignment(alignment)
+		if !lastUse.IsNil() {
+			llvmutil.EmitLifetimeStart(builder, mod, alloca, allocaSize)
+		}
+		if noStackCap {
+			// An aggregate zero store gets split into one store per byte.
+			uintptrType := ctx.IntType(targetData.PointerSize() * 8)
+			memset := llvmutil.GetMemsetFunc(mod, uintptrType)
+			builder.CreateCall(memset.GlobalValueType(), memset, []llvm.Value{
+				alloca,
+				llvm.ConstInt(ctx.Int8Type(), 0, false),
+				llvm.ConstInt(uintptrType, size, false),
+				llvm.ConstInt(ctx.Int1Type(), 0, false),
+			}, "")
+		} else {
+			zero := llvm.ConstNull(alloca.AllocatedType())
+			store := builder.CreateStore(zero, alloca)
+			store.SetAlignment(alignment)
+		}
 
 		// Replace heap alloc with stack alloc.
 		heapalloc.ReplaceAllUsesWith(alloca)
 		heapalloc.EraseFromParentAsInstruction()
+
+		if !lastUse.IsNil() {
+			builder.SetInsertPointBefore(llvm.NextInstruction(lastUse))
+			llvmutil.EmitLifetimeEnd(builder, mod, alloca, allocaSize)
+		}
 	}
+}
+
+// lastUseInBlock returns the last instruction using ptr or a value derived
+// from it, if all uses are later in the same block. Otherwise it returns nil.
+func lastUseInBlock(ptr llvm.Value) llvm.Value {
+	block := ptr.InstructionParent()
+	users := make(map[llvm.Value]struct{})
+	work := []llvm.Value{ptr}
+	for len(work) > 0 {
+		v := work[len(work)-1]
+		work = work[:len(work)-1]
+		for user := range llvmutil.Uses(v) {
+			if user.IsAInstruction().IsNil() || user.InstructionParent() != block || !user.IsAPHINode().IsNil() {
+				return llvm.Value{}
+			}
+			if _, seen := users[user]; seen {
+				continue
+			}
+			users[user] = struct{}{}
+			switch user.InstructionOpcode() {
+			case llvm.Load, llvm.Store:
+			case llvm.Call:
+				if typeHasPointers(user.Type()) && callMayReturnArg(user, v) {
+					work = append(work, user)
+				}
+			default:
+				if typeHasPointers(user.Type()) {
+					// The result may alias ptr, for example through a select.
+					work = append(work, user)
+				}
+			}
+		}
+	}
+	var last llvm.Value
+	for inst := llvm.NextInstruction(ptr); !inst.IsNil(); inst = llvm.NextInstruction(inst) {
+		if _, ok := users[inst]; ok {
+			delete(users, inst)
+			last = inst
+		}
+	}
+	if len(users) != 0 || last.IsNil() || llvm.NextInstruction(last).IsNil() {
+		// Some use comes before the allocation or ends the block.
+		return llvm.Value{}
+	}
+	return last
+}
+
+// callMayReturnArg reports whether call may return arg or a pointer derived
+// from it. A captures(none) parameter can only be returned if marked returned.
+func callMayReturnArg(call, arg llvm.Value) bool {
+	called := call.CalledValue()
+	if called.IsAFunction().IsNil() {
+		return true
+	}
+	kindNoCapture := llvm.AttributeKindID(llvmutil.NoCaptureAttrName())
+	kindReturned := llvm.AttributeKindID("returned")
+	for i := 0; i < call.OperandsCount()-1; i++ {
+		if call.Operand(i) != arg {
+			continue
+		}
+		if i >= called.ParamsCount() || !called.GetEnumAttributeAtIndex(i+1, kindReturned).IsNil() {
+			return true
+		}
+		if !llvmutil.CapturesAtMostNullness(called.GetEnumAttributeAtIndex(i+1, kindNoCapture)) {
+			return true
+		}
+	}
+	return false
 }
 
 // reportHeapAlloc logs a heap allocation if its function matches the regexp.

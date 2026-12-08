@@ -187,8 +187,86 @@ define { i32, { ptr, ptr } } @wrapInAggregate(ptr %p) {
   ret { i32, { ptr, ptr } } %result
 }
 
+define void @testStackCap() {
+  %alloc = call align 4 ptr @runtime.alloc(i32 1024, ptr inttoptr (i32 3 to ptr))
+  store i32 5, ptr %alloc, align 4
+  ret void
+}
+
+define void @testNoStackCap() {
+  %stackalloc = alloca [1024 x i8], align 4
+  call void @llvm.lifetime.start.p0(ptr %stackalloc)
+  call void @llvm.memset.p0.i32(ptr %stackalloc, i8 0, i32 1024, i1 false)
+  store i32 5, ptr %stackalloc, align 4
+  call void @llvm.lifetime.end.p0(ptr %stackalloc)
+  ret void
+}
+
+define void @testNoStackCapOtherBlock() {
+entry:
+  %stackalloc = alloca [1024 x i8], align 4
+  call void @llvm.memset.p0.i32(ptr %stackalloc, i8 0, i32 1024, i1 false)
+  br label %next
+
+next:                                             ; preds = %entry
+  store i32 5, ptr %stackalloc, align 4
+  ret void
+}
+
+define ptr @testNoStackCapEscaping() {
+  %alloc = call align 4 ptr @runtime.alloc(i32 1024, ptr inttoptr (i32 3 to ptr)), !tinygo.nostackcap !0
+  ret ptr %alloc
+}
+
+define i32 @testNoStackCapSelect(i1 %cond, ptr %other) {
+  %stackalloc = alloca [1024 x i8], align 4
+  call void @llvm.lifetime.start.p0(ptr %stackalloc)
+  call void @llvm.memset.p0.i32(ptr %stackalloc, i8 0, i32 1024, i1 false)
+  %ptr = select i1 %cond, ptr %stackalloc, ptr %other
+  %value = load i32, ptr %ptr, align 4
+  call void @llvm.lifetime.end.p0(ptr %stackalloc)
+  ret i32 %value
+}
+
+define i32 @testNoStackCapAggregate() {
+  %stackalloc = alloca [1024 x i8], align 4
+  call void @llvm.lifetime.start.p0(ptr %stackalloc)
+  call void @llvm.memset.p0.i32(ptr %stackalloc, i8 0, i32 1024, i1 false)
+  %agg = insertvalue { ptr, i32 } undef, ptr %stackalloc, 0
+  %ptr = extractvalue { ptr, i32 } %agg, 0
+  %value = load i32, ptr %ptr, align 4
+  call void @llvm.lifetime.end.p0(ptr %stackalloc)
+  ret i32 %value
+}
+
+define i32 @testNoStackCapReturned() {
+  %stackalloc = alloca [1024 x i8], align 4
+  call void @llvm.lifetime.start.p0(ptr %stackalloc)
+  call void @llvm.memset.p0.i32(ptr %stackalloc, i8 0, i32 1024, i1 false)
+  %ptr = call ptr @returnIntPtr(ptr %stackalloc)
+  %value = load i32, ptr %ptr, align 4
+  call void @llvm.lifetime.end.p0(ptr %stackalloc)
+  ret i32 %value
+}
+
 declare ptr @escapeIntPtr(ptr)
 
 declare ptr @noescapeIntPtr(ptr captures(none))
 
 declare ptr @escapeIntPtrSometimes(ptr captures(none), ptr)
+
+declare ptr @returnIntPtr(ptr returned captures(none))
+
+; Function Attrs: nocallback nofree nosync nounwind willreturn memory(argmem: readwrite)
+declare void @llvm.lifetime.start.p0(ptr captures(none)) #0
+
+; Function Attrs: nocallback nofree nounwind willreturn memory(argmem: write)
+declare void @llvm.memset.p0.i32(ptr writeonly captures(none), i8, i32, i1 immarg) #1
+
+; Function Attrs: nocallback nofree nosync nounwind willreturn memory(argmem: readwrite)
+declare void @llvm.lifetime.end.p0(ptr captures(none)) #0
+
+attributes #0 = { nocallback nofree nosync nounwind willreturn memory(argmem: readwrite) }
+attributes #1 = { nocallback nofree nounwind willreturn memory(argmem: write) }
+
+!0 = !{}

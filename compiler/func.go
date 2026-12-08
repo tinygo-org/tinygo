@@ -13,9 +13,12 @@ import (
 	"tinygo.org/x/go-llvm"
 )
 
-// LLVM recursively expands each struct field and array element into separate
-// values. Pass larger aggregates indirectly before LLVM expands them.
-const maxDirectAggregateValues = 1024
+// LLVM expands each struct field and array element into a separate value, so
+// larger aggregates are kept in memory and copied with memcpy.
+const maxDirectAggregateValues = 64
+
+// Storage for aggregates up to this size ignores the stack allocation limit.
+const maxStackCapAggregateValues = 1024
 
 // The WebAssembly JavaScript API limits function types to 1000 parameters.
 // Apply the same internal ABI cap on every target.

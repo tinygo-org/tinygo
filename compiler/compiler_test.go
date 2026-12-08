@@ -588,11 +588,11 @@ func TestAggregateFunctionABI(t *testing.T) {
 
 			checkFunctionParamABI(t, mod, "main.readDirectAggregates", false, false)
 			checkFunctionParamABI(t, mod, "main.readLimitAggregates", false, false)
-			checkFunctionParamABI(t, mod, "main.readBoundaryAggregates", true, false)
-			checkFunctionParamABI(t, mod, "main.readAggregates", true, false)
-			checkFunctionParamABI(t, mod, "main.readSingleAggregate", false)
-			checkFunctionParamABI(t, mod, "main.readThreeAggregates", true, false, false)
-			checkFunctionParamABI(t, mod, "main.readResultBudget", false, true)
+			checkFunctionParamABI(t, mod, "main.readBoundaryAggregates", true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false)
+			checkFunctionParamABI(t, mod, "main.readAggregates", true, true)
+			checkFunctionParamABI(t, mod, "main.readSingleAggregate", true)
+			checkFunctionParamABI(t, mod, "main.readThreeAggregates", true, true, true)
+			checkFunctionParamABI(t, mod, "main.readResultBudget", false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, true)
 			checkFunctionParamABI(t, mod, "readAggregateExport", false)
 			if target == "wasm" {
 				if err := ValidateWasmFunctionParameters(mod); err != nil {
@@ -912,18 +912,18 @@ func TestAggregateValueCount(t *testing.T) {
 		exceeded bool
 	}{
 		{"empty", llvm.ArrayType(byteType, 0), 0, false},
-		{"limit", llvm.ArrayType(byteType, 1024), 1024, false},
-		{"over limit", llvm.ArrayType(byteType, 1025), 0, true},
+		{"limit", llvm.ArrayType(byteType, maxDirectAggregateValues), maxDirectAggregateValues, false},
+		{"over limit", llvm.ArrayType(byteType, maxDirectAggregateValues+1), 0, true},
 		{"combined limit", ctx.StructType([]llvm.Type{
-			llvm.ArrayType(byteType, 512),
-			llvm.ArrayType(byteType, 512),
-		}, false), 1024, false},
+			llvm.ArrayType(byteType, maxDirectAggregateValues/2),
+			llvm.ArrayType(byteType, maxDirectAggregateValues/2),
+		}, false), maxDirectAggregateValues, false},
 		{"combined over limit", ctx.StructType([]llvm.Type{
-			llvm.ArrayType(byteType, 1000),
-			llvm.ArrayType(byteType, 1000),
+			llvm.ArrayType(byteType, maxDirectAggregateValues-1),
+			llvm.ArrayType(byteType, maxDirectAggregateValues-1),
 		}, false), 0, true},
 		{"comma-ok over limit", ctx.StructType([]llvm.Type{
-			llvm.ArrayType(byteType, 1024),
+			llvm.ArrayType(byteType, maxDirectAggregateValues),
 			ctx.Int1Type(),
 		}, false), 0, true},
 	}

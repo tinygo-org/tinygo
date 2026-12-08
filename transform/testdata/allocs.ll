@@ -179,8 +179,66 @@ define { i32, { ptr, ptr } } @wrapInAggregate(ptr %p) {
   ret { i32, { ptr, ptr } } %result
 }
 
+; Test that an object above the size limit stays on the heap.
+define void @testStackCap() {
+  %alloc = call align 4 ptr @runtime.alloc(i32 1024, ptr inttoptr (i32 3 to ptr))
+  store i32 5, ptr %alloc
+  ret void
+}
+
+; Test that compiler storage marked tinygo.nostackcap ignores the size limit.
+define void @testNoStackCap() {
+  %alloc = call align 4 ptr @runtime.alloc(i32 1024, ptr inttoptr (i32 3 to ptr)), !tinygo.nostackcap !0
+  store i32 5, ptr %alloc
+  ret void
+}
+
+; Test that storage used in another block gets no lifetime markers.
+define void @testNoStackCapOtherBlock() {
+entry:
+  %alloc = call align 4 ptr @runtime.alloc(i32 1024, ptr inttoptr (i32 3 to ptr)), !tinygo.nostackcap !0
+  br label %next
+
+next:
+  store i32 5, ptr %alloc
+  ret void
+}
+
+; Test that escaping storage marked tinygo.nostackcap stays on the heap.
+define ptr @testNoStackCapEscaping() {
+  %alloc = call align 4 ptr @runtime.alloc(i32 1024, ptr inttoptr (i32 3 to ptr)), !tinygo.nostackcap !0
+  ret ptr %alloc
+}
+
+; Test that lifetime markers cover uses through derived pointers.
+define i32 @testNoStackCapSelect(i1 %cond, ptr %other) {
+  %alloc = call align 4 ptr @runtime.alloc(i32 1024, ptr inttoptr (i32 3 to ptr)), !tinygo.nostackcap !0
+  %ptr = select i1 %cond, ptr %alloc, ptr %other
+  %value = load i32, ptr %ptr
+  ret i32 %value
+}
+
+define i32 @testNoStackCapAggregate() {
+  %alloc = call align 4 ptr @runtime.alloc(i32 1024, ptr inttoptr (i32 3 to ptr)), !tinygo.nostackcap !0
+  %agg = insertvalue { ptr, i32 } undef, ptr %alloc, 0
+  %ptr = extractvalue { ptr, i32 } %agg, 0
+  %value = load i32, ptr %ptr
+  ret i32 %value
+}
+
+define i32 @testNoStackCapReturned() {
+  %alloc = call align 4 ptr @runtime.alloc(i32 1024, ptr inttoptr (i32 3 to ptr)), !tinygo.nostackcap !0
+  %ptr = call ptr @returnIntPtr(ptr %alloc)
+  %value = load i32, ptr %ptr
+  ret i32 %value
+}
+
 declare ptr @escapeIntPtr(ptr)
 
 declare ptr @noescapeIntPtr(ptr nocapture)
 
 declare ptr @escapeIntPtrSometimes(ptr nocapture, ptr)
+
+declare ptr @returnIntPtr(ptr nocapture returned)
+
+!0 = !{}

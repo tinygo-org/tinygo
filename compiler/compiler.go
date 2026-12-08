@@ -2095,6 +2095,10 @@ func (b *builder) createIndirectStorage(typ llvm.Type, name string) llvm.Value {
 	size := llvm.ConstInt(b.uintptrType, b.targetData.TypeAllocSize(typ), false)
 	layout := b.createObjectLayout(typ, b.fn.Pos())
 	ptr := b.createAlloc(size, layout, b.targetData.ABITypeAlignment(typ), name)
+	if !aggregateValueCountExceeds(typ, maxStackCapAggregateValues) {
+		// Aggregates this small used to be SSA values in stack slots of any size.
+		ptr.SetMetadata(b.ctx.MDKindID("tinygo.nostackcap"), b.ctx.MDNode(nil))
+	}
 	if b.NeedsStackObjects {
 		b.trackPointer(ptr)
 	}

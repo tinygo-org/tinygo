@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/tinygo-org/tinygo/internal/llvmutil"
 	"tinygo.org/x/go-llvm"
 )
 
@@ -98,13 +99,7 @@ func (b *builder) createStackSaveImpl() {
 
 // Return the llvm.memset.p0.i8 function declaration.
 func (c *context) getMemsetFunc() llvm.Value {
-	fnName := "llvm.memset.p0.i" + strconv.Itoa(c.ptrBits)
-	llvmFn := c.mod.NamedFunction(fnName)
-	if llvmFn.IsNil() {
-		fnType := llvm.FunctionType(c.void, []llvm.Type{c.dataPtrType, c.i8, c.uintptrType, c.i1}, false)
-		llvmFn = llvm.AddFunction(c.mod, fnName, fnType)
-	}
-	return llvmFn
+	return llvmutil.GetMemsetFunc(c.mod, c.uintptrType)
 }
 
 // createKeepAlive creates the runtime.KeepAlive function. It is implemented
