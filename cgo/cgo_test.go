@@ -160,12 +160,12 @@ func TestCGoPragmas(t *testing.T) {
 	t.Fatal("missing generated variadicNoescape declaration")
 }
 
-// A macro that parses in one file but not in another must report the parse
-// error instead of crashing.
+// A macro that is defined in one file and is not valid C in another must
+// report the parse error instead of crashing.
 func TestCGoMacroParseErrorInSecondFile(t *testing.T) {
 	fset := token.NewFileSet()
 	var files []*ast.File
-	for i, macro := range []string{"1", "((int)1)"} {
+	for i, macro := range []string{"1", "1 +"} {
 		src := fmt.Sprintf("package main\n\n/*\n#define VALUE %s\n*/\nimport \"C\"\n\nconst c%d = C.VALUE\n", macro, i)
 		f, err := parser.ParseFile(fset, fmt.Sprintf("file%d.go", i), src, parser.ParseComments)
 		if err != nil {
@@ -174,8 +174,8 @@ func TestCGoMacroParseErrorInSecondFile(t *testing.T) {
 		files = append(files, f)
 	}
 	_, _, _, _, _, _, errs := Process(files, "testdata", "main", fset, []string{"--target=armv6m-unknown-unknown-eabi"}, Flags{}, "linux", "arm", nil)
-	if len(errs) != 1 || !strings.HasPrefix(errs[0].Error(), "file1.go:") {
-		t.Errorf("expected one parse error in file1.go, got %v", errs)
+	if len(errs) != 1 || errs[0].Error() != "file1.go:4:18: empty constant" {
+		t.Errorf("expected the parse error in file1.go, got %v", errs)
 	}
 }
 
