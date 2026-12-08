@@ -1,7 +1,10 @@
 package builder
 
 import (
+	"debug/pe"
 	"fmt"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -81,6 +84,45 @@ func TestSizeFull(t *testing.T) {
 				t.Error("unexpected package name in size output:", pkg)
 			}
 		})
+	}
+}
+
+// Check that sizes can be read from a 32-bit Windows binary, which has a
+// PE32 optional header instead of a PE32+ one. The binary is built without
+// DWARF so that only the PE section reading is tested.
+func TestSizeWindows386(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	src := filepath.Join(dir, "main.go")
+	if err := os.WriteFile(src, []byte("package main\n\nfunc main() {}\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	exe := filepath.Join(dir, "main.exe")
+	cmd := exec.Command(filepath.Join(goenv.Get("GOROOT"), "bin", "go"), "build", "-ldflags=-w", "-o", exe, src)
+	cmd.Env = append(os.Environ(), "GOOS=windows", "GOARCH=386", "CGO_ENABLED=0", "GOFLAGS=")
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("could not build windows/386 binary: %v\n%s", err, output)
+	}
+
+	sizes, err := loadProgramSize(exe, map[string]string{})
+	if err != nil {
+		t.Fatal("could not read program size:", err)
+	}
+
+	file, err := pe.Open(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if _, ok := file.OptionalHeader.(*pe.OptionalHeader32); !ok {
+		t.Fatalf("expected a PE32 file, got optional header %T", file.OptionalHeader)
+	}
+	text := file.Section(".text")
+	if text == nil {
+		t.Fatal("no .text section")
+	}
+	if sizes.Code != uint64(text.VirtualSize) {
+		t.Errorf("code size is %d, expected the .text size %d", sizes.Code, text.VirtualSize)
 	}
 }
 
