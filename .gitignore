@@ -45,3 +45,8 @@ wasm.wasm
 
 *.uf2
 *.elf
+
+# Editor backup and swap files
+*~
+*.swp
+*.orig
