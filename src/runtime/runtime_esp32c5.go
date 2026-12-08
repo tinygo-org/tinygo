@@ -34,6 +34,8 @@ func main() {
 	esp.LP_WDT.SWD_WPROTECT.Set(0x50D83AA1)
 	esp.LP_WDT.SWD_CONF.SetBits(esp.LP_WDT_SWD_CONF_SWD_DISABLE)
 
+	initAPM()
+
 	// After a power on the ROM leaves the CPU on XTAL and the BBPLL is not set up.
 	// Run from XTAL, calibrate the BBPLL at 480MHz, then switch to 240MHz.
 	// See rtc_clk_cpu_freq_set_config in ESP-IDF esp_hw_support/port/esp32c5/rtc_clk.c.
@@ -65,6 +67,23 @@ func main() {
 
 func init() {
 	initStdio()
+}
+
+// initAPM lets DMA and the other bus masters reach memory. After reset the APM
+// blocks all masters but the HP CPU. See bootloader_init_mem in ESP-IDF bootloader_support/src/bootloader_mem.c.
+func initAPM() {
+	// FUNC_CTRL of HP_APM, LP_APM0, LP_APM and CPU_APM, from ESP-IDF soc/esp32c5/register/soc/*apm_reg.h.
+	for _, addr := range [...]uintptr{0x600990c4, 0x600998c4, 0x600b38c4, 0x6009a0c4} {
+		(*volatile.Register32)(unsafe.Pointer(addr)).Set(0)
+	}
+	// Put every master in APM_MASTER_MASK_ALL in TEE mode, see soc/esp32c5/include/soc/apm_defs.h.
+	const masters = 0x03ce017f
+	for id := uintptr(0); id < 32; id++ {
+		if masters>>id&1 != 0 {
+			(*volatile.Register32)(unsafe.Pointer(0x60098000 + id*4)).Set(0)
+		}
+	}
+	esp.LP_TEE.M0_MODE_CTRL.Set(0)
 }
 
 // setCPUClock selects the CPU clock source and the CPU and AHB dividers.
