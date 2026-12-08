@@ -28,9 +28,6 @@ jobs:
         id: setup
       - name: make gen-device
         run: make -j3 gen-device
-      - name: Test TinyGo
-        shell: bash
-        run: make test GOTESTFLAGS="-short"
       - name: Build TinyGo release tarball
         shell: bash
         run: make build/release -j4
@@ -52,6 +49,21 @@ jobs:
           path: |
             C:/Users/runneradmin/AppData/Local/go-build
             C:/Users/runneradmin/go/pkg/mod
+
+  test-windows:
+    runs-on: windows-2022
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - uses: ./.github/actions/submodules
+      - uses: ./.github/actions/setup-windows-build
+        with:
+          save-cache: "false"
+      - name: make gen-device
+        run: make -j3 gen-device
+      - name: Test TinyGo
+        shell: bash
+        run: make test GOTESTFLAGS="-short"
 
   smoke-test-windows:
     runs-on: windows-2022
