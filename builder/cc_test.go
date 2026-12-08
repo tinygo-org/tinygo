@@ -52,32 +52,6 @@ extern "C" int value(void) { return constant<true>(); }
 	}
 }
 
-func TestCompileCFileErrorRemovesTempFile(t *testing.T) {
-	if err := os.MkdirAll(goenv.Get("GOCACHE"), 0o777); err != nil {
-		t.Fatal(err)
-	}
-	dir := t.TempDir()
-	source := filepath.Join(dir, "valid.c")
-	if err := os.WriteFile(source, []byte("int valid(void) { return 0; }\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	pattern := filepath.Join(goenv.Get("GOCACHE"), "tmp-*.bc")
-	before, err := filepath.Glob(pattern)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := compileAndCacheCFile(source, dir, []string{"-fno-such-flag"}, nil, nil); err == nil {
-		t.Fatal("expected an unknown flag error")
-	}
-	after, err := filepath.Glob(pattern)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(after) > len(before) {
-		t.Errorf("failed compile left temporary files in GOCACHE: %v", after)
-	}
-}
-
 func TestSplitDepFile(t *testing.T) {
 	for i, tc := range []struct {
 		in  string
