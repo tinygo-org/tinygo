@@ -128,6 +128,7 @@ func compileAndCacheCFile(abspath, tmpdir string, cflags []string, compileConfig
 		return "", err
 	}
 	objTmpFile.Close()
+	defer os.Remove(objTmpFile.Name())
 	depTmpFile, err := os.CreateTemp(tmpdir, "dep-*.d")
 	if err != nil {
 		return "", err
