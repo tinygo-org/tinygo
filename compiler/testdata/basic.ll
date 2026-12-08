@@ -105,7 +105,7 @@ gep.next:                                         ; preds = %deref.next
   br i1 false, label %deref.throw, label %deref.next1
 
 deref.next1:                                      ; preds = %gep.next
-  %t0 = call align 1 dereferenceable(5) ptr @runtime.alloc(i32 5, ptr nonnull inttoptr (i32 3 to ptr), ptr undef) #4
+  %t0 = call align 1 dereferenceable(5) ptr @runtime.alloc(i32 5, ptr nonnull inttoptr (i32 3 to ptr), ptr undef) #4, !tinygo.nostackcap !0
   call void @runtime.trackPointer(ptr nonnull %t0, ptr nonnull %stackalloc, ptr undef) #4
   store i8 %.unpack, ptr %t0, align 1
   %t0.repack10 = getelementptr inbounds nuw i8, ptr %t0, i32 1
@@ -325,3 +325,5 @@ attributes #1 = { nounwind "target-features"="+bulk-memory,+bulk-memory-opt,+cal
 attributes #2 = { "target-features"="+bulk-memory,+bulk-memory-opt,+call-indirect-overlong,+mutable-globals,+nontrapping-fptoint,+sign-ext,-multivalue,-reference-types" "tinygo-noheap" }
 attributes #3 = { allockind("alloc,zeroed") allocsize(0) "alloc-family"="runtime.alloc" "target-features"="+bulk-memory,+bulk-memory-opt,+call-indirect-overlong,+mutable-globals,+nontrapping-fptoint,+sign-ext,-multivalue,-reference-types" }
 attributes #4 = { nounwind }
+
+!0 = !{}

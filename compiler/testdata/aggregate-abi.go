@@ -2,11 +2,13 @@ package main
 
 type aggregateValue [600]int32
 
-type directAggregate [499]int32
+type directAggregate [64]int32
 
-type boundaryAggregate [500]int32
+type overLimitAggregate [65]int32
 
-type moderateAggregate [400]int32
+type budgetAggregate [63]int32
+
+type smallBudgetAggregate [55]int32
 
 type interfaceBoundaryAggregate [998]int32
 
@@ -21,8 +23,8 @@ func readLimitAggregates(x, y directAggregate) (int32, int32) {
 }
 
 //go:noinline
-func readBoundaryAggregates(x, y boundaryAggregate) int32 {
-	return x[0] + y[len(y)-1]
+func readBoundaryAggregates(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15 budgetAggregate) int32 {
+	return a0[0] + a15[len(a15)-1]
 }
 
 //go:noinline
@@ -36,13 +38,13 @@ func readSingleAggregate(value aggregateValue) int32 {
 }
 
 //go:noinline
-func readThreeAggregates(x, y, z moderateAggregate) int32 {
+func readThreeAggregates(x, y, z overLimitAggregate) int32 {
 	return x[0] + y[0] + z[0]
 }
 
 //go:noinline
-func readResultBudget(x directAggregate, y boundaryAggregate) (int32, int32) {
-	return x[0], y[0]
+func readResultBudget(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16 smallBudgetAggregate, y directAggregate) (int32, int32) {
+	return a0[0], y[0]
 }
 
 func selectAggregate(cond bool, x, y aggregateValue) int32 {
