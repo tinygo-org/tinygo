@@ -10,6 +10,7 @@
 		"machine.uart",
 		"machine.flash",
 		"machine.i2c",
+		"machine.i2s",
 		"machine.spi",
 		"machine.watchdog"
 	],
