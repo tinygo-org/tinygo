@@ -72,11 +72,6 @@ const (
 	gdmaConf0Rst      = 1 << 0
 	gdmaInConf0Burst  = 1<<2 | 1<<3
 	gdmaOutConf0Burst = 1<<4 | 1<<5
-	gdmaLinkAddrMask  = 0xfffff
-	gdmaOutLinkStop   = 1 << 20
-	gdmaOutLinkStart  = 1 << 21
-	gdmaInLinkStop    = 1 << 21
-	gdmaInLinkStart   = 1 << 22
 	gdmaPeriSelI2S0   = 3
 )
 
@@ -157,7 +152,6 @@ func (i2s *I2S) Configure(config I2SConfig) error {
 	i2s.Bus.SetTX_CONF1_TX_BITS_MOD(bits)
 	i2s.Bus.SetTX_CONF1_TX_HALF_SAMPLE_BITS(bits)
 	i2s.Bus.SetTX_CONF1_TX_TDM_CHAN_BITS(bits)
-	i2s.Bus.SetTX_CONF1_TX_MSB_SHIFT(msbShift)
 	i2s.Bus.TX_TDM_CTRL.Set(1<<esp.I2S_TX_TDM_CTRL_TX_TDM_TOT_CHAN_NUM_Pos | 3)
 
 	i2s.Bus.RX_CONF.Set(rxConf)
@@ -165,7 +159,7 @@ func (i2s *I2S) Configure(config I2SConfig) error {
 	i2s.Bus.SetRX_CONF1_RX_BITS_MOD(bits)
 	i2s.Bus.SetRX_CONF1_RX_HALF_SAMPLE_BITS(bits)
 	i2s.Bus.SetRX_CONF1_RX_TDM_CHAN_BITS(bits)
-	i2s.Bus.SetRX_CONF1_RX_MSB_SHIFT(msbShift)
+	i2s.setMSBShift(msbShift)
 	i2s.Bus.RX_TDM_CTRL.Set(1<<esp.I2S_RX_TDM_CTRL_RX_TDM_TOT_CHAN_NUM_Pos | 3)
 
 	i2s.config = config
@@ -290,8 +284,7 @@ func (i2s *I2S) setClock(freq uint32) error {
 	bckDiv := uint32(i2sMCLKMultiple/(2*uint32(i2s.config.DataFormat))) - 1
 	i2sSetTxClock(uint32(integ), uint32(x), uint32(y), uint32(z), uint32(yn1))
 	i2sSetRxClock(uint32(integ), uint32(x), uint32(y), uint32(z), uint32(yn1))
-	i2s.Bus.SetTX_CONF1_TX_BCK_DIV_NUM(bckDiv)
-	i2s.Bus.SetRX_CONF1_RX_BCK_DIV_NUM(bckDiv)
+	i2s.setBCKDiv(bckDiv)
 	return nil
 }
 
@@ -545,7 +538,7 @@ func (i2s *I2S) start() {
 		g.inConf0.Set(gdmaConf0Rst)
 		g.inConf0.Set(gdmaInConf0Burst)
 		g.inPeriSel.Set(gdmaPeriSelI2S0)
-		g.inLink.Set(uint32(uintptr(unsafe.Pointer(&i2s.rxDesc[0])))&gdmaLinkAddrMask | gdmaInLinkStart)
+		i2sStartInLink(uint32(uintptr(unsafe.Pointer(&i2s.rxDesc[0]))))
 		g.inIntClr.Set(gdmaInSucEOF)
 		g.inIntEna.SetBits(gdmaInSucEOF)
 		i2s.update(&i2s.Bus.RX_CONF, esp.I2S_RX_CONF_RX_UPDATE)
@@ -564,7 +557,7 @@ func (i2s *I2S) start() {
 		g.outConf0.Set(gdmaConf0Rst)
 		g.outConf0.Set(gdmaOutConf0Burst)
 		g.outPeriSel.Set(gdmaPeriSelI2S0)
-		g.outLink.Set(uint32(uintptr(unsafe.Pointer(&i2s.txDesc[0])))&gdmaLinkAddrMask | gdmaOutLinkStart)
+		i2sStartOutLink(uint32(uintptr(unsafe.Pointer(&i2s.txDesc[0]))))
 		g.outIntClr.Set(gdmaOutEOF)
 		g.outIntEna.SetBits(gdmaOutEOF)
 		i2s.update(&i2s.Bus.TX_CONF, esp.I2S_TX_CONF_TX_UPDATE)
@@ -588,8 +581,7 @@ func (i2s *I2S) stop() {
 	g.inIntEna.ClearBits(gdmaInSucEOF)
 	i2s.Bus.TX_CONF.ClearBits(esp.I2S_TX_CONF_TX_START)
 	i2s.Bus.RX_CONF.ClearBits(esp.I2S_RX_CONF_RX_START)
-	g.outLink.Set(gdmaOutLinkStop)
-	g.inLink.Set(gdmaInLinkStop)
+	i2sStopLinks()
 	g.outIntClr.Set(gdmaOutEOF)
 	g.inIntClr.Set(gdmaInSucEOF)
 	i2s.running = false
