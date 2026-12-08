@@ -263,6 +263,19 @@ entry:
 
 declare %runtime._string @"interface:{Error:func:{}{basic:string}}.Error$invoke"(ptr, ptr, ptr) #6
 
+declare { ptr, ptr } @runtime.decomposeInterface(ptr, ptr, ptr) #0
+
+; Function Attrs: nounwind
+define hidden { ptr, ptr } @main.interfaceWords(ptr %itf.typecode, ptr %itf.value, ptr %context) unnamed_addr #1 {
+entry:
+  %stackalloc = alloca i8, align 1
+  call void @runtime.trackPointer(ptr %itf.typecode, ptr nonnull %stackalloc, ptr undef) #7
+  call void @runtime.trackPointer(ptr %itf.value, ptr nonnull %stackalloc, ptr undef) #7
+  %0 = insertvalue { ptr, ptr } zeroinitializer, ptr %itf.typecode, 0
+  %1 = insertvalue { ptr, ptr } %0, ptr %itf.value, 1
+  ret { ptr, ptr } %1
+}
+
 attributes #0 = { "target-features"="+bulk-memory,+bulk-memory-opt,+call-indirect-overlong,+mutable-globals,+nontrapping-fptoint,+sign-ext,-multivalue,-reference-types" }
 attributes #1 = { nounwind "target-features"="+bulk-memory,+bulk-memory-opt,+call-indirect-overlong,+mutable-globals,+nontrapping-fptoint,+sign-ext,-multivalue,-reference-types" }
 attributes #2 = { nocallback nofree nosync nounwind willreturn memory(argmem: readwrite) }

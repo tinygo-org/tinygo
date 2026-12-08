@@ -2,6 +2,8 @@
 
 package main
 
+import "unsafe"
+
 // Test interface construction.
 
 func simpleType() interface{} {
@@ -72,4 +74,12 @@ func callFooMethod(itf fooInterface) uint8 {
 
 func callErrorMethod(itf error) string {
 	return itf.Error()
+}
+
+//go:linkname decomposeInterface runtime.decomposeInterface
+func decomposeInterface(itf interface{}) (unsafe.Pointer, unsafe.Pointer)
+
+// The compiler lowers this call inline to the two words of the interface.
+func interfaceWords(itf interface{}) (unsafe.Pointer, unsafe.Pointer) {
+	return decomposeInterface(itf)
 }

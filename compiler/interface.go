@@ -244,6 +244,24 @@ func (b *builder) extractValuePointerFromInterface(itf llvm.Value) llvm.Value {
 	return b.CreateExtractValue(itf, 1, "typeassert.value.ptr")
 }
 
+// createDecomposeInterface returns the type code and value words of the
+// interface argument of runtime.decomposeInterface.
+func (b *builder) createDecomposeInterface(instr *ssa.CallCommon) (llvm.Value, error) {
+	results := instr.Signature().Results()
+	if len(instr.Args) != 1 || results.Len() != 2 {
+		return llvm.Value{}, b.makeError(instr.Pos(), "unsupported signature for runtime.decomposeInterface")
+	}
+	itf := b.getValue(instr.Args[0], getPos(instr))
+	resultType := b.getLLVMType(results)
+	words := resultType.StructElementTypes()
+	if itf.Type() != b.getLLVMRuntimeType("_interface") || words[0] != b.dataPtrType || words[1] != b.dataPtrType {
+		return llvm.Value{}, b.makeError(instr.Pos(), "unsupported signature for runtime.decomposeInterface")
+	}
+	result := llvm.Undef(resultType)
+	result = b.CreateInsertValue(result, b.CreateExtractValue(itf, 0, "typecode"), 0, "")
+	return b.CreateInsertValue(result, b.CreateExtractValue(itf, 1, "value"), 1, ""), nil
+}
+
 func (c *context) pkgPathPtr(pkgpath string) llvm.Value {
 	pkgpathName := "reflect/types.type.pkgpath.empty"
 	if pkgpath != "" {
