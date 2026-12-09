@@ -418,6 +418,9 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	if !opts.bench && (wasip1 || ((wasip2 || wasip3) && opts.mode == modeFast)) {
 		r.includePackage("./tests/runtime_wasi")
 	}
+	if hosted && !opts.bench {
+		r.includePackage("machine")
+	}
 
 	// Windows runs only the JSON synctest marshal test, in the full suite.
 	if windows {
