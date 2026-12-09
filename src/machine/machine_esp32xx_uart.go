@@ -128,14 +128,16 @@ func (uart *UART) setFormat(dataBits, stopBits int, parity UARTParity) {
 
 func (uart *UART) setupPins(config UARTConfig, regs registerSet) {
 	config.RX.Configure(PinConfig{Mode: PinInputPullup})
-	config.TX.Configure(PinConfig{Mode: PinInputPullup})
-	uartEnableTX(config.TX)
+	if config.TX != NoPin {
+		config.TX.Configure(PinConfig{Mode: PinInputPullup})
+		uartEnableTX(config.TX)
 
-	// link TX with GPIO signal X (technical reference manual, GPIO matrix)
-	if config.InvertTX {
-		config.TX.outFunc().Set(regs.gpioMatrixSignal | esp.GPIO_FUNC_OUT_SEL_CFG_INV_SEL)
-	} else {
-		config.TX.outFunc().Set(regs.gpioMatrixSignal)
+		// link TX with GPIO signal X (technical reference manual, GPIO matrix)
+		if config.InvertTX {
+			config.TX.outFunc().Set(regs.gpioMatrixSignal | esp.GPIO_FUNC_OUT_SEL_CFG_INV_SEL)
+		} else {
+			config.TX.outFunc().Set(regs.gpioMatrixSignal)
+		}
 	}
 	// link RX with GPIO signal X and route signals via GPIO matrix
 	if config.InvertRX {
