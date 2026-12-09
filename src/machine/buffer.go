@@ -6,6 +6,9 @@ import (
 
 // RingBuffer is ring buffer implementation inspired by post at
 // https://www.embeddedrelated.com/showthread/comp.arch.embedded/77084-1.php
+//
+// Put and Get are safe for one writer and one reader on a single core,
+// such as an interrupt handler and the main loop.
 type RingBuffer struct {
 	rxbuffer [bufferSize]volatile.Register8
 	head     volatile.Register8
@@ -26,8 +29,9 @@ func (rb *RingBuffer) Used() uint8 {
 // full, the method will return false.
 func (rb *RingBuffer) Put(val byte) bool {
 	if rb.Used() != bufferSize {
-		rb.head.Set(rb.head.Get() + 1)
-		rb.rxbuffer[rb.head.Get()%bufferSize].Set(val)
+		head := rb.head.Get() + 1
+		rb.rxbuffer[head%bufferSize].Set(val)
+		rb.head.Set(head)
 		return true
 	}
 	return false
@@ -37,14 +41,15 @@ func (rb *RingBuffer) Put(val byte) bool {
 // the method will return a false as the second value.
 func (rb *RingBuffer) Get() (byte, bool) {
 	if rb.Used() != 0 {
-		rb.tail.Set(rb.tail.Get() + 1)
-		return rb.rxbuffer[rb.tail.Get()%bufferSize].Get(), true
+		tail := rb.tail.Get() + 1
+		val := rb.rxbuffer[tail%bufferSize].Get()
+		rb.tail.Set(tail)
+		return val, true
 	}
 	return 0, false
 }
 
-// Clear resets the head and tail pointer to zero.
+// Clear discards all bytes in the buffer.
 func (rb *RingBuffer) Clear() {
-	rb.head.Set(0)
-	rb.tail.Set(0)
+	rb.tail.Set(rb.head.Get())
 }
