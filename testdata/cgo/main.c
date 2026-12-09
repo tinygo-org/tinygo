@@ -182,3 +182,7 @@ __attribute__((noinline)) void clobberStack(void) {
 	}
 #endif
 }
+
+__attribute__((noinline)) int *returnArgument(int *p) {
+	return p;
+}

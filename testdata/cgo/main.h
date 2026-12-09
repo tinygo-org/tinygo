@@ -170,3 +170,4 @@ void mallocZero(void);
 void *callCalloc(size_t nmemb, size_t size);
 int callocOverflowReturnsNull(void);
 void clobberStack(void);
+int *returnArgument(int *p);
