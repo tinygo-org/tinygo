@@ -3,6 +3,7 @@ package runtime_test
 import (
 	"maps"
 	"math"
+	"runtime"
 	"strconv"
 	"testing"
 )
@@ -211,5 +212,120 @@ func TestMapCloneAllocs(t *testing.T) {
 	})
 	if allocs != 2 {
 		t.Errorf("got %v allocations for maps.Clone, want 2", allocs)
+	}
+}
+
+func TestMapGrow(t *testing.T) {
+	m := make(map[int]int, 0)
+	if got := runtime.MapBucketBits(m); got != 0 {
+		t.Fatalf("initial MapBucketBits(m) = %d, want 0", got)
+	}
+	for _, tc := range []struct {
+		n    int
+		want uint8
+	}{
+		{-1, 0},
+		{0, 0},
+		{6, 0},
+		{7, 1},
+		{100, 5},
+		{10, 5},
+		{math.MaxInt, 5},
+	} {
+		runtime.MapsGrow(m, tc.n)
+		if got := runtime.MapBucketBits(m); got != tc.want {
+			t.Fatalf("after MapsGrow(m, %d), MapBucketBits(m) = %d, want %d", tc.n, got, tc.want)
+		}
+	}
+
+	m2 := make(map[int]int)
+	for i := range 50 {
+		m2[i] = i * 3
+	}
+	runtime.MapsGrow(m2, 150)
+	if got := runtime.MapBucketBits(m2); got != 6 {
+		t.Fatalf("after MapsGrow(m2, 150), MapBucketBits(m2) = %d, want 6", got)
+	}
+	for i := 50; i < 200; i++ {
+		m2[i] = i * 3
+	}
+	if got := runtime.MapBucketBits(m2); got != 6 {
+		t.Fatalf("after inserting 150 entries, MapBucketBits(m2) = %d, want 6", got)
+	}
+	runtime.MapsGrow(m2, math.MaxInt)
+	if got := runtime.MapBucketBits(m2); got != 6 {
+		t.Fatalf("after MapsGrow(m2, math.MaxInt), MapBucketBits(m2) = %d, want 6", got)
+	}
+	if len(m2) != 200 {
+		t.Fatalf("len(m2) = %d, want 200", len(m2))
+	}
+	for i := range 200 {
+		if got, ok := m2[i]; !ok || got != i*3 {
+			t.Fatalf("m2[%d] = (%d, %v), want (%d, true)", i, got, ok, i*3)
+		}
+	}
+}
+
+func TestMapGrowNil(t *testing.T) {
+	var m map[int]int
+	runtime.MapsGrow(m, 0)
+	runtime.MapsGrow(m, -5)
+
+	defer func() {
+		if recover() == nil {
+			t.Fatal("MapsGrow(nil, 1) did not panic")
+		}
+	}()
+	runtime.MapsGrow(m, 1)
+}
+
+func TestMapGrowIndirect(t *testing.T) {
+	m := make(map[bigValue]bigValue)
+	for i := range 10 {
+		var k, v bigValue
+		k.a[0], k.a[39] = int64(i), int64(-i)
+		v.a[5] = int64(i * 7)
+		m[k] = v
+	}
+	runtime.MapsGrow(m, 100)
+	if got := runtime.MapBucketBits(m); got != 5 {
+		t.Fatalf("after MapsGrow(m, 100), MapBucketBits(m) = %d, want 5", got)
+	}
+	for i := range 10 {
+		var k, want bigValue
+		k.a[0], k.a[39] = int64(i), int64(-i)
+		want.a[5] = int64(i * 7)
+		if got, ok := m[k]; !ok || got != want {
+			t.Fatalf("m[%d] = (%v, %v), want (%v, true)", i, got, ok, want)
+		}
+	}
+}
+
+func TestMapGrowNaN(t *testing.T) {
+	m := make(map[float64]int)
+	for i := range 10 {
+		m[math.NaN()] = i
+		m[float64(i)] = i * 2
+	}
+	runtime.MapsGrow(m, 100)
+	if got := runtime.MapBucketBits(m); got != 5 {
+		t.Fatalf("after MapsGrow(m, 100), MapBucketBits(m) = %d, want 5", got)
+	}
+	if len(m) != 20 {
+		t.Fatalf("len(m) = %d, want 20", len(m))
+	}
+	nans := 0
+	for k := range m {
+		if k != k {
+			nans++
+		}
+	}
+	if nans != 10 {
+		t.Fatalf("m has %d NaN keys, want 10", nans)
+	}
+	for i := range 10 {
+		if got, ok := m[float64(i)]; !ok || got != i*2 {
+			t.Fatalf("m[%d] = (%d, %v), want (%d, true)", i, got, ok, i*2)
+		}
 	}
 }
