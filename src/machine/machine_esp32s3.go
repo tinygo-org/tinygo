@@ -8,7 +8,7 @@ import (
 	"runtime/interrupt"
 	"runtime/volatile"
 	"sync"
-	"unsafe"
+	_ "unsafe"
 )
 
 const deviceName = esp.Device
@@ -257,7 +257,7 @@ func (p Pin) outFunc() *volatile.Register32 {
 // inFunc returns the FUNCy_IN_SEL_CFG register used for configuring the input
 // function selection.
 func inFunc(signal uint32) *volatile.Register32 {
-	return (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.GPIO.FUNC0_IN_SEL_CFG), uintptr(signal)*4))
+	return &esp.GPIO.FUNC_IN_SEL_CFG[signal]
 }
 
 // Set the pin to high or low.
