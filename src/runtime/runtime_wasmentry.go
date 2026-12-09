@@ -34,6 +34,7 @@ func wasmEntryReactor() {
 	heapEnd = uintptr(wasm_memory_size(0) * wasmPageSize)
 	initHeap()
 	initRand()
+	initPutchar()
 
 	if initInRun {
 		// Package initializers run later, from the exported entry point.
