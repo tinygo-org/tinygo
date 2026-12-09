@@ -184,8 +184,8 @@ func initPSRAM() string {
 	// Quad SPI driver's FUN_WPU pull-up approach (the Quad driver operates
 	// at single-data-rate 40 MHz and the pull-up ensures CS1 isn't
 	// floating when deasserted).
-	esp.IO_MUX.SetGPIO26_MCU_SEL(0)
-	esp.IO_MUX.SetGPIO26_FUN_DRV(3)
+	esp.IO_MUX.SetGPIO_MCU_SEL(26, 0)
+	esp.IO_MUX.SetGPIO_FUN_DRV(26, 3)
 	esp.SPI0.SetDATE_SPI_SMEM_SPICLK_FUN_DRV(3)
 
 	// GPIO33-37 (Octal D4-D7+DQS) are not configured by the ROM at boot

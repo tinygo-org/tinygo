@@ -73,6 +73,27 @@ var set = esp.DPORT.SetAPP_BB_INT_MAP
 	}
 }
 
+func TestOtherReceiver(t *testing.T) {
+	// Neither the machine package nor the local type is from device/esp.
+	const input = `package probe
+
+import (
+	"device/esp"
+	"machine"
+)
+
+type timer struct{ T0UPDATE uint32 }
+
+var timg = esp.TIMG0
+
+var pin = machine.T0UPDATE
+var update = timer{}.T0UPDATE
+`
+	if got, problems := migrateSource(t, "esp32", input); got != input || problems != 0 {
+		t.Fatalf("got %d problems and:\n%s\nwant no problems and no change", problems, got)
+	}
+}
+
 // migrateSource runs the migration for chip on one file with the source
 // text, and returns the result and the number of problems.
 func migrateSource(t *testing.T, chip, src string) (string, int) {
