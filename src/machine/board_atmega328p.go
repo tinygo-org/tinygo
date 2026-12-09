@@ -2,10 +2,12 @@
 
 package machine
 
+import _ "unsafe"
+
 // Return the current CPU frequency in hertz.
-func CPUFrequency() uint32 {
-	return 16000000
-}
+//
+//go:linkname CPUFrequency runtime.cpuFrequency
+func CPUFrequency() uint32
 
 const (
 	// Note: start at port B because there is no port A.

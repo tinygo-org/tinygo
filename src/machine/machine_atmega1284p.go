@@ -5,6 +5,7 @@ package machine
 import (
 	"device/avr"
 	"runtime/volatile"
+	_ "unsafe"
 )
 
 const irq_USART0_RX = avr.IRQ_USART0_RX
@@ -19,9 +20,9 @@ const (
 )
 
 // Return the current CPU frequency in hertz.
-func CPUFrequency() uint32 {
-	return 20000000
-}
+//
+//go:linkname CPUFrequency runtime.cpuFrequency
+func CPUFrequency() uint32
 
 const (
 	portA Pin = iota * 8

@@ -5,12 +5,13 @@ package machine
 import (
 	"device/avr"
 	"runtime/interrupt"
+	_ "unsafe"
 )
 
 // Return the current CPU frequency in hertz.
-func CPUFrequency() uint32 {
-	return 16000000
-}
+//
+//go:linkname CPUFrequency runtime.cpuFrequency
+func CPUFrequency() uint32
 
 const (
 	A0  Pin = PF0

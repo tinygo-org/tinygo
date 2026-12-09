@@ -4,7 +4,6 @@ package runtime
 
 import (
 	"device/avr"
-	"machine"
 	"runtime/interrupt"
 	"runtime/volatile"
 	"unsafe"
@@ -111,7 +110,7 @@ func abort() {
 
 var ticksCount int64 // nanoseconds since start
 // Timer0 overflows every 256 CPU cycles.
-var nanosecondsInTick int64 = 256 * 1e9 / int64(machine.CPUFrequency())
+var nanosecondsInTick int64 = 256 * 1e9 / int64(cpuFrequency())
 
 func initMonotonicTimer() {
 	ticksCount = 0
@@ -199,5 +198,5 @@ func currentNanosecondsInTick() int64 {
 		counts = 1
 	}
 
-	return counts * prescaler * 1e9 / int64(machine.CPUFrequency())
+	return counts * prescaler * 1e9 / int64(cpuFrequency())
 }
