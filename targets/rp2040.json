@@ -16,7 +16,7 @@
         "src/device/rp/rp2040.s"
     ],
     "ldflags": [
-        "--defsym=__num_stacks=2"
+        "--defsym=__num_cores=2"
     ],
     "linkerscript": "targets/rp2040.ld",
     "openocd-interface": "picoprobe",
