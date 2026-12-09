@@ -32,6 +32,8 @@ jobs:
           cache: false
       - name: Download drivers repo
         run: git clone https://github.com/tinygo-org/drivers.git
+      - name: Download espradio repo
+        run: git clone https://github.com/tinygo-org/espradio.git
       - name: Restore dev sizes
         id: base-cache
         uses: ./.github/actions/sizediff-cache
@@ -50,7 +52,7 @@ jobs:
         if: steps.base-cache.outputs.cache-hit != 'true'
         uses: actions/cache@v5
         with:
-          key: sizediff-base-go-modules-v1-${{ hashFiles('go.sum', 'drivers/go.sum') }}
+          key: sizediff-base-go-modules-v1-${{ hashFiles('go.sum', 'drivers/go.sum', 'espradio/go.sum') }}
           path: ~/go/pkg/mod
       - uses: ./.github/actions/gen-device
         if: steps.base-cache.outputs.cache-hit != 'true'

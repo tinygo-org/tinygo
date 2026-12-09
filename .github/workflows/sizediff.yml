@@ -40,6 +40,8 @@ jobs:
       - uses: ./.github/actions/gen-device
       - name: Download drivers repo
         run: git clone https://github.com/tinygo-org/drivers.git
+      - name: Download espradio repo
+        run: git clone https://github.com/tinygo-org/espradio.git
       - name: Save PR configuration
         id: pr
         run: |
