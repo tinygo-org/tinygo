@@ -731,10 +731,12 @@ func cleanESP32QEMUOutput(output []byte) []byte {
 }
 
 func cleanSimAVRTestOutput(output []byte) []byte {
+	// simavr prints the '\n' that ends a UART line as '.' (simavr/sim/avr_uart.c).
+	// simavr 1.6 writes the reset sequence after its own '\n', simavr 1.8 before it.
+	output = bytes.ReplaceAll(output, []byte{'.', '\n', 0x1b, '[', '0', 'm'}, []byte{'\n'})
+	output = bytes.ReplaceAll(output, []byte{'.', 0x1b, '[', '0', 'm', '\n'}, []byte{'\n'})
 	output = bytes.ReplaceAll(output, []byte{0x1b, '[', '3', '2', 'm'}, nil)
 	output = bytes.ReplaceAll(output, []byte{0x1b, '[', '0', 'm'}, nil)
-	output = bytes.ReplaceAll(output, []byte{'.', '.', '\n'}, []byte{'\n'})
-	output = bytes.ReplaceAll(output, []byte{'\n', '.', '\n'}, []byte{'\n', '\n'})
 
 	var cleaned []byte
 	for _, line := range bytes.SplitAfter(output, []byte{'\n'}) {

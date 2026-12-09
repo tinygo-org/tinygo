@@ -283,9 +283,6 @@ func printspace() {
 }
 
 func printnl() {
-	if baremetal {
-		putchar('\r')
-	}
 	putchar('\n')
 }
 
