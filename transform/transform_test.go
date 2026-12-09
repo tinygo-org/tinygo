@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rogpeppe/go-internal/diff"
 	"github.com/tinygo-org/tinygo/compileopts"
 	"github.com/tinygo-org/tinygo/compiler"
-	"github.com/tinygo-org/tinygo/internal/diff"
 	"github.com/tinygo-org/tinygo/internal/ir"
 	"github.com/tinygo-org/tinygo/loader"
 	"tinygo.org/x/go-llvm"
