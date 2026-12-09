@@ -25,16 +25,13 @@ entry:
   br i1 %0, label %gep.throw, label %gep.next
 
 gep.next:                                         ; preds = %entry
-  br i1 false, label %gep.throw, label %deref.next
-
-deref.next:                                       ; preds = %gep.next
   %.unpack = load ptr, ptr %z, align 4
   %.elt2 = getelementptr inbounds nuw i8, ptr %z, i32 4
   %.unpack3 = load i32, ptr %.elt2, align 4
   call void @runtime.trackPointer(ptr %.unpack, ptr nonnull %stackalloc, ptr undef) #5
   br label %rangeindex.loop
 
-rangeindex.loop:                                  ; preds = %deref.next
+rangeindex.loop:                                  ; preds = %gep.next
   %1 = shl i32 %.unpack3, 2
   call void @llvm.memset.p0.i32(ptr align 4 %.unpack, i8 0, i32 %1, i1 false)
   br label %rangeindex.done
@@ -45,7 +42,7 @@ rangeindex.body:                                  ; No predecessors!
 rangeindex.done:                                  ; preds = %rangeindex.loop
   ret void
 
-gep.throw:                                        ; preds = %gep.next, %entry
+gep.throw:                                        ; preds = %entry
   call void @runtime.nilPanic(ptr undef) #5
   br label %unwind.return
 
@@ -120,9 +117,6 @@ entry:
   br i1 %0, label %gep.throw, label %gep.next
 
 gep.next:                                         ; preds = %entry
-  br i1 false, label %gep.throw, label %deref.next
-
-deref.next:                                       ; preds = %gep.next
   %.unpack = load ptr, ptr %z, align 4
   %.elt2 = getelementptr inbounds nuw i8, ptr %z, i32 4
   %.unpack3 = load i32, ptr %.elt2, align 4
@@ -130,15 +124,15 @@ deref.next:                                       ; preds = %gep.next
   %1 = icmp sgt i32 %.unpack3, 0
   br i1 %1, label %rangeint.body, label %rangeint.done
 
-rangeint.body:                                    ; preds = %deref.next
+rangeint.body:                                    ; preds = %gep.next
   %2 = shl i32 %.unpack3, 2
   call void @llvm.memset.p0.i32(ptr align 4 %.unpack, i8 0, i32 %2, i1 false)
   br label %rangeint.done
 
-rangeint.done:                                    ; preds = %rangeint.body, %deref.next
+rangeint.done:                                    ; preds = %rangeint.body, %gep.next
   ret void
 
-gep.throw:                                        ; preds = %gep.next, %entry
+gep.throw:                                        ; preds = %entry
   call void @runtime.nilPanic(ptr undef) #5
   br label %unwind.return
 
@@ -157,9 +151,6 @@ for.loop:                                         ; preds = %entry
   br i1 %0, label %gep.throw, label %gep.next
 
 gep.next:                                         ; preds = %for.loop
-  br i1 false, label %gep.throw, label %deref.next
-
-deref.next:                                       ; preds = %gep.next
   %.unpack = load ptr, ptr %z, align 4
   %.elt1 = getelementptr inbounds nuw i8, ptr %z, i32 4
   %.unpack2 = load i32, ptr %.elt1, align 4
@@ -171,10 +162,10 @@ deref.next:                                       ; preds = %gep.next
 for.body:                                         ; No predecessors!
   unreachable
 
-for.done:                                         ; preds = %deref.next
+for.done:                                         ; preds = %gep.next
   ret void
 
-gep.throw:                                        ; preds = %gep.next, %for.loop
+gep.throw:                                        ; preds = %for.loop
   call void @runtime.nilPanic(ptr undef) #5
   br label %unwind.return
 
@@ -423,52 +414,46 @@ entry:
   br i1 %0, label %gep.throw, label %gep.next
 
 gep.next:                                         ; preds = %entry
-  br i1 false, label %gep.throw, label %deref.next
-
-deref.next:                                       ; preds = %gep.next
   %.unpack = load ptr, ptr %z, align 4
-  %.elt3 = getelementptr inbounds nuw i8, ptr %z, i32 4
-  %.unpack4 = load i32, ptr %.elt3, align 4
+  %.elt2 = getelementptr inbounds nuw i8, ptr %z, i32 4
+  %.unpack3 = load i32, ptr %.elt2, align 4
   call void @runtime.trackPointer(ptr %.unpack, ptr nonnull %stackalloc, ptr undef) #5
   br label %rangeindex.loop
 
-rangeindex.loop:                                  ; preds = %lookup.next, %deref.next
-  %1 = phi i32 [ -1, %deref.next ], [ %2, %lookup.next ]
+rangeindex.loop:                                  ; preds = %lookup.next, %gep.next
+  %1 = phi i32 [ -1, %gep.next ], [ %2, %lookup.next ]
   %2 = add i32 %1, 1
-  %3 = icmp ult i32 %2, %.unpack4
+  %3 = icmp ult i32 %2, %.unpack3
   br i1 %3, label %rangeindex.body, label %rangeindex.done
 
 rangeindex.body:                                  ; preds = %rangeindex.loop
   br i1 false, label %gep.throw, label %gep.next1
 
 gep.next1:                                        ; preds = %rangeindex.body
-  br i1 false, label %gep.throw, label %deref.next2
-
-deref.next2:                                      ; preds = %gep.next1
   %4 = getelementptr inbounds nuw i8, ptr %z, i32 12
-  %.unpack7 = load ptr, ptr %4, align 4
-  %.elt8 = getelementptr inbounds nuw i8, ptr %z, i32 16
-  %.unpack9 = load i32, ptr %.elt8, align 4
-  call void @runtime.trackPointer(ptr %.unpack7, ptr nonnull %stackalloc, ptr undef) #5
-  %.not = icmp ult i32 %2, %.unpack9
+  %.unpack6 = load ptr, ptr %4, align 4
+  %.elt7 = getelementptr inbounds nuw i8, ptr %z, i32 16
+  %.unpack8 = load i32, ptr %.elt7, align 4
+  call void @runtime.trackPointer(ptr %.unpack6, ptr nonnull %stackalloc, ptr undef) #5
+  %.not = icmp ult i32 %2, %.unpack8
   br i1 %.not, label %lookup.next, label %lookup.throw
 
-lookup.next:                                      ; preds = %deref.next2
-  %5 = getelementptr inbounds float, ptr %.unpack7, i32 %2
+lookup.next:                                      ; preds = %gep.next1
+  %5 = getelementptr inbounds float, ptr %.unpack6, i32 %2
   store float 0.000000e+00, ptr %5, align 4
   br label %rangeindex.loop
 
 rangeindex.done:                                  ; preds = %rangeindex.loop
   ret void
 
-gep.throw:                                        ; preds = %gep.next1, %rangeindex.body, %gep.next, %entry
+gep.throw:                                        ; preds = %rangeindex.body, %entry
   call void @runtime.nilPanic(ptr undef) #5
   br label %unwind.return
 
 unwind.return:                                    ; preds = %lookup.throw, %gep.throw
   ret void
 
-lookup.throw:                                     ; preds = %deref.next2
+lookup.throw:                                     ; preds = %gep.next1
   call void @runtime.lookupPanic(ptr undef) #5
   br label %unwind.return
 }
@@ -576,9 +561,6 @@ rangeindex.loop:                                  ; preds = %lookup.next, %entry
 rangeindex.body:                                  ; preds = %rangeindex.loop
   %complit = call align 4 dereferenceable(20) ptr @runtime.alloc(i32 20, ptr nonnull inttoptr (i32 1675 to ptr), ptr undef) #5
   call void @runtime.trackPointer(ptr nonnull %complit, ptr nonnull %stackalloc, ptr undef) #5
-  br i1 false, label %store.throw, label %store.next
-
-store.next:                                       ; preds = %rangeindex.body
   store i32 0, ptr %complit, align 4
   %.elt1 = getelementptr inbounds nuw i8, ptr %complit, i32 4
   %.unpack2.unpack = load ptr, ptr %.elt1, align 4
@@ -591,10 +573,9 @@ store.next:                                       ; preds = %rangeindex.body
   call void @runtime.trackPointer(ptr %.unpack2.unpack, ptr nonnull %stackalloc, ptr undef) #5
   call void @runtime.trackPointer(ptr %.unpack4.unpack, ptr nonnull %stackalloc, ptr undef) #5
   call void @runtime.trackPointer(ptr %.unpack4.unpack9, ptr nonnull %stackalloc, ptr undef) #5
-  %.not = icmp ult i32 %1, %s.len
-  br i1 %.not, label %lookup.next, label %lookup.throw
+  br i1 false, label %lookup.throw, label %lookup.next
 
-lookup.next:                                      ; preds = %store.next
+lookup.next:                                      ; preds = %rangeindex.body
   %3 = getelementptr inbounds %main.pair, ptr %s.data, i32 %1
   store i32 0, ptr %3, align 4
   %.repack11 = getelementptr inbounds nuw i8, ptr %3, i32 4
@@ -610,15 +591,11 @@ lookup.next:                                      ; preds = %store.next
 rangeindex.done:                                  ; preds = %rangeindex.loop
   ret void
 
-store.throw:                                      ; preds = %rangeindex.body
+lookup.throw:                                     ; preds = %rangeindex.body
   br label %unwind.return
 
-unwind.return:                                    ; preds = %lookup.throw, %store.throw
+unwind.return:                                    ; preds = %lookup.throw
   ret void
-
-lookup.throw:                                     ; preds = %store.next
-  call void @runtime.lookupPanic(ptr undef) #5
-  br label %unwind.return
 }
 
 ; Function Attrs: allockind("alloc,zeroed") allocsize(0)

@@ -225,7 +225,7 @@ func escapingMultiReturnSlice() []byte {
 }
 
 func escapingMultiReturnStruct() *errT {
-	e := &errT{} // OUT: escapes at allocs2.go:195
+	e := &errT{} // OUT: escapes at allocs2.go:230
 	_, s := wrapStruct(e)
 	return s.p
 }

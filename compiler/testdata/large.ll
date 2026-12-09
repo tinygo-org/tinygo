@@ -405,21 +405,12 @@ entry:
   %stackalloc = alloca i8, align 1
   %complit = call align 4 dereferenceable(1032) ptr @runtime.alloc(i32 1032, ptr nonnull @"runtime/gc.layout:258-000000000000000000000000000000000000000000000000000000000000000002", ptr undef) #15
   call void @runtime.trackPointer(ptr nonnull %complit, ptr nonnull %stackalloc, ptr undef) #15
-  br i1 false, label %store.throw, label %store.next
-
-store.next:                                       ; preds = %entry
   %0 = getelementptr inbounds nuw i8, ptr %complit, i32 1028
   store ptr %value, ptr %0, align 4
   %1 = call align 4 dereferenceable(1032) ptr @runtime.alloc(i32 1032, ptr nonnull @"runtime/gc.layout:258-000000000000000000000000000000000000000000000000000000000000000002", ptr undef) #15
   call void @runtime.trackPointer(ptr nonnull %1, ptr nonnull %stackalloc, ptr undef) #15
   call void @llvm.memcpy.p0.p0.i32(ptr noundef nonnull align 4 dereferenceable(1032) %1, ptr noundef nonnull align 4 dereferenceable(1032) %complit, i32 1032, i1 false)
   call void @llvm.memcpy.p0.p0.i32(ptr noundef nonnull align 1 dereferenceable(1032) %return, ptr noundef nonnull align 4 dereferenceable(1032) %1, i32 1032, i1 false)
-  ret void
-
-store.throw:                                      ; preds = %entry
-  br label %unwind.return
-
-unwind.return:                                    ; preds = %store.throw
   ret void
 }
 
