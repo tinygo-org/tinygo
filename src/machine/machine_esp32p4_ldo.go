@@ -20,8 +20,6 @@
 //     ({main, ana}).  IMPORTANT: the LDO units are NOT in order — ESP-IDF
 //     maps unit (channel−1) to register index via {0, 3, 1, 4}:
 //     VO1→ext_ldo[0], VO2→ext_ldo[3], VO3→ext_ldo[1], VO4→ext_ldo[4].
-//   - All six register pairs share one field layout (verified against the
-//     SVD constants), so the helpers below use shared bit positions.
 //   - Voltage is set via DREF/MUL in the ANA register.  The output model is
 //     Vref = (dref < 9) ? 0.5 + dref*0.05 : 1 + (dref-9)*0.1
 //     Vout = (Vref*K + Vos) * (1 + 0.25*mul*C)
@@ -35,8 +33,6 @@ package machine
 import (
 	"device/esp"
 	"errors"
-	"runtime/volatile"
-	"unsafe"
 )
 
 // LDOChannel identifies one of the four internal LDO regulators.
@@ -66,32 +62,6 @@ const (
 // index.  From ESP-IDF ldo_ll.h: index_array[4] = {0, 3, 1, 4}.
 var ldoExtIndex = [4]uint8{0, 3, 1, 4}
 
-// Shared EXT_LDO field layout (identical for all six register pairs).
-const (
-	ldoForceTiehSel = 1 << 7  // main: 1 = software controls the LDO
-	ldoXPD          = 1 << 8  // main: power-down (1 = enabled)
-	ldoTieh         = 1 << 14 // main: 1 = bypass to 3.3 V rail
-
-	ldoMulPos   = 23                // ana: multiply factor [25:23]
-	ldoMulMsk   = 0x7 << ldoMulPos  //
-	ldoEnVdet   = 1 << 26           // ana: ripple suppression
-	ldoEnCurLim = 1 << 27           // ana: current limit (used while ramping)
-	ldoDrefPos  = 28                // ana: internal reference selector [31:28]
-	ldoDrefMsk  = 0xf << ldoDrefPos //
-)
-
-// ldoMainReg / ldoAnaReg return the EXT_LDO register pair for a unit.
-// The six pairs are contiguous 8-byte entries starting at PMU+0x1B8.
-func ldoMainReg(unit uint8) *volatile.Register32 {
-	return (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.PMU.EXT_LDO_P0_0P1A),
-		uintptr(ldoExtIndex[unit])*8))
-}
-
-func ldoAnaReg(unit uint8) *volatile.Register32 {
-	return (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.PMU.EXT_LDO_P0_0P1A_ANA),
-		uintptr(ldoExtIndex[unit])*8))
-}
-
 // LDOConfigure sets the given LDO channel to voltageMV millivolts and enables
 // it.  voltageMV must be in 500..2700 mV, or exactly 3300 to bypass the LDO
 // and use the 3.3 V rail directly.
@@ -107,33 +77,33 @@ func LDOConfigure(channel LDOChannel, voltageMV uint32) error {
 		return ErrLDOBadVoltage
 	}
 	unit := uint8(channel - 1)
-	main, ana := ldoMainReg(unit), ldoAnaReg(unit)
+	ldo := &esp.PMU.EXT_LDO[ldoExtIndex[unit]]
 
 	// 1. Limit inrush current while the output ramps.
-	ana.SetBits(ldoEnCurLim)
+	ldo.SetANA_EN_CUR_LIM(1)
 
 	// 2. Program the output voltage (or rail bypass).
 	dref, mul, useRail := ldoVoltageToDrefMul(unit, voltageMV)
 	if useRail {
-		main.SetBits(ldoTieh)
+		ldo.SetMAIN_TIEH(1)
 	} else {
-		main.ClearBits(ldoTieh)
+		ldo.SetMAIN_TIEH(0)
 	}
-	ana.ReplaceBits(uint32(dref), ldoDrefMsk, ldoDrefPos)
-	ana.ReplaceBits(uint32(mul), ldoMulMsk, ldoMulPos)
+	ldo.SetANA_DREF(uint32(dref))
+	ldo.SetANA_MUL(uint32(mul))
 
 	// 3. Take software ownership (force_tieh_sel=1, tieh_sel=0=tieh field).
-	main.SetBits(ldoForceTiehSel)
-	main.ClearBits(0x3 << 9) // TIEH_SEL[10:9] = 0
+	ldo.SetMAIN_FORCE_TIEH_SEL(1)
+	ldo.SetMAIN_TIEH_SEL(0)
 
 	// 4. Suppress voltage ripple.
-	ana.SetBits(ldoEnVdet)
+	ldo.SetANA_EN_VDET(1)
 
 	// 5. Enable the regulator.
-	main.SetBits(ldoXPD)
+	ldo.SetMAIN_XPD(1)
 
 	// 6. Release the current limit once up.
-	ana.ClearBits(ldoEnCurLim)
+	ldo.SetANA_EN_CUR_LIM(0)
 	return nil
 }
 
@@ -142,7 +112,7 @@ func LDODisable(channel LDOChannel) error {
 	if channel < LDO1 || channel > LDO4 {
 		return ErrLDOBadChannel
 	}
-	ldoMainReg(uint8(channel - 1)).ClearBits(ldoXPD)
+	esp.PMU.EXT_LDO[ldoExtIndex[channel-1]].SetMAIN_XPD(0)
 	return nil
 }
 
@@ -152,8 +122,8 @@ func LDOState(channel LDOChannel) (main, ana uint32, err error) {
 	if channel < LDO1 || channel > LDO4 {
 		return 0, 0, ErrLDOBadChannel
 	}
-	unit := uint8(channel - 1)
-	return ldoMainReg(unit).Get(), ldoAnaReg(unit).Get(), nil
+	ldo := &esp.PMU.EXT_LDO[ldoExtIndex[channel-1]]
+	return ldo.MAIN.Get(), ldo.ANA.Get(), nil
 }
 
 // ldoVoltageToDrefMul converts a target voltage to (dref, mul, useRail).
