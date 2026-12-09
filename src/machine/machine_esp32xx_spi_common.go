@@ -113,10 +113,10 @@ func freqToClockDiv(hz uint32) uint32 {
 // hardware transfer buffer. Unused words are zeroed so that no stale
 // data from a previous transfer is sent when w is shorter than 64 bytes.
 func spiTxFillBuffer(buf *[16]volatile.Register32, w []byte) {
-	if len(w) >= 64 {
+	if len(w) >= len(buf)*4 {
 		// We can fill the entire 64-byte transfer buffer with data.
 		// This loop is slightly faster than the loop below.
-		for i := 0; i < 16; i++ {
+		for i := 0; i < len(buf); i++ {
 			word := byteorder.LEUint32(w[i*4:])
 			buf[i].Set(word)
 		}
@@ -126,7 +126,7 @@ func spiTxFillBuffer(buf *[16]volatile.Register32, w []byte) {
 		// Note that parts of the transfer buffer that aren't used still
 		// need to be set to zero, otherwise we might be transferring
 		// garbage from a previous transmission if w is smaller than r.
-		for i := 0; i < 16; i++ {
+		for i := 0; i < len(buf); i++ {
 			var word uint32
 			if i*4+3 < len(w) {
 				word |= uint32(w[i*4+3]) << 24

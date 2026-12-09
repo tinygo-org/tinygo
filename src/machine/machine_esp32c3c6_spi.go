@@ -6,11 +6,7 @@ package machine
 // and SPI1 access the attached flash memory. Both chips have the same SPI2
 // registers, so this code serves both.
 
-import (
-	"device/esp"
-	"runtime/volatile"
-	"unsafe"
-)
+import "device/esp"
 
 // Serial Peripheral Interface on the ESP32-C3 and ESP32-C6.
 type SPI struct {
@@ -51,22 +47,9 @@ func (spi *SPI) configure(config SPIConfig, bus spiBus, mode spiMode) error {
 	spi.Bus.CLOCK.Set(0)
 
 	// clear data buf
-	spi.Bus.W[0].Set(0)
-	spi.Bus.W[1].Set(0)
-	spi.Bus.W[2].Set(0)
-	spi.Bus.W[3].Set(0)
-	spi.Bus.W[4].Set(0)
-	spi.Bus.W[5].Set(0)
-	spi.Bus.W[6].Set(0)
-	spi.Bus.W[7].Set(0)
-	spi.Bus.W[8].Set(0)
-	spi.Bus.W[9].Set(0)
-	spi.Bus.W[10].Set(0)
-	spi.Bus.W[11].Set(0)
-	spi.Bus.W[12].Set(0)
-	spi.Bus.W[13].Set(0)
-	spi.Bus.W[14].Set(0)
-	spi.Bus.W[15].Set(0)
+	for i := range spi.Bus.W {
+		spi.Bus.W[i].Set(0)
+	}
 
 	// start the spi2 bus
 	spi.Bus.SetCLK_GATE_CLK_EN(1)
@@ -107,8 +90,4 @@ func (spi *SPI) start() {
 
 func (spi *SPI) setBitLen(n uint32) {
 	spi.Bus.SetMS_DLEN_MS_DATA_BITLEN(n)
-}
-
-func (spi *SPI) buffer() *[16]volatile.Register32 {
-	return (*[16]volatile.Register32)(unsafe.Pointer(&spi.Bus.W[0]))
 }
