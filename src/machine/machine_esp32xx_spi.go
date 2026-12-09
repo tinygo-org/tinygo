@@ -52,11 +52,10 @@ func (spi *SPI) Configure(config SPIConfig) error {
 
 // Transfer writes and reads a single byte.
 func (spi *SPI) Transfer(w byte) (byte, error) {
-	buf := spi.buffer()
 	spi.setBitLen(7)
-	buf[0].Set(uint32(w))
+	spi.Bus.W[0].Set(uint32(w))
 	spi.start()
-	return byte(buf[0].Get()), nil
+	return byte(spi.Bus.W[0].Get()), nil
 }
 
 // Tx writes w and reads into r. The shorter slice is padded with zeros or
@@ -66,14 +65,13 @@ func (spi *SPI) Tx(w, r []byte) error {
 	if len(r) > toTransfer {
 		toTransfer = len(r)
 	}
-	buf := spi.buffer()
 	for toTransfer > 0 {
 		// Chunk 64 bytes at a time.
 		chunkSize := toTransfer
 		if chunkSize > 64 {
 			chunkSize = 64
 		}
-		spiTxFillBuffer(buf, w)
+		spiTxFillBuffer(&spi.Bus.W, w)
 		spi.setBitLen(uint32(chunkSize)*8 - 1)
 		spi.start()
 
@@ -83,7 +81,7 @@ func (spi *SPI) Tx(w, r []byte) error {
 			rxSize = len(r)
 		}
 		for i := 0; i < rxSize; i++ {
-			r[i] = byte(buf[i/4].Get() >> ((i % 4) * 8))
+			r[i] = byte(spi.Bus.W[i/4].Get() >> ((i % 4) * 8))
 		}
 
 		// Drop the bytes that were sent and received.
