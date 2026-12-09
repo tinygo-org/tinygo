@@ -28,12 +28,12 @@ import (
 // ENCAL_GND routes internal ground to the ADC input during self-calibration.
 // See ESP-IDF soc/esp32s3/include/soc/regi2c_saradc.h.
 const (
-	adc1EncalGndAddr = uint8(0x7)
-	adc1EncalGndMSB  = uint8(5)
-	adc1EncalGndLSB  = uint8(5)
-	adc2EncalGndAddr = uint8(0x7)
-	adc2EncalGndMSB  = uint8(7)
-	adc2EncalGndLSB  = uint8(7)
+	adc1EncalGndAddr = 0x7
+	adc1EncalGndMSB  = 5
+	adc1EncalGndLSB  = 5
+	adc2EncalGndAddr = 0x7
+	adc2EncalGndMSB  = 7
+	adc2EncalGndLSB  = 7
 )
 
 // newRegI2C returns the regI2C configured for ESP32-S3: hostID=1, drefInit=4.
@@ -220,11 +220,10 @@ func (a ADC) GetVoltage() (raw uint32, v float64) {
 //   - eFuse V1: init_code and digi_ref are taken from eFuse — same idea as Arduino/IDF.
 
 const (
-	adcCalRtcMagic  = uint32(0xADC1C401)
-	adcCalInitMin   = uint32(2000)
-	adcCalInitMax   = uint32(3900)
-	adcDigiRefMinMv = uint32(920)
-	adcDigiRefMaxMv = uint32(1150)
+	adcCalInitMin   = 2000
+	adcCalInitMax   = 3900
+	adcDigiRefMinMv = 920
+	adcDigiRefMaxMv = 1150
 )
 
 // adcCalibration encapsulates the self-calibration flow for ADC1
@@ -238,7 +237,7 @@ func adcSelfCalibrate() {
 		adcDigiRefMv = vref
 	}
 
-	if saved, ok := restoreFromRTC(); ok {
+	if saved, ok := restoreCalibration(); ok {
 		reg.sarEnable()
 		reg.calibrationInit(0)
 		adc1CalibrateHigh(reg, saved)
@@ -249,13 +248,13 @@ func adcSelfCalibrate() {
 	adc1CalibrationSetup(reg)
 
 	if useEfuse {
-		saveToRTC(initCode)
+		saveCalibration(initCode)
 		adc1CalibrateHigh(reg, initCode)
 		return
 	}
 
 	finalCode := reg.calibrateBinarySearch(0, readADC1)
-	saveToRTC(finalCode)
+	saveCalibration(finalCode)
 	adc1CalibrateHigh(reg, finalCode)
 }
 
@@ -302,20 +301,8 @@ func readADC1() uint32 {
 	return uint32(esp.SENS.GetSAR_MEAS1_CTRL2_MEAS1_DATA_SAR() & 0xfff)
 }
 
-func restoreFromRTC() (uint32, bool) {
-	if esp.RTC_CNTL.GetSTORE0() != adcCalRtcMagic {
-		return 0, false
-	}
-	code := esp.RTC_CNTL.GetSTORE1()
-	if code < adcCalInitMin || code > adcCalInitMax {
-		return 0, false
-	}
-	return code, true
-}
-
-func saveToRTC(code uint32) {
-	esp.RTC_CNTL.SetSTORE0(adcCalRtcMagic)
-	esp.RTC_CNTL.SetSTORE1(code)
+func adcCalStore() (store0, store1 *volatile.Register32) {
+	return &esp.RTC_CNTL.STORE0, &esp.RTC_CNTL.STORE1
 }
 
 // fuse
@@ -335,13 +322,13 @@ const (
 	efuseRdData7Reg    = efuseBase + 0x78 // EFUSE_RD_REPEAT_DATA3_REG / RD_DATA7
 
 	// Read opcode and clock enable bit used by EFUSE HAL (see efuse_ll).
-	efuseReadOpCode   = uint32(0x5AA5)
-	efuseClkEnBit     = uint32(1 << 16)
+	efuseReadOpCode   = 0x5AA5
+	efuseClkEnBit     = 1 << 16
 	efuseBlkVersionV1 = 1 // EFUSE_BLK_VERSION major version = 1
 
 	// SYSTEM_PERIP_CLK_EN0 register and EFUSE clock gate bit.
 	systemPeripClkEn0   = uintptr(0x600C0018)
-	systemEfuseClkEnBit = uint32(1 << 14)
+	systemEfuseClkEnBit = 1 << 14
 )
 
 type fuse struct{}

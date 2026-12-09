@@ -5,17 +5,18 @@ package machine
 import (
 	"device/esp"
 	"errors"
+	"runtime/volatile"
 )
 
 // ENCAL_GND routes internal ground to the ADC input during self-calibration.
 // See ESP-IDF soc/esp32c3/include/soc/regi2c_saradc.h.
 const (
-	adc1EncalGndAddr = uint8(0x7)
-	adc1EncalGndMSB  = uint8(5)
-	adc1EncalGndLSB  = uint8(5)
-	adc2EncalGndAddr = uint8(0x7)
-	adc2EncalGndMSB  = uint8(7)
-	adc2EncalGndLSB  = uint8(7)
+	adc1EncalGndAddr = 0x7
+	adc1EncalGndMSB  = 5
+	adc1EncalGndLSB  = 5
+	adc2EncalGndAddr = 0x7
+	adc2EncalGndMSB  = 7
+	adc2EncalGndLSB  = 7
 )
 
 // newRegI2C returns the regI2C configured for ESP32-C3: hostID=0, drefInit=1.
@@ -97,47 +98,11 @@ func (a ADC) Get() uint16 {
 	return uint16(raw&0xfff) << 4
 }
 
-// adcSelfCalibration
-const (
-	adcCalRtcMagicC3 = uint32(0xADC1C401)
-	adcCalInitMinC3  = uint32(1000)
-	adcCalInitMaxC3  = uint32(4096)
-)
+// The ESP32-C3 has no separate ADC2 calibration. ESP-IDF uses the ADC1 init code for both units.
+const hasADC2 = true
 
-// selfCalibrate sets ADC1/ADC2 init code from RTC or runs self-calibration (GND).
-// eFuse is not used: on ESP32-C3 the ADC calibration fields in BLK2 are often unprogrammed.
-func adcSelfCalibrate() {
-	reg := newRegI2C()
-	reg.sarEnable()
-
-	var adc1Code uint32
-	if saved, ok := restoreFromRTC(); ok {
-		adc1Code = saved
-	} else {
-		calSetupADC1()
-		reg.calibrationInit(0)
-		reg.calibrationPrepare(0)
-		adc1Code = reg.calibrateBinarySearch(0, readADC1)
-		if adc1Code < adcCalInitMinC3 {
-			adc1Code = adcCalInitMinC3
-		}
-		if adc1Code > adcCalInitMaxC3 {
-			adc1Code = adcCalInitMaxC3
-		}
-		saveToRTC(adc1Code)
-		reg.calibrationFinish(0)
-	}
-
-	applyADC1Code(reg, adc1Code)
-	applyADC2Code(reg, adc1Code)
-}
-
-// calSetupADC1 configures APB_SARADC for oneshot sampling on ADC1 channel 0
-// with fixed attenuation. This is used only during self‑calibration.
-func calSetupADC1() {
-	esp.APB_SARADC.SetONETIME_SAMPLE_ONETIME_ATTEN(atten11dB)
-	esp.APB_SARADC.SetONETIME_SAMPLE_ONETIME_CHANNEL(0)
-	esp.APB_SARADC.SetONETIME_SAMPLE_SARADC1_ONETIME_SAMPLE(1)
+func adcCalStore() (store0, store1 *volatile.Register32) {
+	return &esp.RTC_CNTL.STORE0, &esp.RTC_CNTL.STORE1
 }
 
 // calSetupADC2 configures APB_SARADC for oneshot sampling on ADC2 (GPIO5, ch 0).
@@ -148,19 +113,6 @@ func calSetupADC2() {
 	esp.APB_SARADC.SetARB_CTRL_APB_FORCE(1)
 	esp.APB_SARADC.SetARB_CTRL_GRANT_FORCE(1)
 	esp.APB_SARADC.SetONETIME_SAMPLE_SARADC2_ONETIME_SAMPLE(1)
-}
-
-// readADC1 performs a single ADC1 conversion using the APB_SARADC
-// oneshot path and returns the raw 12‑bit result (0..4095).
-func readADC1() uint32 {
-	esp.APB_SARADC.SetINT_CLR_ADC1_DONE(1)
-	esp.APB_SARADC.SetONETIME_SAMPLE_ONETIME_START(0)
-	esp.APB_SARADC.SetONETIME_SAMPLE_ONETIME_START(1)
-	for esp.APB_SARADC.GetINT_RAW_ADC1_DONE() == 0 {
-	}
-	raw := esp.APB_SARADC.GetSAR1DATA_STATUS_SARADC1_DATA() & 0xfff
-	esp.APB_SARADC.SetONETIME_SAMPLE_ONETIME_START(0)
-	return uint32(raw)
 }
 
 // readADC2 performs a single ADC2 conversion and returns the raw 12‑bit result (0..4095).
@@ -175,41 +127,4 @@ func readADC2() uint32 {
 	esp.APB_SARADC.SetARB_CTRL_APB_FORCE(0)
 	esp.APB_SARADC.SetARB_CTRL_GRANT_FORCE(0)
 	return uint32(raw)
-}
-
-func restoreFromRTC() (uint32, bool) {
-	if esp.RTC_CNTL.GetSTORE0() != adcCalRtcMagicC3 {
-		return 0, false
-	}
-	code := esp.RTC_CNTL.GetSTORE1()
-	if code < adcCalInitMinC3 || code > adcCalInitMaxC3 {
-		return 0, false
-	}
-	return code, true
-}
-
-func saveToRTC(code uint32) {
-	if code < adcCalInitMinC3 || code > adcCalInitMaxC3 {
-		return
-	}
-	esp.RTC_CNTL.SetSTORE0(adcCalRtcMagicC3)
-	esp.RTC_CNTL.SetSTORE1(code)
-}
-
-// applyADC1Code sets ADC1 init code and finishes calibration.
-func applyADC1Code(reg regI2C, code uint32) {
-	calSetupADC1()
-	reg.calibrationInit(0)
-	reg.calibrationPrepare(0)
-	reg.setCalibrationParam(0, code)
-	reg.calibrationFinish(0)
-}
-
-// applyADC2Code sets ADC2 init code and finishes calibration. On C3 eFuse V1
-// there is no separate ADC2 calibration; IDF uses ADC1 init code for both units.
-func applyADC2Code(reg regI2C, code uint32) {
-	reg.calibrationInit(1)
-	reg.calibrationPrepare(1)
-	reg.setCalibrationParam(1, code)
-	reg.calibrationFinish(1)
 }
