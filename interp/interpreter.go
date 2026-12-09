@@ -96,6 +96,9 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 			var phiValues []value
 			var phiIndices []int
 			for _, inst := range bb.phiNodes {
+				if isUnsupportedInt(inst.llvmInst.Type()) {
+					return nil, mem, r.rollbackAt(inst, "integer wider than 64 bits")
+				}
 				var result value
 				for i := 0; i < len(inst.operands); i += 2 {
 					if int(inst.operands[i].(literalValue).value.(uint32)) == lastBB {
@@ -123,6 +126,9 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 		}
 
 		inst := bb.instructions[instIndex]
+		if isUnsupportedInt(inst.llvmInst.Type()) {
+			return nil, mem, r.rollbackAt(inst, "integer wider than 64 bits")
+		}
 		// compiler/defer.go emits these checkpoints for panic recovery.
 		// A fully evaluated call cannot panic or need a runtime defer frame.
 		if !fn.deferFrame.IsNil() && inst.opcode == llvm.Call {
@@ -399,6 +405,18 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 					r.debugf(depth, "runtime.alloc: %v -> %v", size, ptr)
 				}
 				locals[inst.localIndex] = ptr
+			case strings.HasPrefix(callFn.name, "llvm.uadd.with.overflow.i"), strings.HasPrefix(callFn.name, "llvm.usub.with.overflow.i"):
+				result, ok, err := interpretOverflow(r, inst.llvmInst.Type(), strings.HasPrefix(callFn.name, "llvm.usub."), operands[1], operands[2])
+				if err != nil || !ok {
+					if err := r.runAtRuntime(fn, inst, locals, &mem, depth); err != nil {
+						return nil, mem, err
+					}
+					continue
+				}
+				locals[inst.localIndex] = result
+				if r.debug {
+					r.debugf(depth, "%s: %v %v -> %v", callFn.name, operands[1], operands[2], result)
+				}
 			case strings.HasPrefix(callFn.name, "llvm.fshl.i"), strings.HasPrefix(callFn.name, "llvm.fshr.i"):
 				width := inst.llvmInst.Type().IntTypeWidth()
 				if width != 8 && width != 16 && width != 32 && width != 64 {
@@ -1041,6 +1059,23 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 				}
 				continue
 			}
+			if lhs.len(r) == 16 {
+				result, ok, err := interpretBinOp128(r, inst.opcode, lhs, rhs)
+				if err != nil {
+					return nil, mem, r.errorAt(inst, err)
+				}
+				if !ok {
+					if err := r.runAtRuntime(fn, inst, locals, &mem, depth); err != nil {
+						return nil, mem, err
+					}
+					continue
+				}
+				locals[inst.localIndex] = literalValue{result}
+				if r.debug {
+					r.debugf(depth, "%s: %v %v -> %v", instructionNameMap[inst.opcode], lhs, rhs, result)
+				}
+				continue
+			}
 			lhsUint, rhsUint, err := uintOperands(r, lhs, rhs)
 			if err != nil {
 				return nil, mem, r.errorAt(inst, err)
@@ -1118,6 +1153,10 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 			if r.debug {
 				r.debugf(depth, "%s: %v %v", instructionNameMap[inst.opcode], value, bitwidth)
 			}
+			if inst.opcode == llvm.SExt && bitwidth == 128 {
+				locals[inst.localIndex] = literalValue{uint128{value, uint64(int64(value) >> 63)}}
+				continue
+			}
 			locals[inst.localIndex] = makeLiteralInt(value, int(bitwidth))
 		case llvm.SIToFP, llvm.UIToFP:
 			var value float64
@@ -1180,6 +1219,12 @@ func (r *runner) interpretICmp(lhs, rhs value, predicate llvm.IntPredicate) (boo
 			result = !result
 		}
 		return result, nil
+	case llvm.IntUGT, llvm.IntUGE, llvm.IntULT, llvm.IntULE, llvm.IntSGT, llvm.IntSGE, llvm.IntSLT, llvm.IntSLE:
+		if lhs.len(r) == 16 {
+			return interpretICmp128(r, lhs, rhs, predicate)
+		}
+	}
+	switch predicate {
 	case llvm.IntUGT, llvm.IntUGE, llvm.IntULT, llvm.IntULE:
 		lhs, rhs, err := uintOperands(r, lhs, rhs)
 		if err != nil {
@@ -1256,6 +1301,9 @@ func (r *runner) interpretAtomicRMW(op llvm.AtomicRMWBinOp, old, val value) (val
 }
 
 func uintOperands(r *runner, lhs, rhs value) (uint64, uint64, error) {
+	if lhs.len(r) > 8 || rhs.len(r) > 8 {
+		return 0, 0, errUnsupportedInst
+	}
 	lhsUint, err := lhs.Uint(r)
 	if err != nil {
 		return 0, 0, err
@@ -1265,6 +1313,9 @@ func uintOperands(r *runner, lhs, rhs value) (uint64, uint64, error) {
 }
 
 func intOperands(r *runner, lhs, rhs value) (int64, int64, error) {
+	if lhs.len(r) > 8 || rhs.len(r) > 8 {
+		return 0, 0, errUnsupportedInst
+	}
 	lhsInt, err := lhs.Int(r)
 	if err != nil {
 		return 0, 0, err

@@ -458,6 +458,8 @@ type literalValue struct {
 // Make a literalValue given the number of bits.
 func makeLiteralInt(value uint64, bits int) literalValue {
 	switch bits {
+	case 128:
+		return literalValue{uint128{lo: value}}
 	case 64:
 		return literalValue{value}
 	case 32:
@@ -473,6 +475,8 @@ func makeLiteralInt(value uint64, bits int) literalValue {
 
 func (v literalValue) len(r *runner) uint32 {
 	switch v.value.(type) {
+	case uint128:
+		return 16
 	case uint64:
 		return 8
 	case uint32:
@@ -487,6 +491,9 @@ func (v literalValue) len(r *runner) uint32 {
 }
 
 func (v literalValue) String() string {
+	if n, ok := v.value.(uint128); ok {
+		return n.String()
+	}
 	// Note: passing a nil *runner to v.Int because we know it won't use it.
 	n, _ := v.Int(nil)
 	return strconv.FormatInt(n, 10)
@@ -503,6 +510,10 @@ func (v literalValue) asPointer(r *runner) (pointerValue, error) {
 func (v literalValue) asRawValue(r *runner) rawValue {
 	var buf []byte
 	switch value := v.value.(type) {
+	case uint128:
+		raw := newRawValue(16)
+		value.putBytes(r, raw.buf)
+		return raw
 	case uint64:
 		buf = make([]byte, 8)
 		r.byteOrder.PutUint64(buf, value)
@@ -526,6 +537,9 @@ func (v literalValue) asRawValue(r *runner) rawValue {
 
 func (v literalValue) Uint(r *runner) (uint64, error) {
 	switch value := v.value.(type) {
+	case uint128:
+		// The low 64 bits, as used by trunc.
+		return value.lo, nil
 	case uint64:
 		return value, nil
 	case uint32:
@@ -541,6 +555,8 @@ func (v literalValue) Uint(r *runner) (uint64, error) {
 
 func (v literalValue) Int(r *runner) (int64, error) {
 	switch value := v.value.(type) {
+	case uint128:
+		return int64(value.lo), nil
 	case uint64:
 		return int64(value), nil
 	case uint32:
@@ -558,6 +574,8 @@ func (v literalValue) toLLVMValue(llvmType llvm.Type, mem *memoryView) (llvm.Val
 	switch llvmType.TypeKind() {
 	case llvm.IntegerTypeKind:
 		switch value := v.value.(type) {
+		case uint128:
+			return value.toLLVMValue(llvmType), nil
 		case uint64:
 			return llvm.ConstInt(llvmType, value, false), nil
 		case uint32:
@@ -845,6 +863,9 @@ func (v rawValue) Uint(r *runner) (uint64, error) {
 		return uint64(r.byteOrder.Uint32(buf)), nil
 	case 8:
 		return r.byteOrder.Uint64(buf), nil
+	case 16:
+		// The low 64 bits, as used by trunc.
+		return uint128FromBytes(r, buf).lo, nil
 	default:
 		panic("unknown integer size")
 	}
@@ -862,7 +883,7 @@ func (v rawValue) Int(r *runner) (int64, error) {
 		return int64(int16(n)), nil
 	case 4:
 		return int64(int32(n)), nil
-	case 8:
+	case 8, 16:
 		return int64(n), nil
 	default:
 		panic("unknown integer size")
@@ -964,6 +985,12 @@ func (v rawValue) toLLVMValue(llvmType llvm.Type, mem *memoryView) (llvm.Value, 
 		var n uint64
 		var err error
 		switch llvmType.IntTypeWidth() {
+		case 128:
+			buf, err := rawValue{v.buf[:16]}.bytes()
+			if err != nil {
+				return llvm.Value{}, err
+			}
+			return uint128FromBytes(mem.r, buf).toLLVMValue(llvmType), nil
 		case 64:
 			n, err = rawValue{v.buf[:8]}.Uint(mem.r)
 		case 32:
@@ -1193,6 +1220,13 @@ func (v *rawValue) set(llvmValue llvm.Value, r *runner) bool {
 		llvmType := llvmValue.Type()
 		switch llvmType.TypeKind() {
 		case llvm.IntegerTypeKind:
+			if llvmType.IntTypeWidth() == 128 {
+				constUint128(llvmValue).putBytes(r, v.buf[:16])
+				break
+			}
+			if llvmType.IntTypeWidth() > 64 {
+				return false
+			}
 			n := llvmValue.ZExtValue()
 			switch llvmValue.Type().IntTypeWidth() {
 			case 64:
@@ -1351,6 +1385,11 @@ func (r *runner) getValue(llvmValue llvm.Value) value {
 		return newPointerValue(r, index, 0)
 	} else if !llvmValue.IsAConstant().IsNil() {
 		if !llvmValue.IsAConstantInt().IsNil() {
+			if width := llvmValue.Type().IntTypeWidth(); width == 128 {
+				return literalValue{constUint128(llvmValue)}
+			} else if width > 64 {
+				return localValue{llvmValue}
+			}
 			n := llvmValue.ZExtValue()
 			switch llvmValue.Type().IntTypeWidth() {
 			case 64:

@@ -43,19 +43,13 @@ define void @runtime.initAll() local_unnamed_addr {
   store i64 %r3, ptr @fshlPtrOperandResult, align 8
   %r4 = call i64 @llvm.fshl.i64(i64 1, i64 2, i64 ptrtoint (ptr @ptrTarget to i64))
   store i64 %r4, ptr @fshlPtrShiftResult, align 8
-  call fastcc void @testFshlI128()
+  %r5 = call i128 @llvm.fshl.i128(i128 12345, i128 12345, i128 13)
+  store i128 %r5, ptr @fshlI128Result, align 8
   ret void
 }
 
 declare i32 @unknown() local_unnamed_addr
 
-define internal fastcc void @testFshlI128() unnamed_addr {
-  %wide = load i128, ptr @wideInput, align 8
-  %shift = load i128, ptr @wideShift, align 8
-  %r = call i128 @llvm.fshl.i128(i128 %wide, i128 %wide, i128 %shift)
-  store i128 %r, ptr @fshlI128Result, align 8
-  ret void
-}
 
 declare i1 @llvm.fshl.i1(i1, i1, i1) #0
 
