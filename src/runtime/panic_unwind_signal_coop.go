@@ -6,12 +6,10 @@ package runtime
 // while returning synchronously to the defer frame, so one global is enough.
 var unwindPendingSignal bool
 
-//go:inline
 func getUnwindSignal() bool {
 	return unwindPendingSignal
 }
 
-//go:inline
 func setUnwindSignal(unwinding bool) {
 	unwindPendingSignal = unwinding
 }
