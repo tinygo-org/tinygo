@@ -1,6 +1,7 @@
 package interp
 
 import (
+	"flag"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +11,8 @@ import (
 	"github.com/tinygo-org/tinygo/internal/ir"
 	"tinygo.org/x/go-llvm"
 )
+
+var update = flag.Bool("update", false, "update interp package tests")
 
 func TestInterp(t *testing.T) {
 	matches, err := filepath.Glob("testdata/*.out.ll")
@@ -150,6 +153,16 @@ func runTest(t *testing.T, pathPrefix string) {
 	defer to.Dispose()
 	mod.RunPasses("globalopt,dse,adce", llvm.TargetMachine{}, to)
 
+	actual := mod.String()
+	actual = actual[strings.Index(actual, "\ntarget datalayout = ")+1:]
+
+	if *update {
+		if err := ir.WriteGolden(pathPrefix+".out.ll", actual); err != nil {
+			t.Error("failed to write out new output:", err)
+		}
+		return
+	}
+
 	// Read the expected output IR.
 	out, err := os.ReadFile(pathPrefix + ".out.ll")
 	if err != nil {
@@ -158,9 +171,8 @@ func runTest(t *testing.T, pathPrefix string) {
 
 	// See whether the transform output matches with the expected output IR.
 	expected := string(out)
-	actual := mod.String()
 	if diff := ir.Diff(expected, actual); diff != "" {
-		t.Errorf("output does not match expected output:\n%s", diff)
+		t.Errorf("output does not match expected output (re-run with -update to regenerate):\n%s", diff)
 	}
 }
 
