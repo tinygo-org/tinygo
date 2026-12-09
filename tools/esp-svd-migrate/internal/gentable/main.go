@@ -105,15 +105,20 @@ func run(root, out string) error {
 	if err := writeGzip(filepath.Join(out, "renames.tsv.gz"), buf.Bytes()); err != nil {
 		return err
 	}
-	return writeTags(root, filepath.Join(out, "tags.tsv"), files)
+	newFiles, err := filepath.Glob(filepath.Join(newDir, "*.go"))
+	if err != nil {
+		return err
+	}
+	sort.Strings(newFiles)
+	return writeTags(root, filepath.Join(out, "tags.tsv"), newFiles)
 }
 
 // writeTags writes the build tags that the TinyGo target of each chip sets,
 // so esp-svd-migrate can tell which files build for a chip.
-func writeTags(root, path string, oldFiles []string) error {
+func writeTags(root, path string, files []string) error {
 	var b bytes.Buffer
 	b.WriteString("# chip\ttags\n")
-	for _, f := range oldFiles {
+	for _, f := range files {
 		chip := strings.TrimSuffix(filepath.Base(f), ".go")
 		tags := []string{chip}
 		if t, err := targetTags(root, chip); err == nil {

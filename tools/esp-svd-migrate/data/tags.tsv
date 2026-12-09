@@ -2,12 +2,17 @@
 esp32	arm baremetal esp esp32 espradio linux machine.i2c machine.spi machine.uart machine.watchdog tinygo xtensa
 esp32c2	esp32c2 tinygo
 esp32c3	arm baremetal esp esp32c3 espradio linux machine.flash machine.i2c machine.i2s machine.spi machine.uart machine.watchdog tinygo tinygo.riscv tinygo.riscv32
+esp32c5	arm baremetal esp esp32c5 linux machine.flash machine.i2c machine.i2s machine.spi machine.uart machine.watchdog tinygo tinygo.riscv tinygo.riscv32
 esp32c6	arm baremetal esp esp32c6 espradio linux machine.flash machine.i2c machine.i2s machine.spi machine.uart machine.watchdog tinygo tinygo.riscv tinygo.riscv32
+esp32c61	esp32c61 tinygo
 esp32c6lp	esp32c6lp tinygo
 esp32h2	arm baremetal esp esp32h2 linux machine.uart tinygo tinygo.riscv tinygo.riscv32
+esp32h21	esp32h21 tinygo
+esp32h4	esp32h4 tinygo
 esp32p4	arm baremetal esp esp32p4 linux machine.i2c machine.psram machine.spi machine.uart tinygo tinygo.riscv tinygo.riscv32
 esp32s2	esp32s2 tinygo
 esp32s2ulp	esp32s2ulp tinygo
 esp32s3	arm baremetal esp esp32s3 espradio linux machine.flash machine.i2c machine.i2s machine.spi machine.uart machine.watchdog tinygo xtensa
+esp32s31	esp32s31 tinygo
 esp32s3ulp	esp32s3ulp tinygo
 esp8266	arm baremetal esp esp8266 linux machine.uart tinygo xtensa
