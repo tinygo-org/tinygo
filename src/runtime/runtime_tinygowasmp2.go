@@ -21,7 +21,9 @@ var (
 	putcharPosition uint
 )
 
-func init() {
+// initPutchar opens stdout before initAll, because interp cannot evaluate the
+// stdout.GetStdout import.
+func initPutchar() {
 	putcharStdout = stdout.GetStdout()
 }
 
