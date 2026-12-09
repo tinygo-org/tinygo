@@ -74,26 +74,35 @@ func nanosecondsToTicks(ns int64) timeUnit {
 // Sleep this number of ticks of nanoseconds.
 func sleepTicks(d timeUnit) {
 	waitTill := ticks() + d
+	tickNs := timeUnit(nanosecondsInTick)
 	for {
-		// wait for interrupt
-		avr.Asm("sleep")
-		if waitTill <= ticks() {
+		now := ticks()
+		if waitTill <= now {
 			// done waiting
 			return
 		}
-		if hasScheduler {
-			// The interrupt may have awoken a goroutine, so bail out early.
-			return
+		if nanosecondsPerCount == 0 || waitTill-now >= tickNs {
+			// wait for interrupt
+			avr.Asm("sleep")
+			if hasScheduler {
+				// The interrupt may have awoken a goroutine, so bail out early.
+				return
+			}
 		}
 	}
 }
 
 func ticks() (ticksReturn timeUnit) {
 	state := interrupt.Disable()
-	// use volatile since ticksCount can be changed when running on multi-core boards.
-	ticksReturn = timeUnit(volatile.LoadUint64((*uint64)(unsafe.Pointer(&ticksCount))))
+	t := volatile.LoadUint64((*uint64)(unsafe.Pointer(&ticksCount)))
+	cnt := avr.TCNT0.Get()
+	if avr.TIFR0.HasBits(avr.TIFR0_TOV0) && cnt < timerTop {
+		// Overflow happened while interrupts were disabled (or before ISR ran).
+		t += uint64(nanosecondsInTick)
+	}
+	t += uint64(uint32(cnt) * nanosecondsPerCount)
 	interrupt.Restore(state)
-	return
+	return timeUnit(t)
 }
 
 func exit(code int) {
@@ -110,8 +119,10 @@ func abort() {
 }
 
 var ticksCount int64 // nanoseconds since start
-// Timer0 overflows every 256 CPU cycles.
-var nanosecondsInTick int64 = 256 * 1e9 / int64(machine.CPUFrequency())
+// Timer0 overflows every 256*64 CPU cycles (1024 us at 16 MHz).
+var nanosecondsInTick int64 = 256 * 64 * 1e9 / int64(machine.CPUFrequency())
+var nanosecondsPerCount uint32 = uint32(64 * 1e9 / int64(machine.CPUFrequency()))
+var timerTop uint8 = 0xff
 
 func initMonotonicTimer() {
 	ticksCount = 0
@@ -127,13 +138,17 @@ func initMonotonicTimer() {
 	// - Mask interrupt
 	avr.TIMSK0.ClearBits(avr.TIMSK0_TOIE0 | avr.TIMSK0_OCIE0A | avr.TIMSK0_OCIE0B)
 
-	// - Write new values to TCNT2, OCR2x, and TCCR2x.
+	// - Write new values to TCNT0, OCR0A, TCCR0A, and TCCR0B.
 	avr.TCNT0.Set(0)
 	avr.OCR0A.Set(0xff)
 	// - Set mode 3
 	avr.TCCR0A.Set(avr.TCCR0A_WGM00 | avr.TCCR0A_WGM01)
-	// - Set prescaler 1
-	avr.TCCR0B.Set(avr.TCCR0B_CS00)
+	// - Set prescaler 64
+	avr.TCCR0B.Set(avr.TCCR0B_CS01 | avr.TCCR0B_CS00)
+
+	nanosecondsInTick = 256 * 64 * 1e9 / int64(machine.CPUFrequency())
+	nanosecondsPerCount = uint32(64 * 1e9 / int64(machine.CPUFrequency()))
+	timerTop = 0xff
 
 	// - Unmask interrupt
 	avr.TIMSK0.SetBits(avr.TIMSK0_TOIE0)
@@ -143,11 +158,11 @@ func initMonotonicTimer() {
 func adjustMonotonicTimer() {
 	// AVR has no 64-bit store, so assign with interrupts off.
 	mask := interrupt.Disable()
-	nanosecondsInTick = currentNanosecondsInTick()
+	nanosecondsInTick, nanosecondsPerCount, timerTop = currentTimerTiming()
 	interrupt.Restore(mask)
 }
 
-func currentNanosecondsInTick() int64 {
+func currentTimerTiming() (tickNs int64, countNs uint32, top uint8) {
 	// This depends on clk_IO, prescaler, WGM mode, and OCR0A
 	// (assuming an internal CPU clock source).
 	tccr0b := avr.TCCR0B.Get()
@@ -164,7 +179,7 @@ func currentNanosecondsInTick() int64 {
 	case 5:
 		prescaler = 1024
 	default:
-		return 0
+		return 0, 0, 0xff
 	}
 
 	// WGM0[1:0] are bits 1:0 of TCCR0A; WGM02 is bit 3 of TCCR0B.
@@ -181,17 +196,22 @@ func currentNanosecondsInTick() int64 {
 	 7    1     1     1     Fast PWM            OCRA BOTTOM     TOP
 	*/
 	var counts int64
+	top = 0xff
 	switch mode {
 	case 0, 3:
 		// Normal & Fast PWM (TOP = 0xFF): 256 counts per overflow.
 		counts = 256
+		countNs = uint32(prescaler * 1e9 / int64(machine.CPUFrequency()))
 	case 1:
 		// Phase Correct PWM (TOP = 0xFF): 0..255..0 is 510 counts per period.
+		// Down-counting prevents monotonic TCNT0 interpolation.
 		counts = 510
 	case 7:
 		// Fast PWM with TOP = OCR0A has OCR0A+1 counts per overflow.
 		// Mode 2 (CTC) sets TOV0 at MAX rather than TOP (ATmega328P datasheet section 15.7.2, Table 15-8).
-		counts = int64(avr.OCR0A.Get()) + 1
+		top = avr.OCR0A.Get()
+		counts = int64(top) + 1
+		countNs = uint32(prescaler * 1e9 / int64(machine.CPUFrequency()))
 	case 5:
 		// Phase Correct PWM (TOP = OCR0A): 2*OCR0A counts per period.
 		counts = int64(avr.OCR0A.Get()) * 2
@@ -199,5 +219,5 @@ func currentNanosecondsInTick() int64 {
 		counts = 1
 	}
 
-	return counts * prescaler * 1e9 / int64(machine.CPUFrequency())
+	return counts * prescaler * 1e9 / int64(machine.CPUFrequency()), countNs, top
 }
