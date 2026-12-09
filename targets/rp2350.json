@@ -17,7 +17,7 @@
     ],
     "ldflags": [
         "--defsym=__flash_size=2M",
-        "--defsym=__num_stacks=2"
+        "--defsym=__num_cores=2"
     ],
     "linkerscript": "targets/rp2350.ld",
     "openocd-interface": "picoprobe",

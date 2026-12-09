@@ -202,8 +202,8 @@ ASSERT(LENGTH(PSRAM) <= 64M, "__psram_size is larger than the 64MB PSRAM window"
 _globals_start = _sdata;
 _globals_end = _ebss;
 
-/* Default stack size.  go-mp3 and other decoders need well over 4 KB. */
-_stack_size = 32K;
+/* Default stack size. */
+_stack_size = 4K;
 
 /* ROM function addresses for ESP32-P4.
  * Source: ESP-IDF components/esp_rom/esp32p4/ld/esp32p4.rom.ld

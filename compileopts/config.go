@@ -602,6 +602,9 @@ func (c *Config) LDFlags() []string {
 	ldflags = append(ldflags, "-L", root)
 	if c.Target.LinkerScript != "" {
 		ldflags = append(ldflags, "-T", c.Target.LinkerScript)
+		if c.Scheduler() == "cores" {
+			ldflags = append(ldflags, "--defsym=__num_stacks=__num_cores")
+		}
 	}
 	if c.Target.Linker == "wasm-ld" && c.Scheduler() == "none" && c.Options.StackSize != 0 {
 		ldflags = append(ldflags, "-z", fmt.Sprintf("stack-size=%d", c.Options.StackSize))
