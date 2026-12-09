@@ -414,6 +414,21 @@ func (c *context) archFamily() string {
 	return compileopts.CanonicalArchName(c.Triple)
 }
 
+// hasFeature returns whether the LLVM feature is enabled. A later entry for
+// the same feature overrides an earlier one.
+func (c *context) hasFeature(name string) bool {
+	enabled := false
+	for feature := range strings.SplitSeq(c.Features, ",") {
+		switch feature {
+		case "+" + name:
+			enabled = true
+		case "-" + name:
+			enabled = false
+		}
+	}
+	return enabled
+}
+
 // isThumb returns whether we're in ARM or in Thumb mode. It panics if the
 // features string is not one for an ARM architecture.
 func (c *context) isThumb() bool {
