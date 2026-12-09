@@ -7,7 +7,6 @@ import (
 	"runtime/interrupt"
 	"runtime/volatile"
 	"sync"
-	"unsafe"
 )
 
 const deviceName = esp.Device
@@ -147,7 +146,7 @@ func (p Pin) pinReg() *volatile.Register32 {
 // inFunc returns the FUNCy_IN_SEL_CFG register used for configuring the input
 // function selection.
 func inFunc(signal uint32) *volatile.Register32 {
-	return (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.GPIO.FUNC0_IN_SEL_CFG), uintptr(signal)*4))
+	return &esp.GPIO.FUNC_IN_SEL_CFG[signal]
 }
 
 // mux returns the I/O mux configuration register corresponding to the given
