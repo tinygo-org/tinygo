@@ -39,9 +39,12 @@ MEMORY
      * ROM uses 0x4FF2BBD0–0x4FF40000 for BSS, data and stack, so start above
      * that range to avoid placing the stack or heap on ROM data.
      */
-    /* P4 rev<3 keeps the top of SRAM for the L2 cache; ESP-IDF memory.ld.in
-     * SRAM_HIGH_END is 0x4FF40000 + 0x80000 - L2 size (256K), i.e. 0x4FF80000. */
-    SRAM  (rwx) : ORIGIN = 0x4FF40000, LENGTH = 0x40000
+    /* rev>=3 may use SRAM up to 0x4FFADFC0. On rev<3 the top of SRAM is the
+     * L2 cache: ESP-IDF memory.ld.in SRAM_HIGH_END is
+     * 0x4FF40000 + 0x80000 - L2 size (256K) = 0x4FF80000. The runtime lowers
+     * heapEnd to that limit on rev<3, and the ASSERT below keeps static data
+     * below it, so the extra 184 KB stays available on rev>=3. */
+    SRAM  (rwx) : ORIGIN = 0x4FF40000, LENGTH = 0x6DFC0
 
     /* Flash-mapped via unified SPI0 MMU.
      * A single region covers both IROM (code) and DROM (rodata).
@@ -203,6 +206,10 @@ ASSERT(LENGTH(PSRAM) <= 64M, "__psram_size is larger than the 64MB PSRAM window"
 
 _globals_start = _sdata;
 _globals_end = _ebss;
+
+/* Static data must stay below the rev<3 L2-cache window. The runtime clamps
+ * heapEnd to 0x4FF80000 on rev<3, so a higher _heap_start would leave no heap. */
+ASSERT(_heap_start <= 0x4FF80000, "static data crosses the ESP32-P4 rev<3 L2 cache limit")
 
 /* Default stack size.  go-mp3 and other decoders need well over 4 KB. */
 _stack_size = 32K;

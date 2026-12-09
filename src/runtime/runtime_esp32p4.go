@@ -33,6 +33,9 @@ func main() {
 
 	clearbss()
 
+	// On rev<3 chips, keep the heap below the L2-cache window.
+	clampHeapEnd()
+
 	// Configure interrupt handler.
 	interruptInit()
 
@@ -44,6 +47,27 @@ func main() {
 
 	// Fallback: if main ever returns, hang the CPU.
 	exit(0)
+}
+
+// sramEndRev0 is the ESP32-P4 rev<3 SRAM limit. The L2 cache occupies the top
+// of SRAM, so ESP-IDF memory.ld.in sets SRAM_HIGH_END to
+// 0x4FF40000 + 0x80000 - 256K = 0x4FF80000. On rev>=3 the linker ends SRAM at
+// 0x4FFADFC0 instead.
+const sramEndRev0 = 0x4FF80000
+
+// chipRevision returns the chip revision, for example 301 for v3.1.
+// ESP-IDF decodes this from EFUSE.RD_MAC_SYS2 in rtc_clk_init.c.
+func chipRevision() int {
+	sys2 := esp.EFUSE.RD_MAC_SYS2.Get()
+	return int(((sys2>>23&1)<<2|sys2>>4&3)*100 + sys2&0xf)
+}
+
+// clampHeapEnd lowers the heap below the L2-cache window on rev<3 chips.
+// It must run before initHeap, which is called from run().
+func clampHeapEnd() {
+	if chipRevision() < 300 && heapEnd > sramEndRev0 {
+		heapEnd = sramEndRev0
+	}
 }
 
 func init() {
