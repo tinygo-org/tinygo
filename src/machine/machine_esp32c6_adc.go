@@ -12,12 +12,12 @@ import (
 // ENCAL_GND routes internal ground to the ADC input during self-calibration.
 // See ESP-IDF soc/esp32c6/include/soc/regi2c_saradc.h.
 const (
-	adc1EncalGndAddr = uint8(0x7)
-	adc1EncalGndMSB  = uint8(5)
-	adc1EncalGndLSB  = uint8(5)
-	adc2EncalGndAddr = uint8(0x7)
-	adc2EncalGndMSB  = uint8(7)
-	adc2EncalGndLSB  = uint8(7)
+	adc1EncalGndAddr = 0x7
+	adc1EncalGndMSB  = 5
+	adc1EncalGndLSB  = 5
+	adc2EncalGndAddr = 0x7
+	adc2EncalGndMSB  = 7
+	adc2EncalGndLSB  = 7
 )
 
 // newRegI2C returns the regI2C configured for ESP32-C6: hostID=0, drefInit=1.
@@ -121,10 +121,10 @@ const (
 	c6AddrShift    = 8  // bits [15:8]
 	c6DataShift    = 16 // bits [23:16]
 	c6WrCntlShift  = 24 // bit [24]
-	c6BusyBit      = uint32(1 << 25)
+	c6BusyBit      = 1 << 25
 
 	// c6SarI2CDeviceEn is BIT(7) in LP_I2C_ANA_MST.DEVICE_EN for I2C_SAR_ADC (0x69).
-	c6SarI2CDeviceEn = uint32(1 << 7)
+	c6SarI2CDeviceEn = 1 << 7
 )
 
 // ANA_CONFIG / ANA_CONFIG2 register addresses and bits for the internal SAR I2C
@@ -133,8 +133,8 @@ const (
 const (
 	c6AnaConfigReg  = uintptr(0x600AF81C) // clear ANA_I2C_SAR_FORCE_PD (bit 18)
 	c6AnaConfig2Reg = uintptr(0x600AF820) // set   ANA_I2C_SAR_FORCE_PU  (bit 16)
-	c6SarForcePD    = uint32(1 << 18)
-	c6SarForcePU    = uint32(1 << 16)
+	c6SarForcePD    = 1 << 18
+	c6SarForcePU    = 1 << 16
 )
 
 // sarEnable powers up the internal SAR I2C domain and enables the LP_I2C_ANA_MST
@@ -184,91 +184,10 @@ func (r regI2C) writeMask(regAddr, msb, lsb, data uint8) {
 	}
 }
 
-// ── Self-calibration ──────────────────────────────────────────────────────────
+const hasADC2 = false
 
-const (
-	adcCalRtcMagicC6 = uint32(0xADC1C601) // magic distinguishes C6 from C3
-	adcCalInitMinC6  = uint32(1000)
-	adcCalInitMaxC6  = uint32(4096)
-)
-
-// adcSelfCalibrate runs a self-calibration for ADC1 (the only ADC unit on C6).
-// The calibration code is cached in LP_AON scratch registers to survive sleep.
-// eFuse calibration is not used: the fields are often unprogrammed.
-func adcSelfCalibrate() {
-	reg := newRegI2C()
-	reg.sarEnable()
-
-	var adc1Code uint32
-	if saved, ok := c6RestoreFromLP(); ok {
-		adc1Code = saved
-	} else {
-		c6CalSetupADC1()
-		reg.calibrationInit(0)
-		reg.calibrationPrepare(0)
-		adc1Code = reg.calibrateBinarySearch(0, readADC1)
-		if adc1Code < adcCalInitMinC6 {
-			adc1Code = adcCalInitMinC6
-		}
-		if adc1Code > adcCalInitMaxC6 {
-			adc1Code = adcCalInitMaxC6
-		}
-		c6SaveToLP(adc1Code)
-		reg.calibrationFinish(0)
-	}
-
-	c6ApplyADC1Code(reg, adc1Code)
-}
-
-// c6CalSetupADC1 configures APB_SARADC for oneshot ADC1 ch0 with fixed attenuation.
-func c6CalSetupADC1() {
-	esp.APB_SARADC.SetONETIME_SAMPLE_ONETIME_ATTEN(atten11dB)
-	esp.APB_SARADC.SetONETIME_SAMPLE_ONETIME_CHANNEL(0)
-	esp.APB_SARADC.SetONETIME_SAMPLE_SARADC1_ONETIME_SAMPLE(1)
-}
-
-// readADC1 performs a single ADC1 conversion and returns the raw 12-bit result.
-func readADC1() uint32 {
-	esp.APB_SARADC.SetINT_CLR_ADC1_DONE(1)
-	esp.APB_SARADC.SetONETIME_SAMPLE_ONETIME_START(0)
-	esp.APB_SARADC.SetONETIME_SAMPLE_ONETIME_START(1)
-	for esp.APB_SARADC.GetINT_RAW_ADC1_DONE() == 0 {
-	}
-	raw := esp.APB_SARADC.GetSAR1DATA_STATUS_SARADC1_DATA() & 0xfff
-	esp.APB_SARADC.SetONETIME_SAMPLE_ONETIME_START(0)
-	return uint32(raw)
-}
-
-// c6RestoreFromLP reads the saved calibration code from LP_AON scratch registers.
-// On C6, LP_AON replaces the C3's RTC_CNTL for scratch storage.
-func c6RestoreFromLP() (uint32, bool) {
-	if esp.LP_AON.GetSTORE0() != adcCalRtcMagicC6 {
-		return 0, false
-	}
-	code := esp.LP_AON.GetSTORE1()
-	if code < adcCalInitMinC6 || code > adcCalInitMaxC6 {
-		return 0, false
-	}
-	return code, true
-}
-
-// c6SaveToLP stores the calibration code in LP_AON scratch registers.
-func c6SaveToLP(code uint32) {
-	if code < adcCalInitMinC6 || code > adcCalInitMaxC6 {
-		return
-	}
-	esp.LP_AON.SetSTORE0(adcCalRtcMagicC6)
-	esp.LP_AON.SetSTORE1(code)
-}
-
-// c6ApplyADC1Code sets ADC1 init code and finishes calibration.
-// ESP32-C6 has no ADC2 so only ADC1 (adcN=0) needs to be configured.
-func c6ApplyADC1Code(reg regI2C, code uint32) {
-	c6CalSetupADC1()
-	reg.calibrationInit(0)
-	reg.calibrationPrepare(0)
-	reg.setCalibrationParam(0, code)
-	reg.calibrationFinish(0)
+func adcCalStore() (store0, store1 *volatile.Register32) {
+	return &esp.LP_AON.STORE0, &esp.LP_AON.STORE1
 }
 
 // Enables the modem FE clock for the ADC.

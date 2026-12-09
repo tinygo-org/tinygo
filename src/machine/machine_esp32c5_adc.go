@@ -12,12 +12,12 @@ import (
 // ENCAL_GND routes internal ground to the ADC input during self-calibration.
 // See ESP-IDF soc/esp32c5/include/soc/regi2c_saradc.h.
 const (
-	adc1EncalGndAddr = uint8(0x8)
-	adc1EncalGndMSB  = uint8(1)
-	adc1EncalGndLSB  = uint8(1)
-	adc2EncalGndAddr = uint8(0x8)
-	adc2EncalGndMSB  = uint8(3)
-	adc2EncalGndLSB  = uint8(3)
+	adc1EncalGndAddr = 0x8
+	adc1EncalGndMSB  = 1
+	adc1EncalGndLSB  = 1
+	adc2EncalGndAddr = 0x8
+	adc2EncalGndMSB  = 3
+	adc2EncalGndLSB  = 3
 )
 
 // newRegI2C returns the regI2C for the ESP32-C5: hostID=0, drefInit=1.
@@ -31,8 +31,8 @@ const atten11dB = 3
 // Bits 24 and 23 force the SAR power on. See hal/esp32c5/include/hal/sar_ctrl_ll.h.
 const (
 	pwdetConf          = uintptr(0x600A0810)
-	pwdetSarPowerForce = uint32(1 << 24)
-	pwdetSarPowerCntl  = uint32(1 << 23)
+	pwdetSarPowerForce = 1 << 24
+	pwdetSarPowerCntl  = 1 << 23
 )
 
 // InitADC initialises the APB_SARADC. It follows s_sar_power_acquire in
@@ -98,24 +98,10 @@ func (a ADC) Get() uint16 {
 	return uint16(raw) << 4
 }
 
-// readADC1 performs a single ADC1 conversion and returns the raw 12-bit result.
-func readADC1() uint32 {
-	esp.APB_SARADC.SetINT_CLR_ADC1_DONE(1)
-	esp.APB_SARADC.SetONETIME_SAMPLE_ONETIME_START(0)
-	esp.APB_SARADC.SetONETIME_SAMPLE_ONETIME_START(1)
-	for esp.APB_SARADC.GetINT_RAW_ADC1_DONE() == 0 {
-	}
-	raw := esp.APB_SARADC.GetSAR1DATA_STATUS_SARADC1_DATA() & 0xfff
-	esp.APB_SARADC.SetONETIME_SAMPLE_ONETIME_START(0)
-	return raw
-}
-
 // regI2C master on the ESP32-C5. See ESP-IDF esp_rom/patches/esp_rom_hp_regi2c_esp32c5.c.
 const (
-	regI2CBusy      = uint32(1 << 25)
-	regI2CWrCntl    = uint32(1 << 24)
-	regI2CSarMstSel = uint32(1 << 11)          // ANA_CONF2
-	regI2CSarRdMask = ^uint32(1<<9) & 0xFFFFFF // ANA_CONF1
+	regI2CBusy   = 1 << 25
+	regI2CWrCntl = 1 << 24
 )
 
 // sarEnable enables the regI2C master clock.
@@ -144,8 +130,8 @@ func initModemClockGates() {
 
 // ctrl selects the SAR block and returns the I2C control register to use.
 func (r regI2C) ctrl() *volatile.Register32 {
-	esp.I2C_ANA_MST.ANA_CONF1.Set(regI2CSarRdMask)
-	if esp.I2C_ANA_MST.ANA_CONF2.Get()&regI2CSarMstSel != 0 {
+	esp.I2C_ANA_MST.ANA_CONF1.Set(^uint32(esp.I2C_ANA_MST_ANA_CONF1_SAR_I2C_RD) & 0xFFFFFF)
+	if esp.I2C_ANA_MST.ANA_CONF2.Get()&esp.I2C_ANA_MST_ANA_CONF2_SAR_I2C_MST_SEL != 0 {
 		return &esp.I2C_ANA_MST.I2C0_CTRL
 	}
 	return &esp.I2C_ANA_MST.I2C1_CTRL
@@ -171,38 +157,8 @@ func (r regI2C) writeMask(regAddr, msb, lsb, data uint8) {
 	}
 }
 
-const (
-	adcCalRtcMagic = uint32(0xADC1C501)
-	adcCalInitMin  = uint32(1000)
-	adcCalInitMax  = uint32(4096)
-)
+const hasADC2 = false
 
-// adcSelfCalibrate runs a self-calibration for ADC1. The result is kept in
-// LP_AON scratch registers so it survives a reset.
-func adcSelfCalibrate() {
-	reg := newRegI2C()
-	reg.sarEnable()
-
-	code, ok := uint32(0), false
-	if esp.LP_AON.GetSTORE0() == adcCalRtcMagic {
-		code = esp.LP_AON.GetSTORE1()
-		ok = code >= adcCalInitMin && code <= adcCalInitMax
-	}
-	calSetupADC1()
-	reg.calibrationInit(0)
-	reg.calibrationPrepare(0)
-	if !ok {
-		code = reg.calibrateBinarySearch(0, readADC1)
-		code = min(max(code, adcCalInitMin), adcCalInitMax)
-		esp.LP_AON.SetSTORE0(adcCalRtcMagic)
-		esp.LP_AON.SetSTORE1(code)
-	}
-	reg.setCalibrationParam(0, code)
-	reg.calibrationFinish(0)
-}
-
-func calSetupADC1() {
-	esp.APB_SARADC.SetONETIME_SAMPLE_ONETIME_ATTEN(atten11dB)
-	esp.APB_SARADC.SetONETIME_SAMPLE_ONETIME_CHANNEL(0)
-	esp.APB_SARADC.SetONETIME_SAMPLE_SARADC1_ONETIME_SAMPLE(1)
+func adcCalStore() (store0, store1 *volatile.Register32) {
+	return &esp.LP_AON.STORE0, &esp.LP_AON.STORE1
 }
