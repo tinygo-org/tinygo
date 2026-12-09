@@ -123,7 +123,7 @@ func main() {
 		paths = []string{"."}
 	}
 	m := &migrator{chip: *chipFlag, all: all, dirs: map[string][]string{}}
-	if m.tags, err = loadTags(m.chip); err != nil {
+	if m.tags, m.chips, err = loadTags(m.chip); err != nil {
 		fatal(err)
 	}
 	if err := m.loadStub(); err != nil {
@@ -257,6 +257,7 @@ func hasWildcard(e ast.Expr) bool {
 type migrator struct {
 	chip     string
 	tags     map[string]bool // build tags of the TinyGo target of chip
+	chips    map[string]bool // every chip in tags.tsv, with or without rules
 	all      map[string]ruleSet
 	stub     *types.Package
 	volatile *types.Package
@@ -699,28 +700,35 @@ func buildConstraint(f *ast.File) constraint.Expr {
 	return nil
 }
 
-func loadTags(chip string) (map[string]bool, error) {
+// loadTags returns the build tags of the target of chip, and the set of all
+// chips in tags.tsv.
+func loadTags(chip string) (map[string]bool, map[string]bool, error) {
 	b, err := data.ReadFile("data/tags.tsv")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	set := map[string]bool{chip: true}
+	chips := map[string]bool{chip: true}
 	for _, line := range strings.Split(string(b), "\n") {
 		name, tags, ok := strings.Cut(line, "\t")
-		if ok && name == chip {
-			set := map[string]bool{}
+		if !ok || strings.HasPrefix(name, "#") {
+			continue
+		}
+		chips[name] = true
+		if name == chip {
+			set = map[string]bool{}
 			for _, t := range strings.Fields(tags) {
 				set[t] = true
 			}
-			return set, nil
 		}
 	}
-	return map[string]bool{chip: true}, nil
+	return set, chips, nil
 }
 
-// fileChips returns the chips that the build constraint of f allows. A chip
-// tag is true for its own chip and false for the others. Other tags can be
-// either. A file without a chip tag in its constraint builds for any chip, so
-// it is only checked for the chip on the command line.
+// fileChips returns the chips with rules that the build constraint of f
+// allows. A chip tag is true for its own chip and false for the others. Other
+// tags can be either. A file without a chip tag in its constraint builds for
+// any chip, so it is only checked for the chip on the command line.
 func (m *migrator) fileChips(f *ast.File) []string {
 	expr := buildConstraint(f)
 	if expr == nil {
@@ -728,7 +736,7 @@ func (m *migrator) fileChips(f *ast.File) []string {
 	}
 	hasChip := false
 	expr.Eval(func(tag string) bool {
-		hasChip = hasChip || m.all[tag] != nil
+		hasChip = hasChip || m.chips[tag]
 		return false
 	})
 	if !hasChip {
@@ -736,7 +744,7 @@ func (m *migrator) fileChips(f *ast.File) []string {
 	}
 	var chips []string
 	for chip := range m.all {
-		if satisfiable(expr, chip, m.all) {
+		if satisfiable(expr, chip, m.chips) {
 			chips = append(chips, chip)
 		}
 	}
@@ -744,12 +752,12 @@ func (m *migrator) fileChips(f *ast.File) []string {
 	return chips
 }
 
-func satisfiable(expr constraint.Expr, chip string, all map[string]ruleSet) bool {
+func satisfiable(expr constraint.Expr, chip string, chips map[string]bool) bool {
 	tags := map[string]bool{}
 	var search func() bool
 	search = func() bool {
 		value, tag := evalPartial(expr, func(tag string) (bool, bool) {
-			if all[tag] != nil {
+			if chips[tag] {
 				return tag == chip, true
 			}
 			value, set := tags[tag]

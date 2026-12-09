@@ -57,8 +57,9 @@ var value = esp.APB_CTRL.DATE.Get()
 
 func TestFileChips(t *testing.T) {
 	m := &migrator{
-		chip: "esp32",
-		all:  map[string]ruleSet{"esp32": {}, "esp32c3": {}, "esp32c6": {}},
+		chip:  "esp32",
+		all:   map[string]ruleSet{"esp32": {}, "esp32c3": {}, "esp32c6": {}},
+		chips: map[string]bool{"esp32": true, "esp32c3": true, "esp32c5": true, "esp32c6": true},
 	}
 	for _, tt := range []struct {
 		constraint string
@@ -73,6 +74,8 @@ func TestFileChips(t *testing.T) {
 			"tagQ",
 		}, " && ") + " || esp32c3", []string{"esp32", "esp32c3"}},
 		{"(esp32 && tinygo && !tinygo) || esp32c3", []string{"esp32c3"}},
+		{"esp32c3 || esp32c5", []string{"esp32c3"}},
+		{"esp32c5", nil},
 	} {
 		t.Run(tt.constraint, func(t *testing.T) {
 			f, err := parser.ParseFile(token.NewFileSet(), "probe.go", "//go:build "+tt.constraint+"\n\npackage probe\n", parser.ParseComments)
