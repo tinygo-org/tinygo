@@ -26,11 +26,11 @@ import (
 	"time"
 
 	"github.com/aykevl/go-wasm"
+	"github.com/rogpeppe/go-internal/diff"
 	"github.com/tinygo-org/tinygo/builder"
 	"github.com/tinygo-org/tinygo/compileopts"
 	"github.com/tinygo-org/tinygo/diagnostics"
 	"github.com/tinygo-org/tinygo/goenv"
-	"github.com/tinygo-org/tinygo/internal/diff"
 )
 
 const TESTDATA = "testdata"

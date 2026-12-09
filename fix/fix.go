@@ -18,7 +18,7 @@ import (
 	"strconv"
 	"strings"
 
-	internaldiff "github.com/tinygo-org/tinygo/internal/diff"
+	internaldiff "github.com/rogpeppe/go-internal/diff"
 	"github.com/tinygo-org/tinygo/loader"
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/checker"

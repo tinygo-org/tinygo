@@ -7,7 +7,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/tinygo-org/tinygo/internal/diff"
+	"github.com/rogpeppe/go-internal/diff"
 	"tinygo.org/x/go-llvm"
 )
 
