@@ -266,16 +266,86 @@ func (b *builder) defineCryptoIntrinsic() bool {
 	return false
 }
 
+// createMathBitsReturn returns the two results of a math/bits function.
+func (b *builder) createMathBitsReturn(a, c llvm.Value) {
+	retType := b.llvmFn.GlobalValueType().ReturnType()
+	result := llvm.Undef(retType)
+	result = b.CreateInsertValue(result, a, 0, "")
+	result = b.CreateInsertValue(result, c, 1, "")
+	b.CreateRet(result)
+}
+
+// defineMathBitsOverflow defines Add or Sub with a carry using two calls to
+// llvm.uadd.with.overflow or llvm.usub.with.overflow.
+func (b *builder) defineMathBitsOverflow(op string) bool {
+	b.createFunctionStart(true)
+	x := b.getValue(b.fn.Params[0], b.fn.Pos())
+	y := b.getValue(b.fn.Params[1], b.fn.Pos())
+	carry := b.getValue(b.fn.Params[2], b.fn.Pos())
+	valueType := x.Type()
+	intrinsicName := "llvm." + op + ".with.overflow.i" + strconv.Itoa(valueType.IntTypeWidth())
+	resultType := b.ctx.StructType([]llvm.Type{valueType, b.i1}, false)
+	llvmFnType := llvm.FunctionType(resultType, []llvm.Type{valueType, valueType}, false)
+	llvmFn := b.mod.NamedFunction(intrinsicName)
+	if llvmFn.IsNil() {
+		llvmFn = llvm.AddFunction(b.mod, intrinsicName, llvmFnType)
+	}
+	// The carry input must be 0 or 1, so at most one of the two steps overflows.
+	r1 := b.createCall(llvmFnType, llvmFn, []llvm.Value{x, y}, "")
+	r2 := b.createCall(llvmFnType, llvmFn, []llvm.Value{b.CreateExtractValue(r1, 0, ""), carry}, "")
+	carryOut := b.CreateOr(b.CreateExtractValue(r1, 1, ""), b.CreateExtractValue(r2, 1, ""), "")
+	b.createMathBitsReturn(b.CreateExtractValue(r2, 0, ""), b.CreateZExt(carryOut, valueType, ""))
+	return true
+}
+
 // Implement most math/bits functions.
 //
-// This implements all the functions that operate on bits. It does not yet
-// implement the arithmetic functions (like bits.Add), which also have LLVM
-// intrinsics.
+// This implements the functions that operate on bits, and Add, Sub and Mul for
+// 64-bit values.
 func (b *builder) defineMathBitsIntrinsic() bool {
 	if b.fn.Pkg.Pkg.Path() != "math/bits" {
 		return false
 	}
 	name := b.fn.Name()
+	switch name {
+	case "Mul", "Mul64", "Add", "Add64", "Sub", "Sub64":
+		// The 32-bit forms in Go already use 64-bit arithmetic, which is
+		// faster on wasm than the overflow intrinsics.
+		if b.getLLVMType(b.fn.Params[0].Type()).IntTypeWidth() != 64 {
+			return false
+		}
+	}
+	switch name {
+	case "Mul", "Mul64":
+		b.createFunctionStart(true)
+		x := b.getValue(b.fn.Params[0], b.fn.Pos())
+		y := b.getValue(b.fn.Params[1], b.fn.Pos())
+		valueType := x.Type()
+		wideType := b.ctx.IntType(valueType.IntTypeWidth() * 2)
+		product := b.CreateNUWMul(b.CreateZExt(x, wideType, ""), b.CreateZExt(y, wideType, ""), "")
+		hi := b.CreateTrunc(b.CreateLShr(product, llvm.ConstInt(wideType, uint64(valueType.IntTypeWidth()), false), ""), valueType, "")
+		lo := b.CreateTrunc(product, valueType, "")
+		b.createMathBitsReturn(hi, lo)
+		return true
+	case "Sub", "Sub64":
+		if b.archFamily() != "wasm32" || !b.hasFeature("wide-arithmetic") {
+			return b.defineMathBitsOverflow("usub")
+		}
+		// An i128 subtraction lowers to i64.sub128, see
+		// https://github.com/WebAssembly/wide-arithmetic/blob/main/proposals/wide-arithmetic/Overview.md
+		b.createFunctionStart(true)
+		x := b.getValue(b.fn.Params[0], b.fn.Pos())
+		y := b.getValue(b.fn.Params[1], b.fn.Pos())
+		borrow := b.getValue(b.fn.Params[2], b.fn.Pos())
+		wideType := b.ctx.IntType(128)
+		diff := b.CreateSub(b.CreateZExt(x, wideType, ""), b.CreateZExt(y, wideType, ""), "")
+		diff = b.CreateSub(diff, b.CreateZExt(borrow, wideType, ""), "")
+		borrowOut := b.CreateTrunc(b.CreateLShr(diff, llvm.ConstInt(wideType, 127, false), ""), x.Type(), "")
+		b.createMathBitsReturn(b.CreateTrunc(diff, x.Type(), ""), borrowOut)
+		return true
+	case "Add", "Add64":
+		return b.defineMathBitsOverflow("uadd")
+	}
 	switch name {
 	case "LeadingZeros", "LeadingZeros8", "LeadingZeros16", "LeadingZeros32", "LeadingZeros64",
 		"TrailingZeros", "TrailingZeros8", "TrailingZeros16", "TrailingZeros32", "TrailingZeros64":
