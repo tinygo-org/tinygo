@@ -394,23 +394,10 @@ func calibratePSRAMTiming() (ok bool) {
 		}
 		*romDummyPlus1 = origRomDummyPlus1 + p.extraDummyLen
 
-		// Inline clear of SPI1 FIFO (W0..W15 registers).
-		esp.SPI1.W[0].Set(0)
-		esp.SPI1.W[1].Set(0)
-		esp.SPI1.W[2].Set(0)
-		esp.SPI1.W[3].Set(0)
-		esp.SPI1.W[4].Set(0)
-		esp.SPI1.W[5].Set(0)
-		esp.SPI1.W[6].Set(0)
-		esp.SPI1.W[7].Set(0)
-		esp.SPI1.W[8].Set(0)
-		esp.SPI1.W[9].Set(0)
-		esp.SPI1.W[10].Set(0)
-		esp.SPI1.W[11].Set(0)
-		esp.SPI1.W[12].Set(0)
-		esp.SPI1.W[13].Set(0)
-		esp.SPI1.W[14].Set(0)
-		esp.SPI1.W[15].Set(0)
+		// Clear the SPI1 FIFO.
+		for j := range esp.SPI1.W {
+			esp.SPI1.W[j].Set(0)
+		}
 
 		var readData [16]uint32
 		romOpiflashExecCmd(opiSpiNum, opiDtrMode, opiSyncRead, opiCmdBitLen, 0, opiAddrBitLen, opiRdDummy, nil, 0, (*byte)(unsafe.Pointer(&readData[0])), 512, opiCS1Mask, false)

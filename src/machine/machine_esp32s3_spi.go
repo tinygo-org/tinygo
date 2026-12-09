@@ -10,8 +10,6 @@ package machine
 import (
 	"device/esp"
 	"errors"
-	"runtime/volatile"
-	"unsafe"
 )
 
 const (
@@ -285,8 +283,7 @@ func (spi *SPI) Tx(w, r []byte) error {
 		}
 
 		// Fill tx buffer.
-		transferWords := (*[16]volatile.Register32)(unsafe.Add(unsafe.Pointer(&bus.W[0]), 0))
-		spiTxFillBuffer(transferWords, w)
+		spiTxFillBuffer(&bus.W, w)
 
 		// Do the transfer.
 		bus.SetMS_DLEN_MS_DATA_BITLEN(uint32(chunkSize)*8 - 1)
@@ -305,7 +302,7 @@ func (spi *SPI) Tx(w, r []byte) error {
 			rxSize = len(r)
 		}
 		for i := 0; i < rxSize; i++ {
-			r[i] = byte(transferWords[i/4].Get() >> ((i % 4) * 8))
+			r[i] = byte(bus.W[i/4].Get() >> ((i % 4) * 8))
 		}
 
 		// Cut off some part of the output buffer so the next iteration we will

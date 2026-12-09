@@ -851,13 +851,12 @@ func (spi *SPI) Tx(w, r []byte) error {
 		}
 
 		// Fill tx buffer.
-		transferWords := (*[16]volatile.Register32)(unsafe.Pointer(&spi.Bus.W[0]))
-		if len(w) >= 64 {
+		if len(w) >= len(spi.Bus.W)*4 {
 			// We can fill the entire 64-byte transfer buffer with data.
 			// This loop is slightly faster than the loop below.
-			for i := 0; i < 16; i++ {
+			for i := 0; i < len(spi.Bus.W); i++ {
 				word := byteorder.LEUint32(w[i*4:])
-				transferWords[i].Set(word)
+				spi.Bus.W[i].Set(word)
 			}
 		} else {
 			// We can't fill the entire transfer buffer, so we need to be a bit
@@ -865,7 +864,7 @@ func (spi *SPI) Tx(w, r []byte) error {
 			// Note that parts of the transfer buffer that aren't used still
 			// need to be set to zero, otherwise we might be transferring
 			// garbage from a previous transmission if w is smaller than r.
-			for i := 0; i < 16; i++ {
+			for i := 0; i < len(spi.Bus.W); i++ {
 				var word uint32
 				if i*4+3 < len(w) {
 					word |= uint32(w[i*4+3]) << 24
@@ -879,7 +878,7 @@ func (spi *SPI) Tx(w, r []byte) error {
 				if i*4+0 < len(w) {
 					word |= uint32(w[i*4+0]) << 0
 				}
-				transferWords[i].Set(word)
+				spi.Bus.W[i].Set(word)
 			}
 		}
 
@@ -896,7 +895,7 @@ func (spi *SPI) Tx(w, r []byte) error {
 			rxSize = len(r)
 		}
 		for i := 0; i < rxSize; i++ {
-			r[i] = byte(transferWords[i/4].Get() >> ((i % 4) * 8))
+			r[i] = byte(spi.Bus.W[i/4].Get() >> ((i % 4) * 8))
 		}
 
 		// Cut off some part of the output buffer so the next iteration we will
