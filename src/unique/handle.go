@@ -10,12 +10,17 @@ import (
 )
 
 var (
-	// We use a two-level map because that way it's easier to store and retrieve
-	// values.
-	globalMap map[unsafe.Pointer]any // map value type is always map[T]Handle[T]
+	// globalMap holds one map[T]Handle[T] for each type T, usually only a few.
+	// It is a slice because interp cannot hash or order pointers at compile time.
+	globalMap []typeMap
 
 	globalMapMutex sync.Mutex
 )
+
+type typeMap struct {
+	typ unsafe.Pointer
+	m   any // map[T]Handle[T]
+}
 
 // Unique handle for the given value. Comparing two handles is cheap.
 type Handle[T comparable] struct {
@@ -39,20 +44,18 @@ func Make[T comparable](value T) Handle[T] {
 
 	globalMapMutex.Lock()
 
-	// The map isn't initialized at program startup (and after a test run), so
-	// create it.
-	if globalMap == nil {
-		globalMap = make(map[unsafe.Pointer]any)
-	}
-
 	// Retrieve the type-specific map, creating it if not yet present.
 	typeptr, _ := decomposeInterface(value)
 	var typeSpecificMap map[T]Handle[T]
-	if typeSpecificMapValue, ok := globalMap[typeptr]; !ok {
+	for _, tm := range globalMap {
+		if tm.typ == typeptr {
+			typeSpecificMap = tm.m.(map[T]Handle[T])
+			break
+		}
+	}
+	if typeSpecificMap == nil {
 		typeSpecificMap = make(map[T]Handle[T])
-		globalMap[typeptr] = typeSpecificMap
-	} else {
-		typeSpecificMap = typeSpecificMapValue.(map[T]Handle[T])
+		globalMap = append(globalMap, typeMap{typeptr, typeSpecificMap})
 	}
 
 	// Retrieve the handle for the value, creating it if it isn't created yet.
