@@ -574,6 +574,14 @@ func (m *migrator) rewrite(chip string, e ast.Expr, espName string, typeOf func(
 		}
 		if x, ok := binds["x"]; ok {
 			t := typeOf(x)
+			// x must be a device/esp value. A package name, such as
+			// machine in machine.GPIO1, has no type.
+			if _, ok := x.(*ast.Ident); ok && t == nil {
+				continue
+			}
+			if t != nil && t != types.Typ[types.Invalid] && espTypeName(t) == "" {
+				continue
+			}
 			if r.typ != "" && espTypeName(t) != r.typ {
 				continue
 			}

@@ -245,7 +245,7 @@ func (p Pin) configure(config PinConfig, signal uint32) {
 // mux returns the I/O mux configuration register corresponding to the given
 // GPIO pin.
 func (p Pin) mux() *volatile.Register32 {
-	return (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.IO_MUX.GPIO0), uintptr(p)*4))
+	return &esp.IO_MUX.GPIO[p]
 }
 
 // outFunc returns the FUNCx_OUT_SEL_CFG register used for configuring the

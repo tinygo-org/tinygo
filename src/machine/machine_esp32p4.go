@@ -179,7 +179,7 @@ func inFunc(signal uint32) *volatile.Register32 {
 // mux returns the I/O mux configuration register corresponding to the given
 // GPIO pin.
 func (p Pin) mux() *volatile.Register32 {
-	return (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.IO_MUX.GPIO0), uintptr(p)*4))
+	return &esp.IO_MUX.GPIO[p]
 }
 
 // pin returns the PIN register corresponding to the given GPIO pin.
