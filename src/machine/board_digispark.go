@@ -2,6 +2,8 @@
 
 package machine
 
+import _ "unsafe"
+
 // Digispark is a tiny ATtiny85-based board with 6 I/O pins.
 //
 // PWM is available on the following pins:
@@ -12,9 +14,9 @@ package machine
 // Timer1 is recommended for PWM as it provides more flexible frequency control.
 
 // Return the current CPU frequency in hertz.
-func CPUFrequency() uint32 {
-	return 16000000
-}
+//
+//go:linkname CPUFrequency runtime.cpuFrequency
+func CPUFrequency() uint32
 
 const (
 	P0 Pin = PB0 // PWM available (Timer0 OC0A)
