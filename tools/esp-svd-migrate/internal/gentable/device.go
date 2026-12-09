@@ -36,6 +36,7 @@ type peripheral struct {
 type typeInfo struct {
 	name    string
 	members []member
+	elems   []member // indexed methods for each element of a register array
 }
 
 // A member is a register or a method, reached by a selector path such as
@@ -46,6 +47,7 @@ type member struct {
 	mask    uint64 // bit mask of a method, 0 for a register
 	method  string // "Set", "Get", or "" for a register
 	indexed bool   // method takes a register array index
+	elem    int    // register array element that an elems member accesses
 }
 
 type constant struct {
@@ -195,17 +197,21 @@ func readDevice(path string) (*device, error) {
 		ti := &typeInfo{name: name}
 		for _, l := range leaves {
 			ti.members = append(ti.members, member{path: l.path, offset: l.offset})
-			if l.index > 0 {
-				// Methods of a register array take an index, so the
-				// path of element 0 represents them.
-				continue
-			}
 			prefix := ""
 			if i := strings.LastIndexByte(l.path, '.'); i >= 0 {
 				prefix = l.path[:i+1]
 			}
 			for _, m := range methods[l.holder][l.field] {
-				ti.members = append(ti.members, member{path: prefix + m.name, offset: l.offset, mask: m.mask, method: m.kind, indexed: l.index >= 0})
+				mb := member{path: prefix + m.name, offset: l.offset, mask: m.mask, method: m.kind, indexed: l.index >= 0}
+				if l.index >= 0 {
+					mb.elem = l.index
+					ti.elems = append(ti.elems, mb)
+				}
+				// Methods of a register array take an index, so the
+				// path of element 0 represents them.
+				if l.index <= 0 {
+					ti.members = append(ti.members, mb)
+				}
 			}
 		}
 		d.types[name] = ti
