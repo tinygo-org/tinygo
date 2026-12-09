@@ -400,3 +400,42 @@ func TestGlibcLinkLibraries(t *testing.T) {
 		})
 	}
 }
+
+func TestConfigExtraFeatures(t *testing.T) {
+	base, err := LoadTarget(&Options{Target: "wasip1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec, err := LoadTarget(&Options{Target: "testdata/targets/extra-features.json"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spec.Features != base.Features {
+		t.Errorf("Features = %q, want inherited %q", spec.Features, base.Features)
+	}
+
+	tests := []struct {
+		llvmFeatures string
+		want         string
+	}{
+		{"", base.Features + ",+wide-arithmetic"},
+		{"-wide-arithmetic", base.Features + ",+wide-arithmetic,-wide-arithmetic"},
+	}
+	for _, tc := range tests {
+		config := &Config{
+			Options: &Options{LLVMFeatures: tc.llvmFeatures},
+			Target:  spec,
+		}
+		if got := config.Features(); got != patchFeatures(tc.want) {
+			t.Errorf("Features() with -llvm-features=%q = %q, want %q", tc.llvmFeatures, got, patchFeatures(tc.want))
+		}
+	}
+
+	config := &Config{
+		Options: &Options{LLVMFeatures: "+atomics"},
+		Target:  &TargetSpec{ExtraFeatures: []string{"+simd128"}},
+	}
+	if got, want := config.Features(), patchFeatures("+simd128,+atomics"); got != want {
+		t.Errorf("Features() without base features = %q, want %q", got, want)
+	}
+}

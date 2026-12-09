@@ -96,15 +96,11 @@ func (c *Config) CSourcePath(filename string) string {
 // RISC-V processor, that could be "+a,+c,+m". For many targets, an empty list
 // will be returned.
 func (c *Config) Features() string {
-	var features string
-	if c.Target.Features == "" {
-		features = c.Options.LLVMFeatures
-	} else if c.Options.LLVMFeatures == "" {
-		features = c.Target.Features
-	} else {
-		features = c.Target.Features + "," + c.Options.LLVMFeatures
-	}
-	return patchFeatures(features)
+	parts := []string{c.Target.Features}
+	parts = append(parts, c.Target.ExtraFeatures...)
+	parts = append(parts, c.Options.LLVMFeatures)
+	parts = slices.DeleteFunc(parts, func(s string) bool { return s == "" })
+	return patchFeatures(strings.Join(parts, ","))
 }
 
 // ABI returns the -mabi= flag for this target (like -mabi=lp64). A zero-length
