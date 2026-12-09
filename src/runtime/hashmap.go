@@ -384,6 +384,34 @@ func hashmapClone(intf _interface) _interface {
 	return composeInterface(typ, unsafe.Pointer(&n))
 }
 
+//go:linkname maps_grow maps.grow
+func maps_grow(intf any, n int) {
+	if n <= 0 {
+		return
+	}
+	_, val := decomposeAny(intf)
+	m := (*hashmap)(val)
+	if m == nil {
+		nilMapPanic()
+	}
+	// int can be wider than uintptr on 16-bit targets like AVR.
+	if uint64(n) > uint64(^uintptr(0)-m.count) {
+		return
+	}
+	target := m.count + uintptr(n)
+	bucketBits := m.bucketBits
+	for hashmapHasSpaceToGrow(bucketBits) && hashmapOverLoadFactor(target, bucketBits) {
+		bucketBits++
+	}
+	if bucketBits == m.bucketBits {
+		return
+	}
+	if hashmapBucketSize(m) > ^uintptr(0)>>bucketBits {
+		return
+	}
+	*m = hashmapCopy(m, bucketBits)
+}
+
 func hashmapCopy(m *hashmap, sizeBits uint8) hashmap {
 	// clone map as empty
 	n := *m
