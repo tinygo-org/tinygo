@@ -321,8 +321,14 @@ func (c *context) getFunction(fn *ssa.Function) (llvm.Type, llvm.Value) {
 
 			llvmFn.AddFunctionAttr(c.ctx.CreateStringAttribute("wasm-import-name", info.wasmName))
 		}
+		// captures(none) states that the function does not keep a copy of the
+		// pointer and does not return it. The cgo pointer rules permit a C
+		// function to return a pointer argument, for example strchr. With
+		// captures(none), OptimizeAllocs can incorrectly move the object to
+		// the stack.
+		mayReturnParam := len(fn.Blocks) == 0 && typeHasPointers(fnType.ReturnType())
 		for i, typ := range paramTypes {
-			if typ.TypeKind() == llvm.PointerTypeKind {
+			if typ.TypeKind() == llvm.PointerTypeKind && !mayReturnParam {
 				llvmFn.AddAttributeAtIndex(i+1, c.nocapture)
 			}
 		}

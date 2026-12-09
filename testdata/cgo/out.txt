@@ -80,6 +80,7 @@ hidden malloc: 84
 malloc/free stress: ok
 malloc zero: ok
 calloc overflow: true
+returned pointer: 111 222 false
 EINVAL: true
 EAGAIN: true
 copied string: foobar

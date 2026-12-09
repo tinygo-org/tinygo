@@ -5,6 +5,7 @@ package runtime
 import "unsafe"
 
 //export getenv
+//go:noescape
 func libc_getenv(name *byte) *byte
 
 func startupEnv(key string) string {

@@ -211,6 +211,9 @@ func main() {
 	println("malloc zero: ok")
 	println("calloc overflow:", C.callocOverflowReturnsNull() != 0)
 
+	a, b := returnedPointer(111), returnedPointer(222)
+	println("returned pointer:", *a, *b, a == b)
+
 	// Check that errno is returned from the second return value, and that it
 	// matches the errno value that was just set.
 	_, errno := C.set_errno(C.EINVAL)
@@ -252,6 +255,13 @@ func printUnion(union C.joined_t) C.joined_t {
 //export mul
 func mul(a, b C.int) C.int {
 	return a * b
+}
+
+//go:noinline
+func returnedPointer(v C.int) *C.int {
+	p := new(C.int)
+	*p = v
+	return C.returnArgument(p)
 }
 
 func printBitfield(bitfield *C.bitfield_t) {

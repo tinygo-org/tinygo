@@ -30,6 +30,7 @@ func tinygo_cpuprof_start(hz int32, stacks uint32) int32
 func tinygo_cpuprof_stop()
 
 //export tinygo_cpuprof_stacks
+//go:noescape
 func tinygo_cpuprof_stacks(entries, entryWords *uint32) unsafe.Pointer
 
 //export tinygo_cpuprof_unsampled
