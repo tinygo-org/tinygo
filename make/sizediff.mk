@@ -2,8 +2,13 @@
 
 SIZEDIFF_OUT = build/sizediff.elf
 
-.PHONY: sizediff
-sizediff:
+ESPRADIO ?= espradio
+
+# Esplink.NetConnect returns early on an empty SSID, so without one the netlink examples do not link the radio.
+ESPRADIO_LDFLAGS = -ldflags="-X main.ssid=ssid -X main.password=password"
+
+.PHONY: sizediff sizediff-espradio
+sizediff: $(if $(wildcard $(ESPRADIO)/go.mod),sizediff-espradio)
 	@mkdir -p build
 	$(TINYGO) build -size short -o $(SIZEDIFF_OUT) -opt=z -target=hifive1b        examples/echo
 	$(TINYGO) build -size short -o $(SIZEDIFF_OUT) -opt=z -target=microbit        examples/serial
@@ -41,3 +46,13 @@ sizediff:
 	$(TINYGO) build -size short -o $(SIZEDIFF_OUT) -opt=2 -target=cortex-m-qemu   examples/size/init-config
 	$(TINYGO) build -size short -o $(SIZEDIFF_OUT) -opt=z -target=cortex-m-qemu   examples/size/init-strings
 	$(TINYGO) build -size short -o $(SIZEDIFF_OUT) -opt=2 -target=cortex-m-qemu   examples/size/init-strings
+
+sizediff-espradio: export CGO_CFLAGS_ALLOW = -fno-short-enums
+sizediff-espradio:
+	@mkdir -p $(ESPRADIO)/build
+	$(TINYGO) build -C $(ESPRADIO) -size short -o $(SIZEDIFF_OUT) -target=xiao-esp32c6 ./examples/scan
+	$(TINYGO) build -C $(ESPRADIO) -size short -o $(SIZEDIFF_OUT) -target=xiao-esp32c6 ./examples/http-no-allocs
+	$(TINYGO) build -C $(ESPRADIO) -size short -o $(SIZEDIFF_OUT) -target=xiao-esp32c6 $(ESPRADIO_LDFLAGS) ./examples/http-stdlib
+	$(TINYGO) build -C $(ESPRADIO) -size short -o $(SIZEDIFF_OUT) -target=xiao-esp32s3 ./examples/scan
+	$(TINYGO) build -C $(ESPRADIO) -size short -o $(SIZEDIFF_OUT) -target=xiao-esp32s3 ./examples/http-no-allocs
+	$(TINYGO) build -C $(ESPRADIO) -size short -o $(SIZEDIFF_OUT) -target=xiao-esp32s3 $(ESPRADIO_LDFLAGS) ./examples/http-stdlib
