@@ -87,7 +87,7 @@ func interruptInit() {
 	mie := riscv.DisableInterrupts()
 
 	// Reset all interrupt source priorities to zero.
-	priReg := &esp.INTERRUPT_CORE0.CPU_INT_PRI1
+	priReg := &esp.INTERRUPT_CORE0.CPU_INT_PRI[1]
 	for i := 0; i < 31; i++ {
 		priReg.Set(0)
 		priReg = (*volatile.Register32)(unsafe.Add(unsafe.Pointer(priReg), 4))
@@ -134,7 +134,7 @@ func initTimerInterrupt() {
 	timerAlarmInterrupt.Enable()
 
 	// Raise the priority above the default that Enable sets for peripherals.
-	priReg := (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.INTERRUPT_CORE0.CPU_INT_PRI0), timerAlarmCPUInterrupt*4))
+	priReg := (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.INTERRUPT_CORE0.CPU_INT_PRI[0]), timerAlarmCPUInterrupt*4))
 	priReg.Set(10)
 }
 

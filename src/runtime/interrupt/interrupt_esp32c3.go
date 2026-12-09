@@ -21,7 +21,7 @@ func enableLine(num uintptr) {
 	esp.INTERRUPT_CORE0.CPU_INT_TYPE.SetBits(1 << num)
 
 	// Set default threshold to defaultThreshold
-	reg := (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.INTERRUPT_CORE0.CPU_INT_PRI0), num*4))
+	reg := (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.INTERRUPT_CORE0.CPU_INT_PRI[0]), num*4))
 	reg.Set(defaultThreshold)
 
 	// Reset interrupt before reenabling
@@ -62,7 +62,7 @@ func handleInterrupt() {
 		mepc := riscv.MEPC.Get()
 		// Using threshold to temporary disable this interrupts.
 		// FYI: using CPU interrupt enable bit make runtime to loose interrupts.
-		reg := (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.INTERRUPT_CORE0.CPU_INT_PRI0), interruptNumber*4))
+		reg := (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.INTERRUPT_CORE0.CPU_INT_PRI[0]), interruptNumber*4))
 		thresholdSave := reg.Get()
 		reg.Set(disableThreshold)
 		riscv.Asm("fence")
