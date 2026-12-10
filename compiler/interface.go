@@ -583,11 +583,11 @@ func (c *context) getTypeCode(typ types.Type) llvm.Value {
 			}
 		case *types.Map:
 			typeFields = []llvm.Value{
-				llvm.ConstInt(c.i16, 0, false),         // numMethods
-				c.getTypeCode(types.NewPointer(typ)),   // ptrTo
-				c.getTypeCode(typ.Elem()),              // elem
-				c.getTypeCode(typ.Key()),               // key
-				c.getHashmapTypeInfo(typ, token.NoPos), // hashmapTypeInfo
+				llvm.ConstInt(c.i16, 0, false),       // numMethods
+				c.getTypeCode(types.NewPointer(typ)), // ptrTo
+				c.getTypeCode(typ.Elem()),            // elem
+				c.getTypeCode(typ.Key()),             // key
+				c.getHashmapLayout(typ, token.NoPos), // hashmapTypeInfo
 			}
 		case *types.Struct:
 			var pkgpath string

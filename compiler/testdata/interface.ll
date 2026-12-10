@@ -3,6 +3,7 @@ source_filename = "interface.go"
 target datalayout = "e-m:e-p:32:32-p10:8:8-p20:8:8-i64:64-i128:128-n32:64-S128-ni:1:10:20"
 target triple = "wasm32-unknown-wasip1"
 
+%"internal/hashmap.Layout" = type { ptr, ptr, ptr, i32, i32, i32, i32, i32, { ptr, ptr }, { ptr, ptr } }
 %runtime.structField = type { ptr, ptr }
 %runtime._interface = type { ptr, ptr }
 %runtime._string = type { ptr, i32 }
@@ -36,9 +37,9 @@ target triple = "wasm32-unknown-wasip1"
 @"reflect/types.type:pointer:basic:uint32" = linkonce_odr constant { i8, i8, i16, ptr } { i8 -43, i8 0, i16 0, ptr @"reflect/types.type:basic:uint32" }, align 4
 @"reflect/types.type:array:3:named:main.assertionElem" = linkonce_odr constant { i8, i8, i16, ptr, ptr, i32, ptr, ptr } { i8 -41, i8 0, i16 0, ptr @"reflect/types.type:pointer:array:3:named:main.assertionElem", ptr @"reflect/types.type:named:main.assertionElem", i32 3, ptr @"reflect/types.type:slice:named:main.assertionElem", ptr inttoptr (i32 3 to ptr) }, align 4
 @"reflect/types.type:pointer:array:3:named:main.assertionElem" = linkonce_odr constant { i8, i8, i16, ptr } { i8 -43, i8 0, i16 0, ptr @"reflect/types.type:array:3:named:main.assertionElem" }, align 4
-@"reflect/types.type:map:{named:main.assertionElem,named:main.assertionElem}" = linkonce_odr constant { i8, i8, i16, ptr, ptr, ptr, ptr } { i8 25, i8 0, i16 0, ptr @"reflect/types.type:pointer:map:{named:main.assertionElem,named:main.assertionElem}", ptr @"reflect/types.type:named:main.assertionElem", ptr @"reflect/types.type:named:main.assertionElem", ptr @"runtime.hashmapType:uint32:uint32" }, align 4
+@"reflect/types.type:map:{named:main.assertionElem,named:main.assertionElem}" = linkonce_odr constant { i8, i8, i16, ptr, ptr, ptr, ptr } { i8 25, i8 0, i16 0, ptr @"reflect/types.type:pointer:map:{named:main.assertionElem,named:main.assertionElem}", ptr @"reflect/types.type:named:main.assertionElem", ptr @"reflect/types.type:named:main.assertionElem", ptr @"runtime.mapLayout[4:[4]b]uint32" }, align 4
 @"reflect/types.type:pointer:map:{named:main.assertionElem,named:main.assertionElem}" = linkonce_odr constant { i8, i8, i16, ptr } { i8 -43, i8 0, i16 0, ptr @"reflect/types.type:map:{named:main.assertionElem,named:main.assertionElem}" }, align 4
-@"runtime.hashmapType:uint32:uint32" = linkonce_odr unnamed_addr constant { ptr, ptr, ptr } { ptr inttoptr (i32 3 to ptr), ptr inttoptr (i32 3 to ptr), ptr inttoptr (i32 297 to ptr) }
+@"runtime.mapLayout[4:[4]b]uint32" = linkonce_odr unnamed_addr constant %"internal/hashmap.Layout" { ptr inttoptr (i32 297 to ptr), ptr inttoptr (i32 3 to ptr), ptr inttoptr (i32 3 to ptr), i32 80, i32 4, i32 4, i32 4, i32 4, { ptr, ptr } { ptr null, ptr @"(internal/hashmap.Hash).Bytes" }, { ptr, ptr } { ptr null, ptr @runtime.memCompareBytes } }
 @"reflect/types.type:chan:sr:named:main.assertionElem" = linkonce_odr constant { i8, i8, i16, ptr, ptr } { i8 -45, i8 0, i16 3, ptr @"reflect/types.type:pointer:chan:sr:named:main.assertionElem", ptr @"reflect/types.type:named:main.assertionElem" }, align 4
 @"reflect/types.type:pointer:chan:sr:named:main.assertionElem" = linkonce_odr constant { i8, i8, i16, ptr } { i8 -43, i8 0, i16 0, ptr @"reflect/types.type:chan:sr:named:main.assertionElem" }, align 4
 @"reflect/types.type:struct:{Value:named:main.assertionElem}" = linkonce_odr constant { i8, i8, i16, ptr, ptr, i32, i16, ptr, [1 x %runtime.structField] } { i8 -38, i8 0, i16 0, ptr @"reflect/types.type:pointer:struct:{Value:named:main.assertionElem}", ptr @"reflect/types.type.pkgpath:main", i32 4, i16 1, ptr inttoptr (i32 3 to ptr), [1 x %runtime.structField] [%runtime.structField { ptr @"reflect/types.type:named:main.assertionElem", ptr @"reflect/types.type:struct:{Value:named:main.assertionElem}.Value" }] }, align 4
@@ -206,6 +207,10 @@ typeswitch.next5:                                 ; preds = %typeassert.next33
   ret i1 false
 }
 
+declare i32 @"(internal/hashmap.Hash).Bytes"(i32, ptr, i32, ptr) #0
+
+declare i1 @runtime.memCompareBytes(ptr, ptr, i32, ptr) #0
+
 ; Function Attrs: nocallback nofree nosync nounwind willreturn memory(argmem: readwrite)
 declare void @llvm.lifetime.start.p0(ptr captures(none)) #2
 
@@ -262,6 +267,15 @@ entry:
 }
 
 declare %runtime._string @"interface:{Error:func:{}{basic:string}}.Error$invoke"(ptr, ptr, ptr) #6
+
+; Function Attrs: nounwind
+define hidden i1 @main.equal(ptr %x.typecode, ptr %x.value, ptr %y.typecode, ptr %y.value, ptr %context) unnamed_addr #1 {
+entry:
+  %0 = call i1 @runtime.interfaceEqual(ptr %x.typecode, ptr %x.value, ptr %y.typecode, ptr %y.value, ptr undef) #7
+  ret i1 %0
+}
+
+declare i1 @runtime.interfaceEqual(ptr readonly captures(none), ptr readonly captures(none), ptr readonly captures(none), ptr readonly captures(none), ptr) #0
 
 attributes #0 = { "target-features"="+bulk-memory,+bulk-memory-opt,+call-indirect-overlong,+mutable-globals,+nontrapping-fptoint,+sign-ext,-multivalue,-reference-types" }
 attributes #1 = { nounwind "target-features"="+bulk-memory,+bulk-memory-opt,+call-indirect-overlong,+mutable-globals,+nontrapping-fptoint,+sign-ext,-multivalue,-reference-types" }

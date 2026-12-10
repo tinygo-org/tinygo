@@ -654,7 +654,7 @@ func (c *context) createDIType(typ types.Type) llvm.Metadata {
 	case *types.Interface:
 		return c.getDIType(c.program.ImportedPackage("runtime").Members["_interface"].(*ssa.Type).Type())
 	case *types.Map:
-		return c.getDIType(types.NewPointer(c.program.ImportedPackage("runtime").Members["hashmap"].(*ssa.Type).Type()))
+		return c.getDIType(types.NewPointer(c.program.ImportedPackage("runtime").Members["hashmapState"].(*ssa.Type).Type()))
 	case *types.Named:
 		// Placeholder metadata node, to be replaced afterwards.
 		temporaryMDNode := c.dibuilder.CreateReplaceableCompositeType(llvm.Metadata{}, llvm.DIReplaceableCompositeType{
@@ -1720,9 +1720,7 @@ func (b *builder) createInstruction(instr ssa.Instruction) {
 		blockJump := b.blockInfo[instr.Block().Succs[0].Index].entry
 		b.CreateBr(blockJump)
 	case *ssa.MapUpdate:
-		m := b.getValue(instr.Map, getPos(instr))
-		mapType := instr.Map.Type().Underlying().(*types.Map)
-		b.createMapUpdate(mapType.Key(), m, instr.Key, instr.Value, instr.Pos())
+		b.createMapUpdate(instr)
 	case *ssa.Panic:
 		value := b.getValue(instr.X, getPos(instr))
 		b.createRuntimeInvoke("_panic", []llvm.Value{value}, "")
@@ -2308,7 +2306,7 @@ func (b *builder) createBuiltin(argTypes []types.Type, argValues []llvm.Value, c
 			return llvm.Value{}, nil
 		case *types.Map:
 			m := argValues[0]
-			b.createMapClear(m)
+			b.createMapClear(typ, m, pos)
 			return llvm.Value{}, nil
 		default:
 			return llvm.Value{}, b.makeError(pos, "unsupported type in clear builtin: "+typ.String())
@@ -2352,9 +2350,7 @@ func (b *builder) createBuiltin(argTypes []types.Type, argValues []llvm.Value, c
 		}
 		return minLen, nil
 	case "delete":
-		m := argValues[0]
-		key := argValues[1]
-		return llvm.Value{}, b.createMapDelete(argTypes[1], m, key, pos)
+		return llvm.Value{}, b.createMapDeleteMessy(argTypes[0].Underlying().(*types.Map), argValues[0], argValues[1], pos)
 	case "imag":
 		cplx := argValues[0]
 		return b.CreateExtractValue(cplx, 1, "imag"), nil
@@ -2711,6 +2707,10 @@ func (b *builder) createFunctionCall(instr *ssa.CallCommon) (llvm.Value, error) 
 		exported = info.isExported()
 	} else if call, ok := instr.Value.(*ssa.Builtin); ok {
 		// Builtin function (append, close, delete, etc.).)
+		if call.Name() == "delete" {
+			// delete needs access to indirect values.
+			return llvm.Value{}, b.createMapDelete(instr.Args[0], instr.Args[1], getPos(instr))
+		}
 		var params []llvm.Value
 		var argTypes []types.Type
 		for _, arg := range instr.Args {
@@ -3173,12 +3173,7 @@ func (b *builder) createExpr(expr ssa.Value) (llvm.Value, error) {
 			panic("unreachable")
 		}
 	case *ssa.Lookup: // map lookup
-		value := b.getValue(expr.X, getPos(expr))
-		valueType := expr.Type()
-		if expr.CommaOk {
-			valueType = valueType.(*types.Tuple).At(0).Type()
-		}
-		return b.createMapLookup(expr.X.Type().Underlying().(*types.Map).Key(), valueType, value, expr.Index, expr.CommaOk, expr.Pos())
+		return b.createMapLookup(expr)
 	case *ssa.MakeChan:
 		return b.createMakeChan(expr), nil
 	case *ssa.MakeClosure:
@@ -3251,7 +3246,7 @@ func (b *builder) createExpr(expr ssa.Value) (llvm.Value, error) {
 		if expr.IsString {
 			return b.createRuntimeCall("stringNext", []llvm.Value{llvmRangeVal, it}, "range.next"), nil
 		} else { // map
-			return b.createMapIteratorNext(rangeVal, llvmRangeVal, it), nil
+			return b.createMapIteratorNext(rangeVal, llvmRangeVal, it, getPos(expr)), nil
 		}
 	case *ssa.Phi:
 		phiType := b.storedParamType(b.getLLVMType(expr.Type()))

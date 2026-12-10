@@ -1355,7 +1355,7 @@ entry:
   ret i1 %3
 }
 
-declare i1 @runtime.interfaceEqual(ptr, ptr, ptr, ptr, ptr) #0
+declare i1 @runtime.interfaceEqual(ptr readonly captures(none), ptr readonly captures(none), ptr readonly captures(none), ptr readonly captures(none), ptr) #0
 
 ; Function Attrs: nounwind
 define hidden i1 @main.stringCompareLarger(ptr readonly %s1.data, i32 range(i32 0, -2147483648) %s1.len, ptr readonly %s2.data, i32 range(i32 0, -2147483648) %s2.len, ptr %context) unnamed_addr #1 {

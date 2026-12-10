@@ -4,6 +4,7 @@ package compiler
 
 import (
 	"fmt"
+	"go/constant"
 	"go/token"
 	"go/types"
 	"strings"
@@ -12,103 +13,83 @@ import (
 	"tinygo.org/x/go-llvm"
 )
 
-const (
-	hashmapBucketSlots  = 8
-	hashmapMaxKeySize   = 128
-	hashmapMaxValueSize = 128
-)
-
-// createMakeMap creates a new map object (runtime.hashmap) by allocating and
+// createMakeMap creates a new map object (internal/hashmap.Map) by allocating and
 // initializing an appropriately sized object.
 func (b *builder) createMakeMap(expr *ssa.MakeMap) (llvm.Value, error) {
 	mapType := expr.Type().Underlying().(*types.Map)
-	keyType := mapType.Key().Underlying()
-	llvmValueType := b.getLLVMType(mapType.Elem().Underlying())
-	llvmKeyType := b.getLLVMType(keyType)
+	mapLayout := b.getHashmapLayout(mapType, expr.Pos())
 
-	keySize := b.targetData.TypeAllocSize(llvmKeyType)
-	valueSize := b.targetData.TypeAllocSize(llvmValueType)
-	llvmKeySize := llvm.ConstInt(b.uintptrType, keySize, false)
-	llvmValueSize := llvm.ConstInt(b.uintptrType, valueSize, false)
-	mapLayout := b.getHashmapTypeInfo(mapType, expr.Pos())
-
-	sizeHint := llvm.ConstInt(b.uintptrType, 8, false)
+	var sizeHint llvm.Value
 	if expr.Reserve != nil {
+		// TODO: detect overflow?
 		sizeHint = b.getValue(expr.Reserve, getPos(expr))
 		var err error
 		sizeHint, err = b.createConvert(expr.Reserve.Type(), types.Typ[types.Uintptr], sizeHint, expr.Pos())
 		if err != nil {
 			return llvm.Value{}, err
 		}
+	} else {
+		sizeHint = llvm.ConstInt(b.uintptrType, 8, false)
 	}
 
-	// Resolve hash and equal functions for this key type.
-	pattern := b.memCmpPattern(keyType)
-	hashFn := b.memHashFunc(pattern)
-	equalFn := b.memCmpFunc(pattern)
-	hashFn = b.ctx.ConstStruct([]llvm.Value{b.dataPtrNull, hashFn}, false)
-	equalFn = b.ctx.ConstStruct([]llvm.Value{b.dataPtrNull, equalFn}, false)
-
-	hashmap := b.createRuntimeCall("hashmapMakeGeneric", []llvm.Value{
-		llvmKeySize, llvmValueSize, sizeHint,
-		mapLayout,
-		hashFn, equalFn,
-	}, "")
-	return hashmap, nil
+	return b.createRuntimeCall("hashmapMake", []llvm.Value{
+		mapLayout, sizeHint,
+	}, ""), nil
 }
 
-func (c *context) getHashmapTypeInfo(mapType *types.Map, pos token.Pos) llvm.Value {
-	llvmKeyType := c.getLLVMType(mapType.Key().Underlying())
-	llvmValueType := c.getLLVMType(mapType.Elem().Underlying())
+func (c *context) getHashmapLayout(mapType *types.Map, pos token.Pos) llvm.Value {
+	keyType := mapType.Key().Underlying()
+	llvmKeyType := c.getLLVMType(keyType)
 	keySize := c.targetData.TypeAllocSize(llvmKeyType)
-	valueSize := c.targetData.TypeAllocSize(llvmValueType)
-	keyLayout := c.createObjectLayout(llvmKeyType, pos)
-	valueLayout := c.createObjectLayout(llvmValueType, pos)
-
-	llvmKeySlotType := llvmKeyType
-	if keySize > hashmapMaxKeySize {
-		llvmKeySlotType = c.dataPtrType
-	}
-	llvmValueSlotType := llvmValueType
-	if valueSize > hashmapMaxValueSize {
-		llvmValueSlotType = c.dataPtrType
-	}
-
-	// Keep this in sync with runtime.hashmapBucket and
-	// runtime.hashmapBucketHeaderSize.
-	pointerSize := uint64(c.ptrBits) / 8
-	headerSize := (uint64(8) + pointerSize + 7) &^ 7
-	headerPadding := headerSize - uint64(8) - pointerSize
-	bucketFields := []llvm.Type{
-		llvm.ArrayType(c.i8, hashmapBucketSlots),
-		c.dataPtrType,
-	}
-	if headerPadding != 0 {
-		bucketFields = append(bucketFields, llvm.ArrayType(c.i8, int(headerPadding)))
-	}
-	bucketFields = append(bucketFields,
-		llvm.ArrayType(llvmKeySlotType, hashmapBucketSlots),
-		llvm.ArrayType(llvmValueSlotType, hashmapBucketSlots),
+	pattern := c.memCmpPattern(keyType)
+	valueType := mapType.Elem().Underlying()
+	mapLayoutName := fmt.Sprintf("runtime.mapLayout[%d:%s]%s",
+		keySize,
+		pattern.String(),
+		hashmapCanonicalTypeName(valueType),
 	)
-	bucketType := c.ctx.StructType(bucketFields, true)
-	bucketSize := headerSize +
-		c.targetData.TypeAllocSize(llvmKeySlotType)*hashmapBucketSlots +
-		c.targetData.TypeAllocSize(llvmValueSlotType)*hashmapBucketSlots
-	if c.targetData.TypeAllocSize(bucketType) != bucketSize {
-		panic("compiler hashmap bucket layout does not match runtime")
-	}
-	bucketLayout := c.createObjectLayout(bucketType, pos)
-	mapLayoutName := "runtime.hashmapType:" +
-		hashmapCanonicalTypeName(mapType.Key()) + ":" +
-		hashmapCanonicalTypeName(mapType.Elem())
 	mapLayout := c.mod.NamedGlobal(mapLayoutName)
 	if mapLayout.IsNil() {
-		initializer := c.ctx.ConstStruct([]llvm.Value{
+		llvmValueType := c.getLLVMType(valueType)
+		valueSize := c.targetData.TypeAllocSize(llvmValueType)
+		keyLayout := c.createObjectLayout(llvmKeyType, pos)
+		valueLayout := c.createObjectLayout(llvmValueType, pos)
+		keySlot := llvmKeyType
+		keySlotSize := keySize
+		if keySize > c.runtimeConstU64("hashmapMaxInlineKeySize") {
+			keySlot = c.dataPtrType
+			keySlotSize = uint64(c.ptrBits) / 8
+		}
+		valueSlot := llvmValueType
+		valueSlotSize := valueSize
+		if valueSize > c.runtimeConstU64("hashmapMaxInlineValueSize") {
+			valueSlot = c.dataPtrType
+			valueSlotSize = uint64(c.ptrBits) / 8
+		}
+		bucketSlots := c.runtimeConstU64("hashmapBucketSlots")
+		llvmBucketType := c.ctx.StructType([]llvm.Type{
+			c.getLLVMRuntimeType("hashmapBucketHeader"),
+			llvm.ArrayType(keySlot, int(bucketSlots)),
+			llvm.ArrayType(valueSlot, int(bucketSlots)),
+		}, false)
+		bucketLayout := c.createObjectLayout(llvmBucketType, pos)
+		bucketSize := c.targetData.TypeAllocSize(llvmBucketType)
+		hashFn := c.memHashFunc(pattern)
+		equalFn := c.memCmpFunc(pattern)
+		layoutType := c.getLLVMRuntimeType("hashmapLayout")
+		initializer := llvm.ConstNamedStruct(layoutType, []llvm.Value{
+			bucketLayout,
 			keyLayout,
 			valueLayout,
-			bucketLayout,
-		}, false)
-		mapLayout = llvm.AddGlobal(c.mod, initializer.Type(), mapLayoutName)
+			llvm.ConstInt(c.uintptrType, bucketSize, false),
+			llvm.ConstInt(c.uintptrType, keySlotSize, false),
+			llvm.ConstInt(c.uintptrType, valueSlotSize, false),
+			llvm.ConstInt(c.uintptrType, keySize, false),
+			llvm.ConstInt(c.uintptrType, valueSize, false),
+			c.ctx.ConstStruct([]llvm.Value{c.dataPtrNull, hashFn}, false),
+			c.ctx.ConstStruct([]llvm.Value{c.dataPtrNull, equalFn}, false),
+		})
+		mapLayout = llvm.AddGlobal(c.mod, layoutType, mapLayoutName)
 		mapLayout.SetInitializer(initializer)
 		mapLayout.SetGlobalConstant(true)
 		mapLayout.SetUnnamedAddr(true)
@@ -117,133 +98,230 @@ func (c *context) getHashmapTypeInfo(mapType *types.Map, pos token.Pos) llvm.Val
 	return mapLayout
 }
 
+func (c *context) runtimeConstU64(name string) uint64 {
+	v, _ := constant.Uint64Val(c.runtimePkg.Scope().Lookup(name).(*types.Const).Val())
+	return v
+}
+
 // createMapLookup returns the value in a map. It calls a runtime function
 // depending on the map key type to load the map value and its comma-ok value.
-func (b *builder) createMapLookup(keyType, valueType types.Type, m llvm.Value, key ssa.Value, commaOk bool, pos token.Pos) (llvm.Value, error) {
-	llvmValueType := b.getLLVMType(valueType)
+func (b *builder) createMapLookup(expr *ssa.Lookup) (llvm.Value, error) {
+	pos := getPos(expr)
+	mapVal := expr.X
+	mapType := mapVal.Type().Underlying().(*types.Map)
+	layout := b.getHashmapLayout(mapType, pos)
+	llvmMapVal := b.getValue(mapVal, pos)
+	key := expr.Index
 
-	// Allocate the memory for the resulting type. Do not zero this memory: it
-	// will be zeroed by the hashmap get implementation if the key is not
-	// present in the map.
-	result := b.createRuntimeValueResult(llvmValueType, commaOk, false, "hashmap")
-	mapValueAlloca := result.valuePtr
-
-	// We need the map size (with type uintptr) to pass to the hashmap*Get
-	// functions. This is necessary because those *Get functions are valid on
-	// nil maps, and they'll need to zero the value pointer by that number of
-	// bytes.
-	mapValueSize := result.valueSize
-	if mapValueSize.Type().IntTypeWidth() > b.ptrBits {
-		mapValueSize = llvm.ConstTrunc(mapValueSize, b.uintptrType)
-	}
-
-	// Do the lookup. How it is done depends on the key type.
-	var commaOkValue llvm.Value
-	keyType = keyType.Underlying()
+	// Create the hashmapGet call.
+	keyType := mapType.Key().Underlying()
+	var got llvm.Value
 	if t, ok := keyType.(*types.Basic); ok && t.Info()&types.IsString != 0 {
-		// key is a string
-		params := []llvm.Value{m, b.getValue(key, getPos(key)), mapValueAlloca, mapValueSize}
-		commaOkValue = b.createRuntimeCall("hashmapStringGet", params, "")
+		got = b.createRuntimeCall("hashmapStringGet", []llvm.Value{
+			llvmMapVal, layout, b.getValue(key, getPos(key)),
+		}, "hashmap.get.ptr")
 	} else {
-		// Key stored at actual type: either binary-comparable or with
-		// compiler-generated hash/equal.
-		mapKey := b.getValueStorage(key, "hashmap.key")
-		params := []llvm.Value{m, mapKey.ptr, mapValueAlloca, mapValueSize}
-		if b.isByteComparable(keyType) {
-			commaOkValue = b.createRuntimeCall("hashmapBinaryGet", params, "")
+		mapKey := b.getValueStorage(key, "hashmap.get.key")
+		params := []llvm.Value{llvmMapVal, layout, mapKey.ptr}
+		if memCmpHasInterface(b.memCmpPattern(keyType)) {
+			got = b.createRuntimeInvoke("hashmapGet", params, "hashmap.get.ptr")
 		} else {
-			commaOkValue = b.createRuntimeInvoke("hashmapGenericGet", params, "")
+			got = b.createRuntimeCall("hashmapGet", params, "hashmap.get.ptr")
 		}
+		// TODO: add attributes to key type arg?
 		b.endValueStorage(mapKey)
 	}
+	// TODO: add attributes to result?
 
-	// The value is set to the zero value if the key doesn't exist.
-	return result.finish(b, commaOkValue, ""), nil
+	valueType := b.getLLVMType(mapType.Elem())
+	if b.isIndirectAggregate(valueType) {
+		// Use an indirect result.
+		commaOk := expr.CommaOk
+		resultType := valueType
+		if commaOk {
+			resultType = b.ctx.StructType([]llvm.Type{
+				valueType, b.i1,
+			}, false)
+		}
+		// NOTE: This is zero-initialized.
+		resultBuf := b.createIndirectStorage(resultType, "hashmap.get.result")
+
+		// Check if we got anything.
+		ok := b.CreateICmp(llvm.IntNE, got, b.dataPtrNull, "hashmap.get.ok")
+		afterBlock := b.insertBasicBlock("hashmap.get.after")
+		loadBlock := b.insertBasicBlock("hashmap.get.got")
+		b.CreateCondBr(ok, loadBlock, afterBlock)
+
+		// Copy the value.
+		b.SetInsertPointAtEnd(loadBlock)
+		b.copyIndirectAggregate(resultBuf, got, valueType)
+		b.CreateBr(afterBlock)
+
+		// Store the ok.
+		b.SetInsertPointAtEnd(afterBlock)
+		b.currentBlockInfo.exit = afterBlock
+		if commaOk {
+			b.CreateStore(ok, b.CreateStructGEP(resultType, resultBuf, 1, "hashmap.get.result.ok"))
+		}
+
+		return resultBuf, nil
+	}
+
+	// Check if we got anything.
+	ok := b.CreateICmp(llvm.IntNE, got, b.dataPtrNull, "hashmap.get.ok")
+	startBlock := b.currentBlockInfo.exit
+	afterBlock := b.insertBasicBlock("hashmap.get.after")
+	loadBlock := b.insertBasicBlock("hashmap.get.got")
+	b.CreateCondBr(ok, loadBlock, afterBlock)
+
+	// Load the value.
+	b.SetInsertPointAtEnd(loadBlock)
+	load := b.CreateLoad(valueType, got, "hashmap.get.load")
+	b.CreateBr(afterBlock)
+
+	// Create the final result value.
+	b.SetInsertPointAtEnd(afterBlock)
+	b.currentBlockInfo.exit = afterBlock
+	value := b.CreatePHI(valueType, "hashmap.get.value")
+	value.AddIncoming([]llvm.Value{
+		llvm.ConstNull(valueType), load,
+	}, []llvm.BasicBlock{
+		startBlock, loadBlock,
+	})
+	if expr.CommaOk {
+		agg := llvm.Undef(b.ctx.StructType([]llvm.Type{
+			valueType, b.i1,
+		}, false))
+		agg = b.CreateInsertValue(agg, value, 0, "")
+		agg = b.CreateInsertValue(agg, ok, 1, "")
+		value = agg
+	}
+	return value, nil
 }
 
 // createMapUpdate updates a map key to a given value, by creating an
 // appropriate runtime call.
-func (b *builder) createMapUpdate(keyType types.Type, m llvm.Value, key, value ssa.Value, pos token.Pos) {
-	storedValue := b.getValueStorage(value, "hashmap.value")
-	keyType = keyType.Underlying()
-	if t, ok := keyType.(*types.Basic); ok && t.Info()&types.IsString != 0 {
-		// key is a string
-		params := []llvm.Value{m, b.getValue(key, getPos(key)), storedValue.ptr}
-		b.createRuntimeInvoke("hashmapStringSet", params, "")
-	} else {
-		// Key stored at actual type.
-		keyStorage := b.getValueStorage(key, "hashmap.key")
-		fnName := "hashmapBinarySet"
-		if !b.isByteComparable(keyType) {
-			fnName = "hashmapGenericSet"
-		}
-		params := []llvm.Value{m, keyStorage.ptr, storedValue.ptr}
-		b.createRuntimeInvoke(fnName, params, "")
-		b.endValueStorage(keyStorage)
-	}
-	b.endValueStorage(storedValue)
+func (b *builder) createMapUpdate(instr *ssa.MapUpdate) {
+	pos := getPos(instr)
+	mapVal := instr.Map
+	mapType := mapVal.Type().Underlying().(*types.Map)
+	layout := b.getHashmapLayout(mapType, pos)
+	llvmMapVal := b.getValue(mapVal, pos)
+
+	// Create the hashmapSet call.
+	mapKey := b.getValueStorage(instr.Key, "hashmap.set.key")
+	params := []llvm.Value{llvmMapVal, layout, mapKey.ptr}
+	dst := b.createRuntimeInvoke("hashmapSet", params, "hashmap.set.ptr")
+	// TODO: add attributes to key type arg?
+	b.endValueStorage(mapKey)
+	// TODO: add attributes to result?
+
+	// Store the value.
+	b.storeValue(dst, instr.Value)
 }
 
 // createMapDelete deletes a key from a map by calling the appropriate runtime
 // function. It is the implementation of the Go delete() builtin.
-func (b *builder) createMapDelete(keyType types.Type, m, key llvm.Value, pos token.Pos) error {
-	keyType = keyType.Underlying()
+func (b *builder) createMapDelete(m, key ssa.Value, pos token.Pos) error {
+	layout := b.getHashmapLayout(m.Type().Underlying().(*types.Map), pos)
+	llvmMapVal := b.getValue(m, pos)
+	keyType := key.Type().Underlying()
 	if t, ok := keyType.(*types.Basic); ok && t.Info()&types.IsString != 0 {
-		// key is a string
-		params := []llvm.Value{m, key}
-		b.createRuntimeCall("hashmapStringDelete", params, "")
-		return nil
+		b.createRuntimeCall("hashmapStringDelete", []llvm.Value{
+			llvmMapVal, layout, b.getValue(key, pos),
+		}, "")
 	} else {
-		// Key stored at actual type.
-		keyAlloca, keySize := b.createTemporaryAlloca(key.Type(), "hashmap.key")
-		b.CreateStore(key, keyAlloca)
-		params := []llvm.Value{m, keyAlloca}
-		if b.isByteComparable(keyType) {
-			b.createRuntimeCall("hashmapBinaryDelete", params, "")
+		keyMem := b.getValueStorage(key, "hashmap.delete.key")
+		args := []llvm.Value{llvmMapVal, layout, keyMem.ptr}
+		if memCmpHasInterface(b.memCmpPattern(keyType)) {
+			b.createRuntimeInvoke("hashmapDelete", args, "")
 		} else {
-			b.createRuntimeInvoke("hashmapGenericDelete", params, "")
+			b.createRuntimeCall("hashmapDelete", args, "")
 		}
-		b.emitLifetimeEnd(keyAlloca, keySize)
-		return nil
+		b.endValueStorage(keyMem)
 	}
+	return nil
+}
+
+func (b *builder) createMapDeleteMessy(mapType *types.Map, m, key llvm.Value, pos token.Pos) error {
+	layout := b.getHashmapLayout(mapType, pos)
+	keyType := mapType.Key().Underlying()
+	if t, ok := keyType.(*types.Basic); ok && t.Info()&types.IsString != 0 {
+		b.createRuntimeCall("hashmapStringDelete", []llvm.Value{
+			m, layout, key,
+		}, "")
+	} else {
+		keyMem, keySize := b.createTemporaryAlloca(b.getLLVMType(keyType), "hashmap.delete.key")
+		b.CreateStore(key, keyMem)
+		args := []llvm.Value{m, layout, keyMem}
+		if memCmpHasInterface(b.memCmpPattern(keyType)) {
+			b.createRuntimeInvoke("hashmapDelete", args, "")
+		} else {
+			b.createRuntimeCall("hashmapDelete", args, "")
+		}
+		b.emitLifetimeEnd(keyMem, keySize)
+	}
+	return nil
 }
 
 // Clear the given map.
-func (b *builder) createMapClear(m llvm.Value) {
-	b.createRuntimeCall("hashmapClear", []llvm.Value{m}, "")
+func (b *builder) createMapClear(t *types.Map, m llvm.Value, pos token.Pos) {
+	b.createRuntimeCall("hashmapClear", []llvm.Value{
+		m, b.getHashmapLayout(t, pos),
+	}, "")
 }
 
 // createMapIteratorNext lowers the *ssa.Next instruction for iterating over a
 // map. It returns a tuple of {bool, key, value} with the result of the
 // iteration.
-func (b *builder) createMapIteratorNext(rangeVal ssa.Value, llvmRangeVal, it llvm.Value) llvm.Value {
-	// Determine the type of the values to return from the *ssa.Next
-	// instruction. It is returned as {bool, keyType, valueType}.
-	keyType := rangeVal.Type().Underlying().(*types.Map).Key()
-	valueType := rangeVal.Type().Underlying().(*types.Map).Elem()
-	llvmKeyType := b.getLLVMType(keyType)
-	llvmValueType := b.getLLVMType(valueType)
+func (b *builder) createMapIteratorNext(mv ssa.Value, m, it llvm.Value, pos token.Pos) llvm.Value {
+	// Call hashmapNext.
+	mapType := mv.Type().Underlying().(*types.Map)
+	layout := b.getHashmapLayout(mapType, pos)
+	call := b.createRuntimeCall("hashmapNext", []llvm.Value{
+		m, layout, it,
+	}, "hashmap.next")
 
-	// All key types are now stored at their declared type (no interface wrapping).
+	// Check if we got anything.
+	// NOTE: We can compare either pointer, I just chose the key because it is first.
+	keyPtr := b.CreateExtractValue(call, 0, "hashmap.next.key.ptr")
+	ok := b.CreateICmp(llvm.IntNE, keyPtr, b.dataPtrNull, "hashmap.next.ok")
+	startBlock := b.currentBlockInfo.exit
+	afterBlock := b.insertBasicBlock("hashmap.next.after")
+	loadBlock := b.insertBasicBlock("hashmap.next.load")
+	b.CreateCondBr(ok, loadBlock, afterBlock)
 
-	// Extract the key and value from the map.
-	mapKeyAlloca, mapKeySize := b.createTemporaryAlloca(llvmKeyType, "range.key")
-	mapValueAlloca, mapValueSize := b.createTemporaryAlloca(llvmValueType, "range.value")
-	ok := b.createRuntimeCall("hashmapNext", []llvm.Value{llvmRangeVal, it, mapKeyAlloca, mapValueAlloca}, "range.next")
-	mapKey := b.CreateLoad(llvmKeyType, mapKeyAlloca, "")
-	mapValue := b.CreateLoad(llvmValueType, mapValueAlloca, "")
+	// Load the pair.
+	b.SetInsertPointAtEnd(loadBlock)
+	keyType := b.getLLVMType(mapType.Key())
+	keyLoad := b.CreateLoad(keyType, keyPtr, "hashmap.next.key.load")
+	valuePtr := b.CreateExtractValue(call, 1, "hashmap.next.value.ptr")
+	valueType := b.getLLVMType(mapType.Elem())
+	valueLoad := b.CreateLoad(valueType, valuePtr, "hashmap.next.value.load")
+	b.CreateBr(afterBlock)
 
-	// End the lifetimes of the allocas, because we're done with them.
-	b.emitLifetimeEnd(mapKeyAlloca, mapKeySize)
-	b.emitLifetimeEnd(mapValueAlloca, mapValueSize)
-
-	// Construct the *ssa.Next return value: {ok, mapKey, mapValue}
-	tuple := llvm.Undef(b.ctx.StructType([]llvm.Type{b.i1, llvmKeyType, llvmValueType}, false))
-	tuple = b.CreateInsertValue(tuple, ok, 0, "")
-	tuple = b.CreateInsertValue(tuple, mapKey, 1, "")
-	tuple = b.CreateInsertValue(tuple, mapValue, 2, "")
-
-	return tuple
+	// Create the final result value.
+	b.SetInsertPointAtEnd(afterBlock)
+	b.currentBlockInfo.exit = afterBlock
+	key := b.CreatePHI(keyType, "hashmap.next.key")
+	key.AddIncoming([]llvm.Value{
+		llvm.ConstNull(keyType), keyLoad,
+	}, []llvm.BasicBlock{
+		startBlock, loadBlock,
+	})
+	value := b.CreatePHI(valueType, "hashmap.next.value")
+	value.AddIncoming([]llvm.Value{
+		llvm.ConstNull(valueType), valueLoad,
+	}, []llvm.BasicBlock{
+		startBlock, loadBlock,
+	})
+	agg := llvm.Undef(b.ctx.StructType([]llvm.Type{
+		b.i1, keyType, valueType,
+	}, false))
+	agg = b.CreateInsertValue(agg, ok, 0, "")
+	agg = b.CreateInsertValue(agg, key, 1, "")
+	agg = b.CreateInsertValue(agg, value, 2, "")
+	return agg
 }
 
 // hashmapCanonicalTypeName returns a string representation of the hash/equal

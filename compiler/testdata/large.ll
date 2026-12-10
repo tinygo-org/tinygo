@@ -3,6 +3,7 @@ source_filename = "large.go"
 target datalayout = "e-m:e-p:32:32-p10:8:8-p20:8:8-i64:64-i128:128-n32:64-S128-ni:1:10:20"
 target triple = "wasm32-unknown-wasip1"
 
+%"internal/hashmap.Layout" = type { ptr, ptr, ptr, i32, i32, i32, i32, i32, { ptr, ptr }, { ptr, ptr } }
 %runtime._string = type { ptr, i32 }
 %runtime.deferFrame = type { ptr, ptr, [0 x ptr], ptr, i8, %runtime._interface, ptr }
 %runtime._interface = type { ptr, ptr }
@@ -13,7 +14,7 @@ target triple = "wasm32-unknown-wasip1"
 @tinygo_panic_rewinding = external global i8
 @"runtime/gc.layout:258-000000000000000000000000000000000000000000000000000000000000000002" = linkonce_odr unnamed_addr constant { i32, [33 x i8] } { i32 258, [33 x i8] c"\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\02" }
 @"reflect/types.typeid:named:main.largeValue" = external constant i8
-@"runtime.hashmapType:[1025]byte:[1025]byte" = linkonce_odr unnamed_addr constant { ptr, ptr, ptr } { ptr inttoptr (i32 3 to ptr), ptr inttoptr (i32 3 to ptr), ptr inttoptr (i32 67108137 to ptr) }
+@"runtime.mapLayout[1025:[1025]b][1025]byte" = linkonce_odr unnamed_addr constant %"internal/hashmap.Layout" { ptr inttoptr (i32 67108137 to ptr), ptr inttoptr (i32 3 to ptr), ptr inttoptr (i32 3 to ptr), i32 80, i32 4, i32 4, i32 1025, i32 1025, { ptr, ptr } { ptr null, ptr @"(internal/hashmap.Hash).Bytes" }, { ptr, ptr } { ptr null, ptr @runtime.memCompareBytes } }
 @"main$string" = internal unnamed_addr constant [31 x i8] c"blocking select matched no case", align 1
 @"main$pack" = internal unnamed_addr constant { %runtime._string } { %runtime._string { ptr @"main$string", i32 31 } }
 @"reflect/types.type:basic:string" = linkonce_odr constant { i8, ptr } { i8 81, ptr @"reflect/types.type:pointer:basic:string" }, align 4
@@ -454,40 +455,49 @@ declare i1 @runtime.typeAssert(ptr, ptr dereferenceable_or_null(1), ptr) #0
 define hidden i8 @main.useLargeMap(ptr readonly dereferenceable_or_null(1025) %key, ptr readonly dereferenceable_or_null(1025) %value, ptr %context) unnamed_addr #1 {
 entry:
   %stackalloc = alloca i8, align 1
-  %0 = call ptr @runtime.hashmapMakeGeneric(i32 1025, i32 1025, i32 1, ptr nonnull @"runtime.hashmapType:[1025]byte:[1025]byte", ptr null, ptr nonnull @runtime.hash32, ptr null, ptr nonnull @runtime.memCompareBytes, ptr undef) #15
+  %0 = call ptr @runtime.hashmapMake(ptr nonnull @"runtime.mapLayout[1025:[1025]b][1025]byte", i32 1, ptr undef) #15
   call void @runtime.trackPointer(ptr %0, ptr nonnull %stackalloc, ptr undef) #15
-  call void @runtime.hashmapBinarySet(ptr %0, ptr %key, ptr %value, ptr undef) #15
+  %hashmap.set.ptr = call ptr @runtime.hashmapSet(ptr %0, ptr nonnull @"runtime.mapLayout[1025:[1025]b][1025]byte", ptr %key, ptr undef) #15
+  call void @llvm.memcpy.p0.p0.i32(ptr noundef nonnull align 1 dereferenceable(1025) %hashmap.set.ptr, ptr noundef nonnull align 1 dereferenceable(1025) %value, i32 1025, i1 false)
   %result = call align 1 dereferenceable(1025) ptr @runtime.alloc(i32 1025, ptr nonnull inttoptr (i32 3 to ptr), ptr undef) #15
   call void @runtime.trackPointer(ptr nonnull %result, ptr nonnull %stackalloc, ptr undef) #15
-  %hashmap.result = call align 1 dereferenceable(1026) ptr @runtime.alloc(i32 1026, ptr nonnull inttoptr (i32 3 to ptr), ptr undef) #15
-  call void @runtime.trackPointer(ptr nonnull %hashmap.result, ptr nonnull %stackalloc, ptr undef) #15
-  %1 = call i1 @runtime.hashmapBinaryGet(ptr %0, ptr %key, ptr nonnull %hashmap.result, i32 1025, ptr undef) #15
-  %2 = getelementptr inbounds nuw i8, ptr %hashmap.result, i32 1025
-  store i1 %1, ptr %2, align 1
+  %hashmap.get.ptr = call ptr @runtime.hashmapGet(ptr %0, ptr nonnull @"runtime.mapLayout[1025:[1025]b][1025]byte", ptr %key, ptr undef) #15
+  %hashmap.get.result = call align 1 dereferenceable(1026) ptr @runtime.alloc(i32 1026, ptr nonnull inttoptr (i32 3 to ptr), ptr undef) #15
+  call void @runtime.trackPointer(ptr nonnull %hashmap.get.result, ptr nonnull %stackalloc, ptr undef) #15
+  %hashmap.get.ok = icmp ne ptr %hashmap.get.ptr, null
+  br i1 %hashmap.get.ok, label %hashmap.get.got, label %hashmap.get.after
+
+hashmap.get.got:                                  ; preds = %entry
+  call void @llvm.memcpy.p0.p0.i32(ptr noundef nonnull align 1 dereferenceable(1025) %hashmap.get.result, ptr noundef nonnull align 1 dereferenceable(1025) %hashmap.get.ptr, i32 1025, i1 false)
+  br label %hashmap.get.after
+
+hashmap.get.after:                                ; preds = %hashmap.get.got, %entry
+  %hashmap.get.result.ok = getelementptr inbounds nuw i8, ptr %hashmap.get.result, i32 1025
+  store i1 %hashmap.get.ok, ptr %hashmap.get.result.ok, align 1
   %t3 = call align 1 dereferenceable(1025) ptr @runtime.alloc(i32 1025, ptr nonnull inttoptr (i32 3 to ptr), ptr undef) #15
   call void @runtime.trackPointer(ptr nonnull %t3, ptr nonnull %stackalloc, ptr undef) #15
-  call void @llvm.memcpy.p0.p0.i32(ptr noundef nonnull align 1 dereferenceable(1025) %t3, ptr noundef nonnull align 1 dereferenceable(1025) %hashmap.result, i32 1025, i1 false)
+  call void @llvm.memcpy.p0.p0.i32(ptr noundef nonnull align 1 dereferenceable(1025) %t3, ptr noundef nonnull align 1 dereferenceable(1025) %hashmap.get.result, i32 1025, i1 false)
   call void @llvm.memcpy.p0.p0.i32(ptr noundef nonnull align 1 dereferenceable(1025) %result, ptr noundef nonnull align 1 dereferenceable(1025) %t3, i32 1025, i1 false)
-  br i1 %1, label %if.done, label %if.then
+  br i1 %hashmap.get.ok, label %if.done, label %if.then
 
-if.done:                                          ; preds = %entry
-  %3 = getelementptr inbounds nuw i8, ptr %result, i32 1024
-  %4 = load i8, ptr %3, align 1
-  ret i8 %4
+if.done:                                          ; preds = %hashmap.get.after
+  %1 = getelementptr inbounds nuw i8, ptr %result, i32 1024
+  %2 = load i8, ptr %1, align 1
+  ret i8 %2
 
-if.then:                                          ; preds = %entry
+if.then:                                          ; preds = %hashmap.get.after
   ret i8 0
 }
 
-declare i32 @runtime.hash32(ptr, i32, i32, ptr) #0
+declare i32 @"(internal/hashmap.Hash).Bytes"(i32, ptr, i32, ptr) #0
 
 declare i1 @runtime.memCompareBytes(ptr, ptr, i32, ptr) #0
 
-declare ptr @runtime.hashmapMakeGeneric(i32, i32, i32, ptr, ptr, ptr, ptr, ptr, ptr) #0
+declare ptr @runtime.hashmapMake(ptr dereferenceable_or_null(48), i32, ptr) #0
 
-declare void @runtime.hashmapBinarySet(ptr dereferenceable_or_null(52), ptr captures(none), ptr captures(none), ptr) #0
+declare ptr @runtime.hashmapSet(ptr dereferenceable_or_null(16), ptr dereferenceable_or_null(48), ptr, ptr) #0
 
-declare i1 @runtime.hashmapBinaryGet(ptr dereferenceable_or_null(52), ptr captures(none), ptr captures(none), i32, ptr) #0
+declare ptr @runtime.hashmapGet(ptr dereferenceable_or_null(16), ptr dereferenceable_or_null(48), ptr, ptr) #0
 
 ; Function Attrs: nounwind
 define hidden i8 @main.useLargeChannel(ptr dereferenceable_or_null(44) %ch, ptr readonly dereferenceable_or_null(1025) %value, ptr %context) unnamed_addr #1 {
@@ -627,31 +637,38 @@ select.next:                                      ; preds = %entry
 declare i1 @runtime.chanTrySend(ptr dereferenceable_or_null(44), ptr captures(none), ptr) #0
 
 ; Function Attrs: nounwind
-define hidden void @main.storeZeroLargeMap(ptr dereferenceable_or_null(52) %values, ptr %context) unnamed_addr #1 {
+define hidden void @main.storeZeroLargeMap(ptr dereferenceable_or_null(16) %values, ptr %context) unnamed_addr #1 {
 entry:
   %stackalloc = alloca i8, align 1
   %"main.largeValue{}:main.largeValue" = call align 1 dereferenceable(1025) ptr @runtime.alloc(i32 1025, ptr nonnull inttoptr (i32 3 to ptr), ptr undef) #15
   call void @runtime.trackPointer(ptr nonnull %"main.largeValue{}:main.largeValue", ptr nonnull %stackalloc, ptr undef) #15
-  %"main.largeValue{}:main.largeValue1" = call align 1 dereferenceable(1025) ptr @runtime.alloc(i32 1025, ptr nonnull inttoptr (i32 3 to ptr), ptr undef) #15
-  call void @runtime.trackPointer(ptr nonnull %"main.largeValue{}:main.largeValue1", ptr nonnull %stackalloc, ptr undef) #15
-  call void @runtime.hashmapBinarySet(ptr %values, ptr nonnull %"main.largeValue{}:main.largeValue1", ptr nonnull %"main.largeValue{}:main.largeValue", ptr undef) #15
+  %hashmap.set.ptr = call ptr @runtime.hashmapSet(ptr %values, ptr nonnull @"runtime.mapLayout[1025:[1025]b][1025]byte", ptr nonnull %"main.largeValue{}:main.largeValue", ptr undef) #15
+  call void @llvm.memset.p0.i32(ptr noundef nonnull align 1 dereferenceable(1025) %hashmap.set.ptr, i8 0, i32 1025, i1 false)
   ret void
 }
 
 ; Function Attrs: nounwind
-define hidden i8 @main.lookupZeroLargeMap(ptr dereferenceable_or_null(52) %values, ptr %context) unnamed_addr #1 {
+define hidden i8 @main.lookupZeroLargeMap(ptr dereferenceable_or_null(16) %values, ptr %context) unnamed_addr #1 {
 entry:
   %stackalloc = alloca i8, align 1
   %result = call align 1 dereferenceable(1025) ptr @runtime.alloc(i32 1025, ptr nonnull inttoptr (i32 3 to ptr), ptr undef) #15
   call void @runtime.trackPointer(ptr nonnull %result, ptr nonnull %stackalloc, ptr undef) #15
-  %hashmap.result = call align 1 dereferenceable(1025) ptr @runtime.alloc(i32 1025, ptr nonnull inttoptr (i32 3 to ptr), ptr undef) #15
-  call void @runtime.trackPointer(ptr nonnull %hashmap.result, ptr nonnull %stackalloc, ptr undef) #15
   %"main.largeValue{}:main.largeValue" = call align 1 dereferenceable(1025) ptr @runtime.alloc(i32 1025, ptr nonnull inttoptr (i32 3 to ptr), ptr undef) #15
   call void @runtime.trackPointer(ptr nonnull %"main.largeValue{}:main.largeValue", ptr nonnull %stackalloc, ptr undef) #15
-  %0 = call i1 @runtime.hashmapBinaryGet(ptr %values, ptr nonnull %"main.largeValue{}:main.largeValue", ptr nonnull %hashmap.result, i32 1025, ptr undef) #15
-  call void @llvm.memcpy.p0.p0.i32(ptr noundef nonnull align 1 dereferenceable(1025) %result, ptr noundef nonnull align 1 dereferenceable(1025) %hashmap.result, i32 1025, i1 false)
-  %1 = load i8, ptr %result, align 1
-  ret i8 %1
+  %hashmap.get.ptr = call ptr @runtime.hashmapGet(ptr %values, ptr nonnull @"runtime.mapLayout[1025:[1025]b][1025]byte", ptr nonnull %"main.largeValue{}:main.largeValue", ptr undef) #15
+  %hashmap.get.result = call align 1 dereferenceable(1025) ptr @runtime.alloc(i32 1025, ptr nonnull inttoptr (i32 3 to ptr), ptr undef) #15
+  call void @runtime.trackPointer(ptr nonnull %hashmap.get.result, ptr nonnull %stackalloc, ptr undef) #15
+  %hashmap.get.ok.not = icmp eq ptr %hashmap.get.ptr, null
+  br i1 %hashmap.get.ok.not, label %hashmap.get.after, label %hashmap.get.got
+
+hashmap.get.got:                                  ; preds = %entry
+  call void @llvm.memcpy.p0.p0.i32(ptr noundef nonnull align 1 dereferenceable(1025) %hashmap.get.result, ptr noundef nonnull align 1 dereferenceable(1025) %hashmap.get.ptr, i32 1025, i1 false)
+  br label %hashmap.get.after
+
+hashmap.get.after:                                ; preds = %hashmap.get.got, %entry
+  call void @llvm.memcpy.p0.p0.i32(ptr noundef nonnull align 1 dereferenceable(1025) %result, ptr noundef nonnull align 1 dereferenceable(1025) %hashmap.get.result, i32 1025, i1 false)
+  %0 = load i8, ptr %result, align 1
+  ret i8 %0
 }
 
 ; Function Attrs: nounwind

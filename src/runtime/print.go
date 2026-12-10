@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"internal/hashmap"
 	"unsafe"
 )
 
@@ -351,18 +352,18 @@ func printitf(msg interface{}) {
 	}
 }
 
-func printmap(m *hashmap) {
+func printmap(m *hashmap.Map) {
 	printstring("map[")
 	if m == nil {
 		printstring("nil")
 	} else {
-		switch unsafe.Sizeof(m.count) {
+		switch unsafe.Sizeof(uintptr(0)) {
 		case 8:
-			printuint64(uint64(m.count))
+			printuint64(uint64(m.Len()))
 		case 4:
-			printuint32(uint32(m.count))
+			printuint32(uint32(m.Len()))
 		case 2:
-			printuint16(uint16(m.count))
+			printuint16(uint16(m.Len()))
 		}
 	}
 	putchar(']')

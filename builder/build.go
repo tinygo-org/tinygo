@@ -597,8 +597,6 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 					return errors.New("verification error after interpreting " + pkgInit.Name())
 				}
 
-				transform.OptimizePackage(mod, config)
-
 				// Serialize the LLVM module as a bitcode file.
 				// Write to a temporary path that is renamed to the destination
 				// file to avoid race conditions with other TinyGo invocatiosn

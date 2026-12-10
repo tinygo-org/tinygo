@@ -3,7 +3,10 @@ source_filename = "go1.21.go"
 target datalayout = "e-m:e-p:32:32-p10:8:8-p20:8:8-i64:64-i128:128-n32:64-S128-ni:1:10:20"
 target triple = "wasm32-unknown-wasip1"
 
+%"internal/hashmap.Layout" = type { ptr, ptr, ptr, i32, i32, i32, i32, i32, { ptr, ptr }, { ptr, ptr } }
 %runtime._string = type { ptr, i32 }
+
+@"runtime.mapLayout[8:str]int" = linkonce_odr unnamed_addr constant %"internal/hashmap.Layout" { ptr inttoptr (i32 22369593 to ptr), ptr inttoptr (i32 69 to ptr), ptr inttoptr (i32 3 to ptr), i32 112, i32 8, i32 4, i32 8, i32 4, { ptr, ptr } { ptr null, ptr @runtime.hashStringPtr }, { ptr, ptr } { ptr null, ptr @runtime.memCompareString } }
 
 declare void @runtime.trackPointer(ptr readonly captures(none), ptr, ptr) #0
 
@@ -166,13 +169,17 @@ entry:
 }
 
 ; Function Attrs: nounwind
-define hidden void @main.clearMap(ptr dereferenceable_or_null(52) %m, ptr %context) unnamed_addr #1 {
+define hidden void @main.clearMap(ptr dereferenceable_or_null(16) %m, ptr %context) unnamed_addr #1 {
 entry:
-  call void @runtime.hashmapClear(ptr %m, ptr undef) #4
+  call void @runtime.hashmapClear(ptr %m, ptr nonnull @"runtime.mapLayout[8:str]int", ptr undef) #4
   ret void
 }
 
-declare void @runtime.hashmapClear(ptr dereferenceable_or_null(52), ptr) #0
+declare i32 @runtime.hashStringPtr(i32, ptr, i32, ptr) #0
+
+declare i1 @runtime.memCompareString(ptr, ptr, i32, ptr) #0
+
+declare void @runtime.hashmapClear(ptr dereferenceable_or_null(16), ptr dereferenceable_or_null(48), ptr) #0
 
 attributes #0 = { "target-features"="+bulk-memory,+bulk-memory-opt,+call-indirect-overlong,+mutable-globals,+nontrapping-fptoint,+sign-ext,-multivalue,-reference-types" }
 attributes #1 = { nounwind "target-features"="+bulk-memory,+bulk-memory-opt,+call-indirect-overlong,+mutable-globals,+nontrapping-fptoint,+sign-ext,-multivalue,-reference-types" }

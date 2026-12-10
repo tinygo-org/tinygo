@@ -18,21 +18,18 @@ func memCompareBytes(x, y unsafe.Pointer, size uintptr) bool {
 }
 
 //go:nobounds
-func memCompareFloat32(x, y *float32, size uintptr) bool {
-	return *x == *y
+func memCompareFloat32(x, y unsafe.Pointer, size uintptr) bool {
+	return *(*float32)(x) == *(*float32)(y)
 }
 
 //go:nobounds
-func memCompareFloat64(x, y *float64, size uintptr) bool {
-	return *x == *y
+func memCompareFloat64(x, y unsafe.Pointer, size uintptr) bool {
+	return *(*float64)(x) == *(*float64)(y)
 }
 
 //go:nobounds
-func memCompareString(x, y *string, size uintptr) bool {
-	return *x == *y
+func memCompareString(x, y unsafe.Pointer, size uintptr) bool {
+	return *(*string)(x) == *(*string)(y)
 }
 
-//go:nobounds
-func memCompareInterface(x, y *interface{}, size uintptr) bool {
-	return *x == *y
-}
+func memCompareInterface(x, y unsafe.Pointer, size uintptr) bool
