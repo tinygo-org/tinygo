@@ -425,7 +425,7 @@ func TestFeatureArray(t *testing.T) {
 		t.Fatal(err)
 	}
 	config := &Config{Options: &Options{LLVMFeatures: []string{"+d"}}, Target: spec}
-	if got, want := config.Features(), patchFeatures("+a,+b,-a,+c,+d"); got != want {
+	if got, want := config.Features(), "+a,+b,-a,+c,+d"; got != want {
 		t.Errorf("Features() = %q, want %q", got, want)
 	}
 }

@@ -97,7 +97,7 @@ func (c *Config) CSourcePath(filename string) string {
 // will be returned.
 func (c *Config) Features() string {
 	features := append(slices.Clone(c.Target.Features), c.Options.LLVMFeatures...)
-	return patchFeatures(strings.Join(features, ","))
+	return strings.Join(patchFeatures(features), ",")
 }
 
 // ABI returns the -mabi= flag for this target (like -mabi=lp64). A zero-length
