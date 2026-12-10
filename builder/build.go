@@ -1092,7 +1092,11 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 				var args []string
 
 				if config.Scheduler() == "asyncify" {
-					args = append(args, "--asyncify")
+					if err := wasmStackCheck(result.Binary); err != nil {
+						return fmt.Errorf("could not add wasm stack checks: %w", err)
+					}
+					// tinygo_stack_overflow never returns, so its callers need no unwind code for it.
+					args = append(args, "--asyncify", "--pass-arg=asyncify-removelist@tinygo_stack_overflow")
 				}
 
 				inputFile := result.Binary
