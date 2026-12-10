@@ -63,7 +63,7 @@ type Options struct {
 	TestConfig              TestConfig
 	Programmer              string
 	OpenOCDCommands         []string
-	LLVMFeatures            string
+	LLVMFeatures            []string
 	Monitor                 bool
 	BaudRate                int
 	Timeout                 time.Duration
