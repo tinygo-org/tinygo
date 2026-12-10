@@ -658,8 +658,10 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	if hostOS == "windows" && (wasip1 || wasip2 || wasip3) {
 		r.skipTests("html/template", "TestEmptyTemplateHTML")
 	}
-	// TestWalkDir needs File.Chdir, a stub in src/os/file_windows.go.
 	if windows {
+		// TestBSSHasZeros invokes gcc through os/exec, unimplemented on Windows.
+		r.skipTests("debug/pe", "TestBSSHasZeros")
+		// TestWalkDir needs File.Chdir, a stub in src/os/file_windows.go.
 		r.skipTests("io/fs", "TestWalkDir")
 	}
 
