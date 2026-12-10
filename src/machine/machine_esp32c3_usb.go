@@ -4,7 +4,6 @@ package machine
 
 import (
 	"device/esp"
-	"runtime/interrupt"
 )
 
 // USB Serial/JTAG Controller
@@ -14,10 +13,7 @@ import (
 // CDC-ACM serial port. The USB protocol and enumeration are handled entirely
 // in hardware; software only reads/writes the EP1 FIFO.
 
-const cpuInterruptFromUSB = 10
-
-// configure initialises the USB Serial/JTAG controller clock, pads, and
-// interrupt so that received data is buffered automatically.
+// configure initialises the USB Serial/JTAG controller clock and pads.
 func (usbdev *USB_DEVICE) configure(config UARTConfig) error {
 	// Enable the USB_DEVICE peripheral clock.
 	// Do NOT reset the peripheral — the ROM bootloader has already
@@ -31,45 +27,11 @@ func (usbdev *USB_DEVICE) configure(config UARTConfig) error {
 	usbdev.Bus.SetCONF0_USB_PAD_ENABLE(1)
 	usbdev.Bus.SetCONF0_DP_PULLUP(1)
 
-	// Clear any pending interrupts.
+	// Disable the interrupts that the ROM can leave on.
+	usbdev.Bus.INT_ENA.Set(0)
 	usbdev.Bus.INT_CLR.Set(0xFFFFFFFF)
 
-	// Enable the RX-packet-received interrupt.
-	usbdev.Bus.SetINT_ENA_SERIAL_OUT_RECV_PKT(1)
-
-	// Map the USB peripheral interrupt to CPU interrupt cpuInterruptFromUSB.
-	esp.INTERRUPT_CORE0.CORE_0_INTR_MAP[esp.IRQ_USB_DEVICE].Set(cpuInterruptFromUSB)
-
-	_ = interrupt.New(cpuInterruptFromUSB, func(interrupt.Interrupt) {
-		_USBCDC.handleInterrupt()
-	}).Enable()
-
 	return nil
-}
-
-// handleInterrupt drains the hardware RX FIFO into the software ring buffer.
-func (usbdev *USB_DEVICE) handleInterrupt() {
-	// Read INT_ST while INT_ENA is still set (INT_ST = INT_RAW & INT_ENA).
-	intStatus := usbdev.Bus.INT_ST.Get()
-
-	// Disable the RX interrupt to prevent re-triggering while we drain.
-	usbdev.Bus.SetINT_ENA_SERIAL_OUT_RECV_PKT(0)
-
-	if intStatus&esp.USB_DEVICE_INT_ST_SERIAL_OUT_RECV_PKT != 0 {
-		// Drain all available bytes from the EP1 OUT FIFO.
-		// Use EP1.Get() directly — the generated GetEP1_RDWR_BYTE is
-		// functionally identical, but a direct load makes the FIFO-pop
-		// intent explicit.
-		for usbdev.Bus.GetEP1_CONF_SERIAL_OUT_EP_DATA_AVAIL() != 0 {
-			b := byte(usbdev.Bus.EP1.Get())
-			usbdev.Buffer.Put(b)
-		}
-		// Clear the interrupt.
-		usbdev.Bus.SetINT_CLR_SERIAL_OUT_RECV_PKT(1)
-	}
-
-	// Re-enable the RX interrupt.
-	usbdev.Bus.SetINT_ENA_SERIAL_OUT_RECV_PKT(1)
 }
 
 func (usbdev *USB_DEVICE) WriteByte(c byte) error {
@@ -134,7 +96,7 @@ func (usbdev *USB_DEVICE) Write(data []byte) (n int, err error) {
 	return len(data), nil
 }
 
-// Buffered returns the number of bytes waiting in the receive ring buffer.
+// Buffered returns the number of received bytes.
 func (usbdev *USB_DEVICE) Buffered() int {
 	usbdev.ensureConfigured()
 	// Flush any pending TX data so callers like echo loops don't
@@ -143,7 +105,8 @@ func (usbdev *USB_DEVICE) Buffered() int {
 		usbdev.flush()
 		usbdev.txPending = false
 	}
-	return int(usbdev.Buffer.Used())
+	usbdev.receive()
+	return int(usbRxBuffer.Used())
 }
 
 // flush signals WR_DONE to tell the hardware to send the data that has
