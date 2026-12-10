@@ -440,7 +440,7 @@ func handleRxFIFO() {
 		// Guard against out-of-range endpoint or oversized packet: both come
 		// straight from hardware and would panic if used to slice the 64-byte
 		// cache buffers. Drain and discard instead.
-		if ep >= NumberOfUSBEndpoints || byteCnt > uint32(len(udd_ep_out_cache_buffer[0])) {
+		if ep >= NumberOfUSBEndpoints || udd_ep_out_cache_buffer[ep] == nil || byteCnt > uint32(len(udd_ep_out_cache_buffer[0])) {
 			for i := uint32(0); i < byteCnt; i += 4 {
 				fifo.Get()
 			}

@@ -7,6 +7,7 @@ import (
 	"machine/usb/descriptor"
 
 	"errors"
+	"unsafe"
 )
 
 type USBDevice struct {
@@ -117,11 +118,21 @@ var (
 //go:align 4
 var udd_ep_control_cache_buffer [256]uint8
 
-//go:align 4
-var udd_ep_in_cache_buffer [NumberOfUSBEndpoints][64]uint8
+// Packet buffers of the endpoints. ConfigureUSBEndpoint allocates them only
+// for configured endpoints. Endpoint 0 always receives SETUP packets.
+var (
+	udd_ep_in_cache_buffer  [NumberOfUSBEndpoints]*[64]uint8
+	udd_ep_out_cache_buffer = [NumberOfUSBEndpoints]*[64]uint8{0: &udd_ep0_out_cache_buffer}
+)
 
 //go:align 4
-var udd_ep_out_cache_buffer [NumberOfUSBEndpoints][64]uint8
+var udd_ep0_out_cache_buffer [64]uint8
+
+// newEndpointBuffer allocates a word aligned packet buffer, like the go:align 4
+// static buffer above. A [64]uint8 allocation can have an alignment of 1.
+func newEndpointBuffer() *[64]uint8 {
+	return (*[64]uint8)(unsafe.Pointer(new([16]uint32)))
+}
 
 // usb_trans_buffer max size is 255 since that is max size
 // for a descriptor (bLength is 1 byte), and the biggest use
@@ -391,6 +402,9 @@ func ConfigureUSBEndpoint(desc descriptor.Descriptor, epSettings []usb.EndpointC
 
 	for _, ep := range epSettings {
 		if ep.IsIn {
+			if udd_ep_in_cache_buffer[ep.Index] == nil {
+				udd_ep_in_cache_buffer[ep.Index] = newEndpointBuffer()
+			}
 			endPoints = append(endPoints, usbEndpointEntry{
 				Endpoint: uint32(ep.Index),
 				Config:   uint32(ep.Type | usb.EndpointIn),
@@ -399,6 +413,9 @@ func ConfigureUSBEndpoint(desc descriptor.Descriptor, epSettings []usb.EndpointC
 				usbTxHandler[ep.Index] = ep.TxHandler
 			}
 		} else {
+			if udd_ep_out_cache_buffer[ep.Index] == nil {
+				udd_ep_out_cache_buffer[ep.Index] = newEndpointBuffer()
+			}
 			endPoints = append(endPoints, usbEndpointEntry{
 				Endpoint: uint32(ep.Index),
 				Config:   uint32(ep.Type | usb.EndpointOut),
