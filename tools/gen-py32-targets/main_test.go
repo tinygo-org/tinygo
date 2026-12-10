@@ -80,6 +80,9 @@ func TestGenerate(t *testing.T) {
 	checkTarget(t, filepath.Join(out, "py32f002ax5.json"), "py32f002axx", "targets/py32f002ax5.ld", "pyocd load -t py32f002ax5 {bin}")
 	checkTarget(t, filepath.Join(out, "py32f030x8.json"), "py32f030xx", "targets/py32f030x8.ld", "pyocd load -t py32f030x8 {bin}")
 	checkTarget(t, filepath.Join(out, "py32f410xx.json"), "py32-m4", "", "")
+	checkInheritableOnly(t, filepath.Join(out, "py32f410xx.json"), true)
+	checkInheritableOnly(t, filepath.Join(out, "py32f001xx.json"), true)
+	checkInheritableOnly(t, filepath.Join(out, "py32e407xc.json"), false)
 	checkBuildTags(t, filepath.Join(out, "py32e407xx.json"), "py32e407xx", "py32_gpio_ospdder", "py32_gpio_clock_ahb2", "py32_no_hsi_fs", "py32_usart_split_data", "py32_uart_clock_apb2", "machine.uart")
 	checkBuildTags(t, filepath.Join(out, "py32f001cxx.json"), "py32f001cxx", "py32_no_gpio_afrh", "py32_usart1_clock_literal", "machine.uart")
 	checkBuildTags(t, filepath.Join(out, "py32f001xx.json"), "py32f001xx")
@@ -109,6 +112,21 @@ func checkFileContains(t *testing.T, path, want string) {
 	}
 	if !strings.Contains(string(data), want) {
 		t.Errorf("%s does not contain %q", path, want)
+	}
+}
+
+func checkInheritableOnly(t *testing.T, path string, want bool) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec target
+	if err := json.Unmarshal(data, &spec); err != nil {
+		t.Fatal(err)
+	}
+	if spec.InheritableOnly != want {
+		t.Errorf("%s inheritable-only is %t, want %t", path, spec.InheritableOnly, want)
 	}
 }
 
