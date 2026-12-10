@@ -1,7 +1,13 @@
 {
 	"llvm-target":   "wasm32-unknown-unknown",
 	"cpu":           "mvp",
-	"features":      "+nontrapping-fptoint,+sign-ext,-bulk-memory,-multivalue,-reference-types",
+	"features":      [
+		"+nontrapping-fptoint",
+		"+sign-ext",
+		"-bulk-memory",
+		"-multivalue",
+		"-reference-types"
+	],
 	"build-tags":    ["tinygo.wasm", "wasm_unknown"],
 	"buildmode":    "c-shared",
 	"goos":          "linux",

@@ -5,7 +5,7 @@
 	"build-tags": [
 		"tkey"
 	],
-	"features": "+32bit,+c,+zmmul,-relax",
+	"features": ["+32bit", "+c", "+zmmul", "-relax"],
 	"arch": "rv32iczmmul",
 	"linkerscript": "targets/tkey.ld",
 	"scheduler": "none",

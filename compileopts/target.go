@@ -408,11 +408,11 @@ func defaultTarget(options *Options) (*TargetSpec, error) {
 	case "386":
 		llvmarch = "i386"
 		spec.CPU = "pentium4"
-		spec.Features = ParseFeatures("+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87")
+		spec.Features = FeatureArray{"+cmov", "+cx8", "+fxsr", "+mmx", "+sse", "+sse2", "+x87"}
 	case "amd64":
 		llvmarch = "x86_64"
 		spec.CPU = "x86-64"
-		spec.Features = ParseFeatures("+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87")
+		spec.Features = FeatureArray{"+cmov", "+cx8", "+fxsr", "+mmx", "+sse", "+sse2", "+x87"}
 	case "arm":
 		spec.CPU = "generic"
 		spec.CFlags = append(spec.CFlags, "-fno-unwind-tables", "-fno-asynchronous-unwind-tables")
@@ -450,23 +450,23 @@ func defaultTarget(options *Options) (*TargetSpec, error) {
 		case "5":
 			llvmarch = "armv5"
 			if spec.SoftFloat {
-				spec.Features = ParseFeatures("+armv5t,+soft-float,+strict-align,-aes,-bf16,-d32,-dotprod,-fp-armv8,-fp-armv8d16,-fp-armv8d16sp,-fp-armv8sp,-fp16,-fp16fml,-fp64,-fpregs,-fullfp16,-mve,-mve.fp,-neon,-sha2,-thumb-mode,-vfp2,-vfp2sp,-vfp3,-vfp3d16,-vfp3d16sp,-vfp3sp,-vfp4,-vfp4d16,-vfp4d16sp,-vfp4sp")
+				spec.Features = FeatureArray{"+armv5t", "+soft-float", "+strict-align", "-aes", "-bf16", "-d32", "-dotprod", "-fp-armv8", "-fp-armv8d16", "-fp-armv8d16sp", "-fp-armv8sp", "-fp16", "-fp16fml", "-fp64", "-fpregs", "-fullfp16", "-mve", "-mve.fp", "-neon", "-sha2", "-thumb-mode", "-vfp2", "-vfp2sp", "-vfp3", "-vfp3d16", "-vfp3d16sp", "-vfp3sp", "-vfp4", "-vfp4d16", "-vfp4d16sp", "-vfp4sp"}
 			} else {
-				spec.Features = ParseFeatures("+armv5t,+fp64,+strict-align,+vfp2,+vfp2sp,-aes,-d32,-fp-armv8,-fp-armv8d16,-fp-armv8d16sp,-fp-armv8sp,-fp16,-fp16fml,-fullfp16,-neon,-sha2,-thumb-mode,-vfp3,-vfp3d16,-vfp3d16sp,-vfp3sp,-vfp4,-vfp4d16,-vfp4d16sp,-vfp4sp")
+				spec.Features = FeatureArray{"+armv5t", "+fp64", "+strict-align", "+vfp2", "+vfp2sp", "-aes", "-d32", "-fp-armv8", "-fp-armv8d16", "-fp-armv8d16sp", "-fp-armv8sp", "-fp16", "-fp16fml", "-fullfp16", "-neon", "-sha2", "-thumb-mode", "-vfp3", "-vfp3d16", "-vfp3d16sp", "-vfp3sp", "-vfp4", "-vfp4d16", "-vfp4d16sp", "-vfp4sp"}
 			}
 		case "6":
 			llvmarch = "armv6"
 			if spec.SoftFloat {
-				spec.Features = ParseFeatures("+armv6,+dsp,+soft-float,+strict-align,-aes,-bf16,-d32,-dotprod,-fp-armv8,-fp-armv8d16,-fp-armv8d16sp,-fp-armv8sp,-fp16,-fp16fml,-fp64,-fpregs,-fullfp16,-mve,-mve.fp,-neon,-sha2,-thumb-mode,-vfp2,-vfp2sp,-vfp3,-vfp3d16,-vfp3d16sp,-vfp3sp,-vfp4,-vfp4d16,-vfp4d16sp,-vfp4sp")
+				spec.Features = FeatureArray{"+armv6", "+dsp", "+soft-float", "+strict-align", "-aes", "-bf16", "-d32", "-dotprod", "-fp-armv8", "-fp-armv8d16", "-fp-armv8d16sp", "-fp-armv8sp", "-fp16", "-fp16fml", "-fp64", "-fpregs", "-fullfp16", "-mve", "-mve.fp", "-neon", "-sha2", "-thumb-mode", "-vfp2", "-vfp2sp", "-vfp3", "-vfp3d16", "-vfp3d16sp", "-vfp3sp", "-vfp4", "-vfp4d16", "-vfp4d16sp", "-vfp4sp"}
 			} else {
-				spec.Features = ParseFeatures("+armv6,+dsp,+fp64,+strict-align,+vfp2,+vfp2sp,-aes,-d32,-fp-armv8,-fp-armv8d16,-fp-armv8d16sp,-fp-armv8sp,-fp16,-fp16fml,-fullfp16,-neon,-sha2,-thumb-mode,-vfp3,-vfp3d16,-vfp3d16sp,-vfp3sp,-vfp4,-vfp4d16,-vfp4d16sp,-vfp4sp")
+				spec.Features = FeatureArray{"+armv6", "+dsp", "+fp64", "+strict-align", "+vfp2", "+vfp2sp", "-aes", "-d32", "-fp-armv8", "-fp-armv8d16", "-fp-armv8d16sp", "-fp-armv8sp", "-fp16", "-fp16fml", "-fullfp16", "-neon", "-sha2", "-thumb-mode", "-vfp3", "-vfp3d16", "-vfp3d16sp", "-vfp3sp", "-vfp4", "-vfp4d16", "-vfp4d16sp", "-vfp4sp"}
 			}
 		case "7":
 			llvmarch = "armv7"
 			if spec.SoftFloat {
-				spec.Features = ParseFeatures("+armv7-a,+dsp,+soft-float,-aes,-bf16,-d32,-dotprod,-fp-armv8,-fp-armv8d16,-fp-armv8d16sp,-fp-armv8sp,-fp16,-fp16fml,-fp64,-fpregs,-fullfp16,-mve,-mve.fp,-neon,-sha2,-thumb-mode,-vfp2,-vfp2sp,-vfp3,-vfp3d16,-vfp3d16sp,-vfp3sp,-vfp4,-vfp4d16,-vfp4d16sp,-vfp4sp")
+				spec.Features = FeatureArray{"+armv7-a", "+dsp", "+soft-float", "-aes", "-bf16", "-d32", "-dotprod", "-fp-armv8", "-fp-armv8d16", "-fp-armv8d16sp", "-fp-armv8sp", "-fp16", "-fp16fml", "-fp64", "-fpregs", "-fullfp16", "-mve", "-mve.fp", "-neon", "-sha2", "-thumb-mode", "-vfp2", "-vfp2sp", "-vfp3", "-vfp3d16", "-vfp3d16sp", "-vfp3sp", "-vfp4", "-vfp4d16", "-vfp4d16sp", "-vfp4sp"}
 			} else {
-				spec.Features = ParseFeatures("+armv7-a,+d32,+dsp,+fp64,+neon,+vfp2,+vfp2sp,+vfp3,+vfp3d16,+vfp3d16sp,+vfp3sp,-aes,-fp-armv8,-fp-armv8d16,-fp-armv8d16sp,-fp-armv8sp,-fp16,-fp16fml,-fullfp16,-sha2,-thumb-mode,-vfp4,-vfp4d16,-vfp4d16sp,-vfp4sp")
+				spec.Features = FeatureArray{"+armv7-a", "+d32", "+dsp", "+fp64", "+neon", "+vfp2", "+vfp2sp", "+vfp3", "+vfp3d16", "+vfp3d16sp", "+vfp3sp", "-aes", "-fp-armv8", "-fp-armv8d16", "-fp-armv8d16sp", "-fp-armv8sp", "-fp16", "-fp16fml", "-fullfp16", "-sha2", "-thumb-mode", "-vfp4", "-vfp4d16", "-vfp4d16sp", "-vfp4sp"}
 			}
 			if llvm.VersionMajor >= 21 {
 				spec.Features = append(spec.Features, "+read-tp-tpidruro")
@@ -478,14 +478,14 @@ func defaultTarget(options *Options) (*TargetSpec, error) {
 		spec.CPU = "generic"
 		llvmarch = "aarch64"
 		if options.GOOS == "darwin" {
-			spec.Features = ParseFeatures("+ete,+fp-armv8,+neon,+trbe,+v8a")
+			spec.Features = FeatureArray{"+ete", "+fp-armv8", "+neon", "+trbe", "+v8a"}
 			// Looks like Apple prefers to call this architecture ARM64
 			// instead of AArch64.
 			llvmarch = "arm64"
 		} else if options.GOOS == "windows" {
-			spec.Features = ParseFeatures("+ete,+fp-armv8,+neon,+trbe,+v8a,-fmv")
+			spec.Features = FeatureArray{"+ete", "+fp-armv8", "+neon", "+trbe", "+v8a", "-fmv"}
 		} else { // linux
-			spec.Features = ParseFeatures("+ete,+fp-armv8,+neon,+trbe,+v8a,-fmv,-outline-atomics")
+			spec.Features = FeatureArray{"+ete", "+fp-armv8", "+neon", "+trbe", "+v8a", "-fmv", "-outline-atomics"}
 		}
 	case "mips", "mipsle":
 		spec.CPU = "mips32"
@@ -497,10 +497,10 @@ func defaultTarget(options *Options) (*TargetSpec, error) {
 		}
 		switch options.GOMIPS {
 		case "hardfloat":
-			spec.Features = ParseFeatures("+fpxx,+mips32,+nooddspreg,-noabicalls")
+			spec.Features = FeatureArray{"+fpxx", "+mips32", "+nooddspreg", "-noabicalls"}
 		case "softfloat":
 			spec.SoftFloat = true
-			spec.Features = ParseFeatures("+mips32,+soft-float,-noabicalls")
+			spec.Features = FeatureArray{"+mips32", "+soft-float", "-noabicalls"}
 			spec.CFlags = append(spec.CFlags, "-msoft-float")
 		default:
 			return nil, fmt.Errorf("invalid GOMIPS=%s: must be hardfloat or softfloat", options.GOMIPS)
