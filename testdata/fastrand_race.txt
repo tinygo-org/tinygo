@@ -1,2 +1,2 @@
-fastrand duplicates: 0
-fastrand64 duplicates: 0
+fastrand sequences: ok
+fastrand64 sequences: ok

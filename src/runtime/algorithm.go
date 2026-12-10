@@ -3,25 +3,14 @@ package runtime
 // This file implements various core algorithms used in the runtime package and
 // standard library.
 
-import (
-	"sync/atomic"
-	"unsafe"
-)
+import "unsafe"
 
-// interp folds fastrand and fastrand64 at build time. Init code that needs
-// device randomness must use rand.
+// Each core or thread has its own state. interp folds fastrand and fastrand64
+// by name at build time. Init code that needs device randomness must use rand.
 func fastrand() uint32 {
-	if hasParallelism {
-		for {
-			old := atomic.LoadUint32(&xorshift32State)
-			next := xorshift32(old)
-			if atomic.CompareAndSwapUint32(&xorshift32State, old, next) {
-				return next
-			}
-		}
-	}
-	xorshift32State = xorshift32(xorshift32State)
-	return xorshift32State
+	r := currentRand()
+	r.X32 = xorshift32(r.X32)
+	return r.X32
 }
 
 // fastrandn is the equivalent of fastrand()%n, but faster. Some packages
@@ -35,11 +24,8 @@ func fastrandn(n uint32) uint32 {
 // initRand runs before initHeap, so nothing it calls may allocate.
 func initRand() {
 	r, _ := startupRand()
-	xorshift64State = uint64(r | 1) // protect against 0
-	xorshift32State = uint32(xorshift64State)
+	initRandState(r)
 }
-
-var xorshift32State uint32 = 1
 
 // Keep this the same as the copy in interp/interp.go.
 func xorshift32(x uint32) uint32 {
@@ -53,23 +39,10 @@ func xorshift32(x uint32) uint32 {
 }
 
 func fastrand64() uint64 {
-	if hasParallelism {
-		for {
-			old := atomic.LoadUint64(&xorshift64State)
-			next := xorshiftMult64(old)
-			if atomic.CompareAndSwapUint64(&xorshift64State, old, next) {
-				return next
-			}
-		}
-	}
-	xorshift64State = xorshiftMult64(xorshift64State)
-	return xorshift64State
+	r := currentRand()
+	r.X64 = xorshiftMult64(r.X64)
+	return r.X64
 }
-
-// 64-bit atomics need 8 byte alignment, which 386 does not give a uint64.
-//
-//go:align 8
-var xorshift64State uint64 = 1
 
 // 64-bit xorshift multiply rng from http://vigna.di.unimi.it/ftp/papers/xorshift.pdf
 // Keep this the same as the copy in interp/interp.go.

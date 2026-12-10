@@ -32,8 +32,9 @@ func TestTimerStopResetRace(t *testing.T) {
 }
 
 // TestFastrandRace checks that concurrent callers of runtime.fastrand and
-// runtime.fastrand64 never get the same value. It relies on the threads
-// scheduler, which is only used on these hosts.
+// runtime.fastrand64 each follow their own sequence, so no other thread
+// touches their state. It relies on the threads scheduler, which is only used
+// on these hosts.
 func TestFastrandRace(t *testing.T) {
 	t.Parallel()
 

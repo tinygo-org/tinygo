@@ -11,13 +11,30 @@ func fastrand() uint32
 //go:linkname fastrand64 runtime.fastrand64
 func fastrand64() uint64
 
-// The xorshift generators do not repeat a value within this many calls, so a
-// duplicate means two goroutines advanced the shared state from the same value.
+// Keep the same as src/runtime/algorithm.go.
+func xorshift32(x uint32) uint32 {
+	x ^= x << 7
+	x ^= x >> 1
+	x ^= x << 9
+	return x
+}
+
+// Keep the same as src/runtime/algorithm.go.
+func xorshiftMult64(x uint64) uint64 {
+	x ^= x >> 12
+	x ^= x << 25
+	x ^= x >> 27
+	return x * 2685821657736338717
+}
+
+// Each value must follow from the previous one in the same goroutine. A jump
+// means another thread advanced the state. A zero means the state was never
+// seeded, and would repeat forever.
 func main() {
 	const workers, calls = 8, 20000
 	var wg sync.WaitGroup
-	r32 := make([][]uint32, workers)
-	r64 := make([][]uint64, workers)
+	jumps32 := make([]int, workers)
+	jumps64 := make([]int, workers)
 	for w := range workers {
 		wg.Add(1)
 		go func() {
@@ -28,28 +45,31 @@ func main() {
 				a[i] = fastrand()
 				b[i] = fastrand64()
 			}
-			r32[w], r64[w] = a, b
+			for i := 1; i < calls; i++ {
+				if a[i] == 0 || a[i] != xorshift32(a[i-1]) {
+					jumps32[w]++
+				}
+				if b[i] == 0 || b[i] != xorshiftMult64(b[i-1]) {
+					jumps64[w]++
+				}
+			}
 		}()
 	}
 	wg.Wait()
 
-	seen32 := make(map[uint32]struct{}, workers*calls)
-	seen64 := make(map[uint64]struct{}, workers*calls)
-	dup32, dup64 := 0, 0
+	total32, total64 := 0, 0
 	for w := range workers {
-		for _, v := range r32[w] {
-			if _, ok := seen32[v]; ok {
-				dup32++
-			}
-			seen32[v] = struct{}{}
-		}
-		for _, v := range r64[w] {
-			if _, ok := seen64[v]; ok {
-				dup64++
-			}
-			seen64[v] = struct{}{}
-		}
+		total32 += jumps32[w]
+		total64 += jumps64[w]
 	}
-	println("fastrand duplicates:", dup32)
-	println("fastrand64 duplicates:", dup64)
+	if total32 == 0 {
+		println("fastrand sequences: ok")
+	} else {
+		println("fastrand sequences: broken", total32)
+	}
+	if total64 == 0 {
+		println("fastrand64 sequences: ok")
+	} else {
+		println("fastrand64 sequences: broken", total64)
+	}
 }

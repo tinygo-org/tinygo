@@ -43,6 +43,14 @@ type state struct {
 
 	// Semaphore to pause/resume the thread atomically.
 	pauseSem Semaphore
+
+	// State of the runtime fast random number generators for this thread.
+	rand RandState
+}
+
+// Rand returns the random number generator state of this task.
+func (t *Task) Rand() *RandState {
+	return &t.state.rand
 }
 
 // Goroutine counter, starting at 0 for the main goroutine.
