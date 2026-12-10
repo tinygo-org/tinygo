@@ -79,6 +79,17 @@ Environmental clock accuracy and timer behavior still require measurement.
 PY32F403 reference manual p26, RCC pp75-90, and chapter 14 define the relevant
 flash, clock, and timer settings.
 
+## PY32F403 device identity
+
+`machine.DeviceID()` returns the full 96-bit factory identifier in memory-byte order.
+The runtime captures three aligned words from `0x1fff5800` before clock setup.
+Later calls return the cached identifier without reading the information page again.
+This follows the vendor's `LL_GetUID_Word` access pattern.
+
+On the tested device, direct reads after clock setup returned zeros.
+SWD reads of the UID region also returned zeros with the tested probe.
+Read the cached API value instead of accessing UID memory from application code.
+
 ## Machine support status
 
 A minimal program compiles for all 87 concrete targets. GPIO, RCC, runtime
