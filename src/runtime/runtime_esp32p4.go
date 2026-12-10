@@ -10,6 +10,11 @@ import (
 
 const numCPU = 2
 
+// Set (1) or clear (0) the FROM_CPU interrupt of the given core.
+func signalCore(core, value uint32) {
+	esp.HP_SYS.CPU_INTR_FROM_CPU[core].Set(value)
+}
+
 // numCPUInterrupts keeps the earlier P4 limit of CPU interrupts 1 through 47.
 const numCPUInterrupts = 48
 

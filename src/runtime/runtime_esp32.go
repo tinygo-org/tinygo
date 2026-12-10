@@ -10,6 +10,11 @@ import (
 
 const numCPU = 2
 
+// Set (1) or clear (0) the FROM_CPU interrupt of the given core.
+func signalCore(core, value uint32) {
+	esp.DPORT.CPU_INTR_FROM_CPU[core].Set(value)
+}
+
 // TIMG0 counts at 40MHz. The 80MHz timer clock is divided by 2.
 const (
 	timerDivider = 2

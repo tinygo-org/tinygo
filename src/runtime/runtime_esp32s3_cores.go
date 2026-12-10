@@ -9,15 +9,6 @@ import (
 	"sync/atomic"
 )
 
-// Set (1) or clear (0) the FROM_CPU interrupt of the given core.
-func signalCore(core, value uint32) {
-	if core == 0 {
-		esp.SYSTEM.CPU_INTR_FROM_CPU[0].Set(value)
-	} else {
-		esp.SYSTEM.CPU_INTR_FROM_CPU[1].Set(value)
-	}
-}
-
 func crossCoreChipHandler(core uint32) {
 	if flashPauseRequest[core].Swap(0) != 0 {
 		state := interrupt.Disable()
