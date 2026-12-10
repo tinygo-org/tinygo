@@ -307,11 +307,6 @@ func GetTargetSpecs(root string) (map[string]*TargetSpec, error) {
 			continue
 		}
 
-		if spec.FlashMethod == "" && spec.FlashCommand == "" && spec.Emulator == "" {
-			// This doesn't look like a regular target file, but rather like
-			// a parent target (such as targets/cortex-m.json).
-			continue
-		}
 		name := entry.Name()
 		name = name[:len(name)-5]
 		maps[name] = spec
