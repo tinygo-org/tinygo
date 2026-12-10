@@ -8,6 +8,7 @@ import "machine"
 func main() {
 	preinit()
 
+	initDeviceID()
 	configureHSI()
 
 	initSysTick()
