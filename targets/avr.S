@@ -22,6 +22,11 @@
 __vector_RESET:
     clr  r1          ; r1 is expected to be 0 by the C calling convention
 
+#ifdef __AVR_HAVE_EIJMP_EICALL__
+    ; eicall and eijmp use EIND as the high address bits. A bootloader can leave it set.
+    out  0x3c, r1    ; EIND = 0
+#endif
+
     ; Set up the stack pointer.
     ldi  xl, lo8(_stack_top)
     ldi  xh, hi8(_stack_top)
