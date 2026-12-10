@@ -78,16 +78,3 @@ func (spi *SPI) configure(config SPIConfig, bus spiBus, mode spiMode) error {
 
 	return nil
 }
-
-func (spi *SPI) start() {
-	spi.Bus.SetCMD_UPDATE(1)
-	for spi.Bus.GetCMD_UPDATE() != 0 {
-	}
-	spi.Bus.SetCMD_USR(1)
-	for spi.Bus.GetCMD_USR() != 0 {
-	}
-}
-
-func (spi *SPI) setBitLen(n uint32) {
-	spi.Bus.SetMS_DLEN_MS_DATA_BITLEN(n)
-}

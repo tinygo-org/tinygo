@@ -3,9 +3,8 @@
 package machine
 
 import (
+	"device/esp"
 	"errors"
-	"internal/byteorder"
-	"runtime/volatile"
 )
 
 var (
@@ -109,38 +108,61 @@ func freqToClockDiv(hz uint32) uint32 {
 	return bestPre<<18 | bestN<<12 | (bestN/2)<<6 | bestN
 }
 
-// spiTxFillBuffer writes data from w into the 16-word (64-byte) SPI
-// hardware transfer buffer. Unused words are zeroed so that no stale
-// data from a previous transfer is sent when w is shorter than 64 bytes.
-func spiTxFillBuffer(buf *[16]volatile.Register32, w []byte) {
-	if len(w) >= len(buf)*4 {
-		// We can fill the entire 64-byte transfer buffer with data.
-		// This loop is slightly faster than the loop below.
-		for i := 0; i < len(buf); i++ {
-			word := byteorder.LEUint32(w[i*4:])
-			buf[i].Set(word)
-		}
-	} else {
-		// We can't fill the entire transfer buffer, so we need to be a bit
-		// more careful.
-		// Note that parts of the transfer buffer that aren't used still
-		// need to be set to zero, otherwise we might be transferring
-		// garbage from a previous transmission if w is smaller than r.
-		for i := 0; i < len(buf); i++ {
-			var word uint32
-			if i*4+3 < len(w) {
-				word |= uint32(w[i*4+3]) << 24
-			}
-			if i*4+2 < len(w) {
-				word |= uint32(w[i*4+2]) << 16
-			}
-			if i*4+1 < len(w) {
-				word |= uint32(w[i*4+1]) << 8
-			}
-			if i*4+0 < len(w) {
-				word |= uint32(w[i*4+0]) << 0
-			}
-			buf[i].Set(word)
-		}
+// spiBus holds the GPIO matrix signals of one SPI bus.
+type spiBus struct {
+	sckOut, sdoOut, sdiIn, csOut uint32
+}
+
+// Configure configures the SPI bus for use.
+func (spi *SPI) Configure(config SPIConfig) error {
+	bus, ok := spiBusFor(spi.Bus)
+	if !ok {
+		return ErrInvalidSPIBus
 	}
+	if config.Frequency == 0 {
+		config.Frequency = 4 * MHz
+	}
+	// A zero CS is GPIO0, so treat it as unset.
+	if config.CS == 0 {
+		config.CS = NoPin
+	}
+	mode := spiModeFor(config.Mode)
+	if mode&spiModeValid == 0 {
+		return ErrInvalidSPIMode
+	}
+	enableSPIClock(spi.Bus)
+	if err := spi.configure(config, bus, mode); err != nil {
+		return err
+	}
+	// Route the pins through the GPIO matrix.
+	if config.SDI != NoPin {
+		config.SDI.Configure(PinConfig{Mode: PinInput})
+		inFunc(bus.sdiIn).Set(esp.GPIO_FUNC_IN_SEL_CFG_SEL | uint32(config.SDI))
+	}
+	if config.SDO != NoPin {
+		config.SDO.Configure(PinConfig{Mode: PinOutput})
+		config.SDO.outFunc().Set(bus.sdoOut)
+	}
+	if config.SCK != NoPin {
+		config.SCK.Configure(PinConfig{Mode: PinOutput})
+		config.SCK.outFunc().Set(bus.sckOut)
+	}
+	if config.CS != NoPin {
+		config.CS.Configure(PinConfig{Mode: PinOutput})
+		config.CS.outFunc().Set(bus.csOut)
+	}
+	return nil
+}
+
+func (spi *SPI) start() {
+	spi.Bus.SetCMD_UPDATE(1)
+	for spi.Bus.GetCMD_UPDATE() != 0 {
+	}
+	spi.Bus.SetCMD_USR(1)
+	for spi.Bus.GetCMD_USR() != 0 {
+	}
+}
+
+func (spi *SPI) setBitLen(n uint32) {
+	spi.Bus.SetMS_DLEN_MS_DATA_BITLEN(n)
 }

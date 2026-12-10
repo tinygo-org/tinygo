@@ -7,10 +7,7 @@ package machine
 // SPI0 = hardware SPI2 (FSPI), SPI1 = hardware SPI3 (HSPI)
 // https://docs.espressif.com/projects/esp-idf/en/latest/esp32s3/api-reference/peripherals/spi_master.html
 
-import (
-	"device/esp"
-	"errors"
-)
+import "device/esp"
 
 const (
 	// APB_CLK, MST_CLK_SEL 1. See ESP-IDF hal/esp32s3/include/hal/spi_ll.h spi_ll_master_cal_clock.
@@ -43,282 +40,90 @@ const (
 )
 
 type SPI struct {
-	Bus   interface{}
-	busID uint8
+	Bus *esp.SPI2_Type
 }
 
 var (
-	SPI0 = &SPI{Bus: esp.SPI2, busID: 2} // Primary SPI (FSPI)
-	SPI1 = &SPI{Bus: esp.SPI3, busID: 3} // Secondary SPI (HSPI)
+	SPI0 = &SPI{esp.SPI2} // Primary SPI (FSPI)
+	SPI1 = &SPI{esp.SPI3} // Secondary SPI (HSPI)
 )
 
-// Configure and make the SPI peripheral ready to use.
-// Implementation following ESP-IDF HAL with GPIO Matrix routing
-func (spi *SPI) Configure(config SPIConfig) error {
-	// Set default
-	if config.Frequency == 0 {
-		config.Frequency = SPI_DEFAULT_FREQUENCY
-	}
-
-	// Default CS to NoPin so that an unset CS field (zero value = GPIO0)
-	// does not accidentally configure GPIO0 as the chip select output.
-	if config.CS == 0 {
-		config.CS = NoPin
-	}
-
-	switch spi.busID {
-	case 2: // SPI2 (FSPI)
-		if config.SCK == 0 {
-			config.SCK = SPI1_SCK_PIN
-		}
-		if config.SDO == 0 {
-			config.SDO = SPI1_MOSI_PIN
-		}
-		if config.SDI == 0 {
-			config.SDI = SPI1_MISO_PIN
-		}
-	case 3: // SPI3 (HSPI)
-		if config.SCK == 0 {
-			config.SCK = SPI2_SCK_PIN
-		}
-		if config.SDO == 0 {
-			config.SDO = SPI2_MOSI_PIN
-		}
-		if config.SDI == 0 {
-			config.SDI = SPI2_MISO_PIN
-		}
+func spiBusFor(bus *esp.SPI2_Type) (spiBus, bool) {
+	switch bus {
+	case esp.SPI2:
+		return spiBus{
+			sckOut: SPI2_CLK_OUT_IDX,
+			sdoOut: SPI2_D_OUT_IDX,
+			sdiIn:  SPI2_Q_IN_IDX,
+			csOut:  SPI2_CS0_OUT_IDX,
+		}, true
+	case esp.SPI3:
+		return spiBus{
+			sckOut: SPI3_CLK_OUT_IDX,
+			sdoOut: SPI3_D_OUT_IDX,
+			sdiIn:  SPI3_Q_IN_IDX,
+			csOut:  SPI3_CS0_OUT_IDX,
+		}, true
 	default:
+		return spiBus{}, false
 	}
+}
 
-	// Get GPIO Matrix signal indices for this SPI bus
-	var sckOutIdx, mosiOutIdx, misoInIdx, csOutIdx uint32
-	switch spi.busID {
-	case 2: // SPI2 (FSPI)
-		sckOutIdx = SPI2_CLK_OUT_IDX
-		mosiOutIdx = SPI2_D_OUT_IDX
-		misoInIdx = SPI2_Q_IN_IDX
-		csOutIdx = SPI2_CS0_OUT_IDX
-	case 3: // SPI3 (HSPI)
-		sckOutIdx = SPI3_CLK_OUT_IDX
-		mosiOutIdx = SPI3_D_OUT_IDX
-		misoInIdx = SPI3_Q_IN_IDX
-		csOutIdx = SPI3_CS0_OUT_IDX
-	default:
-		return ErrInvalidSPIBus
-	}
-
-	// Route every pin through the GPIO matrix, which works for any pin.
-	if config.SDI != NoPin {
-		config.SDI.Configure(PinConfig{Mode: PinInput})
-		inFunc(misoInIdx).Set(esp.GPIO_FUNC_IN_SEL_CFG_SEL | uint32(config.SDI))
-	}
-
-	// Configure SDO (MOSI) pin
-	if config.SDO != NoPin {
-		config.SDO.Configure(PinConfig{Mode: PinOutput})
-		config.SDO.outFunc().Set(mosiOutIdx)
-	}
-
-	// Configure SCK (Clock) pin
-	if config.SCK != NoPin {
-		config.SCK.Configure(PinConfig{Mode: PinOutput})
-		config.SCK.outFunc().Set(sckOutIdx)
-	}
-
-	// Configure CS (Chip Select) pin
-	if config.CS != NoPin {
-		config.CS.Configure(PinConfig{Mode: PinOutput})
-		config.CS.outFunc().Set(csOutIdx)
-	}
-
-	// Enable peripheral clock and reset
-	// Without bootloader, we need to be more explicit about clock initialization
-	switch spi.busID {
-	case 2: // Hardware SPI2 (FSPI)
+// enableSPIClock enables and resets the clock of an SPI bus.
+func enableSPIClock(bus *esp.SPI2_Type) {
+	switch bus {
+	case esp.SPI2:
 		esp.SYSTEM.SetPERIP_CLK_EN0_SPI2_CLK_EN(1)
 		esp.SYSTEM.SetPERIP_RST_EN0_SPI2_RST(1)
 		esp.SYSTEM.SetPERIP_RST_EN0_SPI2_RST(0)
-	case 3: // Hardware SPI3 (HSPI)
+	case esp.SPI3:
 		esp.SYSTEM.SetPERIP_CLK_EN0_SPI3_CLK_EN(1)
 		esp.SYSTEM.SetPERIP_RST_EN0_SPI3_RST(1)
 		esp.SYSTEM.SetPERIP_RST_EN0_SPI3_RST(0)
 	}
+}
 
-	// Get bus handle - both SPI2 and SPI3 use SPI2_Type
-	bus, ok := spi.Bus.(*esp.SPI2_Type)
-	if !ok {
-		return ErrInvalidSPIBus
-	}
-
+func (spi *SPI) configure(config SPIConfig, bus spiBus, mode spiMode) error {
 	// Reset timing: cs_setup_time = 0, cs_hold_time = 0
-	bus.USER1.Set(0)
+	spi.Bus.USER1.Set(0)
 
 	// Use all 64 bytes of the buffer
-	bus.SetUSER_USR_MISO_HIGHPART(0)
-	bus.SetUSER_USR_MOSI_HIGHPART(0)
+	spi.Bus.SetUSER_USR_MISO_HIGHPART(0)
+	spi.Bus.SetUSER_USR_MOSI_HIGHPART(0)
 
 	// Disable unneeded interrupts and clear all USER bits first
-	bus.SLAVE.Set(0)
-	bus.USER.Set(0)
+	spi.Bus.SLAVE.Set(0)
+	spi.Bus.USER.Set(0)
 
-	// Clear other important registers like ESP32-C3
-	bus.MISC.Set(0)
-	bus.CTRL.Set(0)
-	bus.CLOCK.Set(0)
+	spi.Bus.MISC.Set(0)
+	spi.Bus.CTRL.Set(0)
+	spi.Bus.CLOCK.Set(0)
 
-	// Clear data buffers like ESP32-C3
-	bus.W[0].Set(0)
-	bus.W[1].Set(0)
-	bus.W[2].Set(0)
-	bus.W[3].Set(0)
+	spi.Bus.W[0].Set(0)
+	spi.Bus.W[1].Set(0)
+	spi.Bus.W[2].Set(0)
+	spi.Bus.W[3].Set(0)
 
-	// Configure master clock gate - CRITICAL: need CLK_EN bit!
-	bus.SetCLK_GATE_CLK_EN(1)         // Enable basic SPI clock (bit 0)
-	bus.SetCLK_GATE_MST_CLK_ACTIVE(1) // Enable master clock (bit 1)
-	bus.SetCLK_GATE_MST_CLK_SEL(1)    // Select master clock (bit 2)
+	spi.Bus.SetCLK_GATE_CLK_EN(1)
+	spi.Bus.SetCLK_GATE_MST_CLK_ACTIVE(1)
+	spi.Bus.SetCLK_GATE_MST_CLK_SEL(1)
 
-	// Configure DMA following ESP-IDF HAL
-	// Reset DMA configuration
-	bus.DMA_CONF.Set(0)
-	// Set DMA segment transaction clear enable bits
-	bus.SetDMA_CONF_SLV_TX_SEG_TRANS_CLR_EN(1)
-	bus.SetDMA_CONF_SLV_RX_SEG_TRANS_CLR_EN(1)
-	// dma_seg_trans_en = 0 (already 0 from DMA_CONF.Set(0))
+	spi.Bus.DMA_CONF.Set(0)
+	spi.Bus.SetDMA_CONF_SLV_TX_SEG_TRANS_CLR_EN(1)
+	spi.Bus.SetDMA_CONF_SLV_RX_SEG_TRANS_CLR_EN(1)
 
-	// Configure master mode
-	bus.SetUSER_USR_MOSI(1)     // Enable MOSI
-	bus.SetUSER_USR_MISO(1)     // Enable MISO
-	bus.SetUSER_DOUTDIN(1)      // Full-duplex mode
-	bus.SetCTRL_WR_BIT_ORDER(0) // MSB first
-	bus.SetCTRL_RD_BIT_ORDER(0) // MSB first
+	spi.Bus.SetUSER_USR_MOSI(1)
+	spi.Bus.SetUSER_USR_MISO(1)
+	spi.Bus.SetUSER_DOUTDIN(1)
+	spi.Bus.SetCTRL_WR_BIT_ORDER(0) // MSB first
+	spi.Bus.SetCTRL_RD_BIT_ORDER(0) // MSB first
 
-	// CRITICAL: Enable clock output (from working test)
-	bus.SetMISC_CK_DIS(0) // Enable CLK output - THIS IS KEY!
+	spi.Bus.SetMISC_CK_DIS(0) // enable the CLK output
 
-	// Configure SPI mode (CPOL/CPHA) following ESP-IDF HAL
-	switch config.Mode {
-	case Mode0:
-		// CPOL=0, CPHA=0 (default)
-	case Mode1:
-		bus.SetUSER_CK_OUT_EDGE(1) // CPHA=1
-	case Mode2:
-		bus.SetMISC_CK_IDLE_EDGE(1) // CPOL=1
-		bus.SetUSER_CK_OUT_EDGE(1)  // CPHA=1
-	case Mode3:
-		bus.SetMISC_CK_IDLE_EDGE(1) // CPOL=1
-	}
+	spi.Bus.SetMISC_CK_IDLE_EDGE(mode.idleEdge())
+	spi.Bus.SetUSER_CK_OUT_EDGE(mode.outEdge())
 
-	// Configure SPI bus clock using ESP32-C3 algorithm for better accuracy
-	bus.CLOCK.Set(freqToClockDiv(config.Frequency))
-
-	return nil
-}
-
-// Transfer writes/reads a single byte using the SPI interface.
-// Implementation following ESP-IDF HAL spi_ll_user_start with proper USER register setup
-func (spi *SPI) Transfer(w byte) (byte, error) {
-	// Both SPI2 and SPI3 use SPI2_Type
-	bus, ok := spi.Bus.(*esp.SPI2_Type)
-	if !ok {
-		return 0, errors.New("invalid SPI bus type")
-	}
-
-	// Set transfer length (8 bits = 7 in register)
-	bus.SetMS_DLEN_MS_DATA_BITLEN(7)
-
-	// Clear any pending interrupt flags BEFORE starting transaction
-	bus.SetDMA_INT_CLR_TRANS_DONE(1)
-
-	// Write data to buffer (use W0 register)
-	bus.W[0].Set(uint32(w))
-
-	// CRITICAL: Apply configuration before transmission (like ESP-IDF spi_ll_apply_config)
-	bus.SetCMD_UPDATE(1)
-	for bus.GetCMD_UPDATE() != 0 {
-		// Wait for config to be applied
-	}
-
-	// Start transaction following ESP-IDF HAL spi_ll_user_start
-	bus.SetCMD_USR(1)
-
-	// Wait for completion using CMD_USR flag (like ESP32-C3 approach)
-	// Hardware clears CMD_USR when transaction is complete
-	timeout := 100000
-	for bus.GetCMD_USR() != 0 && timeout > 0 {
-		timeout--
-		// Wait for CMD_USR to be cleared by hardware
-	}
-
-	if timeout == 0 {
-		return 0, errors.New("SPI transfer timeout")
-	}
-
-	// Read received data from W0 register
-	result := byte(bus.W[0].Get() & 0xFF)
-	return result, nil
-}
-
-// Tx handles read/write operation for SPI interface. Since SPI is a synchronous write/read
-// interface, there must always be the same number of bytes written as bytes read.
-// This is accomplished by sending zero bits if r is bigger than w or discarding
-// the incoming data if w is bigger than r.
-// Optimized implementation ported from ESP32-C3 for better performance.
-func (spi *SPI) Tx(w, r []byte) error {
-	toTransfer := len(w)
-	if len(r) > toTransfer {
-		toTransfer = len(r)
-	}
-
-	// Get bus handle - both SPI2 and SPI3 use SPI2_Type
-	bus, ok := spi.Bus.(*esp.SPI2_Type)
-	if !ok {
-		return ErrInvalidSPIBus
-	}
-
-	for toTransfer > 0 {
-		// Chunk 64 bytes at a time.
-		chunkSize := toTransfer
-		if chunkSize > 64 {
-			chunkSize = 64
-		}
-
-		// Fill tx buffer.
-		spiTxFillBuffer(&bus.W, w)
-
-		// Do the transfer.
-		bus.SetMS_DLEN_MS_DATA_BITLEN(uint32(chunkSize)*8 - 1)
-
-		bus.SetCMD_UPDATE(1)
-		for bus.GetCMD_UPDATE() != 0 {
-		}
-
-		bus.SetCMD_USR(1)
-		for bus.GetCMD_USR() != 0 {
-		}
-
-		// Read rx buffer.
-		rxSize := chunkSize
-		if rxSize > len(r) {
-			rxSize = len(r)
-		}
-		for i := 0; i < rxSize; i++ {
-			r[i] = byte(bus.W[i/4].Get() >> ((i % 4) * 8))
-		}
-
-		// Cut off some part of the output buffer so the next iteration we will
-		// only send the remaining bytes.
-		if len(w) < chunkSize {
-			w = nil
-		} else {
-			w = w[chunkSize:]
-		}
-		if len(r) < chunkSize {
-			r = nil
-		} else {
-			r = r[chunkSize:]
-		}
-		toTransfer -= chunkSize
-	}
+	spi.Bus.CLOCK.Set(freqToClockDiv(config.Frequency))
 
 	return nil
 }
