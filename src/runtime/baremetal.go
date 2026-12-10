@@ -28,8 +28,9 @@ func libc_free(ptr unsafe.Pointer) {
 }
 
 //export runtime_putchar
-func runtime_putchar(c byte) {
+func runtime_putchar(c byte, stream unsafe.Pointer) int32 {
 	putchar(c)
+	return int32(c)
 }
 
 //go:linkname syscall_Exit syscall.Exit
