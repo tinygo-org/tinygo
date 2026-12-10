@@ -9,7 +9,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -37,12 +36,6 @@ type target struct {
 	FlashCommand    string   `json:"flash-command,omitempty"`
 }
 
-var orphanFamilies = map[string]string{
-	// This SVD is present in PY32F0xx_DFP, but that pack has no matching PDSC
-	// device entry from which a concrete memory configuration can be derived.
-	"py32f001xx": "m0",
-}
-
 var noGPIOAFRH = map[string]bool{
 	"py32f001cxx": true,
 	"py32f002bxx": true,
@@ -64,9 +57,6 @@ var usartUnnumbered = familySet("py32f410xx")
 var usart1ClockLiteral = familySet("py32f001cxx")
 var uartClockAPB2 = familySet("py32e407xx", "py32f403xx", "py32f410xx")
 var uartNoInterrupt = familySet("py32f410xx")
-
-// The PY32F001xx SVD has no USART peripheral.
-var noUART = familySet("py32f001xx")
 
 func familySet(names ...string) map[string]bool {
 	set := make(map[string]bool, len(names))
@@ -100,10 +90,7 @@ func familyBuildTags(family string) []string {
 			tags = append(tags, feature.name)
 		}
 	}
-	if !noUART[family] {
-		tags = append(tags, "machine.uart")
-	}
-	return tags
+	return append(tags, "machine.uart")
 }
 
 var flashCommands = map[string]string{
@@ -203,8 +190,7 @@ func generate(out string, devices []device) error {
 	if err := os.MkdirAll(out, 0o755); err != nil {
 		return err
 	}
-	families := make(map[string]string, len(orphanFamilies))
-	maps.Copy(families, orphanFamilies)
+	families := make(map[string]string)
 	for _, device := range devices {
 		if core, ok := families[device.Family]; ok && core != device.Core {
 			return fmt.Errorf("family %q mixes %s and %s cores", device.Family, core, device.Core)
@@ -225,11 +211,9 @@ func generate(out string, devices []device) error {
 		spec := target{
 			Inherits:        []string{base},
 			InheritableOnly: true,
+			Serial:          "uart",
 			BuildTags:       familyBuildTags(family),
 			ExtraFiles:      []string{"src/device/py32/" + family + ".s"},
-		}
-		if !noUART[family] {
-			spec.Serial = "uart"
 		}
 		if err := writeJSON(filepath.Join(out, family+".json"), spec); err != nil {
 			return err
