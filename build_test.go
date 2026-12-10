@@ -609,6 +609,7 @@ func TestBuild(t *testing.T) {
 			runPlatTests(optionsFromTarget("wasm", sema), tests, t)
 			runGCLivenessTest(optionsFromTarget("wasm", sema), t)
 			runGCStackTests(t, optionsFromTarget("wasm", sema))
+			runWasmStackOverflowTests(t, optionsFromTarget("wasm", sema))
 			t.Run("gcstacks-finalizer.go", func(t *testing.T) {
 				t.Parallel()
 				runTest("gcstacks-finalizer.go", optionsFromTarget("wasm", sema), t, nil, nil)
@@ -629,6 +630,7 @@ func TestBuild(t *testing.T) {
 			runGCLivenessTest(options, t)
 			runGCStackTests(t, options)
 			runGCStackSizeTests(t, options)
+			runWasmStackOverflowTests(t, options)
 			t.Run("gcstacks-finalizer.go", func(t *testing.T) {
 				t.Skip("finalizers only run deterministically on the wasm target")
 			})
@@ -658,6 +660,7 @@ func TestBuild(t *testing.T) {
 			runPlatTests(optionsFromTarget("wasip2", sema), tests, t)
 			runGCLivenessTest(optionsFromTarget("wasip2", sema), t)
 			runGCStackTests(t, optionsFromTarget("wasip2", sema))
+			runWasmStackOverflowTests(t, optionsFromTarget("wasip2", sema))
 		})
 		t.Run("WASIp3", func(t *testing.T) {
 			if llvm.VersionMajor < 23 {
@@ -831,6 +834,35 @@ func runGCStackSizeTests(t *testing.T, options compileopts.Options) {
 			runTest("gcstacks.go", sized, t, nil, nil)
 		})
 	}
+}
+
+// runWasmStackOverflowTests checks that a goroutine frame past the bottom of
+// its stack stops the program instead of writing into the heap.
+func runWasmStackOverflowTests(t *testing.T, options compileopts.Options) {
+	t.Helper()
+	t.Run("wasm-stack-overflow.go", func(t *testing.T) {
+		t.Parallel()
+		large := options
+		large.StackSize = 256 << 10
+		runTest("wasm-stack-overflow.go", large, t, []string{"3"}, nil)
+
+		small := options
+		small.StackSize = 32 << 10
+		config, err := builder.NewConfig(&small)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stdout := &bytes.Buffer{}
+		_, err = buildAndRun("./testdata/wasm-stack-overflow.go", config, stdout, []string{"3"}, nil, 2*time.Minute, func(cmd *exec.Cmd, result *builder.BuildResult) error {
+			return cmd.Run()
+		})
+		if err == nil {
+			t.Error("the stack overflow did not stop the program")
+		}
+		if !strings.Contains(stdout.String(), "fatal error: goroutine stack overflow") {
+			t.Errorf("no stack overflow error in the output:\n%s", stdout.String())
+		}
+	})
 }
 
 func runPlatTests(options compileopts.Options, tests []string, t *testing.T) {
