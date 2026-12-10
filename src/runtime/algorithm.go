@@ -4,12 +4,22 @@ package runtime
 // standard library.
 
 import (
+	"sync/atomic"
 	"unsafe"
 )
 
 // interp folds fastrand and fastrand64 at build time. Init code that needs
 // device randomness must use rand.
 func fastrand() uint32 {
+	if hasParallelism {
+		for {
+			old := atomic.LoadUint32(&xorshift32State)
+			next := xorshift32(old)
+			if atomic.CompareAndSwapUint32(&xorshift32State, old, next) {
+				return next
+			}
+		}
+	}
 	xorshift32State = xorshift32(xorshift32State)
 	return xorshift32State
 }
@@ -43,10 +53,22 @@ func xorshift32(x uint32) uint32 {
 }
 
 func fastrand64() uint64 {
+	if hasParallelism {
+		for {
+			old := atomic.LoadUint64(&xorshift64State)
+			next := xorshiftMult64(old)
+			if atomic.CompareAndSwapUint64(&xorshift64State, old, next) {
+				return next
+			}
+		}
+	}
 	xorshift64State = xorshiftMult64(xorshift64State)
 	return xorshift64State
 }
 
+// 64-bit atomics need 8 byte alignment, which 386 does not give a uint64.
+//
+//go:align 8
 var xorshift64State uint64 = 1
 
 // 64-bit xorshift multiply rng from http://vigna.di.unimi.it/ftp/papers/xorshift.pdf

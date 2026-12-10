@@ -31,6 +31,20 @@ func TestTimerStopResetRace(t *testing.T) {
 	runTest("timer_stop_reset_race.go", optionsFromTarget("", sema), t, nil, nil)
 }
 
+// TestFastrandRace checks that concurrent callers of runtime.fastrand and
+// runtime.fastrand64 never get the same value. It relies on the threads
+// scheduler, which is only used on these hosts.
+func TestFastrandRace(t *testing.T) {
+	t.Parallel()
+
+	switch runtime.GOOS {
+	case "darwin", "linux":
+	default:
+		t.Skipf("host GOOS %s does not use the threads scheduler", runtime.GOOS)
+	}
+	runTest("fastrand_race.go", optionsFromTarget("", sema), t, nil, nil)
+}
+
 func TestAVRGCStackReturn(t *testing.T) {
 	t.Parallel()
 

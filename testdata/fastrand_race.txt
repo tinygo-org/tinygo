@@ -1,0 +1,2 @@
+fastrand duplicates: 0
+fastrand64 duplicates: 0
