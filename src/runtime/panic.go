@@ -51,6 +51,18 @@ const (
 	panicUnwinding
 )
 
+// printingPanic is set while a panic or fatal error message is printed.
+var printingPanic bool
+
+// startPanicPrint aborts on a panic or fatal error inside the code that prints
+// one, such as a nil check in putchar. The stack size analysis relies on this.
+func startPanicPrint() {
+	if printingPanic {
+		abort()
+	}
+	printingPanic = true
+}
+
 // Builtin function panic(msg), used as a compiler intrinsic.
 func _panic(message interface{}) {
 	clearPanicReplay()
@@ -91,6 +103,7 @@ func panicOrGoexit(message interface{}, panicking panicState) {
 		// Exit the goroutine instead of printing a panic message.
 		goexit()
 	}
+	startPanicPrint()
 	printstring("panic: ")
 	printitf(message)
 	printnl()
@@ -111,17 +124,24 @@ func runtimePanic(err Error) {
 
 // runtimeFatal terminates for runtime failures that cannot safely be
 // recovered, such as exhausting the heap.
+// The stack size analysis in builder needs this function as a separate symbol.
+//
+//go:noinline
 func runtimeFatal(msg string) {
 	if panicStrategy() == tinygo.PanicStrategyTrap {
 		trap()
 	}
+	startPanicPrint()
 	printstring("fatal error: ")
 	printstring(msg)
 	printnl()
 	abort()
 }
 
+// The stack size analysis in builder needs this function as a separate symbol.
+//
 //go:noheap
+//go:noinline
 func runtimePanicAt(addr unsafe.Pointer, err Error) {
 	clearPanicReplay()
 	if panicStrategy() == tinygo.PanicStrategyTrap {
@@ -132,6 +152,7 @@ func runtimePanicAt(addr unsafe.Pointer, err Error) {
 	if startPanicUnwind(err, panicTrue) {
 		return
 	}
+	startPanicPrint()
 	printstring("panic: ")
 	printstring(err.Error())
 	if hasReturnAddr {
