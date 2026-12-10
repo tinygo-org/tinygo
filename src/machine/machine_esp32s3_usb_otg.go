@@ -311,7 +311,7 @@ func handleRxFIFO() {
 
 func readUSBFIFO(ep, bcnt uint32) {
 	words := (bcnt + 3) / 4
-	if ep >= NumberOfUSBEndpoints || bcnt > uint32(len(udd_ep_out_cache_buffer[0])) {
+	if ep >= NumberOfUSBEndpoints || udd_ep_out_cache_buffer[ep] == nil || bcnt > uint32(len(udd_ep_out_cache_buffer[0])) {
 		for i := uint32(0); i < words; i++ {
 			otgFIFO(0).Get()
 		}

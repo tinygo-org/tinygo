@@ -399,7 +399,7 @@ func startWaitingOut() {
 			return
 		}
 		epOutWaiting &^= 1 << i
-		nrf.USBD.EPOUT[i].PTR.Set(uint32(uintptr(unsafe.Pointer(&udd_ep_out_cache_buffer[i]))))
+		nrf.USBD.EPOUT[i].PTR.Set(uint32(uintptr(unsafe.Pointer(udd_ep_out_cache_buffer[i]))))
 		count := nrf.USBD.SIZE.EPOUT[i].Get()
 		nrf.USBD.EPOUT[i].MAXCNT.Set(count)
 		if !epOutFlowControl[i].nak {
@@ -434,7 +434,7 @@ func AckUsbOutTransfer(ep uint32) {
 		epOutFlowControl[ep].dataPending = false
 
 		// Prepare DMA to move data from HW Buffer -> RAM
-		nrf.USBD.EPOUT[ep].PTR.Set(uint32(uintptr(unsafe.Pointer(&udd_ep_out_cache_buffer[ep]))))
+		nrf.USBD.EPOUT[ep].PTR.Set(uint32(uintptr(unsafe.Pointer(udd_ep_out_cache_buffer[ep]))))
 		count := nrf.USBD.SIZE.EPOUT[ep].Get()
 		nrf.USBD.EPOUT[ep].MAXCNT.Set(count)
 
@@ -484,7 +484,7 @@ func ReceiveUSBControlPacket() ([cdcLineInfoSize]byte, error) {
 
 	nrf.USBD.TASKS_EP0RCVOUT.Set(1)
 
-	nrf.USBD.EPOUT[0].PTR.Set(uint32(uintptr(unsafe.Pointer(&udd_ep_out_cache_buffer[0]))))
+	nrf.USBD.EPOUT[0].PTR.Set(uint32(uintptr(unsafe.Pointer(udd_ep_out_cache_buffer[0]))))
 	nrf.USBD.EPOUT[0].MAXCNT.Set(64)
 
 	timeout := 300000
