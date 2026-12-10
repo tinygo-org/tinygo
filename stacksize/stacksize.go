@@ -4,7 +4,6 @@ package stacksize
 
 import (
 	"debug/elf"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"os"
@@ -133,24 +132,23 @@ func CallGraph(f *elf.File, callsIndirectFunction []string) (map[string][]*CallN
 
 	// Load relocations and construct the call graph.
 	for _, section := range f.Sections {
-		if section.Type != elf.SHT_REL {
+		if section.Type != elf.SHT_REL && section.Type != elf.SHT_RELA {
 			continue
 		}
-		if section.Entsize != 8 {
-			// Assume ELF32, this should be fixed.
-			return nil, fmt.Errorf("only ELF32 is supported at this time")
+		if f.Machine == elf.EM_RISCV && f.Sections[section.Info].Flags&elf.SHF_EXECINSTR == 0 {
+			// Relocations in debug sections are not calls.
+			continue
 		}
-		data, err := section.Data()
+		relocs, err := readRelocations(f, section)
 		if err != nil {
 			return nil, err
 		}
-		for i := uint64(0); i < section.Size/section.Entsize; i++ {
-			offset := binary.LittleEndian.Uint32(data[i*section.Entsize:])
-			info := binary.LittleEndian.Uint32(data[i*section.Entsize+4:])
-			if elf.R_SYM32(info) == 0 {
+		for _, reloc := range relocs {
+			offset := reloc.offset
+			if reloc.symbol == 0 {
 				continue
 			}
-			elfSymbol := elfSymbols[elf.R_SYM32(info)-1]
+			elfSymbol := elfSymbols[reloc.symbol-1]
 			if elf.ST_TYPE(elfSymbol.Info) != elf.STT_FUNC {
 				continue
 			}
@@ -161,8 +159,8 @@ func CallGraph(f *elf.File, callsIndirectFunction []string) (map[string][]*CallN
 			childSym := symbols[address]
 			switch f.Machine {
 			case elf.EM_ARM:
-				relocType := elf.R_ARM(elf.R_TYPE32(info))
-				parentSym := findSymbol(symbolList, uint64(offset))
+				relocType := elf.R_ARM(reloc.typ)
+				parentSym := findSymbol(symbolList, offset)
 				if debugPrint {
 					fmt.Fprintf(os.Stderr, "found relocation %-24s at %s (0x%x) to %s (0x%x)\n", relocType, parentSym, offset, childSym, childSym.Address)
 				}
@@ -189,6 +187,30 @@ func CallGraph(f *elf.File, callsIndirectFunction []string) (map[string][]*CallN
 					if parentSym != nil {
 						parentSym.Children = append(parentSym.Children, childSym)
 					}
+				}
+			case elf.EM_RISCV:
+				relocType := elf.R_RISCV(reloc.typ)
+				parentSym := findSymbol(symbolList, offset)
+				if debugPrint {
+					fmt.Fprintf(os.Stderr, "found relocation %-24s at %s (0x%x) to %s (0x%x)\n", relocType, parentSym, offset, childSym, childSym.Address)
+				}
+				isCall := true
+				switch relocType {
+				case elf.R_RISCV_CALL, elf.R_RISCV_CALL_PLT:
+					// used for call and tail
+				case elf.R_RISCV_JAL, elf.R_RISCV_RVC_JUMP, elf.R_RISCV_BRANCH, elf.R_RISCV_RVC_BRANCH:
+					// used for jal, j and branches, which can be tail calls
+					isCall = parentSym != childSym
+				case elf.R_RISCV_HI20, elf.R_RISCV_LO12_I, elf.R_RISCV_LO12_S,
+					elf.R_RISCV_PCREL_HI20, elf.R_RISCV_PCREL_LO12_I, elf.R_RISCV_PCREL_LO12_S,
+					elf.R_RISCV_32, elf.R_RISCV_64:
+					// used for getting a function pointer
+					isCall = false
+				default:
+					return nil, fmt.Errorf("unknown relocation: %s", relocType)
+				}
+				if isCall && parentSym != nil {
+					parentSym.Children = append(parentSym.Children, childSym)
 				}
 			default:
 				return nil, fmt.Errorf("unknown architecture: %s", f.Machine)
@@ -256,6 +278,41 @@ func CallGraph(f *elf.File, callsIndirectFunction []string) (map[string][]*CallN
 	}
 
 	return symbolNames, nil
+}
+
+// relocation is one entry of a REL or RELA section. The addend is not used.
+type relocation struct {
+	offset uint64
+	symbol uint32
+	typ    uint32
+}
+
+// readRelocations reads the entries of an ELF32 REL or RELA section.
+func readRelocations(f *elf.File, section *elf.Section) ([]relocation, error) {
+	if f.Class != elf.ELFCLASS32 {
+		return nil, fmt.Errorf("only ELF32 is supported at this time")
+	}
+	entsize := uint64(8)
+	if section.Type == elf.SHT_RELA {
+		entsize = 12
+	}
+	if section.Entsize != entsize {
+		return nil, fmt.Errorf("%s: unexpected entry size %d", section.Name, section.Entsize)
+	}
+	data, err := section.Data()
+	if err != nil {
+		return nil, err
+	}
+	relocs := make([]relocation, 0, len(data)/int(entsize))
+	for i := uint64(0); i+entsize <= uint64(len(data)); i += entsize {
+		info := f.ByteOrder.Uint32(data[i+4:])
+		relocs = append(relocs, relocation{
+			offset: uint64(f.ByteOrder.Uint32(data[i:])),
+			symbol: elf.R_SYM32(info),
+			typ:    elf.R_TYPE32(info),
+		})
+	}
+	return relocs, nil
 }
 
 // findSymbol determines in which symbol the given address lies.

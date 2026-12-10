@@ -16,15 +16,20 @@
 #define LREG lw
 #endif
 
+// Only generate .debug_frame, don't generate .eh_frame.
+.cfi_sections .debug_frame
+
 .section .text.handleInterruptASM
 .global handleInterruptASM
 .type handleInterruptASM,@function
 handleInterruptASM:
+    .cfi_startproc
     // Save and restore all registers, because the hardware only saves/restores
     // the pc.
     // Note: we have to do this in assembly because the "interrupt"="machine"
     // attribute is broken in LLVM: https://bugs.llvm.org/show_bug.cgi?id=42984
     addi    sp, sp, -NREG*REGSIZE
+    .cfi_def_cfa_offset NREG*REGSIZE
     SREG    ra, 0*REGSIZE(sp)
     SREG    t0, 1*REGSIZE(sp)
     SREG    t1, 2*REGSIZE(sp)
@@ -131,7 +136,10 @@ handleInterruptASM:
     LREG    t0, 1*REGSIZE(sp)
     LREG    ra, 0*REGSIZE(sp)
     addi    sp, sp, NREG*REGSIZE
+    .cfi_def_cfa_offset 0
     mret
+    .cfi_endproc
+.size handleInterruptASM, .-handleInterruptASM
 
 .section .bss.tinygo_saved_ra
 .global tinygo_saved_ra

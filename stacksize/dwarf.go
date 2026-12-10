@@ -126,6 +126,10 @@ func parseFrames(f *elf.File, data []byte, symbols map[uint64]*CallNode) error {
 						// something other than a stack pointer (on ARM)
 						return fmt.Errorf("%08x..%08x: unknown CFA register number %d", frame.start, frame.start+frame.length, entry.cfaRegister)
 					}
+				case elf.EM_RISCV:
+					if entry.cfaRegister != 2 { // x2 or sp
+						return fmt.Errorf("%08x..%08x: unknown CFA register number %d", frame.start, frame.start+frame.length, entry.cfaRegister)
+					}
 				default:
 					return fmt.Errorf("unknown architecture: %s", f.Machine)
 				}
@@ -154,6 +158,7 @@ type frameInfo struct {
 	length      uint64
 	cfaRegister uint64
 	cfaOffset   uint64
+	remembered  []frameInfoLine // pushed by DW_CFA_remember_state
 }
 
 // frameInfoLine represents one line in the frame table (.debug_frame) at one
@@ -270,6 +275,16 @@ func (fi *frameInfo) exec(bytecode []byte) ([]frameInfoLine, error) {
 				if err != nil {
 					return nil, err
 				}
+			case 0x0a: // DW_CFA_remember_state
+				fi.remembered = append(fi.remembered, fi.newLine())
+			case 0x0b: // DW_CFA_restore_state
+				if len(fi.remembered) == 0 {
+					return nil, fmt.Errorf("DW_CFA_restore_state without DW_CFA_remember_state (for address 0x%x)", fi.loc)
+				}
+				state := fi.remembered[len(fi.remembered)-1]
+				fi.remembered = fi.remembered[:len(fi.remembered)-1]
+				fi.cfaRegister = state.cfaRegister
+				fi.cfaOffset = state.cfaOffset
 			case 0x0c: // DW_CFA_def_cfa
 				register, err := readULEB128(r)
 				if err != nil {

@@ -9,12 +9,14 @@
 		"qemu"
 	],
 	"scheduler": "cores",
+	"automatic-stack-size": true,
 	"default-stack-size": 16384,
 	"cflags": [
 		"-DTINYGO_CORES=4"
 	],
 	"ldflags": [
-		"--defsym=__num_stacks=4"
+		"--defsym=__num_stacks=4",
+		"--emit-relocs"
 	],
 	"linkerscript": "targets/riscv-qemu.ld",
 	"emulator": "qemu-system-riscv32 -machine virt,aclint=on -smp 4 -nographic -bios none -device virtio-rng-device -kernel {}"
