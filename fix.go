@@ -50,7 +50,7 @@ func runFix(args []string, stdout, stderr io.Writer) int {
 	set.StringVar(&options.Scheduler, "scheduler", "", "goroutine scheduler")
 	set.StringVar(&options.Serial, "serial", "", "serial output")
 	set.StringVar(&options.PanicUnwind, "panic-unwind", "", "panic unwind strategy")
-	set.StringVar(&options.LLVMFeatures, "llvm-features", "", "LLVM target features")
+	llvmFeatures := set.String("llvm-features", "", "LLVM target features")
 	set.StringVar(&options.Directory, "C", "", "change to directory before loading packages")
 	var tags buildutil.TagsFlag
 	set.Var(&tags, "tags", "build tags")
@@ -61,6 +61,7 @@ func runFix(args []string, stdout, stderr io.Writer) int {
 		}
 		return 2
 	}
+	options.LLVMFeatures = compileopts.ParseFeatures(*llvmFeatures)
 	patterns := set.Args()
 	if len(patterns) > 0 && patterns[0] == "help" {
 		for _, a := range fix.Analyzers() {

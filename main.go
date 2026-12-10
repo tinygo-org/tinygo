@@ -2054,7 +2054,7 @@ func main() {
 	timeout := flag.Duration("volume-timeout", 20*time.Second, "the length of time to retry locating the MSD volume to be used for flashing")
 	programmer := flag.String("programmer", "", "which hardware programmer to use")
 	ldflags := flag.String("ldflags", "", "linker flags (-X to set a string variable, -extldflags to pass flags to the target linker)")
-	llvmFeatures := flag.String("llvm-features", "", "comma separated LLVM features to enable")
+	llvmFeaturesString := flag.String("llvm-features", "", "comma separated LLVM features to enable")
 	monitor := flag.Bool("monitor", false, "enable serial monitor")
 	baudrate := flag.Int("baudrate", 0, "baudrate of serial monitor (default 115200, 9600 for ATmega targets)")
 	gocompatibility := flag.Bool("go-compatibility", true, "enable to check for Go versions compatibility, you can also configure this by setting the TINYGO_GOCOMPATIBILITY environment variable")
@@ -2212,7 +2212,7 @@ func main() {
 		ExtLDFlags:              extLDFlags,
 		Programmer:              *programmer,
 		OpenOCDCommands:         ocdCommands,
-		LLVMFeatures:            *llvmFeatures,
+		LLVMFeatures:            compileopts.ParseFeatures(*llvmFeaturesString),
 		Monitor:                 *monitor,
 		BaudRate:                *baudrate,
 		Timeout:                 *timeout,

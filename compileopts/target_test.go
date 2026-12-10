@@ -423,3 +423,32 @@ func TestOverridePropertiesIntGlobals(t *testing.T) {
 		t.Errorf("parent int globals changed to %v", parent)
 	}
 }
+
+func TestFeatureArray(t *testing.T) {
+	for _, tc := range []struct {
+		json string
+		want FeatureArray
+	}{
+		{`{"features": "+a,-b"}`, FeatureArray{"+a", "-b"}},
+		{`{"features": ["+a", "-b"]}`, FeatureArray{"+a", "-b"}},
+		{`{"features": " +a , -b "}`, FeatureArray{"+a", "-b"}},
+		{`{"features": "+a,,-b,"}`, FeatureArray{"+a", "-b"}},
+		{`{"features": ""}`, nil},
+	} {
+		var spec TargetSpec
+		if err := spec.load(strings.NewReader(tc.json)); err != nil {
+			t.Errorf("%s: %v", tc.json, err)
+		} else if !slices.Equal(spec.Features, tc.want) {
+			t.Errorf("%s: Features = %q, want %q", tc.json, spec.Features, tc.want)
+		}
+	}
+
+	spec := &TargetSpec{Features: FeatureArray{"+a", "+b"}}
+	if err := spec.overrideProperties(&TargetSpec{Features: FeatureArray{"-a", "+c"}}); err != nil {
+		t.Fatal(err)
+	}
+	config := &Config{Options: &Options{LLVMFeatures: []string{"+d"}}, Target: spec}
+	if got, want := config.Features(), patchFeatures("+a,+b,-a,+c,+d"); got != want {
+		t.Errorf("Features() = %q, want %q", got, want)
+	}
+}
