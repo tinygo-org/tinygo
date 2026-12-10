@@ -619,6 +619,9 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 		r.skipTests("internal/singleflight", "TestDoAndForgetUnsharedRace")
 		r.skipTests("time", "TestStopResult", "TestResetResult", "TestLongAdjustTimers")
 		r.skipTest("time", `^TestZeroTimer$/^impl=(func|cache)$`)
+		// Thousands of parallel subtests, one thread each.
+		r.skipTests("crypto/ecdh", "TestSecpECDHWycheproof", "TestSecpECDHSPKIWycheproof", "TestX25519ECDHWycheproof")
+		r.skipTests("crypto/ecdsa", "TestECDSAWycheproof")
 	}
 	// This test can exhaust Boehm's mark stack or Darwin's thread limit.
 	if hasTag("gc.boehm") || darwin {

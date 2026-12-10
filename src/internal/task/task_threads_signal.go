@@ -167,6 +167,7 @@ func start(fn uintptr, args unsafe.Pointer, stackSize uintptr) {
 	activeTaskLock.Lock()
 	errCode := tinygo_task_start(fn, args, t, &t.state.thread, &t.state.stackTop, stackSize)
 	if errCode != 0 {
+		println("thread start error:", errCode)
 		runtimeFatal("could not start thread")
 	}
 	t.state.QueueNext = activeTasks
