@@ -3,6 +3,7 @@
 		"riscv32"
 	],
 	"inheritable-only": true,
+	"automatic-stack-size": true,
 	"cpu": "sifive-e31",
 	"features": "+32bit,+a,+c,+m,+zaamo,+zalrsc,+zmmul,-relax",
 	"build-tags": [
@@ -11,5 +12,8 @@
 		"machine.uart",
 		"machine.spi",
 		"machine.i2c"
+	],
+	"ldflags": [
+		"--emit-relocs"
 	]
 }

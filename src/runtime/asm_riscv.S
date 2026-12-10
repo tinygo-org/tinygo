@@ -8,12 +8,17 @@
 #define LREG lw
 #endif
 
+// Only generate .debug_frame, don't generate .eh_frame.
+.cfi_sections .debug_frame
+
 .section .text.tinygo_scanCurrentStack
 .global  tinygo_scanCurrentStack
 .type    tinygo_scanCurrentStack, %function
 tinygo_scanCurrentStack:
+   .cfi_startproc
    // Push callee-saved registers onto the stack.
    addi sp, sp, -13*REGSIZE
+   .cfi_def_cfa_offset 13*REGSIZE
    SREG ra,  0*REGSIZE(sp)
    SREG s11, 1*REGSIZE(sp)
    SREG s10, 2*REGSIZE(sp)
@@ -37,9 +42,12 @@ tinygo_scanCurrentStack:
 
    // Restore stack state.
    addi sp, sp, 13*REGSIZE
+   .cfi_def_cfa_offset 0
 
    // Return to the caller.
    ret
+   .cfi_endproc
+.size tinygo_scanCurrentStack, .-tinygo_scanCurrentStack
 
 
 .section .text.tinygo_longjmp

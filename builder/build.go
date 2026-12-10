@@ -1644,6 +1644,18 @@ func determineStackSizes(mod llvm.Module, executable string) ([]string, map[stri
 		contextSwitchOverhead = swapFuncs[0].FrameSize
 	}
 
+	// RISC-V traps run on the stack of the interrupted goroutine, so each
+	// goroutine stack must also hold the trap handler.
+	var interruptOverhead uint64
+	interruptStackSizeType := stacksize.Bounded
+	var interruptFailedAt *stacksize.CallNode
+	if f.Machine == elf.EM_RISCV {
+		if numFuncs := len(functions["handleInterruptASM"]); numFuncs != 1 {
+			return nil, nil, fmt.Errorf("expected exactly one definition of handleInterruptASM, got %d", numFuncs)
+		}
+		interruptOverhead, interruptStackSizeType, interruptFailedAt = functions["handleInterruptASM"][0].StackSize()
+	}
+
 	sizes := make(map[string]functionStackSize)
 
 	// Add the reset handler function, for convenience. The reset handler runs
@@ -1686,6 +1698,9 @@ func determineStackSizes(mod llvm.Module, executable string) ([]string, map[stri
 			// can happen when using -opt=1.
 			stackSizeType = baseStackSizeType
 			missingStackSize = baseStackSizeFailedAt
+		} else if interruptStackSizeType != stacksize.Bounded {
+			stackSizeType = interruptStackSizeType
+			missingStackSize = interruptFailedAt
 		} else if stackSize < baseStackSize {
 			// This goroutine has a very small stack, but still needs to fit all
 			// registers to start and suspend the goroutine. Otherwise a stack
@@ -1696,7 +1711,7 @@ func determineStackSizes(mod llvm.Module, executable string) ([]string, map[stri
 			// Add the overhead of context switching. This is needed because the
 			// context switch (tinygo_swapTask) pushes callee-saved registers
 			// onto the current stack, which is not seen by the static analysis.
-			stackSize += contextSwitchOverhead
+			stackSize += contextSwitchOverhead + interruptOverhead
 		}
 		sizes[name] = functionStackSize{
 			stackSize:        stackSize,
@@ -1764,6 +1779,10 @@ func modifyStackSizes(executable string, stackSizeLoads []string, stackSizes map
 				// determined, stack overflow checking is still important as the
 				// stack size cannot be determined for all goroutines.
 				stackSize += 8
+			case elf.EM_RISCV:
+				// Add 4 bytes for the stack canary, then keep the 16 byte
+				// stack alignment of the RISC-V psABI.
+				stackSize = (stackSize + 4 + 15) &^ 15
 			default:
 				return fmt.Errorf("unknown architecture: %s", fileHeader.Machine.String())
 			}

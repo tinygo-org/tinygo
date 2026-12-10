@@ -10,10 +10,17 @@
 #define LREG lw
 #endif
 
+// Only generate .debug_frame, don't generate .eh_frame.
+.cfi_sections .debug_frame
+
 .section .text.tinygo_startTask
 .global  tinygo_startTask
 .type    tinygo_startTask, %function
 tinygo_startTask:
+    .cfi_startproc
+    // This is the root frame, there is nothing to unwind.
+    .cfi_undefined ra
+
     // Small assembly stub for starting a goroutine. This is already run on the
     // new stack, with the callee-saved registers already loaded.
     // Most importantly, s0 contains the pc of the to-be-started function and s1
@@ -30,6 +37,8 @@ tinygo_startTask:
 
     // After return, exit this goroutine. This is a tail call.
     tail  tinygo_task_exit
+    .cfi_endproc
+.size tinygo_startTask, .-tinygo_startTask
 
 .section .text.tinygo_swapTaskRISC
 .global  tinygo_swapTaskRISC
@@ -38,6 +47,7 @@ tinygo_swapTaskRISC:
 .global  tinygo_swapTask
 .type    tinygo_swapTask, %function
 .set     tinygo_swapTask, tinygo_swapTaskRISC
+    .cfi_startproc
 
     // This function gets the following parameters:
     //   a0 = newStack uintptr
@@ -49,6 +59,7 @@ tinygo_swapTaskRISC:
 
     // Push all callee-saved registers.
     addi sp, sp, -13*REGSIZE
+    .cfi_def_cfa_offset 13*REGSIZE
     SREG ra,  12*REGSIZE(sp)
     SREG s11, 11*REGSIZE(sp)
     SREG s10, 10*REGSIZE(sp)
@@ -89,6 +100,7 @@ tinygo_swapTaskRISC:
     LREG s1,   1*REGSIZE(sp)
     LREG s0,   0*REGSIZE(sp)
     addi sp, sp, 13*REGSIZE
+    .cfi_def_cfa_offset 0
 
     // Restore the interrupt-enable state.
     andi t0, t0, 8
@@ -98,3 +110,6 @@ tinygo_swapTaskRISC:
 
     // Return into the task.
     ret
+    .cfi_endproc
+.size tinygo_swapTaskRISC, .-tinygo_swapTaskRISC
+.size tinygo_swapTask, .-tinygo_swapTaskRISC
