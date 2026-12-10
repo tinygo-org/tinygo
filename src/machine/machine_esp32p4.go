@@ -19,6 +19,17 @@ const maxPin = 55
 
 const cpuInterruptFromPin = 6
 
+// CurrentCore returns the core number the call was made from.
+func CurrentCore() int {
+	return int(currentCPU())
+}
+
+//go:linkname currentCPU runtime.currentCPU
+func currentCPU() uint32
+
+// NumCores returns number of cores available on the device.
+func NumCores() int { return 2 }
+
 // CPUFrequency returns the current CPU frequency of the chip.
 func CPUFrequency() uint32 {
 	return 360e6 // 360MHz (default HP CPU clock)
