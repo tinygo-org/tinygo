@@ -491,19 +491,28 @@ var (
 		txrxSignal:   198,
 		rtsctsSignal: 199,
 	}
-
-	uartInterruptConfigured bool
 )
 
-// CPU interrupt line used for all UART peripherals.
+func init() {
+	UART0.interrupt = interrupt.New(cpuInterruptFromUART0, _UART0.serveInterrupt)
+	UART1.interrupt = interrupt.New(cpuInterruptFromUART1, _UART1.serveInterrupt)
+	UART2.interrupt = interrupt.New(cpuInterruptFromUART2, _UART2.serveInterrupt)
+}
+
+// CPU interrupt lines used for the UART peripherals.
 //
 // On the ESP32 (Xtensa LX6) the 32 CPU interrupt lines have fixed hardware
 // roles. Lines 6, 7, 11, 14, 15, 16 and 29 are internal (Xtensa timers,
 // software and profiling/NMI) and are NOT wired to the peripheral interrupt
 // matrix, so a peripheral routed to one of them via DPORT never fires.
 // The usable level-1 peripheral lines are 2, 3, 5, 8, 9, 10 (edge), 12, 13,
-// 17 and 18. We use line 8 for UART (9 is the timer alarm, 10 is GPIO).
-const cpuInterruptFromUART = 8
+// 17 and 18. 3 is the cross-core interrupt, 9 is the timer alarm and 10 is
+// GPIO. espradio uses 12, 13 and 17.
+const (
+	cpuInterruptFromUART0 = 8
+	cpuInterruptFromUART1 = 2
+	cpuInterruptFromUART2 = 5
+)
 
 // uartInterrupts is the set of UART interrupt flags we care about for RX.
 const uartInterrupts = esp.UART_INT_ENA_RXFIFO_FULL |
@@ -516,6 +525,8 @@ const uartInterrupts = esp.UART_INT_ENA_RXFIFO_FULL |
 type UART struct {
 	Bus    *esp.UART_Type
 	Buffer *RingBuffer
+
+	interrupt interrupt.Interrupt
 
 	txrxSignal           uint32
 	rtsctsSignal         uint32
@@ -597,33 +608,16 @@ func (uart *UART) configureInterrupt() {
 	// Map this UART's peripheral interrupt to a CPU interrupt line via DPORT.
 	switch uart.Bus {
 	case esp.UART0:
-		esp.DPORT.CORE_0_INTR_MAP[esp.IRQ_UART0].Set(cpuInterruptFromUART)
+		esp.DPORT.CORE_0_INTR_MAP[esp.IRQ_UART0].Set(cpuInterruptFromUART0)
 	case esp.UART1:
-		esp.DPORT.CORE_0_INTR_MAP[esp.IRQ_UART1].Set(cpuInterruptFromUART)
+		esp.DPORT.CORE_0_INTR_MAP[esp.IRQ_UART1].Set(cpuInterruptFromUART1)
 	case esp.UART2:
-		esp.DPORT.CORE_0_INTR_MAP[esp.IRQ_UART2].Set(cpuInterruptFromUART)
+		esp.DPORT.CORE_0_INTR_MAP[esp.IRQ_UART2].Set(cpuInterruptFromUART2)
 	}
-
-	// Register the ISR only once (shared across all UARTs on the same CPU int).
-	// Avoid sync.Once here because serial is initialized before a task exists.
-	state := interrupt.Disable()
-	if !uartInterruptConfigured {
-		_ = interrupt.New(cpuInterruptFromUART, handleUARTInterrupt).Enable()
-		uartInterruptConfigured = true
-	}
-	interrupt.Restore(state)
+	uart.interrupt.Enable()
 }
 
-// handleUARTInterrupt is the shared UART interrupt handler. It must be a plain
-// function (not a closure) because interrupt.New is a compiler intrinsic that
-// does not support closures.
-func handleUARTInterrupt(interrupt.Interrupt) {
-	UART0.serveInterrupt()
-	UART1.serveInterrupt()
-	UART2.serveInterrupt()
-}
-
-func (uart *UART) serveInterrupt() {
+func (uart *UART) serveInterrupt(interrupt.Interrupt) {
 	// Check masked interrupt status.
 	interruptFlag := uart.Bus.INT_ST.Get()
 	if (interruptFlag & uartInterrupts) == 0 {
