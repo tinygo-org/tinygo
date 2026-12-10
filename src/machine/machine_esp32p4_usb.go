@@ -4,35 +4,15 @@ package machine
 
 import (
 	"device/esp"
-	"runtime/interrupt"
 )
 
 // USB Serial/JTAG controller. The ROM has already set up the clocks and pads.
 
-const cpuInterruptFromUSB = 10
-
-// configure enables the receive interrupt. It runs on first use, because
-// initUSB runs at compile time in the interp pass.
+// configure disables the interrupts that the ROM can leave on.
 func (usbdev *USB_DEVICE) configure(config UARTConfig) error {
+	usbdev.Bus.INT_ENA.Set(0)
 	usbdev.Bus.INT_CLR.Set(0xffffffff)
-	usbdev.Bus.INT_ENA.SetBits(esp.USB_DEVICE_INT_ENA_SERIAL_OUT_RECV_PKT)
-
-	// The interrupt matrix takes the CLIC number, which is the line plus 16.
-	esp.INTERRUPT_CORE0.CORE_0_INTR_MAP[esp.IRQ_USB_DEVICE].Set(cpuInterruptFromUSB + 16)
-	interrupt.New(cpuInterruptFromUSB, func(interrupt.Interrupt) {
-		_USBCDC.handleInterrupt()
-	}).Enable()
 	return nil
-}
-
-// handleInterrupt moves received bytes from the FIFO into the ring buffer.
-func (usbdev *USB_DEVICE) handleInterrupt() {
-	for usbdev.Bus.EP1_CONF.HasBits(esp.USB_DEVICE_EP1_CONF_SERIAL_OUT_EP_DATA_AVAIL) {
-		if !usbdev.Buffer.Put(byte(usbdev.Bus.EP1.Get())) {
-			break
-		}
-	}
-	usbdev.Bus.INT_CLR.Set(esp.USB_DEVICE_INT_CLR_SERIAL_OUT_RECV_PKT)
 }
 
 func (usbdev *USB_DEVICE) WriteByte(c byte) error {
@@ -80,13 +60,14 @@ func (usbdev *USB_DEVICE) waitWritable() bool {
 	return false
 }
 
-// Buffered returns the number of received bytes in the ring buffer.
+// Buffered returns the number of received bytes.
 func (usbdev *USB_DEVICE) Buffered() int {
 	usbdev.ensureConfigured()
 	if usbdev.txPending {
 		usbdev.flush()
 	}
-	return int(usbdev.Buffer.Used())
+	usbdev.receive()
+	return int(usbRxBuffer.Used())
 }
 
 // flush sends the data in the EP1 FIFO to the host.

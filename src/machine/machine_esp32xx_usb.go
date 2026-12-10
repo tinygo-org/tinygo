@@ -11,18 +11,19 @@ import (
 
 type USB_DEVICE struct {
 	Bus       *esp.USB_DEVICE_Type
-	Buffer    *RingBuffer
 	txPending bool // unflushed data in the EP1 TX FIFO
 	txStalled bool // set when flushAndWait fails (no host reading); cleared when FIFO becomes writable
 }
 
 var (
 	_USBCDC = &USB_DEVICE{
-		Bus:    esp.USB_DEVICE,
-		Buffer: NewRingBuffer(),
+		Bus: esp.USB_DEVICE,
 	}
 
 	USBCDC Serialer = _USBCDC
+
+	// usbRxBuffer is not a USB_DEVICE field, so that only programs that read link it.
+	usbRxBuffer RingBuffer
 )
 
 var (
@@ -82,11 +83,19 @@ func (usbdev *USB_DEVICE) ensureConfigured() {
 	}
 }
 
-// ReadByte returns a byte from the receive ring buffer, or errNoByte when it
-// is empty.
+// receive moves bytes from the EP1 OUT FIFO into the ring buffer. Bytes that
+// do not fit remain in the FIFO.
+func (usbdev *USB_DEVICE) receive() {
+	for usbRxBuffer.Used() != bufferSize && usbdev.Bus.GetEP1_CONF_SERIAL_OUT_EP_DATA_AVAIL() != 0 {
+		usbRxBuffer.Put(byte(usbdev.Bus.EP1.Get()))
+	}
+}
+
+// ReadByte returns a received byte, or errNoByte when there is none.
 func (usbdev *USB_DEVICE) ReadByte() (byte, error) {
 	usbdev.ensureConfigured()
-	b, ok := usbdev.Buffer.Get()
+	usbdev.receive()
+	b, ok := usbRxBuffer.Get()
 	if !ok {
 		return 0, errNoByte
 	}

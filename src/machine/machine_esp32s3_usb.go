@@ -124,15 +124,11 @@ func (usbdev *USB_DEVICE) Buffered() int {
 		usbdev.flush()
 		usbdev.txPending = false
 	}
-	// Drain the hardware FIFO into the ring buffer.
-	for usbdev.Bus.GetEP1_CONF_SERIAL_OUT_EP_DATA_AVAIL() != 0 {
-		b := byte(usbdev.Bus.EP1.Get())
-		usbdev.Buffer.Put(b)
-	}
+	usbdev.receive()
 	// Clear pending flags and re-enable the RX interrupt at the peripheral level.
 	usbdev.Bus.INT_CLR.Set(0xFFFFFFFF)
 	usbdev.Bus.SetINT_ENA_SERIAL_OUT_RECV_PKT(1)
-	return int(usbdev.Buffer.Used())
+	return int(usbRxBuffer.Used())
 }
 
 // flush signals WR_DONE to tell the hardware to send the data that has
