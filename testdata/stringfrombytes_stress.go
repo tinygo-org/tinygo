@@ -276,6 +276,7 @@ func testLargeKeys() {
 func testGoroutines() {
 	var mem runtime.MemStats
 	runtime.ReadMemStats(&mem)
+	// Use heap size because larger baremetal targets also report GOARCH arm.
 	smallHeap := mem.Sys != 0 && mem.Sys < 64*1024
 
 	m := map[string]int{}
