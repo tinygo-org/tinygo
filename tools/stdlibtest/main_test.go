@@ -209,3 +209,13 @@ func TestFailureSummary(t *testing.T) {
 		t.Fatalf("failures = %+v, want %+v", s.failed, want)
 	}
 }
+
+func TestSplitTestFilters(t *testing.T) {
+	rest, filters := splitTestFilters([]string{"-gc=precise", "-run", "^TestA$", "-skip=TestB", "--skip", "TestC", "-tags=x"})
+	if want := []string{"-gc=precise", "-tags=x"}; !slices.Equal(rest, want) {
+		t.Errorf("rest = %v, want %v", rest, want)
+	}
+	if filters.run != "^TestA$" || !slices.Equal(filters.skips, []string{"TestB", "TestC"}) {
+		t.Errorf("filters = %+v", filters)
+	}
+}

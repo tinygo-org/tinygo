@@ -225,6 +225,35 @@ func (p packagePlan) flags() []string {
 	return flags
 }
 
+type testFilters struct {
+	run   string
+	skips []string
+}
+
+// splitTestFilters removes -run and -skip from the TinyGo flags, so they can
+// be merged with the filters of each package's rules instead of replaced by them.
+func splitTestFilters(args []string) ([]string, testFilters) {
+	var rest []string
+	var filters testFilters
+	for i := 0; i < len(args); i++ {
+		name, value, hasValue := strings.Cut(strings.TrimLeft(args[i], "-"), "=")
+		if !strings.HasPrefix(args[i], "-") || (name != "run" && name != "skip") {
+			rest = append(rest, args[i])
+			continue
+		}
+		if !hasValue && i+1 < len(args) {
+			i++
+			value = args[i]
+		}
+		if name == "run" {
+			filters.run = value
+		} else if value != "" {
+			filters.skips = append(filters.skips, value)
+		}
+	}
+	return rest, filters
+}
+
 func output(cmd *exec.Cmd) ([]byte, error) {
 	cmd.Stderr = os.Stderr
 	data, err := cmd.Output()
@@ -488,6 +517,7 @@ func run(goTool, tinygo string, extra []string, opts options) error {
 	if err != nil {
 		return err
 	}
+	extra, filters := splitTestFilters(extra)
 	var defaults []string
 	var commands [][]string
 	selected := 0
@@ -510,15 +540,24 @@ func run(goTool, tinygo string, extra []string, opts options) error {
 			}
 			continue
 		}
-		flags := plan.flags()
-		if len(flags) != 0 || opts.json {
-			commands = append(commands, append(flags, name))
-		} else {
+		if len(plan.flags()) == 0 && !opts.json {
 			defaults = append(defaults, name)
+			continue
 		}
+		if filters.run != "" && plan.run != "" {
+			fmt.Fprintf(os.Stderr, "skipping %s: rules.go %v only runs %q\n", name, plan.lines, plan.run)
+			selected--
+			continue
+		}
+		plan.skips = append(slices.Clone(plan.skips), filters.skips...)
+		if filters.run != "" {
+			plan.run = filters.run
+		}
+		commands = append(commands, append(plan.flags(), name))
 	}
 	if len(defaults) != 0 {
-		commands = append([][]string{defaults}, commands...)
+		filtered := packagePlan{skips: filters.skips, run: filters.run}
+		commands = append([][]string{append(filtered.flags(), defaults...)}, commands...)
 	}
 	if selected == 0 {
 		return errors.New("no standard library test packages selected")
