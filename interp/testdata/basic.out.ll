@@ -11,6 +11,7 @@ target triple = "x86_64--linux"
 @main.insertedValue = local_unnamed_addr global { i8, i32, { float, { i64, i16 } } } zeroinitializer
 @main.gepArray = local_unnamed_addr global [8 x i8] zeroinitializer
 @main.negativeGEP = global ptr getelementptr inbounds nuw (i8, ptr @main.negativeGEP, i64 2)
+@main.truncBool = local_unnamed_addr global i8 1
 
 declare void @runtime.printint64(i64) unnamed_addr
 

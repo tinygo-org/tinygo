@@ -5,7 +5,6 @@ testdata/allocs2.go:36.1,36.56 1 0
 testdata/allocs2.go:44.1,44.56 1 0
 testdata/allocs2.go:46.1,46.55 1 0
 testdata/allocs2.go:49.1,49.42 1 0
-testdata/allocs2.go:50.1,50.42 1 0
 testdata/allocs2.go:107.1,107.55 1 0
 testdata/allocs2.go:114.1,114.57 1 0
 testdata/allocs2.go:128.1,128.55 1 0
@@ -21,7 +20,12 @@ testdata/allocs2.go:288.1,288.48 1 0
 testdata/allocs2.go:294.1,294.48 1 0
 testdata/allocs2.go:299.1,299.48 1 0
 testdata/allocs2.go:305.1,305.48 1 0
-testdata/allocs2.go:311.1,311.58 1 0
-testdata/allocs2.go:312.1,312.58 1 0
+testdata/allocs2.go:311.1,311.48 1 0
+testdata/allocs2.go:313.1,313.70 1 0
 testdata/allocs2.go:317.1,317.48 1 0
 testdata/allocs2.go:364.1,364.56 1 0
+testdata/allocs2.go:379.1,379.48 1 0
+testdata/allocs2.go:385.1,385.53 1 0
+testdata/allocs2.go:386.1,386.53 1 0
+testdata/allocs2.go:393.1,393.49 1 0
+testdata/allocs2.go:429.1,429.48 1 0

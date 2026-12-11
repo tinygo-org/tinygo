@@ -139,44 +139,50 @@ func TestAllocsAggregateEdges(t *testing.T) {
 	}
 
 	for name, wantHeap := range map[string]bool{
-		"nestedStructReturn":  true,
-		"nestedArrayReturn":   true,
-		"arrayOfStructReturn": true,
-		"structOfArrayReturn": true,
-		"singleArrayReturn":   true,
-		"aggregateStore":      true,
-		"pointerStore":        true,
-		"aggregateCall":       true,
-		"unknownCall":         true,
-		"indirectCall":        true,
-		"repackReturn":        true,
-		"forwardReturn":       true,
-		"forwardLoad":         false,
-		"gepReturn":           true,
-		"gepLoad":             false,
-		"aggregatePhi":        true,
-		"aggregateSelect":     true,
-		"pointerSelectStore":  true,
-		"aggregateSelectLoad": false,
-		"pointerSelectLoad":   false,
-		"recursiveReturn":     true,
-		"recursiveLoad":       false,
-		"mutualRecursiveLoad": false,
-		"recursiveDiscard":    false,
-		"recursiveCapture":    true,
-		"recursiveSwap":       true,
-		"sharedReturnLoad":    false,
-		"sharedReturnEscape":  true,
-		"sharedCapture":       true,
-		"duplicateArguments":  true,
-		"nonEscapingScalar":   false,
-		"nonEscapingLoad":     false,
-		"nonEscapingNilCheck": false,
-		"nonEscapingDiscard":  false,
-		"nonEscapingCall":     false,
-		"pointerFreeStruct":   false,
-		"pointerFreeArray":    false,
-		"emptyPointerArray":   false,
+		"nestedStructReturn":      true,
+		"nestedArrayReturn":       true,
+		"arrayOfStructReturn":     true,
+		"structOfArrayReturn":     true,
+		"singleArrayReturn":       true,
+		"aggregateStore":          true,
+		"pointerStore":            true,
+		"aggregateCall":           true,
+		"unknownCall":             true,
+		"indirectCall":            true,
+		"indirectContext":         false,
+		"indirectContextKept":     true,
+		"indirectContextReturned": true,
+		"indirectContextUnknown":  true,
+		"indirectContextAndArg":   true,
+		"inlineAsmCall":           true,
+		"repackReturn":            true,
+		"forwardReturn":           true,
+		"forwardLoad":             false,
+		"gepReturn":               true,
+		"gepLoad":                 false,
+		"aggregatePhi":            true,
+		"aggregateSelect":         true,
+		"pointerSelectStore":      true,
+		"aggregateSelectLoad":     false,
+		"pointerSelectLoad":       false,
+		"recursiveReturn":         true,
+		"recursiveLoad":           false,
+		"mutualRecursiveLoad":     false,
+		"recursiveDiscard":        false,
+		"recursiveCapture":        true,
+		"recursiveSwap":           true,
+		"sharedReturnLoad":        false,
+		"sharedReturnEscape":      true,
+		"sharedCapture":           true,
+		"duplicateArguments":      true,
+		"nonEscapingScalar":       false,
+		"nonEscapingLoad":         false,
+		"nonEscapingNilCheck":     false,
+		"nonEscapingDiscard":      false,
+		"nonEscapingCall":         false,
+		"pointerFreeStruct":       false,
+		"pointerFreeArray":        false,
+		"emptyPointerArray":       false,
 	} {
 		t.Run(name, func(t *testing.T) {
 			fn := mod.NamedFunction(name)
@@ -276,7 +282,11 @@ func TestAllocs2(t *testing.T) {
 	// Run functionattrs pass, which is necessary for escape analysis.
 	po := llvm.NewPassBuilderOptions()
 	defer po.Dispose()
-	err := mod.RunPasses("function(instcombine),function-attrs", llvm.TargetMachine{}, po)
+	passes := "function(instcombine),function-attrs"
+	if llvm.VersionMajor >= 18 {
+		passes = "function(instcombine<no-verify-fixpoint>),function-attrs"
+	}
+	err := mod.RunPasses(passes, llvm.TargetMachine{}, po)
 	if err != nil {
 		t.Error("failed to run passes:", err)
 	}
