@@ -1,0 +1,9 @@
+empty true false true false true false
+nonEmpty false true false true false true
+sliced true false true false true false
+nilData true false true false true false
+concat true false true false true false
+named true false false true
+const true false false true
+branch empty
+branch nonempty
