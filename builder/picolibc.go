@@ -6,6 +6,7 @@ import (
 
 	"github.com/tinygo-org/tinygo/compileopts"
 	"github.com/tinygo-org/tinygo/goenv"
+	"tinygo.org/x/go-llvm"
 )
 
 // libPicolibc is a C library for bare metal embedded devices. It was originally
@@ -40,6 +41,11 @@ var libPicolibc = Library{
 			"-I" + picolibcDir + "/libc/locale",
 			"-I" + picolibcDir + "/libm/common",
 			"-I" + headerPath,
+		}
+		if llvm.VersionMajor >= 24 {
+			// libm multiplies volatiles from the libm/common/math_config.h macros to raise
+			// FP exceptions. Clang 24 warns about this (llvm/llvm-project#244073).
+			flags = append(flags, "-Wno-unsequenced-volatile")
 		}
 		if compileopts.CanonicalArchName(target) == "xtensa" {
 			flags = append(flags,

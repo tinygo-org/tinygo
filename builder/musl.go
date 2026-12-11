@@ -10,6 +10,7 @@ import (
 
 	"github.com/tinygo-org/tinygo/compileopts"
 	"github.com/tinygo-org/tinygo/goenv"
+	"tinygo.org/x/go-llvm"
 )
 
 // Create the alltypes.h file from the appropriate alltypes.h.in files.
@@ -117,6 +118,11 @@ var libMusl = Library{
 			"-I" + headerPath,
 			"-I" + muslDir + "/include",
 			"-fno-stack-protector",
+		}
+		if llvm.VersionMajor >= 24 {
+			// src/math/powl.c multiplies a volatile by itself to raise underflow.
+			// Clang 24 warns about this (llvm/llvm-project#244073).
+			cflags = append(cflags, "-Wno-unsequenced-volatile")
 		}
 		return cflags
 	},
