@@ -265,6 +265,7 @@ func TestBuild(t *testing.T) {
 	tests := []string{
 		"aggregatestorage.go",
 		"alias.go",
+		"arraycompare.go",
 		"atomic.go",
 		"binop.go",
 		"calls.go",
@@ -945,6 +946,10 @@ func runPlatTests(options compileopts.Options, tests []string, t *testing.T) {
 				// Too many goroutines for the available RAM.
 				continue
 
+			case "arraycompare.go":
+				// Too big for AVR flash. arraycompare-avr.go covers the same comparison.
+				continue
+
 			case "buildinfo.go", "json.go", "localtypes.go", "stdlib.go", "testing.go":
 				// Too big for AVR. Doesn't fit in flash/RAM.
 				continue
@@ -1014,6 +1019,15 @@ func runPlatTests(options compileopts.Options, tests []string, t *testing.T) {
 				testOptions.StackSize = 8192
 			}
 			runTest(name, testOptions, t, nil, nil)
+		})
+	}
+	if options.Target == "simavr" {
+		t.Run("arraycompare-avr.go", func(t *testing.T) {
+			t.Parallel()
+			testOptions := compileopts.Options(options)
+			// Fit the parameter copies while keeping MaxStackAlloc at 256.
+			testOptions.StackSize = 2048
+			runTest("arraycompare-avr.go", testOptions, t, nil, nil)
 		})
 	}
 	if !strings.HasPrefix(spec.Emulator, "simavr ") {

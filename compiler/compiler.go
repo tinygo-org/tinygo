@@ -3013,11 +3013,29 @@ func (b *builder) createExpr(expr ssa.Value) (llvm.Value, error) {
 		}
 		if b.isMemComparison(expr) {
 			innerType := expr.X.Type()
+			llvmType := b.getLLVMType(innerType)
+			largeArray := false
+			if _, ok := innerType.Underlying().(*types.Array); ok {
+				largeArray = b.MaxStackAlloc != 0 && b.targetData.TypeAllocSize(llvmType) > b.MaxStackAlloc
+			}
 			pattern := b.memCmpPattern(innerType)
-			x := b.getValuePointer(expr.X)
-			y := b.getValuePointer(expr.Y)
-			align := b.targetData.ABITypeAlignment(b.getLLVMType(innerType))
+			var x, y llvm.Value
+			var xStorage, yStorage valueStorage
+			if largeArray {
+				xStorage = b.getValueStorage(expr.X, "cmp.x")
+				yStorage = b.getValueStorage(expr.Y, "cmp.y")
+				x = xStorage.ptr
+				y = yStorage.ptr
+			} else {
+				x = b.getValuePointer(expr.X)
+				y = b.getValuePointer(expr.Y)
+			}
+			align := b.targetData.ABITypeAlignment(llvmType)
 			result := b.memCmpWithPattern(pattern, x, y, uint64(align), "")
+			if largeArray {
+				b.endValueStorage(yStorage)
+				b.endValueStorage(xStorage)
+			}
 			if expr.Op == token.NEQ {
 				result = b.CreateNot(result, "")
 			}
