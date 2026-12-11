@@ -18,6 +18,7 @@ variadic0: 1
 variadic2: 15
 headerfunc: 6
 static headerfunc: 4
+notLess: 0
 static headerfunc 2: +4.000000e+000
 static headerfunc void: 3
 bool: true true

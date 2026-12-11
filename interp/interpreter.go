@@ -1017,7 +1017,7 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 			case llvm.FloatOLE:
 				result = lhs <= rhs
 			default:
-				return nil, mem, r.errorAt(inst, errors.New("interp: unsupported fcmp"))
+				return nil, mem, r.rollbackAt(inst, "unsupported fcmp")
 			}
 			if result {
 				locals[inst.localIndex] = literalValue{uint8(1)}
