@@ -1648,7 +1648,7 @@ func (b *builder) splitInitVars(calls []*ssa.Call) {
 	vars.SetLinkage(llvm.InternalLinkage)
 	vars.SetVisibility(llvm.DefaultVisibility)
 	switch b.fn.Pkg.Pkg.Path() {
-	case "runtime":
+	case "runtime", "machine":
 		// initHeap and other functions in package runtime read package variables
 		// before runtime.initAll, so interp must evaluate runtime.init$vars completely.
 		vars.AddFunctionAttr(b.ctx.CreateStringAttribute("tinygo-noruntime", ""))
