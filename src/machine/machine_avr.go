@@ -146,5 +146,8 @@ func (a ADC) Get() uint16 {
 // linked from runtime.adjustMonotonicTimer
 func adjustMonotonicTimer()
 
+// linked from runtime.pauseMonotonicTimer
+func pauseMonotonicTimer()
+
 // linked from runtime.initMonotonicTimer
 func initMonotonicTimer()
