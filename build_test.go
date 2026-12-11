@@ -275,6 +275,7 @@ func TestBuild(t *testing.T) {
 		"coreassign.go",
 		"coreswake.go",
 		"embed/",
+		"emptystring.go",
 		"finalizer.go",
 		"finalizerbits.go",
 		"finalizeridle.go",
