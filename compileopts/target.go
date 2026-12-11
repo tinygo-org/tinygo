@@ -78,6 +78,10 @@ type TargetSpec struct {
 	RelocationModel  string   `json:"relocation-model,omitempty"`
 	WITPackage       string   `json:"wit-package,omitempty"`
 	WITWorld         string   `json:"wit-world,omitempty"`
+
+	// RuntimeSizes sets int variables in package runtime. A child target
+	// overrides the keys it sets and inherits the others.
+	RuntimeSizes map[string]uint64 `json:"runtime-sizes,omitempty"`
 }
 
 // overrideProperties overrides all properties that are set in child into itself using reflection.
@@ -103,6 +107,16 @@ func (spec *TargetSpec) overrideProperties(child *TargetSpec) error {
 		case reflect.Bool:
 			if src.Bool() {
 				dst.Set(src)
+			}
+		case reflect.Map: // for maps, merge keys and let the child win
+			if src.Len() > 0 {
+				if dst.IsNil() {
+					dst.Set(reflect.MakeMap(field.Type))
+				}
+				iter := src.MapRange()
+				for iter.Next() {
+					dst.SetMapIndex(iter.Key(), iter.Value())
+				}
 			}
 		case reflect.Pointer: // for pointers, copy if not nil
 			if !src.IsNil() {

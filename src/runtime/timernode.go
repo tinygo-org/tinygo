@@ -9,6 +9,10 @@ var (
 	timerNodeFreeGC uint32
 )
 
+// timerNodeCacheMax is the maximum number of nodes in timerNodeFree. A target
+// can set it in the runtime-sizes field of its target JSON.
+var timerNodeCacheMax = 256
+
 // ageTimerNodes drops the free list if a collection ran since the last call.
 func ageTimerNodes() {
 	if n := poolGCCount(); n != timerNodeFreeGC {
@@ -22,11 +26,7 @@ func ageTimerNodes() {
 // else refers to tn.
 func freeTimerNode(tn *timerNode) {
 	ageTimerNodes()
-	max := 256
-	if baremetal {
-		max = 16
-	}
-	if timerNodeFreeN >= max {
+	if timerNodeFreeN >= timerNodeCacheMax {
 		return
 	}
 	*tn = timerNode{firingNext: timerNodeFree}
