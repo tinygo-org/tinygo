@@ -3138,3 +3138,8 @@ func NewAt(typ Type, p unsafe.Pointer) Value {
 		flags:    valueFlagExported,
 	}
 }
+
+// StringValue returns the string held in v, which must have kind String.
+func StringValue(v Value) string {
+	return *(*string)(v.value)
+}

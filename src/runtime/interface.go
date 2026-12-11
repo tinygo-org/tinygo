@@ -66,7 +66,7 @@ func reflectValueEqual(x, y reflectlite.Value) bool {
 	case reflectlite.Complex64, reflectlite.Complex128:
 		return x.Complex() == y.Complex()
 	case reflectlite.String:
-		return x.String() == y.String()
+		return reflectlite.StringValue(x) == reflectlite.StringValue(y)
 	case reflectlite.Chan, reflectlite.Ptr, reflectlite.UnsafePointer:
 		return x.UnsafePointer() == y.UnsafePointer()
 	case reflectlite.Array:
