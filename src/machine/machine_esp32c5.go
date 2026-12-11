@@ -31,11 +31,6 @@ const (
 // See CLIC_EXT_INTR_NUM_OFFSET in ESP-IDF soc/esp32c5/include/soc/clic_reg.h.
 const cpuInterruptMapOffset = 16
 
-// interruptMap returns the interrupt matrix register of an interrupt source.
-func interruptMap(irq int) *volatile.Register32 {
-	return &esp.INTERRUPT_CORE0.CORE_0_INTR_MAP[irq]
-}
-
 // CPUFrequency returns the current CPU frequency of the chip.
 // Currently it is a fixed frequency but it may allow changing in the future.
 func CPUFrequency() uint32 {
@@ -276,7 +271,7 @@ var (
 )
 
 func setupPinInterrupt() error {
-	interruptMap(esp.IRQ_GPIO).Set(cpuInterruptFromPin + cpuInterruptMapOffset)
+	esp.INTERRUPT_CORE0.CORE_0_INTR_MAP[esp.IRQ_GPIO].Set(cpuInterruptFromPin + cpuInterruptMapOffset)
 	return interrupt.New(cpuInterruptFromPin, func(interrupt.Interrupt) {
 		status := esp.GPIO.STATUS.Get()
 		// Clear before processing so new edges during callbacks are not lost.
@@ -297,13 +292,13 @@ func busFor(bus *esp.UART_Type) registerSet {
 	case esp.UART0:
 		return registerSet{
 			cpuInterrupt:     cpuInterruptFromUART0 + cpuInterruptMapOffset,
-			interruptMapReg:  interruptMap(esp.IRQ_UART0),
+			interruptMapReg:  &esp.INTERRUPT_CORE0.CORE_0_INTR_MAP[esp.IRQ_UART0],
 			gpioMatrixSignal: 6,
 		}
 	case esp.UART1:
 		return registerSet{
 			cpuInterrupt:     cpuInterruptFromUART1 + cpuInterruptMapOffset,
-			interruptMapReg:  interruptMap(esp.IRQ_UART1),
+			interruptMapReg:  &esp.INTERRUPT_CORE0.CORE_0_INTR_MAP[esp.IRQ_UART1],
 			gpioMatrixSignal: 9,
 		}
 	default:

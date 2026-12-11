@@ -23,14 +23,6 @@ const (
 	cpuInterruptFromUART1 = 14
 )
 
-// The interrupt matrix takes the CPU interrupt number.
-const cpuInterruptMapOffset = 0
-
-// interruptMap returns the interrupt matrix register of an interrupt source.
-func interruptMap(irq int) *volatile.Register32 {
-	return &esp.INTERRUPT_CORE0.CORE_0_INTR_MAP[irq]
-}
-
 // CPUFrequency returns the current CPU frequency of the chip.
 // Currently it is a fixed frequency but it may allow changing in the future.
 func CPUFrequency() uint32 {

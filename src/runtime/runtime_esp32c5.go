@@ -197,8 +197,3 @@ func sleepTicks(d timeUnit) {
 		}
 	}
 }
-
-// interruptMap returns the interrupt matrix register of an interrupt source.
-func interruptMap(irq int) *volatile.Register32 {
-	return &esp.INTERRUPT_CORE0.CORE_0_INTR_MAP[irq]
-}
