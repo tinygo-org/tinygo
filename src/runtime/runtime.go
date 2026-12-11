@@ -83,6 +83,11 @@ func nanotime() int64 {
 	return ticksToNanoseconds(ticks())
 }
 
+//go:linkname syscall_Exit syscall.Exit
+func syscall_Exit(code int) {
+	exit(code)
+}
+
 // Copied from the Go runtime source code.
 //
 //go:linkname os_sigpipe os.sigpipe

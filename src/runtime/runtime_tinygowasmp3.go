@@ -68,8 +68,7 @@ func abort() {
 //export _Exit
 func libc_exit(status int32)
 
-//go:linkname syscall_Exit syscall.Exit
-func syscall_Exit(code int) {
+func exit(code int) {
 	libc_exit(int32(code))
 }
 

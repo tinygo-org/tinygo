@@ -29,8 +29,7 @@ func abort() {
 	trap()
 }
 
-//go:linkname syscall_Exit syscall.Exit
-func syscall_Exit(code int) {
+func exit(code int) {
 	// Because this is the "unknown" target we can't call an exit function.
 	// But we also can't just return since the program will likely expect this
 	// function to never return. So we panic instead.

@@ -70,8 +70,7 @@ func abort() {
 	trap()
 }
 
-//go:linkname syscall_Exit syscall.Exit
-func syscall_Exit(code int) {
+func exit(code int) {
 	// Flush stdio buffers.
 	__stdio_exit()
 
@@ -87,7 +86,7 @@ func mainReturnExit() {
 		return
 	}
 	// To make sure wasm_exec.js knows that we've exited, exit explicitly.
-	syscall_Exit(0)
+	exit(0)
 }
 
 // flushStdio flushes the C stdio buffers without exiting.
