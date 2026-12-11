@@ -499,10 +499,12 @@
 				globalThis,
 				this,
 			];
+			this._predefinedValueCount = this._values.length; // releaseBridge never releases these
 			this._goRefCounts = []; // number of references that Go has to a JS value, indexed by reference id
 			this._ids = new Map();  // mapping from JS values to reference ids
 			this._idPool = [];      // unused ids that have been garbage collected
 			this.exited = false;    // whether the Go program has exited
+			this._released = false; // whether releaseBridge has run
 			// A wakeup left pending by a previous run would otherwise suppress the
 			// first one this run asks for, and the scheduler would never start.
 			if (this._scheduledWakeup !== undefined) {
@@ -539,7 +541,35 @@
 			}
 		}
 
+		// releaseBridge releases every JS value that Go has a reference to,
+		// except the predefined ones. Call it once the host is done with the
+		// instance: a stopped program never runs finalizers, so values held
+		// by its goroutines would otherwise stay pinned for as long as the
+		// module object is kept alive. Using the instance afterwards is
+		// undefined.
+		releaseBridge() {
+			if (!this._values) {
+				return;
+			}
+			// _idPool is rebuilt from scratch, so every non-predefined id lands
+			// in the pool exactly once, even ids that were already free.
+			this._idPool = [];
+			for (let id = this._predefinedValueCount; id < this._values.length; id++) {
+				const v = this._values[id];
+				if (v !== null && v !== undefined) {
+					this._ids.delete(v);
+				}
+				this._values[id] = null;
+				this._goRefCounts[id] = 0;
+				this._idPool.push(id);
+			}
+			this._released = true;
+		}
+
 		_resume() {
+			if (this._released) {
+				throw new Error("Go instance has been released");
+			}
 			if (this.exited) {
 				throw new Error("Go program has already exited");
 			}
