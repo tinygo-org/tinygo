@@ -38,6 +38,7 @@ func CoroExit(next *Task) {
 func exit(goexit bool, next *Task) {
 	t := Current()
 	if hasReleasableStack {
+		// Resume releases the stack once it is back on the scheduler stack.
 		t.Exited = true
 	}
 	if next != nil {
