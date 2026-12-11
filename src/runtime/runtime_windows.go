@@ -232,8 +232,7 @@ func now() (sec int64, nsec int32, mono int64) {
 	return
 }
 
-//go:linkname syscall_Exit syscall.Exit
-func syscall_Exit(code int) {
+func exit(code int) {
 	libc_exit(code)
 }
 
