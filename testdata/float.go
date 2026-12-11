@@ -1,5 +1,9 @@
 package main
 
+// Package initialization converts a float variable to a signed integer.
+var initFloat = 1.5
+var initInt = int(initFloat)
+
 func main() {
 	// sanity
 	println(3.14159265358979323846)
@@ -91,4 +95,6 @@ func main() {
 	println("complex128 mul:", c128*2+6i)
 	println("complex128 div:", c128/2+6i)
 	println("complex128 neg:", -c128)
+
+	println("init float to int:", initInt)
 }
