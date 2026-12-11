@@ -169,6 +169,8 @@ smoketest-nrf: | build/smoke
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=nrf52840-mdk        examples/blinky1
 	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=nrf52840-mdk        examples/embed
+	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=btt-skr-pico        examples/uart
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=pca10031            examples/blinky1
@@ -217,6 +219,8 @@ smoketest-samd: | build/smoke
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=itsybitsy-m4        examples/blinky1
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=feather-m4          examples/blinky1
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=feather-m4          examples/embed
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=matrixportal-m4     examples/blinky1
 	@$(MD5SUM) $(SMOKE_OUT).hex
@@ -348,6 +352,8 @@ smoketest-rp2xxx: | build/smoke
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=thumby              examples/echo
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=pico2               examples/blinky1
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=pico2               examples/embed
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=pico2-w             examples/blinky1
 	@$(MD5SUM) $(SMOKE_OUT).hex
@@ -563,6 +569,8 @@ endif
 
 smoketest-avr: SMOKE_OUT = build/smoke/avr
 smoketest-avr: | build/smoke
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=arduino             examples/embed
+	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=atmega328pb         examples/i2c-scan
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=arduino-mega1280    examples/i2c-scan
@@ -726,6 +734,8 @@ ifneq ($(XTENSA), 0)
 	@$(MD5SUM) $(SMOKE_OUT).bin
 	# esp32p4-module-devkit
 	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=esp32p4-module-devkit 	examples/serial
+	@$(MD5SUM) $(SMOKE_OUT).bin
+	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=esp32p4-module-devkit 	examples/embed
 	@$(MD5SUM) $(SMOKE_OUT).bin
 	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=esp32p4-module-devkit -scheduler=cores examples/machinetest
 	@$(MD5SUM) $(SMOKE_OUT).bin
