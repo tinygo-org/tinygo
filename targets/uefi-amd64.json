@@ -1,5 +1,6 @@
 {
   "build-tags": ["uefi", "baremetal", "linux", "amd64"],
+  "runtime-sizes": {"timerNodeCacheMax": 16},
   "llvm-target": "x86_64-unknown-windows-gnu",
   "cpu": "x86-64",
   "features": "+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87",

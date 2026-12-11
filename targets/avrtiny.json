@@ -2,6 +2,7 @@
 	"inheritable-only": true,
 	"llvm-target": "avr",
 	"build-tags": ["avr", "avrtiny", "baremetal", "linux", "arm"],
+	"runtime-sizes": {"timerNodeCacheMax": 16},
 	"goos": "linux",
 	"goarch": "arm",
 	"opt": "z",

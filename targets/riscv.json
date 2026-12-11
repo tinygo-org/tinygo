@@ -3,6 +3,7 @@
 	"goos": "linux",
 	"goarch": "arm",
 	"build-tags": ["tinygo.riscv", "baremetal", "linux", "arm"],
+	"runtime-sizes": {"timerNodeCacheMax": 16},
 	"opt": "z",
 	"gc": "conservative",
 	"linker": "ld.lld",

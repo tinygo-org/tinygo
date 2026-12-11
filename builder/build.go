@@ -171,6 +171,14 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 		maps.Copy(globalValues[pkgPath], vals)
 	}
 
+	// Integer runtime variables from the target "runtime-sizes" field.
+	intGlobals := map[string]map[string]uint64{"runtime": config.Target.RuntimeSizes}
+	for name := range config.Target.RuntimeSizes {
+		if _, ok := globalValues["runtime"][name]; ok {
+			return nil, fmt.Errorf("runtime.%s is set by both -X and runtime-sizes", name)
+		}
+	}
+
 	// Check for a libc dependency.
 	// As a side effect, this also creates the headers for the given libc, if
 	// the libc needs them.
@@ -349,6 +357,9 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 		for name := range globalValues[pkg.Pkg.Path()] {
 			pkg.StripVarInitializer(name)
 		}
+		for name := range intGlobals[pkg.Pkg.Path()] {
+			pkg.StripVarInitializer(name)
+		}
 	}
 
 	// Create the *ssa.Program. This does not yet build the entire SSA of the
@@ -366,6 +377,9 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 
 		var undefinedGlobals []string
 		for name := range globalValues[pkg.Pkg.Path()] {
+			undefinedGlobals = append(undefinedGlobals, name)
+		}
+		for name := range intGlobals[pkg.Pkg.Path()] {
 			undefinedGlobals = append(undefinedGlobals, name)
 		}
 		sort.Strings(undefinedGlobals)
@@ -557,7 +571,8 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 				}
 
 				// Erase all globals that are part of the undefinedGlobals list.
-				// This list comes from the -ldflags="-X pkg.foo=val" option.
+				// This list comes from the -ldflags="-X pkg.foo=val" option and
+				// from the runtime-sizes field of the target.
 				// Instead of setting the value directly in the AST (which would
 				// mean the value, which may be a secret, is stored in the build
 				// cache), the global itself is left external (undefined) and is
@@ -569,7 +584,11 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 						return errors.New("global not found: " + globalName)
 					}
 					globalType := global.GlobalValueType()
-					if globalType.TypeKind() != llvm.StructTypeKind || globalType.StructName() != "runtime._string" {
+					if _, ok := intGlobals[pkg.Pkg.Path()][name]; ok {
+						if globalType.TypeKind() != llvm.IntegerTypeKind {
+							return fmt.Errorf("%s: not an integer", globalName)
+						}
+					} else if globalType.TypeKind() != llvm.StructTypeKind || globalType.StructName() != "runtime._string" {
 						// Verify this is indeed a string. This is needed so
 						// that makeGlobalsModule can just create the right
 						// globals of string type without checking.
@@ -681,13 +700,16 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 				}
 			}
 
-			// Insert values from -ldflags="-X ..." into the IR.
+			// Insert values from -ldflags="-X ..." and runtime-sizes into the IR.
 			// This is a separate module, so that the "runtime._string" type
 			// doesn't need to match precisely. LLVM tends to rename that type
 			// sometimes, leading to errors. But linking in a separate module
 			// works fine. See:
 			// https://github.com/tinygo-org/tinygo/issues/4810
-			globalsMod := makeGlobalsModule(ctx, globalValues, machine)
+			globalsMod, err := makeGlobalsModule(ctx, globalValues, intGlobals, mod, machine)
+			if err != nil {
+				return err
+			}
 			if err := linker.LinkModule(globalsMod); err != nil {
 				return fmt.Errorf("failed to link globals module: %w", err)
 			}
@@ -747,7 +769,7 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 
 			// Run all optimization passes, which are much more effective now
 			// that the optimizer can see the whole program at once.
-			err := optimizeProgram(mod, config)
+			err = optimizeProgram(mod, config)
 			if err != nil {
 				return err
 			}
@@ -1521,7 +1543,7 @@ func addInitAllDebugInfo(mod llvm.Module, fn llvm.Value, irbuilder llvm.Builder,
 	dibuilder.Finalize()
 }
 
-func makeGlobalsModule(ctx llvm.Context, globals map[string]map[string]string, machine llvm.TargetMachine) llvm.Module {
+func makeGlobalsModule(ctx llvm.Context, globals map[string]map[string]string, intGlobals map[string]map[string]uint64, program llvm.Module, machine llvm.TargetMachine) (llvm.Module, error) {
 	mod := ctx.NewModule("cmdline-globals")
 	targetData := machine.CreateTargetData()
 	defer targetData.Dispose()
@@ -1574,8 +1596,28 @@ func makeGlobalsModule(ctx llvm.Context, globals map[string]map[string]string, m
 			global.SetVisibility(llvm.HiddenVisibility)
 		}
 	}
+	for _, pkgPath := range slices.Sorted(maps.Keys(intGlobals)) {
+		vals := intGlobals[pkgPath]
+		for _, name := range slices.Sorted(maps.Keys(vals)) {
+			// Use the integer type of the declaration in the program, because
+			// int and uintptr differ in width on AVR.
+			decl := program.NamedGlobal(pkgPath + "." + name)
+			if decl.IsNil() {
+				continue
+			}
+			intType := decl.GlobalValueType()
+			value := vals[name]
+			if width := intType.IntTypeWidth(); width < 64 && value>>(width-1) != 0 {
+				return mod, fmt.Errorf("%s.%s: %d does not fit in %d bits", pkgPath, name, value, width)
+			}
+			global := llvm.AddGlobal(mod, intType, pkgPath+"."+name)
+			global.SetInitializer(llvm.ConstInt(intType, value, false))
+			global.SetAlignment(targetData.PrefTypeAlignment(intType))
+			global.SetVisibility(llvm.HiddenVisibility)
+		}
+	}
 
-	return mod
+	return mod, nil
 }
 
 // functionStackSizes keeps stack size information about a single function
