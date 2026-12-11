@@ -80,5 +80,3 @@ SECTIONS
 /* For the memory allocator. */
 _heap_start = ORIGIN(ewram);
 _heap_end = ORIGIN(ewram) + LENGTH(ewram);
-_globals_start = _sdata;
-_globals_end = _ebss;

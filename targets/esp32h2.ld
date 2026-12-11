@@ -144,10 +144,6 @@ SECTIONS
     }
 }
 
-/* For the GC and scheduler. */
-_globals_start = _sbss;
-_globals_end = _edata;
-
 /* Default stack size. */
 _stack_size = 4K;
 

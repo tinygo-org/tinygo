@@ -221,8 +221,6 @@ ASSERT(LENGTH(PSRAM) <= 16M, "__psram_size is larger than the 16MB PSRAM window"
  * alignment gaps between .iram_dummy and .iram.
  * Init code at the end of .iram can be reclaimed for heap.
  */
-_globals_start = _sbss;
-_globals_end = _edata;
 /* Goroutine stacks come from the heap and need 16 byte alignment
  * (GCC gcc/config/xtensa/xtensa.h STACK_BOUNDARY). */
 _heap_start = ALIGN(_iram_end - 0x6F0000 - (__init_end - __init_start), 16);

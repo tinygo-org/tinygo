@@ -191,8 +191,6 @@ SECTIONS
  * It starts just before the initialisation code, which isn't necessary anymore
  * after startup and can thus be overwritten by the heap.
  */
-_globals_start = _sbss;
-_globals_end = _edata;
 /* Goroutine stacks come from the heap and need 16 byte alignment
  * (RISC-V ELF psABI, integer calling convention). */
 _heap_start = ALIGN(_edata + SIZEOF(.iram) - (__init_end - __init_start), 16);

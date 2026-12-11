@@ -61,5 +61,3 @@ PROVIDE(_stack_top = ORIGIN(RAM) + LENGTH(RAM));
 /* For the memory allocator. */
 _heap_start = _ebss;
 _heap_end = ORIGIN(RAM) + LENGTH(RAM) - _stack_size;
-_globals_start = _sdata;
-_globals_end = _ebss;

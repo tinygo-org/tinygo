@@ -236,9 +236,6 @@ SECTIONS
     }
 }
 
-/* For the garbage collector. */
-_globals_start = _sbss;
-_globals_end = _edata;
 /* Goroutine stacks come from the heap and need 16 byte alignment
  * (GCC gcc/config/xtensa/xtensa.h STACK_BOUNDARY). */
 _heap_start = ALIGN(_edata, 16);
