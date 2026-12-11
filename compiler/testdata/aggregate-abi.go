@@ -10,11 +10,22 @@ type budgetAggregate [63]int32
 
 type smallBudgetAggregate [55]int32
 
+// On a target with a large stack, aggregates over 16 values that fit in
+// MaxStackAlloc are passed by pointer.
+type largeStackDirectAggregate [16]int32
+
+type largeStackSplitAggregate [17]int32
+
 type interfaceBoundaryAggregate [998]int32
 
 //go:noinline
 func readDirectAggregates(x, y directAggregate) int32 {
 	return x[0] + y[len(y)-1]
+}
+
+//go:noinline
+func readLargeStackAggregates(x largeStackDirectAggregate, y largeStackSplitAggregate) int32 {
+	return x[0] + y[0]
 }
 
 //go:noinline
