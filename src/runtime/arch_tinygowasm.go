@@ -69,9 +69,6 @@ var (
 	// runtime_wasmentry.go set it before initHeap.
 	heapEnd uintptr
 
-	globalsStart = uintptr(unsafe.Pointer(&globalsStartSymbol))
-	globalsEnd   = uintptr(unsafe.Pointer(&heapStartSymbol))
-
 	stackTop = uintptr(unsafe.Pointer(&globalsStartSymbol))
 )
 

@@ -57,8 +57,6 @@ SECTIONS
     } >IRAM
 }
 
-_globals_start = _sdata;
-_globals_end = _ebss;
 _heap_start = _ebss;
 _heap_end = ORIGIN(DRAM) + LENGTH(DRAM);
 

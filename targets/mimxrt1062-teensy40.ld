@@ -100,9 +100,6 @@ SECTIONS
   _usb_dma_start = ORIGIN(RAM) + LENGTH(RAM);
   ASSERT((_usb_dma_start & 0x7FF) == 0, "_usb_dma_start must be 2 KiB aligned for ENDPTLISTADDR")
 
-  _globals_start = _sdata;
-  _globals_end = _ebss;
-
   _image_size = SIZEOF(.text) + SIZEOF(.tinygo_stacksizes) + SIZEOF(.data);
 
   /* TODO: link .text to ITCM */

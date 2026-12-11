@@ -190,17 +190,9 @@ SECTIONS
     }
 }
 
-/* For the GC and scheduler.
- * Must span all mutable global data: start of .data through end of .bss.
- * (.iram lies between them and contains only code; scanning it is harmless
- *  for the conservative GC.)
- */
 _psram_start = ORIGIN(PSRAM);
 _psram_end = ORIGIN(PSRAM) + LENGTH(PSRAM);
 ASSERT(LENGTH(PSRAM) <= 64M, "__psram_size is larger than the 64MB PSRAM window")
-
-_globals_start = _sdata;
-_globals_end = _ebss;
 
 /* Default stack size. */
 _stack_size = 4K;
