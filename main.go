@@ -376,7 +376,7 @@ func Test(pkgName string, standardPackage bool, stdout, stderr io.Writer, option
 	var importPath string
 	_, err = buildAndRunTo(pkgName, buildOutpath, config, output, flags, nil, 0, func(cmd *exec.Cmd, result *builder.BuildResult) error {
 		importPath = strings.TrimSuffix(result.ImportPath, ".test")
-		if (testConfig.CompileOnly || outpath != "") && result.Binary != "" {
+		if (testConfig.CompileOnly || outpath != "" || testConfig.CPUProfile != "") && result.Binary != "" {
 			// Write test binary to the specified file name.
 			// An empty result.Binary means a .o, .bc or .ll file was already written.
 			if outpath == "" {
