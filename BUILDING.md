@@ -171,6 +171,8 @@ What ships is what was tested.
  4. The workflow waits for the Linux, macOS and Windows runs of the tagged
     commit, collects their nine files, and creates a **draft** release. The
     release notes come from the `CHANGELOG.md` entry for that version.
+    The `darwin-amd64` file is cross built on an arm64 runner and is not
+    tested, and the release notes say so.
  5. Review the draft release and publish it.
  6. On the `dev` branch, set `goenv/version.go` to the next `-dev` version.
 

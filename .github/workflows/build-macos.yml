@@ -19,17 +19,18 @@ jobs:
     strategy:
       matrix:
         # macos-15: arm64 (oldest supported version as of 16-10-2026)
-        # macos-15-intel: amd64 (last intel version to be supported by github runners)
+        # amd64 is cross built on arm64, as GitHub drops the Intel runners in 2027.
         # See https://github.com/actions/runner-images/issues/13046
-        # Pull requests only build arm64 to save macOS runners.
+        # Pull requests and forks only build arm64 to save macOS runners.
         include: >-
-          ${{ fromJSON(github.repository != 'tinygo-org/tinygo'
-          && '[{"os":"macos-15-intel","goarch":"amd64"}]'
-          || github.event_name == 'pull_request'
-          && '[{"os":"macos-15","goarch":"arm64"}]'
-          || '[{"os":"macos-15","goarch":"arm64"},{"os":"macos-15-intel","goarch":"amd64"}]') }}
-    runs-on: ${{ matrix.os }}
+          ${{ fromJSON((github.repository != 'tinygo-org/tinygo' || github.event_name == 'pull_request')
+          && '[{"goarch":"arm64","cross":""}]'
+          || '[{"goarch":"arm64","cross":""},{"goarch":"amd64","cross":"x86_64-apple-darwin"}]') }}
+    runs-on: macos-15
     steps:
+      - name: Install Rosetta 2
+        if: matrix.cross != ''
+        run: arch -x86_64 /usr/bin/true 2>/dev/null || sudo softwareupdate --install-rosetta --agree-to-license
       - name: Install Dependencies
         run: |
           HOMEBREW_NO_AUTO_UPDATE=1 brew install qemu binaryen
@@ -46,9 +47,12 @@ jobs:
           cache: true
       - uses: ./.github/actions/setup-llvm-macos
         with:
-          os: ${{ matrix.os }}
+          os: macos-15
+          cross: ${{ matrix.cross }}
       - name: Build TinyGo release tarball
-        run: make release -j3
+        run: make release -j3 CROSS=${{ matrix.cross }}
+      - name: Check TinyGo binary architecture
+        run: lipo build/tinygo -verify_arch ${{ matrix.goarch == 'amd64' && 'x86_64' || 'arm64' }}
       - name: Make release artifact
         run: cp -p build/release.tar.gz build/tinygo${{ steps.version.outputs.version }}.darwin-${{ matrix.goarch }}.tar.gz
       - name: Publish release artifact
@@ -61,8 +65,7 @@ jobs:
   test-macos:
     # The compiler test suite. It needs LLVM, thus it cannot use the release
     # tarball. It restores the LLVM cache and runs at the same time as
-    # build-macos. Only build-macos saves that cache. The intel runner only
-    # runs the smoke tests below, as the full suite is slow there.
+    # build-macos. Only build-macos saves that cache.
     name: test-macos
     if: github.repository == 'tinygo-org/tinygo'
     runs-on: macos-15
@@ -123,20 +126,10 @@ jobs:
         run: make tinygo-test TINYGO=$(PWD)/build/tinygo/bin/tinygo
 
   smoke-test-macos:
-    # Cross compilation gives the same result on every host. Thus only one macOS
-    # runner does the full set, and the other one does the host dependent part
-    # plus a canary. See the smoketest-linux comment in linux.yml.
+    # Only the arm64 build is tested. The amd64 build is provided as is.
     name: smoke-test-macos
     needs: build-macos
-    strategy:
-      matrix:
-        include: >-
-          ${{ fromJSON(github.repository != 'tinygo-org/tinygo'
-          && '[{"os":"macos-15-intel","goarch":"amd64","smoketest":"smoketest-host"}]'
-          || github.event_name == 'pull_request'
-          && '[{"os":"macos-15","goarch":"arm64","smoketest":"smoketest-quick"}]'
-          || '[{"os":"macos-15","goarch":"arm64","smoketest":"smoketest-quick"},{"os":"macos-15-intel","goarch":"amd64","smoketest":"smoketest-host"}]') }}
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-15
     steps:
       - name: Install Dependencies
         run: |
@@ -157,7 +150,7 @@ jobs:
           # An artifact uploaded with "archive: false" takes the name of the
           # file, not the name given to upload-artifact. See the comment on
           # "Collect the release files" in release.yml.
-          name: tinygo${{ steps.version.outputs.version }}.darwin-${{ matrix.goarch }}.tar.gz
+          name: tinygo${{ steps.version.outputs.version }}.darwin-arm64.tar.gz
           path: build/
           skip-decompress: true
       - name: Unpack TinyGo build
@@ -166,7 +159,7 @@ jobs:
           test -n "$tarball"
           tar -xzf "$tarball" -C build
       - name: Smoke tests
-        run: make ${{ matrix.smoketest }} TINYGO=$(PWD)/build/tinygo/bin/tinygo
+        run: make ${{ github.repository != 'tinygo-org/tinygo' && 'smoketest-host' || 'smoketest-quick' }} TINYGO=$(PWD)/build/tinygo/bin/tinygo
 
   test-macos-homebrew:
     name: homebrew-install

@@ -103,7 +103,14 @@ ifeq ($(uname),Linux)
 endif
 
 # Cross compiling support.
-ifneq ($(CROSS),)
+ifeq ($(CROSS), x86_64-apple-darwin)
+    # Build for Intel Macs on an Apple Silicon Mac. The x86_64 build tools that
+    # LLVM runs during its build, like llvm-tblgen, run under Rosetta 2.
+    LLVM_OPTION += \
+        -DCMAKE_OSX_ARCHITECTURES=x86_64 \
+        -DLLVM_HOST_TRIPLE=x86_64-apple-darwin
+    GOENVFLAGS = GOARCH=amd64 CGO_ENABLED=1
+else ifneq ($(CROSS),)
     CC = $(CROSS)-gcc
     CXX = $(CROSS)-g++
     LLVM_OPTION += \
