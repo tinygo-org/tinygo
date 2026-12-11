@@ -7,8 +7,15 @@ target triple = "thumbv7m-unknown-unknown-eabi"
 %runtime._interface = type { ptr, ptr }
 
 ; Function Attrs: nounwind
-define hidden void @main.init(ptr %context) unnamed_addr #0 {
+define internal void @"main.init$vars"(ptr %context) unnamed_addr #0 {
 entry:
+  ret void
+}
+
+; Function Attrs: nounwind
+define hidden void @main.init(ptr %0) unnamed_addr #0 {
+entry:
+  call void @"main.init$vars"(ptr undef)
   ret void
 }
 

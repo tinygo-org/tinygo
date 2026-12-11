@@ -18,7 +18,7 @@ target triple = "wasm32-unknown-wasip1"
 declare void @runtime.trackPointer(ptr readonly captures(none), ptr, ptr) #0
 
 ; Function Attrs: nounwind
-define hidden void @main.init(ptr %context) unnamed_addr #1 {
+define internal void @"main.init$vars"(ptr %context) unnamed_addr #1 {
 entry:
   %stackalloc = alloca i8, align 1
   %0 = call ptr @runtime.hashmapMakeGeneric(i32 3, i32 0, i32 0, ptr nonnull @"runtime.hashmapType:struct{uint8; uint8; uint8}:struct{}", ptr null, ptr nonnull @runtime.hash32, ptr null, ptr nonnull @runtime.memCompareBytes, ptr undef) #3
@@ -338,6 +338,13 @@ ret:                                              ; preds = %next, %loop
 declare i32 @runtime.hashmapNopHash(ptr, i32, i32, ptr) #0
 
 declare i1 @runtime.memCompareNop(ptr, ptr, i32, ptr) #0
+
+; Function Attrs: nounwind
+define hidden void @main.init(ptr %0) unnamed_addr #1 {
+entry:
+  call void @"main.init$vars"(ptr undef)
+  ret void
+}
 
 ; Function Attrs: nounwind
 define hidden i1 @main.colorEq(i8 %x.r, i8 %x.g, i8 %x.b, i8 %y.r, i8 %y.g, i8 %y.b, ptr %context) unnamed_addr #1 {

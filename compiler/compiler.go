@@ -1461,9 +1461,9 @@ func (b *builder) createFunction() {
 	// Find loops that zero a slice, to be replaced with a memset.
 	clearLoops := findClearLoops(b.fn)
 
-	splitInit := b.fn.Synthetic == "package initializer" && b.fn.Pkg.Pkg.Path() == "runtime"
+	isPkgInitFn := b.fn.Synthetic == "package initializer"
 	var initCalls []*ssa.Call
-	if splitInit {
+	if isPkgInitFn {
 		initCalls = b.initFuncCalls()
 	}
 
@@ -1597,7 +1597,7 @@ func (b *builder) createFunction() {
 		b.createWasmExport()
 	}
 
-	if splitInit {
+	if isPkgInitFn {
 		b.splitInitVars(initCalls)
 	}
 }
@@ -1647,9 +1647,12 @@ func (b *builder) splitInitVars(calls []*ssa.Call) {
 	b.addStandardAttributes(fn)
 	vars.SetLinkage(llvm.InternalLinkage)
 	vars.SetVisibility(llvm.DefaultVisibility)
-	// initHeap and other functions in package runtime read package variables
-	// before runtime.initAll, so interp must evaluate runtime.init$vars completely.
-	vars.AddFunctionAttr(b.ctx.CreateStringAttribute("tinygo-noruntime", ""))
+	switch b.fn.Pkg.Pkg.Path() {
+	case "runtime":
+		// initHeap and other functions in package runtime read package variables
+		// before runtime.initAll, so interp must evaluate runtime.init$vars completely.
+		vars.AddFunctionAttr(b.ctx.CreateStringAttribute("tinygo-noruntime", ""))
+	}
 
 	// Lower the calls in fn, as createFunction lowers other calls, so each call
 	// receives the unwind check of the current unwind mode.

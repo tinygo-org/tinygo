@@ -9,8 +9,15 @@ target triple = "avr"
 @tinygo.indirect-abi = appending global [1 x ptr] [ptr addrspacecast (ptr addrspace(1) @main.indirectResult to ptr)]
 
 ; Function Attrs: nounwind
-define hidden void @main.init(ptr %context) unnamed_addr addrspace(1) #0 {
+define internal void @"main.init$vars"(ptr %context) unnamed_addr addrspace(1) #0 {
 entry:
+  ret void
+}
+
+; Function Attrs: nounwind
+define hidden void @main.init(ptr %0) unnamed_addr addrspace(1) #0 {
+entry:
+  call addrspace(1) void @"main.init$vars"(ptr undef)
   ret void
 }
 
