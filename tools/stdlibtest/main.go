@@ -372,9 +372,9 @@ const (
 )
 
 type options struct {
-	mode, goos, goarch, match           string
-	plan, packages, bench, json, report bool
-	shard, shardCount                   int
+	mode, goos, goarch, match                     string
+	plan, packages, bench, json, report, failfast bool
+	shard, shardCount                             int
 }
 
 func (opts options) environment() []string {
@@ -524,6 +524,7 @@ func run(goTool, tinygo string, extra []string, opts options) error {
 		return errors.New("no standard library test packages selected")
 	}
 	var failures []error
+	var summary failureSummary
 	for _, command := range commands {
 		args := append(append([]string{"test"}, extra...), command...)
 		if opts.bench {
@@ -549,15 +550,25 @@ func run(goTool, tinygo string, extra []string, opts options) error {
 		}
 		cmd := exec.Command(executable, args...)
 		cmd.Env = env
-		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-		if err := cmd.Run(); err != nil {
-			err = fmt.Errorf("%s: %w", cmd, err)
-			if !opts.json {
-				return err
+		if opts.json {
+			cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		} else {
+			// One writer keeps stdout and stderr lines in order for the summary.
+			out := summary.writer(os.Stdout)
+			cmd.Stdout, cmd.Stderr = out, out
+		}
+		err := cmd.Run()
+		if !opts.json {
+			summary.finish(command, err)
+		}
+		if err != nil {
+			failures = append(failures, fmt.Errorf("%s: %w", cmd, err))
+			if opts.failfast {
+				break
 			}
-			failures = append(failures, err)
 		}
 	}
+	summary.print(os.Stderr)
 	return errors.Join(failures...)
 }
 
@@ -569,6 +580,7 @@ func main() {
 	flag.BoolVar(&opts.bench, "bench", false, "run benchmarks")
 	flag.BoolVar(&opts.json, "json", false, "emit test2json events")
 	flag.BoolVar(&opts.report, "report", false, "report tested packages across platforms")
+	flag.BoolVar(&opts.failfast, "failfast", false, "stop after the first failed test command")
 	flag.StringVar(&opts.match, "match", "", "restrict selected packages by regular expression")
 	flag.StringVar(&shard, "shard", "1/1", "run one shard of selected packages (index/count, starting at 1)")
 	flag.StringVar(&opts.mode, "mode", modeFull, "suite mode: full, fast or slow")

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -186,5 +188,24 @@ func TestSuiteShards(t *testing.T) {
 		if !slices.Equal(got, tc.want) {
 			t.Fatalf("shard %d: got %v, want %v", tc.shard, got, tc.want)
 		}
+	}
+}
+
+func TestFailureSummary(t *testing.T) {
+	var s failureSummary
+	w := s.writer(io.Discard)
+	io.WriteString(w, "ok  \tbytes\t0.1s\n--- FAIL: TestA (0.00s)\n    --- FAIL: TestA/sub (0.00s)\nFAIL\n")
+	io.WriteString(w, "FAIL\tsort\t0.2s\nfatal error: out of memory\nFAIL\timage/png\t0.4s\n")
+	s.finish([]string{"bytes", "sort", "image/png"}, errors.New("exit status 1"))
+	s.finish([]string{"-skip=^TestX$", "go/doc"}, errors.New("exit status 1"))
+	want := []packageFailure{
+		{"sort", []string{"TestA", "TestA/sub"}, ""},
+		{"image/png", nil, "fatal error: out of memory"},
+		{"go/doc", nil, ""},
+	}
+	if !slices.EqualFunc(s.failed, want, func(a, b packageFailure) bool {
+		return a.name == b.name && slices.Equal(a.tests, b.tests) && a.fatal == b.fatal
+	}) {
+		t.Fatalf("failures = %+v, want %+v", s.failed, want)
 	}
 }
