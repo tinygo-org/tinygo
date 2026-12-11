@@ -219,3 +219,28 @@ func TestSplitTestFilters(t *testing.T) {
 		t.Errorf("filters = %+v", filters)
 	}
 }
+
+func TestBlockGCRules(t *testing.T) {
+	for _, tc := range []struct {
+		goos, gc string
+		want     bool
+	}{
+		{"darwin", "gc.precise", true},
+		{"darwin", "gc.boehm", false},
+		{"linux", "gc.conservative", false},
+	} {
+		target := targetInfo{GOOS: tc.goos, GOARCH: "arm64", BuildTags: []string{tc.gc}}
+		rules := rulesFor(target, options{mode: modeFull}, tc.goos)
+		if rules.err != nil {
+			t.Fatal(rules.err)
+		}
+		got := slices.Contains(rules.planPackage("internal/mediatype").skips, `^TestAllocs$`)
+		if got != tc.want {
+			t.Errorf("%s %s: TestAllocs skipped = %t, want %t", tc.goos, tc.gc, got, tc.want)
+		}
+		png := slices.Contains(rules.planPackage("image/png").skips, `^TestDimensionOverflow$`)
+		if png != (tc.gc != "gc.boehm") {
+			t.Errorf("%s %s: TestDimensionOverflow skipped = %t", tc.goos, tc.gc, png)
+		}
+	}
+}

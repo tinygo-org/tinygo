@@ -627,6 +627,17 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	if hasTag("gc.boehm") || darwin {
 		r.skipTests("internal/synctest", "TestWaitGroupManyBubbles")
 	}
+	blockGC := hasTag("gc.precise") || hasTag("gc.conservative")
+	// The block GCs stop with out of memory instead of failing these huge allocations.
+	if hosted && blockGC {
+		r.skipTests("crypto/sha3", "TestCSHAKELargeS")
+		r.skipTests("image/png", "TestDimensionOverflow")
+	}
+	// These allocation counts are higher with the block GCs on macOS.
+	if darwin && blockGC {
+		r.skipTests("encoding/json", "TestUnmarshalRepeatedErrorAllocs")
+		r.skipTests("internal/mediatype", "TestAllocs")
+	}
 	// Bubble ownership checks start subprocesses.
 	if !linux {
 		r.skipTests("internal/synctest",
