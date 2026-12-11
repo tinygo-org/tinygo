@@ -4,6 +4,7 @@ package machine
 
 import (
 	"device/avr"
+	"runtime/interrupt"
 	"runtime/volatile"
 )
 
@@ -71,9 +72,14 @@ func (pwm PWM) Configure(config PWMConfig) error {
 			return ErrPWMPeriodTooLong
 		}
 
+		// The monotonic timer also uses Timer0.
+		mask := interrupt.Disable()
+		pauseMonotonicTimer()
 		avr.TCCR0B.Set(prescaler)
 		// Set the PWM mode to fast PWM (mode = 3).
 		avr.TCCR0A.Set(avr.TCCR0A_WGM00 | avr.TCCR0A_WGM01)
+		adjustMonotonicTimer()
+		interrupt.Restore(mask)
 
 	case 1: // Timer/Counter 1 (8-bit high-speed)
 		// Timer1 on ATtiny85 is different from ATmega328:

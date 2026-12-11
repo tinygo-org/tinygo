@@ -74,11 +74,14 @@ func nanosecondsToTicks(ns int64) timeUnit {
 func sleepTicks(d timeUnit) {
 	waitTill := ticks() + d
 	for {
-		// wait for interrupt
-		avr.Sleep()
-		if waitTill <= ticks() {
+		left := waitTill - ticks()
+		if left <= 0 {
 			// done waiting
 			return
+		}
+		// Only a Timer0 overflow wakes the CPU, so poll for the last part of the sleep.
+		if left > timeUnit(nanosecondsInTick) {
+			avr.Sleep()
 		}
 		if hasScheduler {
 			// The interrupt may have awoken a goroutine, so bail out early.
@@ -91,6 +94,13 @@ func ticks() (ticksReturn timeUnit) {
 	state := interrupt.Disable()
 	// use volatile since ticksCount can be changed when running on multi-core boards.
 	ticksReturn = timeUnit(volatile.LoadUint64((*uint64)(unsafe.Pointer(&ticksCount))))
+	count := avr.TCNT0.Get()
+	if avr.TIFR0.HasBits(avr.TIFR0_TOV0) {
+		// Timer0 overflowed, but its interrupt has not run yet.
+		count = avr.TCNT0.Get()
+		ticksReturn += timeUnit(nanosecondsInTick)
+	}
+	ticksReturn += timeUnit(uint32(count) * nanosecondsInCount)
 	interrupt.Restore(state)
 	return
 }
@@ -109,8 +119,11 @@ func abort() {
 }
 
 var ticksCount int64 // nanoseconds since start
-// Timer0 overflows every 256 CPU cycles.
-var nanosecondsInTick int64 = 256 * 1e9 / int64(cpuFrequency())
+// Timer0 counts every 64 CPU cycles and overflows every 256 counts.
+var nanosecondsInTick int64 = 256 * 64 * 1e9 / int64(cpuFrequency())
+
+// nanosecondsInCount is 0 unless Timer0 is in fast PWM mode 3.
+var nanosecondsInCount uint32 = uint32(64 * 1e9 / int64(cpuFrequency()))
 
 func initMonotonicTimer() {
 	ticksCount = 0
@@ -131,11 +144,21 @@ func initMonotonicTimer() {
 	avr.OCR0A.Set(0xff)
 	// - Set mode 3
 	avr.TCCR0A.Set(avr.TCCR0A_WGM00 | avr.TCCR0A_WGM01)
-	// - Set prescaler 1
-	avr.TCCR0B.Set(avr.TCCR0B_CS00)
+	// - Set prescaler 64
+	avr.TCCR0B.Set(avr.TCCR0B_CS00 | avr.TCCR0B_CS01)
 
 	// - Unmask interrupt
 	avr.TIMSK0.SetBits(avr.TIMSK0_TOIE0)
+}
+
+// pauseMonotonicTimer saves the time in ticksCount before PWM changes the Timer0 rate.
+// Call it with interrupts disabled, and call adjustMonotonicTimer after the change.
+//
+//go:linkname pauseMonotonicTimer machine.pauseMonotonicTimer
+func pauseMonotonicTimer() {
+	ticksCount = int64(ticks())
+	avr.TCNT0.Set(0)
+	avr.TIFR0.Set(avr.TIFR0_TOV0)
 }
 
 //go:linkname adjustMonotonicTimer machine.adjustMonotonicTimer
@@ -143,6 +166,11 @@ func adjustMonotonicTimer() {
 	// AVR has no 64-bit store, so assign with interrupts off.
 	mask := interrupt.Disable()
 	nanosecondsInTick = currentNanosecondsInTick()
+	nanosecondsInCount = 0
+	const fastPWM = avr.TCCR0A_WGM00 | avr.TCCR0A_WGM01
+	if avr.TCCR0A.Get()&fastPWM == fastPWM && !avr.TCCR0B.HasBits(avr.TCCR0B_WGM02) {
+		nanosecondsInCount = uint32(nanosecondsInTick >> 8)
+	}
 	interrupt.Restore(mask)
 }
 
