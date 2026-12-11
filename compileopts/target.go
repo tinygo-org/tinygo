@@ -31,6 +31,7 @@ type TargetSpec struct {
 	ABI              string   `json:"target-abi,omitempty"` // roughly equivalent to -mabi= flag
 	Arch             string   `json:"arch,omitempty"`       // -march= flag for C code
 	Features         string   `json:"features,omitempty"`
+	ExtraFeatures    []string `json:"extra-features,omitempty"` // appended to features, kept on inherit
 	GOOS             string   `json:"goos,omitempty"`
 	GOARCH           string   `json:"goarch,omitempty"`
 	SoftFloat        bool     // used for non-baremetal systems (GOMIPS=softfloat etc)
