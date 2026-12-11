@@ -5,6 +5,10 @@ inputs:
   os:
     description: Runner image name, used in the cache key
     required: true
+  cross:
+    description: CROSS value for make, empty for a native build
+    required: false
+    default: ""
   save-cache:
     description: Save LLVM caches after a cache miss
     required: false
@@ -43,7 +47,7 @@ runs:
       uses: actions/cache/restore@v5
       id: cache-llvm-build
       with:
-        key: llvm-build-22-${{ inputs.os }}-v1-${{ hashFiles('llvm-version.txt') }}
+        key: llvm-build-22-${{ inputs.os }}${{ inputs.cross && format('-{0}', inputs.cross) || '' }}-v1-${{ hashFiles('llvm-version.txt') }}
         path: llvm-build
     - name: Build LLVM
       if: steps.cache-llvm-build.outputs.cache-hit != 'true'
@@ -55,7 +59,7 @@ runs:
         # install dependencies
         HOMEBREW_NO_AUTO_UPDATE=1 brew install ninja
         # build!
-        make llvm-build
+        make llvm-build CROSS=${{ inputs.cross }}
         find llvm-build -name CMakeFiles -prune -exec rm -r '{}' \;
     - name: Save LLVM build cache
       uses: actions/cache/save@v5

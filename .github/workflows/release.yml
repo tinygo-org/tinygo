@@ -143,7 +143,9 @@ jobs:
       - name: Extract the release notes
         env:
           VERSION: ${{ steps.version.outputs.version }}
-        run: ./.github/workflows/extract-changelog.sh "$VERSION" > notes.md
+        run: |
+          ./.github/workflows/extract-changelog.sh "$VERSION" > notes.md
+          printf '\n%s\n' "The macOS Intel (darwin-amd64) build is no longer tested, but is provided for the community." >> notes.md
       - name: Create the draft release
         env:
           VERSION: ${{ steps.version.outputs.version }}
