@@ -6,8 +6,15 @@ target triple = "thumbv7m-unknown-unknown-eabi"
 @"main$string" = internal unnamed_addr constant [4 x i8] c"test", align 1
 
 ; Function Attrs: nounwind
-define hidden void @main.init(ptr %context) unnamed_addr #0 {
+define internal void @"main.init$vars"(ptr %context) unnamed_addr #0 {
 entry:
+  ret void
+}
+
+; Function Attrs: nounwind
+define hidden void @main.init(ptr %0) unnamed_addr #0 {
+entry:
+  call void @"main.init$vars"(ptr undef)
   ret void
 }
 
