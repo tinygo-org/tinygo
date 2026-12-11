@@ -2,6 +2,8 @@ target datalayout = "e-m:e-p:32:32-i64:64-v128:64:128-a:0:32-n32-S64"
 target triple = "armv7m-none-eabi"
 
 @runtime.zeroSizedAlloc = internal global i8 0, align 1
+@escapedInt = global i32 0
+@escapedPtr = global ptr null
 
 declare nonnull ptr @runtime.alloc(i32, ptr)
 
@@ -148,11 +150,12 @@ end:                                              ; preds = %loop
 
 define i32 @testPointerPhiCycle(i1 %condition) {
 entry:
-  %alloc = call align 4 ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  %stackalloc = alloca [4 x i8], align 4
+  store [4 x i8] zeroinitializer, ptr %stackalloc, align 4
   br label %loop
 
 loop:                                             ; preds = %loop, %entry
-  %selected = phi ptr [ %alloc, %entry ], [ %next, %loop ]
+  %selected = phi ptr [ %stackalloc, %entry ], [ %next, %loop ]
   %next = getelementptr i8, ptr %selected, i32 0
   br i1 %condition, label %loop, label %end
 
@@ -247,6 +250,311 @@ define i32 @testNoStackCapReturned() {
   %value = load i32, ptr %ptr, align 4
   call void @llvm.lifetime.end.p0(ptr %stackalloc)
   ret i32 %value
+}
+
+define i32 @testNoStackCapStoredInSlot() {
+  %stackalloc1 = alloca [4 x i8], align 4
+  %stackalloc = alloca [1024 x i8], align 4
+  store [4 x i8] zeroinitializer, ptr %stackalloc1, align 4
+  call void @llvm.memset.p0.i32(ptr %stackalloc, i8 0, i32 1024, i1 false)
+  store i32 5, ptr %stackalloc, align 4
+  store ptr %stackalloc, ptr %stackalloc1, align 4
+  call void @noescapeIntPtr(ptr null)
+  %p = load ptr, ptr %stackalloc1, align 4
+  %value = load i32, ptr %p, align 4
+  ret i32 %value
+}
+
+define i32 @testSlotNoStackCapFirst() {
+  %stackalloc1 = alloca [8 x i8], align 4
+  %stackalloc = alloca [8 x i8], align 4
+  call void @llvm.lifetime.start.p0(ptr %stackalloc1)
+  call void @llvm.memset.p0.i32(ptr %stackalloc1, i8 0, i32 8, i1 false)
+  store [8 x i8] zeroinitializer, ptr %stackalloc, align 4
+  store ptr %stackalloc, ptr %stackalloc1, align 4
+  %p = load ptr, ptr %stackalloc1, align 4
+  call void @llvm.lifetime.end.p0(ptr %stackalloc1)
+  %value = load i32, ptr %p, align 4
+  ret i32 %value
+}
+
+define i32 @testSlotNoStackCapSecond() {
+  %stackalloc1 = alloca [8 x i8], align 4
+  %stackalloc = alloca [8 x i8], align 4
+  store [8 x i8] zeroinitializer, ptr %stackalloc1, align 4
+  call void @llvm.lifetime.start.p0(ptr %stackalloc)
+  call void @llvm.memset.p0.i32(ptr %stackalloc, i8 0, i32 8, i1 false)
+  store ptr %stackalloc1, ptr %stackalloc, align 4
+  %p = load ptr, ptr %stackalloc, align 4
+  call void @llvm.lifetime.end.p0(ptr %stackalloc)
+  %value = load i32, ptr %p, align 4
+  ret i32 %value
+}
+
+define void @testSlotIntAggregate() {
+  %stackalloc = alloca [4 x i8], align 4
+  store [4 x i8] zeroinitializer, ptr %stackalloc, align 4
+  %alloc = call align 4 ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
+  store ptr %alloc, ptr %stackalloc, align 4
+  %agg = load [1 x i32], ptr %stackalloc, align 4
+  %int = extractvalue [1 x i32] %agg, 0
+  store i32 %int, ptr @escapedInt, align 4
+  ret void
+}
+
+define void @testSlotMixedAggregate() {
+  %stackalloc = alloca [8 x i8], align 4
+  store [8 x i8] zeroinitializer, ptr %stackalloc, align 4
+  %alloc = call align 4 ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
+  %field = getelementptr i8, ptr %stackalloc, i32 4
+  store ptr %alloc, ptr %field, align 4
+  %agg = load { ptr, i32 }, ptr %stackalloc, align 4
+  %int = extractvalue { ptr, i32 } %agg, 1
+  store i32 %int, ptr @escapedInt, align 4
+  ret void
+}
+
+define void @testSlotIntInserted() {
+  %stackalloc = alloca [4 x i8], align 4
+  store [4 x i8] zeroinitializer, ptr %stackalloc, align 4
+  %alloc = call align 4 ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
+  store ptr %alloc, ptr %stackalloc, align 4
+  %int = load i32, ptr %stackalloc, align 4
+  %agg = insertvalue { ptr, i32 } zeroinitializer, i32 %int, 1
+  %int2 = extractvalue { ptr, i32 } %agg, 1
+  store i32 %int2, ptr @escapedInt, align 4
+  ret void
+}
+
+define void @testSlotIntField() {
+  %stackalloc1 = alloca [8 x i8], align 4
+  %stackalloc = alloca [8 x i8], align 4
+  store [8 x i8] zeroinitializer, ptr %stackalloc1, align 4
+  store [8 x i8] zeroinitializer, ptr %stackalloc, align 4
+  store ptr %stackalloc, ptr %stackalloc1, align 4
+  %field = getelementptr { ptr, i32 }, ptr %stackalloc1, i32 0, i32 1
+  %count = load i32, ptr %field, align 4
+  %next = add i32 %count, 1
+  store i32 %next, ptr @escapedInt, align 4
+  ret void
+}
+
+define void @testSlotIntFieldAggregate() {
+  %stackalloc1 = alloca [8 x i8], align 4
+  %stackalloc = alloca [8 x i8], align 4
+  store [8 x i8] zeroinitializer, ptr %stackalloc1, align 4
+  store [8 x i8] zeroinitializer, ptr %stackalloc, align 4
+  store ptr %stackalloc, ptr %stackalloc1, align 4
+  %agg = load { ptr, i32 }, ptr %stackalloc1, align 4
+  %count = extractvalue { ptr, i32 } %agg, 1
+  %next = add i32 %count, 1
+  store i32 %next, ptr @escapedInt, align 4
+  ret void
+}
+
+define void @testSlotUnknownOffset(i32 %i) {
+  %stackalloc = alloca [8 x i8], align 4
+  store [8 x i8] zeroinitializer, ptr %stackalloc, align 4
+  %alloc = call align 4 ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
+  %elem = getelementptr [2 x ptr], ptr %stackalloc, i32 0, i32 %i
+  store ptr %alloc, ptr %elem, align 4
+  %field = getelementptr [2 x i32], ptr %stackalloc, i32 0, i32 1
+  %int = load i32, ptr %field, align 4
+  store i32 %int, ptr @escapedInt, align 4
+  ret void
+}
+
+define void @testSlotUnknownLoadOffset(i32 %i) {
+  %stackalloc = alloca [8 x i8], align 4
+  store [8 x i8] zeroinitializer, ptr %stackalloc, align 4
+  %alloc = call align 4 ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
+  store ptr %alloc, ptr %stackalloc, align 4
+  %elem = getelementptr [2 x i32], ptr %stackalloc, i32 0, i32 %i
+  %int = load i32, ptr %elem, align 4
+  store i32 %int, ptr @escapedInt, align 4
+  ret void
+}
+
+define void @testSlotPartialOverlap() {
+  %stackalloc = alloca [8 x i8], align 4
+  store [8 x i8] zeroinitializer, ptr %stackalloc, align 4
+  %alloc = call align 4 ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
+  store ptr %alloc, ptr %stackalloc, align 4
+  %field = getelementptr i8, ptr %stackalloc, i32 3
+  %int = load i32, ptr %field, align 4
+  store i32 %int, ptr @escapedInt, align 4
+  ret void
+}
+
+define i32 @testSlotCopy() {
+  %stackalloc1 = alloca [8 x i8], align 4
+  %stackalloc = alloca [8 x i8], align 4
+  store [8 x i8] zeroinitializer, ptr %stackalloc1, align 4
+  store [8 x i8] zeroinitializer, ptr %stackalloc, align 4
+  store ptr %stackalloc, ptr %stackalloc1, align 4
+  %copy = load ptr, ptr %stackalloc1, align 4
+  %second = getelementptr [2 x ptr], ptr %stackalloc1, i32 0, i32 1
+  store ptr %copy, ptr %second, align 4
+  %p = load ptr, ptr %second, align 4
+  %value = load i32, ptr %p, align 4
+  ret i32 %value
+}
+
+define void @testSlotCopyEscapes() {
+  %stackalloc = alloca [8 x i8], align 4
+  store [8 x i8] zeroinitializer, ptr %stackalloc, align 4
+  %alloc = call align 4 ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
+  store ptr %alloc, ptr %stackalloc, align 4
+  %copy = load ptr, ptr %stackalloc, align 4
+  %second = getelementptr [2 x ptr], ptr %stackalloc, i32 0, i32 1
+  store ptr %copy, ptr %second, align 4
+  %int = load i32, ptr %second, align 4
+  store i32 %int, ptr @escapedInt, align 4
+  ret void
+}
+
+define void @testSlotCopyEscapesEarlier() {
+  %stackalloc = alloca [8 x i8], align 4
+  store [8 x i8] zeroinitializer, ptr %stackalloc, align 4
+  %alloc = call align 4 ptr @runtime.alloc(i32 8, ptr inttoptr (i32 3 to ptr))
+  %second = getelementptr [2 x ptr], ptr %stackalloc, i32 0, i32 1
+  store ptr %alloc, ptr %stackalloc, align 4
+  %copy = load ptr, ptr %stackalloc, align 4
+  store ptr %copy, ptr %second, align 4
+  %third = getelementptr i8, ptr %stackalloc, i32 4
+  %int = load i32, ptr %third, align 4
+  store i32 %int, ptr @escapedInt, align 4
+  ret void
+}
+
+define void @testSlotRecursive(i32 %n) {
+  %alloc = call align 4 ptr @runtime.alloc(i32 16, ptr inttoptr (i32 3 to ptr))
+  %result = call ptr @slotRecursive(ptr %alloc, ptr null, i32 %n)
+  ret void
+}
+
+define ptr @slotRecursive(ptr %a, ptr %b, i32 %n) {
+entry:
+  %slot = alloca [2 x ptr], align 4
+  store ptr %a, ptr %slot, align 4
+  %second = getelementptr inbounds [2 x ptr], ptr %slot, i32 0, i32 1
+  store ptr %b, ptr %second, align 4
+  %index = and i32 %n, 1
+  %elem = getelementptr inbounds [2 x ptr], ptr %slot, i32 0, i32 %index
+  %value = load ptr, ptr %elem, align 4
+  %odd = icmp ne i32 %index, 0
+  br i1 %odd, label %base, label %recurse
+
+base:                                             ; preds = %entry
+  ret ptr %value
+
+recurse:                                          ; preds = %entry
+  %next = sub i32 %n, 1
+  %result = call ptr @slotRecursive(ptr null, ptr %value, i32 %next)
+  store ptr %result, ptr @escapedPtr, align 4
+  ret ptr null
+}
+
+define void @testRawRecursive(i32 %n) {
+  %alloc = call align 4 ptr @runtime.alloc(i32 16, ptr inttoptr (i32 3 to ptr))
+  %slot = alloca ptr, align 4
+  store ptr %alloc, ptr %slot, align 4
+  %int = load i32, ptr %slot, align 4
+  %result = call i32 @rawRecursive(i32 %int, i32 %n)
+  ret void
+}
+
+define i32 @rawRecursive(i32 %value, i32 %n) {
+entry:
+  %done = icmp eq i32 %n, 0
+  br i1 %done, label %base, label %recurse
+
+base:                                             ; preds = %entry
+  ret i32 %value
+
+recurse:                                          ; preds = %entry
+  %next = sub i32 %n, 1
+  %result = call i32 @rawRecursive(i32 %value, i32 %next)
+  store i32 %result, ptr @escapedInt, align 4
+  ret i32 0
+}
+
+define void @testRawReturn() {
+  %alloc = call align 4 ptr @runtime.alloc(i32 16, ptr inttoptr (i32 3 to ptr))
+  %result = call { ptr, i32 } @rawReturn(ptr %alloc)
+  %int = extractvalue { ptr, i32 } %result, 1
+  store i32 %int, ptr @escapedInt, align 4
+  ret void
+}
+
+define { ptr, i32 } @rawReturn(ptr %ptr) {
+  %slot = alloca { ptr, i32 }, align 4
+  store ptr null, ptr %slot, align 4
+  %field = getelementptr inbounds i8, ptr %slot, i32 4
+  store ptr %ptr, ptr %field, align 4
+  %value = load { ptr, i32 }, ptr %slot, align 4
+  ret { ptr, i32 } %value
+}
+
+define void @testRawReturnFlag() {
+  %stackalloc = alloca [16 x i8], align 4
+  store [16 x i8] zeroinitializer, ptr %stackalloc, align 4
+  %result = call { ptr, i1 } @rawReturnFlag(ptr %stackalloc)
+  %ok = extractvalue { ptr, i1 } %result, 1
+  %int = zext i1 %ok to i32
+  store i32 %int, ptr @escapedInt, align 4
+  ret void
+}
+
+define { ptr, i1 } @rawReturnFlag(ptr %ptr) {
+  %slot = alloca ptr, align 4
+  store ptr %ptr, ptr %slot, align 4
+  %value = load ptr, ptr %slot, align 4
+  %ok = icmp ne ptr %value, null
+  %first = insertvalue { ptr, i1 } zeroinitializer, ptr %value, 0
+  %second = insertvalue { ptr, i1 } %first, i1 %ok, 1
+  ret { ptr, i1 } %second
+}
+
+define void @testRawPhi(i1 %cond) {
+entry:
+  %alloc = call align 4 ptr @runtime.alloc(i32 16, ptr inttoptr (i32 3 to ptr))
+  %slot = alloca ptr, align 4
+  store ptr %alloc, ptr %slot, align 4
+  %int = load i32, ptr %slot, align 4
+  br i1 %cond, label %other, label %join
+
+other:                                            ; preds = %entry
+  br label %join
+
+join:                                             ; preds = %other, %entry
+  %merged = phi i32 [ 0, %other ], [ %int, %entry ]
+  store i32 %merged, ptr @escapedInt, align 4
+  ret void
+}
+
+define void @testRecursiveIntReturn() {
+  %alloc = call align 4 ptr @runtime.alloc(i32 16, ptr inttoptr (i32 3 to ptr))
+  %result = call i32 @recursiveIntReturn(ptr %alloc, i32 2)
+  ret void
+}
+
+define i32 @recursiveIntReturn(ptr %ptr, i32 %n) {
+entry:
+  %done = icmp eq i32 %n, 0
+  br i1 %done, label %base, label %recurse
+
+base:                                             ; preds = %entry
+  %slot = alloca ptr, align 4
+  store ptr %ptr, ptr %slot, align 4
+  %int = load i32, ptr %slot, align 4
+  ret i32 %int
+
+recurse:                                          ; preds = %entry
+  %next = sub i32 %n, 1
+  %result = call i32 @recursiveIntReturn(ptr %ptr, i32 %next)
+  store i32 %result, ptr @escapedInt, align 4
+  ret i32 0
 }
 
 declare ptr @escapeIntPtr(ptr)

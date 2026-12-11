@@ -46,8 +46,8 @@ func main() {
 	s8 := []int{3, 5, 8} // OUT: escapes at allocs2.go:47
 	callVariadic(s8...)
 
-	n4 := 3 // OUT: escapes at allocs2.go:51
-	n5 := 7 // OUT: escapes at allocs2.go:51
+	n4 := 3 // OUT: escapes at allocs2.go:53
+	n5 := 7 // OUT: escapes at allocs2.go:53
 	func() {
 		n4 = n5
 	}()
@@ -308,7 +308,7 @@ func escapingMultiReturnCall() {
 }
 
 func escapingMultiReturnClosure() func() error {
-	e := &errT{}           // OUT: escapes at allocs2.go:312
+	e := &errT{}           // OUT: escapes at allocs2.go:313
 	_, err := wrapError(e) // OUT: escapes at allocs2.go:313
 	return func() error { return err }
 }
@@ -363,4 +363,79 @@ func nonEscapingPointerFreeArray() [2]int {
 func minStringSelect(s string) byte {
 	b := make([]byte, 4) // OUT: escapes at allocs2.go:365
 	return min(unsafe.String(&b[0], len(b)), s)[0]
+}
+
+type slotT struct{ p *errT }
+
+var escapedSlot *slotT
+
+func nonEscapingSlot() int {
+	e := &errT{}
+	s := &slotT{p: e}
+	return s.p.x[0]
+}
+
+func escapingSlotLoad() {
+	e := &errT{} // OUT: escapes at allocs2.go:381
+	s := &slotT{p: e}
+	globalErr = s.p
+}
+
+func escapingSlot() {
+	e := &errT{}      // OUT: escapes at allocs2.go:387
+	s := &slotT{p: e} // OUT: escapes at allocs2.go:387
+	escapedSlot = s
+}
+
+func escapingSlotInLoop() int {
+	s := &slotT{}
+	for i := 0; i < 2; i++ {
+		e := &errT{} // OUT: escapes at allocs2.go:396
+		e.x[0] = i
+		if i == 0 {
+			s.p = e
+		}
+	}
+	return s.p.x[0]
+}
+
+type countedSlotT struct {
+	p *errT
+	n int
+}
+
+func nonEscapingSlotCounter() int {
+	e := &errT{}
+	s := &countedSlotT{p: e}
+	for i := 0; i < 3; i++ {
+		s.n += s.p.x[0] + i
+	}
+	globalInt = s.n
+	return s.n
+}
+
+var globalInt int
+
+func nonEscapingSlotSwap() int {
+	a := &errT{}
+	b := &errT{}
+	s := &[2]*errT{a, b}
+	s[0], s[1] = s[1], s[0]
+	return s[0].x[0] + s[1].x[1]
+}
+
+func escapingSlotSwap() {
+	a := &errT{}
+	b := &errT{} // OUT: escapes at allocs2.go:432
+	s := &[2]*errT{a, b}
+	s[0], s[1] = s[1], s[0]
+	globalErr = s[0]
+}
+
+func nonEscapingSlotSwapIndex(i, j int) int {
+	a := &errT{}
+	b := &errT{}
+	s := &[2]*errT{a, b}
+	s[i&1], s[j&1] = s[j&1], s[i&1]
+	return s[0].x[0] + s[1].x[1]
 }
