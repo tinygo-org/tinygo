@@ -1,4 +1,4 @@
-//go:build esp32c3 || esp32s3 || esp32c6 || esp32c5
+//go:build esp32c3 || esp32s3 || esp32c6 || esp32c5 || esp32h2
 
 package machine
 
