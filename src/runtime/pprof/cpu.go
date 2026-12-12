@@ -9,16 +9,14 @@ import (
 	"time"
 )
 
-// The same sampling rate as Go.
-const cpuHz = 100
-
-func cpuProfileStart(hz int32) bool
+func cpuProfileStart() int32
 func cpuProfileStop() []uintptr
 
 var cpu struct {
 	sync.Mutex
 	w     io.Writer
 	start time.Time
+	hz    int32
 }
 
 // StartCPUProfile enables CPU profiling for the current process.
@@ -29,7 +27,8 @@ func StartCPUProfile(w io.Writer) error {
 	if cpu.w != nil {
 		return errors.New("cpu profiling already in use")
 	}
-	if !cpuProfileStart(cpuHz) {
+	cpu.hz = cpuProfileStart()
+	if cpu.hz == 0 {
 		return errors.New("runtime/pprof: could not start CPU profiling")
 	}
 	cpu.w = w
@@ -45,11 +44,11 @@ func StopCPUProfile() {
 		return
 	}
 	samples := cpuProfileStop()
-	writeCPUProfile(cpu.w, samples, cpu.start, time.Since(cpu.start))
+	writeCPUProfile(cpu.w, samples, cpu.hz, cpu.start, time.Since(cpu.start))
 	cpu.w = nil
 }
 
-func writeCPUProfile(w io.Writer, samples []uintptr, start time.Time, duration time.Duration) error {
+func writeCPUProfile(w io.Writer, samples []uintptr, hz int32, start time.Time, duration time.Duration) error {
 	p := newProfileBuilder()
 	p.valueType(tagProfileSampleType, "samples", "count")
 	p.valueType(tagProfileSampleType, "cpu", "nanoseconds")
@@ -93,6 +92,6 @@ func writeCPUProfile(w io.Writer, samples []uintptr, start time.Time, duration t
 	}
 
 	p.valueType(tagProfilePeriodType, "cpu", "nanoseconds")
-	p.b.int64(tagProfilePeriod, int64(time.Second/cpuHz))
+	p.b.int64(tagProfilePeriod, int64(time.Second)/int64(hz))
 	return p.finish(w, start, duration)
 }

@@ -243,7 +243,8 @@ static void *cpuprof_loop(void *arg) {
     // that were already running is known.
     cpuprof_sample_all(0);
     cpuprof_set_recording(1);
-    struct timespec interval = { 0, 1000000000 / cpuprof_hz };
+    long period = 1000000000 / cpuprof_hz;
+    struct timespec interval = { period / 1000000000, period % 1000000000 };
     while (__atomic_load_n(&cpuprof_running, __ATOMIC_ACQUIRE)) {
         nanosleep(&interval, NULL);
         cpuprof_sample_all(1);

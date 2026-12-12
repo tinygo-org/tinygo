@@ -104,8 +104,9 @@ static void cpuprof_add_timer_locked(pid_t tid) {
     }
     struct itimerspec its;
     memset(&its, 0, sizeof(its));
-    its.it_interval.tv_nsec = cpuprof_period_ns;
-    its.it_value.tv_nsec = cpuprof_period_ns;
+    its.it_interval.tv_sec = cpuprof_period_ns / 1000000000;
+    its.it_interval.tv_nsec = cpuprof_period_ns % 1000000000;
+    its.it_value = its.it_interval;
     if (syscall(SYS_timer_settime, timer, 0, &its, NULL) != 0) {
         syscall(SYS_timer_delete, timer);
         return;

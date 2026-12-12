@@ -35,9 +35,27 @@ func tinygo_cpuprof_stacks(entries, entryWords *uint32) unsafe.Pointer
 //export tinygo_cpuprof_unsampled
 func tinygo_cpuprof_unsampled(unattributed, sampler *uint64, dropped *uint32, droppedNs *uint64)
 
+// The same default sampling rate as Go.
+const cpuProfileDefaultHz = 100
+
+// pprof_cpuProfileStart starts profiling at the rate from SetCPUProfileRate,
+// or at the default rate. It returns the rate, or 0 on failure.
+//
 //go:linkname pprof_cpuProfileStart runtime/pprof.cpuProfileStart
-func pprof_cpuProfileStart(hz int32) bool {
-	return tinygo_cpuprof_start(hz, cpuProfileStacks) != 0
+func pprof_cpuProfileStart() int32 {
+	old := cpuProfileRate.Load()
+	hz := old
+	if hz == 0 {
+		hz = cpuProfileDefaultHz
+	}
+	if old&cpuProfileOn != 0 || !cpuProfileRate.CompareAndSwap(old, hz|cpuProfileOn) {
+		return 0
+	}
+	if tinygo_cpuprof_start(int32(hz), cpuProfileStacks) == 0 {
+		cpuProfileRate.Store(0)
+		return 0
+	}
+	return int32(hz)
 }
 
 // pprof_cpuProfileStop stops profiling and returns the samples, each as the
@@ -46,6 +64,7 @@ func pprof_cpuProfileStart(hz int32) bool {
 //go:linkname pprof_cpuProfileStop runtime/pprof.cpuProfileStop
 func pprof_cpuProfileStop() []uintptr {
 	tinygo_cpuprof_stop()
+	cpuProfileRate.Store(0)
 	samples := appendUnsampled(nil)
 	var entries, entryWords uint32
 	buf := tinygo_cpuprof_stacks(&entries, &entryWords)
