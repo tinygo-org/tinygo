@@ -10,7 +10,7 @@ import (
 )
 
 func TestCompileCXXFile(t *testing.T) {
-	if err := os.MkdirAll(goenv.Get("GOCACHE"), 0o777); err != nil {
+	if err := os.MkdirAll(goenv.CacheDir(), 0o777); err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
