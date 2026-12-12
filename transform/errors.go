@@ -18,20 +18,23 @@ func errorAt(val llvm.Value, msg string) scanner.Error {
 	}
 }
 
+func debugLocPosition(loc llvm.Metadata) token.Position {
+	if loc.IsNil() {
+		return token.Position{}
+	}
+	file := loc.LocationScope().ScopeFile()
+	return token.Position{
+		Filename: filepath.Join(file.FileDirectory(), file.FileFilename()),
+		Line:     int(loc.LocationLine()),
+		Column:   int(loc.LocationColumn()),
+	}
+}
+
 // getPosition returns the position information for the given value, as far as
 // it is available.
 func getPosition(val llvm.Value) token.Position {
 	if !val.IsAInstruction().IsNil() {
-		loc := val.InstructionDebugLoc()
-		if loc.IsNil() {
-			return token.Position{}
-		}
-		file := loc.LocationScope().ScopeFile()
-		return token.Position{
-			Filename: filepath.Join(file.FileDirectory(), file.FileFilename()),
-			Line:     int(loc.LocationLine()),
-			Column:   int(loc.LocationColumn()),
-		}
+		return debugLocPosition(val.InstructionDebugLoc())
 	} else if !val.IsAFunction().IsNil() {
 		loc := val.Subprogram()
 		if loc.IsNil() {
