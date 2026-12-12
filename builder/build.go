@@ -1625,7 +1625,9 @@ func determineStackSizes(mod llvm.Module, executable string) ([]string, map[stri
 	defer f.Close()
 
 	// Determine the frame size of each function (if available) and the callgraph.
-	functions, err := stacksize.CallGraph(f, callsIndirectFunction)
+	// A panic while these functions print their message aborts in startPanicPrint.
+	recursesOnce := []string{"runtime.runtimePanicAt", "runtime.runtimeFatal"}
+	functions, err := stacksize.CallGraph(f, callsIndirectFunction, recursesOnce)
 	if err != nil {
 		return nil, nil, fmt.Errorf("could not parse executable for stack size analysis: %w", err)
 	}
