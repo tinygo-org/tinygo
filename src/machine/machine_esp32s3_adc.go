@@ -123,6 +123,31 @@ func setSensAtten2(ch, atten uint32) {
 	esp.SENS.SetSAR_ATTEN2(v)
 }
 
+// ADC2 results carry an arbiter flag in bits 14..15, non-zero means invalid.
+// See TRM v1.8 section 39.3.8 and IDF adc_oneshot_ll_raw_check_valid.
+const (
+	adc2FlagShift = 14
+	adc2Invalid   = 0xffff // above any valid reading
+
+	// Priorities of IDF ADC_ARBITER_CONFIG_DEFAULT, Wi-Fi > RTC > digital.
+	adc2ArbRtcPriority  = 1
+	adc2ArbApbPriority  = 0
+	adc2ArbWifiPriority = 2
+)
+
+// adc2ArbiterDefault sets up the ADC2 arbiter like IDF adc_hal_arbiter_config
+// with ADC_ARBITER_CONFIG_DEFAULT, which IDF runs before each oneshot read.
+func adc2ArbiterDefault() {
+	esp.APB_SARADC.SetARB_CTRL_GRANT_FORCE(0)
+	esp.APB_SARADC.SetARB_CTRL_FIX_PRIORITY(1)
+	esp.APB_SARADC.SetARB_CTRL_RTC_PRIORITY(adc2ArbRtcPriority)
+	esp.APB_SARADC.SetARB_CTRL_APB_PRIORITY(adc2ArbApbPriority)
+	esp.APB_SARADC.SetARB_CTRL_WIFI_PRIORITY(adc2ArbWifiPriority)
+	esp.APB_SARADC.SetARB_CTRL_APB_FORCE(0)
+	esp.APB_SARADC.SetARB_CTRL_RTC_FORCE(0)
+	esp.APB_SARADC.SetARB_CTRL_WIFI_FORCE(1)
+}
+
 func (a ADC) Configure(config ADCConfig) error {
 	if a.Pin < 1 || a.Pin > 20 {
 		return errors.New("invalid ADC pin for ESP32-S3")
@@ -132,6 +157,8 @@ func (a ADC) Configure(config ADCConfig) error {
 	return nil
 }
 
+// Get returns the 12-bit reading scaled to 16 bits. On ADC2 pins it returns
+// 0xffff if the arbiter gave ADC2 to another user such as Wi-Fi.
 func (a ADC) Get() uint16 {
 	if a.Pin < 1 || a.Pin > 20 {
 		return 0
@@ -160,27 +187,31 @@ func (a ADC) Get() uint16 {
 		esp.SENS.SetSAR_MEAS2_CTRL2_SAR2_EN_PAD_FORCE(1)
 		esp.SENS.SetSAR_MEAS2_CTRL2_SAR2_EN_PAD(1 << ch)
 		setSensAtten2(ch, attenDefault)
-		// APB_SARADC.ARB_CTRL: grant ADC2 to APB for oneshot
-		esp.APB_SARADC.SetARB_CTRL_APB_FORCE(1)
-		esp.APB_SARADC.SetARB_CTRL_GRANT_FORCE(1)
+		adc2ArbiterDefault()
 		// SENS.SAR_MEAS2_CTRL2.MEAS2_START_SAR: one-shot start
 		esp.SENS.SetSAR_MEAS2_CTRL2_MEAS2_START_SAR(0)
 		esp.SENS.SetSAR_MEAS2_CTRL2_MEAS2_START_SAR(1)
 		for esp.SENS.GetSAR_MEAS2_CTRL2_MEAS2_DONE_SAR() == 0 {
 		}
 		raw = esp.SENS.GetSAR_MEAS2_CTRL2_MEAS2_DATA_SAR()
-		esp.APB_SARADC.SetARB_CTRL_APB_FORCE(0)
-		esp.APB_SARADC.SetARB_CTRL_GRANT_FORCE(0)
+		if raw>>adc2FlagShift != 0 {
+			return adc2Invalid
+		}
 	}
 
 	return uint16(raw&0xfff) << 4
 }
 
+// GetVoltage returns (0xffff, 0) if an ADC2 reading was invalid.
 func (a ADC) GetVoltage() (raw uint32, v float64) {
 	const samples = 4
 	var sum uint32
 	for i := 0; i < samples; i++ {
-		sum += uint32(a.Get())
+		r := a.Get()
+		if r == adc2Invalid {
+			return adc2Invalid, 0
+		}
+		sum += uint32(r)
 	}
 	raw = sum / samples
 
