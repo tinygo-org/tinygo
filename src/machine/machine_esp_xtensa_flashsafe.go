@@ -1,4 +1,4 @@
-//go:build esp32s3
+//go:build esp32 || esp32s3
 
 package machine
 
@@ -9,8 +9,8 @@ import (
 
 // Implemented in package runtime, which parks the other core in IRAM.
 
-//go:linkname flashSafeEnter runtime.esp32s3EnterFlashSafeSection
+//go:linkname flashSafeEnter runtime.espEnterFlashSafeSection
 func flashSafeEnter() (interrupt.State, bool)
 
-//go:linkname flashSafeExit runtime.esp32s3ExitFlashSafeSection
+//go:linkname flashSafeExit runtime.espExitFlashSafeSection
 func flashSafeExit(state interrupt.State, multicore bool)

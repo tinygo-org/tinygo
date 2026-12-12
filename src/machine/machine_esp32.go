@@ -14,6 +14,10 @@ import (
 
 const deviceName = esp.Device
 
+// The ROM loads the app image from flash offset 0x1000.
+// See ESP-IDF components/bootloader/Kconfig.projbuild BOOTLOADER_OFFSET_IN_FLASH.
+const flashImageOffset = 0x1000
+
 const peripheralClock = 80000000 // 80MHz
 
 // CurrentCore returns the core number the call was made from.

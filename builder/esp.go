@@ -177,12 +177,18 @@ func makeESPFirmwareImage(infile, outfile, format string) error {
 
 		// Patch _drom_flash_addr in whichever RAM segment contains it.
 		syms, _ := inf.Symbols()
-		var dromSymAddr uint64
+		var dromSymAddr, dromPhys uint64
 		for _, s := range syms {
-			if s.Name == "_drom_flash_addr" {
+			switch s.Name {
+			case "_drom_flash_addr":
 				dromSymAddr = s.Value
-				break
+			case "_drom_flash_phys":
+				dromPhys = s.Value
 			}
+		}
+		// targets/esp32.ld places machine.Flash with the same DROM address.
+		if dromPhys != uint64(esp32DromFlashAddr) {
+			return fmt.Errorf("ESP32: linker DROM flash address 0x%x does not match 0x%x", dromPhys, esp32DromFlashAddr)
 		}
 		if dromSymAddr == 0 {
 			return fmt.Errorf("ESP32: _drom_flash_addr symbol not found")
