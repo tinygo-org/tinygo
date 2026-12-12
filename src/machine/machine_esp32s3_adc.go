@@ -2,9 +2,8 @@
 
 // ESP32-S3: 2 SAR ADCs, 12-bit hardware; Get() returns 0..65520 (scaled from 12-bit).
 // Pin mapping: ADC1 = GPIO 1..10 (channel = GPIO-1); ADC2 = GPIO 11..20 (channel = GPIO-11).
-// Get() returns raw, uncalibrated ADC values; accurate 0–3.3V mapping should be done
-// either by a two-point calibration in user code or by using the eFuse-based
-// calibration logic (see IDF adc_cali / our ADCSelfCalibrate implementation).
+// Get() returns raw ADC values. GetVoltage() converts ADC1 readings with the
+// eFuse calibration like ESP-IDF's curve fitting scheme.
 //
 // Registers used (TRM / IDF):
 //   SYSTEM:     PERIP_RST_EN0.APB_SARADC_RST, PERIP_CLK_EN0.APB_SARADC_CLK_EN
@@ -39,7 +38,9 @@ const (
 // newRegI2C returns the regI2C configured for ESP32-S3: hostID=1, drefInit=4.
 func newRegI2C() regI2C { return regI2C{hostID: 1, drefInit: 4} }
 
-var adcDigiRefMv uint32
+// adc1CalDigi is the ADC1 reading of an adcCalVoltMv input from eFuse, or 0
+// without eFuse calibration.
+var adc1CalDigi uint32
 
 func InitADC() {
 	// SYSTEM: reset and enable APB_SARADC clock so SAR registers are accessible.
@@ -100,7 +101,6 @@ func InitADC() {
 	esp.APB_SARADC.SetFILTER_CTRL1_FILTER_FACTOR1(0)
 
 	adcSelfCalibrate()
-	adcDigiRefMv = getDigiRef()
 }
 
 const (
@@ -176,6 +176,8 @@ func (a ADC) Get() uint16 {
 	return uint16(raw&0xfff) << 4
 }
 
+// GetVoltage converts ADC1 readings like IDF cali_raw_to_voltage in esp_adc/
+// adc_cali_curve_fitting.c. ADC2 and uncalibrated chips assume 3.3 V full scale.
 func (a ADC) GetVoltage() (raw uint32, v float64) {
 	const samples = 4
 	var sum uint32
@@ -184,17 +186,38 @@ func (a ADC) GetVoltage() (raw uint32, v float64) {
 	}
 	raw = sum / samples
 
-	// Default full-scale for 11 dB is approximately 3.3 V assuming
-	// Vref ≈ 1.1 V and gain ≈ 3. If eFuse provided a per-chip DIGI_REF
-	// (Vref in mV) via adcCalibration, use it to adjust the
-	// full-scale range instead.
-	scale := 3.3
-	if adcDigiRefMv != 0 {
-		scale = 3.0 * float64(adcDigiRefMv) / 1000.0
+	if a.Pin > 10 || adc1CalDigi == 0 {
+		return raw, float64(raw) / 65520 * 3.3
 	}
+	// raw is the 12-bit reading shifted left by 4.
+	mv := float64(raw) / 16 * adcCalVoltMv / float64(adc1CalDigi)
+	if mv != 0 { // get_reading_error returns 0 for 0 mV
+		mv -= adc1ReadingError(mv)
+	}
+	return raw, mv / 1000
+}
 
-	v = float64(raw) / 65520.0 * scale
-	return raw, v
+// adcCalVoltMv is the input voltage of the eFuse calibration point.
+// See IDF v5.4 esp_efuse_rtc_calib_get_cal_voltage (esp32s3/esp_efuse_rtc_calib.c).
+const adcCalVoltMv = 850
+
+// adc1ErrorAtten3 is the ADC1 11 dB error polynomial with signs applied.
+// See IDF esp_adc/esp32s3/curve_fitting_coefficients.c.
+var adc1ErrorAtten3 = [5]float64{
+	-644403418269478 / 1e15,
+	-644334888647536 / 1e16,
+	+1297891447611 / 1e16,
+	-70769718 / 1e15,
+	+13515 / 1e15,
+}
+
+// adc1ReadingError returns the error in mV at mv like IDF get_reading_error.
+func adc1ReadingError(mv float64) float64 {
+	e := 0.0
+	for i := len(adc1ErrorAtten3) - 1; i >= 0; i-- {
+		e = e*mv + adc1ErrorAtten3[i]
+	}
+	return e
 }
 
 // ADC hardware self-calibration for ESP32-S3.
@@ -217,24 +240,21 @@ func (a ADC) GetVoltage() (raw uint32, v float64) {
 //   - regI2C: not ROM helper but direct access to 0x6000E000 (protocol like I2C_RTC_CONFIG2).
 //   - cal_setup: same SENS/atten/controller fields, but through our registers.
 //   - Result is stored only in hardware for the current session (not in eFuse).
-//   - eFuse V1: init_code and digi_ref are taken from eFuse — same idea as Arduino/IDF.
+//   - eFuse V1: init_code is taken from eFuse — same idea as Arduino/IDF.
 
 const (
-	adcCalInitMin   = 2000
-	adcCalInitMax   = 3900
-	adcDigiRefMinMv = 920
-	adcDigiRefMaxMv = 1150
+	adcCalInitMin = 2000
+	adcCalInitMax = 3900
 )
 
-// adcCalibration encapsulates the self-calibration flow for ADC1
-// and remembers per-chip calibration data (such as DIGI_REF) when it is
-// available from eFuse.
+// adcSelfCalibrate runs the ADC1 self-calibration and keeps the eFuse
+// calibration point for GetVoltage.
 func adcSelfCalibrate() {
 	reg := newRegI2C()
 	f := fuse{}
 
-	if vref, ok := f.adc1DigiRefAtten3(); ok {
-		adcDigiRefMv = vref
+	if digi, ok := f.adc1CalDigiAtten3(); ok {
+		adc1CalDigi = digi
 	}
 
 	if saved, ok := restoreCalibration(); ok {
@@ -256,10 +276,6 @@ func adcSelfCalibrate() {
 	finalCode := reg.calibrateBinarySearch(0, readADC1)
 	saveCalibration(finalCode)
 	adc1CalibrateHigh(reg, finalCode)
-}
-
-func getDigiRef() uint32 {
-	return adcDigiRefMv
 }
 
 func adc1CalibrationSetup(reg regI2C) {
@@ -362,10 +378,9 @@ func (f *fuse) adc1InitCodeAtten3() (uint32, bool) {
 	return 0, false
 }
 
-// adc1DigiRefAtten3 reads the digital reference (DIGI_REF) for
-// ADC1 at attenuation index 3 from EFUSE_BLK2 / RD_DATA7. This is
-// similar to what the ESP-IDF ADC calibration HAL uses when present.
-func (f *fuse) adc1DigiRefAtten3() (uint32, bool) {
+// adc1CalDigiAtten3 returns the 11 dB reading of an adcCalVoltMv input like IDF v5.4
+// esp_efuse_rtc_calib_get_cal_voltage. Like IDF it checks only the version.
+func (f *fuse) adc1CalDigiAtten3() (uint32, bool) {
 	f.triggerReadSequence()
 	_, _, blkVer := f.readBlock2Data4Data5()
 	if blkVer != efuseBlkVersionV1 {
@@ -373,11 +388,7 @@ func (f *fuse) adc1DigiRefAtten3() (uint32, bool) {
 	}
 	data7 := f.readBlock2Data7()
 	diff3 := (data7 >> 1) & 0xFF
-	digiRef := diff3 + 900
-	if digiRef < adcDigiRefMinMv || digiRef > adcDigiRefMaxMv {
-		return 0, false
-	}
-	return digiRef, true
+	return diff3 + 900, true
 }
 
 // triggerReadSequence performs one eFuse read operation using the
@@ -413,8 +424,7 @@ func (f *fuse) readBlock2Data4Data5() (data4, data5 uint32, blkVer uint8) {
 	return data4, data5, blkVer
 }
 
-// readBlock2Data7 reads RD_DATA7 from EFUSE_BLK2, which for ADC
-// calibration contains additional reference (DIGI_REF) data fields.
+// readBlock2Data7 reads EFUSE_BLK2 bits 224..255, which hold ADC1_CAL_VOL_ATTEN3.
 func (f *fuse) readBlock2Data7() uint32 {
 	return (*volatile.Register32)(unsafe.Pointer(efuseRdData7Reg)).Get()
 }
