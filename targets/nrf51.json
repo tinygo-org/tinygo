@@ -1,7 +1,7 @@
 {
 	"inherits": ["cortex-m0"],
 	"inheritable-only": true,
-	"build-tags": ["nrf51822", "nrf51", "nrf", "machine.uart", "machine.spi", "machine.i2c", "machine.flash"],
+	"build-tags": ["nrf51822", "nrf51", "nrf", "machine.uart", "machine.spi", "machine.i2c", "machine.flash", "machine.deviceid"],
 	"cflags": [
 		"-DNRF51",
 		"-I{root}/lib/CMSIS/CMSIS/Include",
