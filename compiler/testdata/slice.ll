@@ -76,7 +76,7 @@ entry:
 ; Function Attrs: allockind("alloc,zeroed") allocsize(0)
 declare noalias nonnull ptr @runtime.alloc(i32, ptr, ptr) #3
 
-declare { ptr, i32, i32 } @runtime.sliceAppend(ptr, ptr readonly captures(none), i32, i32, i32, i32, ptr, ptr) #0
+declare { ptr, i32, i32 } @runtime.sliceAppend(ptr, ptr readonly captures(none), i32 range(i32 0, -2147483648), i32 range(i32 0, -2147483648), i32 range(i32 0, -2147483648), i32, ptr, ptr) #0
 
 ; Function Attrs: nounwind
 define hidden { ptr, i32, i32 } @main.sliceAppendSlice(ptr %ints.data, i32 range(i32 0, 536870912) %ints.len, i32 range(i32 0, 536870912) %ints.cap, ptr %added.data, i32 range(i32 0, 536870912) %added.len, i32 range(i32 0, 536870912) %added.cap, ptr %context) unnamed_addr #1 {
