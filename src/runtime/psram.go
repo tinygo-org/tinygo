@@ -74,10 +74,7 @@ func checkPSRAMSize(chip uintptr) string {
 	return ""
 }
 
-// zeroInitPSRAM zero-initializes .psram BSS after PSRAM has been mapped
-// into the MMU, verifying with a known pattern first that writes actually
-// reach the chip (a hardware or timing issue could otherwise silently
-// drop them).
+// zeroInitPSRAM tests the first word and clears .psram BSS after mapping.
 func zeroInitPSRAM() string {
 	spsram := uintptr(unsafe.Pointer(&_spsram))
 	epsram := uintptr(unsafe.Pointer(&_epsram))
@@ -85,12 +82,14 @@ func zeroInitPSRAM() string {
 		return ""
 	}
 
-	*(*uint32)(unsafe.Pointer(spsram)) = 0x5A5A5A5A
-	if *(*uint32)(unsafe.Pointer(spsram)) != 0x5A5A5A5A {
+	// Volatile accesses keep the optimizer from removing the readback checks.
+	first := (*uint32)(unsafe.Pointer(&_spsram))
+	volatile.StoreUint32(first, 0x5A5A5A5A)
+	if volatile.LoadUint32(first) != 0x5A5A5A5A {
 		return "read back test failed"
 	}
-	*(*uint32)(unsafe.Pointer(spsram)) = 0
-	if *(*uint32)(unsafe.Pointer(spsram)) != 0 {
+	volatile.StoreUint32(first, 0)
+	if volatile.LoadUint32(first) != 0 {
 		return "read back test failed"
 	}
 
