@@ -26,8 +26,8 @@
 // The hex digits must be lower case. ] is not a command, but it makes the
 // value easy to read.
 //
-// The l and ? commands print a carriage return, the value, and a carriage
-// return, after the echo of the command character.
+// The l and ? commands print a newline, the value, and a newline, after the
+// echo of the command character.
 //
 // # Connecting
 //
@@ -119,13 +119,13 @@ func main() {
 		switch ch {
 		case 'l':
 			dr = load(ar)
-			machine.Serial.WriteByte('\r')
+			machine.Serial.WriteByte('\n')
 			writeHex(dr)
-			machine.Serial.WriteByte('\r')
+			machine.Serial.WriteByte('\n')
 		case '?':
-			machine.Serial.WriteByte('\r')
+			machine.Serial.WriteByte('\n')
 			machine.Serial.Write([]byte(machine.Device))
-			machine.Serial.WriteByte('\r')
+			machine.Serial.WriteByte('\n')
 		}
 	}
 }
