@@ -61,6 +61,7 @@ type Options struct {
 	Tags                    []string
 	GlobalValues            map[string]map[string]string // map[pkgpath]map[varname]value
 	TestConfig              TestConfig
+	GoFiles                 []string // .go files named on the command line, loaded as one package
 	Programmer              string
 	OpenOCDCommands         []string
 	LLVMFeatures            string
