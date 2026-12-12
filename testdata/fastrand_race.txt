@@ -1,0 +1,2 @@
+fastrand sequences: ok
+fastrand64 sequences: ok
