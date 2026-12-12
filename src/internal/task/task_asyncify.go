@@ -138,7 +138,7 @@ func Current() *Task {
 // This function may only be called when running on a goroutine stack, not when running on the system stack.
 func Pause() {
 	if *currentTask.state.canaryPtr != stackCanary {
-		runtimeFatal("stack overflow")
+		stackOverflow()
 	}
 
 	currentTask.state.unwind()
@@ -208,6 +208,41 @@ func tinygoPanicReplay(replay, target uintptr)
 //export tinygo_unwind
 func (*stackState) unwind()
 
+// stackLimitMargin keeps frames clear of the canary and covers the up to 63
+// bytes that a frame realigned to 64 bytes may reach below its own size.
+const stackLimitMargin = 64
+
+// systemStackPointer is the stack pointer of the outermost Resume.
+var systemStackPointer uintptr
+
+// stackOverflow reports a goroutine stack overflow from the system stack.
+// builder/wasmstackcheck.go calls it from every wasm stack frame that is too deep.
+//
+//export tinygo_stack_overflow
+func stackOverflow()
+
+//export tinygo_stack_limit_set
+func stackLimitSet(limit uintptr)
+
+// stackLimitOf returns the lowest address the frames of t may use.
+func stackLimitOf(t *Task) uintptr {
+	if t == nil {
+		return 0
+	}
+	return t.state.stackBase + stackLimitMargin
+}
+
+//export tinygo_stack_overflow_system_stack
+func stackOverflowSystemStack() uintptr {
+	return systemStackPointer
+}
+
+//export tinygo_stack_overflow_fatal
+func stackOverflowFatal() {
+	currentTask = nil
+	runtimeFatal("goroutine stack overflow; build with a larger -stack-size")
+}
+
 // Resume the task until it pauses or completes.
 // This may only be called from the scheduler.
 func (t *Task) Resume() {
@@ -216,11 +251,13 @@ func (t *Task) Resume() {
 	if prevTask == nil {
 		// Save the system stack pointer.
 		saveStackPointer()
+		systemStackPointer = getCurrentStackPointer()
 	}
 	t.gcData.swap()
 	t.shadowData.swap()
 	currentTask = t
 	t.state.running = true
+	stackLimitSet(stackLimitOf(t))
 	if !t.state.launched {
 		t.state.launch()
 		t.state.launched = true
@@ -228,11 +265,12 @@ func (t *Task) Resume() {
 		t.state.rewind()
 	}
 	t.state.running = false
+	stackLimitSet(stackLimitOf(prevTask))
 	currentTask = prevTask
 	t.gcData.swap()
 	t.shadowData.swap()
 	if uintptr(t.state.asyncifysp) > uintptr(t.state.csp) {
-		runtimeFatal("stack overflow")
+		stackOverflow()
 	}
 	if t.Exited {
 		releaseStack(t.state.stackBase, t.state.stackSize)
