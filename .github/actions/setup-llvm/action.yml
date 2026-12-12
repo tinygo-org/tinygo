@@ -46,6 +46,7 @@ runs:
       if: steps.cache-llvm-build.outputs.cache-hit != 'true'
       shell: bash
       run: |
+        sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
         sudo apt-get update
         sudo apt-get install --no-install-recommends ninja-build
     - name: Build LLVM
