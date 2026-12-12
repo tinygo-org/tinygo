@@ -1734,6 +1734,10 @@ func (b *builder) createInstruction(instr ssa.Instruction) {
 
 	switch instr := instr.(type) {
 	case ssa.Value:
+		if bin, ok := instr.(*ssa.BinOp); ok && b.isFusedStringConcat(bin) {
+			// Created as part of the concatenation that uses it.
+			return
+		}
 		if call, ok := instr.(*ssa.Call); ok {
 			b.markReflectMethodUse(&call.Call)
 		}
@@ -3054,6 +3058,11 @@ func (b *builder) createExpr(expr ssa.Value) (llvm.Value, error) {
 				result = b.CreateNot(result, "")
 			}
 			return result, nil
+		}
+		if isStringConcat(expr) && b.fuseStringConcat() {
+			if parts := b.stringConcatParts(expr, nil); len(parts) > 2 {
+				return b.createStringConcatN(expr, parts), nil
+			}
 		}
 		x := b.getValue(expr.X, getPos(expr))
 		y := b.getValue(expr.Y, getPos(expr))
@@ -4452,4 +4461,97 @@ func (b *builder) createUnOp(unop *ssa.UnOp) (llvm.Value, error) {
 	default:
 		return llvm.Value{}, b.makeError(unop.Pos(), "todo: unknown unop")
 	}
+}
+
+func isStringConcat(v ssa.Value) bool {
+	bin, ok := v.(*ssa.BinOp)
+	if !ok || bin.Op != token.ADD {
+		return false
+	}
+	basic, ok := bin.Type().Underlying().(*types.Basic)
+	return ok && basic.Info()&types.IsString != 0
+}
+
+// fuseStringConcat reports whether chained string concatenations are fused.
+// Fusing adds runtime functions that small programs do not win back at -opt=z.
+func (c *context) fuseStringConcat() bool {
+	return c.SizeLevel < 2
+}
+
+// isFusedStringConcat reports whether bin is a string concatenation whose only
+// use is another string concatenation in the same block.
+func (c *context) isFusedStringConcat(bin *ssa.BinOp) bool {
+	if !c.fuseStringConcat() || !isStringConcat(bin) {
+		return false
+	}
+	var user *ssa.BinOp
+	for _, referrer := range *bin.Referrers() {
+		switch referrer := referrer.(type) {
+		case *ssa.DebugRef:
+			if _, ok := referrer.Object().(*types.Var); ok {
+				return false
+			}
+		case *ssa.BinOp:
+			if user != nil {
+				return false
+			}
+			user = referrer
+		default:
+			return false
+		}
+	}
+	return user != nil && isStringConcat(user) && user.Block() == bin.Block()
+}
+
+// stringConcatParts appends the operands of bin and of the fused
+// concatenations it uses, in order.
+func (c *context) stringConcatParts(bin *ssa.BinOp, parts []ssa.Value) []ssa.Value {
+	for _, v := range []ssa.Value{bin.X, bin.Y} {
+		if inner, ok := v.(*ssa.BinOp); ok && c.isFusedStringConcat(inner) {
+			parts = c.stringConcatParts(inner, parts)
+		} else {
+			parts = append(parts, v)
+		}
+	}
+	return parts
+}
+
+func (b *builder) createStringConcatN(expr *ssa.BinOp, parts []ssa.Value) llvm.Value {
+	nonEmpty := parts[:0]
+	for _, part := range parts {
+		if c, ok := part.(*ssa.Const); !ok || (c.Value != nil && constant.StringVal(c.Value) != "") {
+			nonEmpty = append(nonEmpty, part)
+		}
+	}
+	parts = nonEmpty
+	switch len(parts) {
+	case 0:
+		return llvm.ConstNull(b.getLLVMType(expr.Type()))
+	case 1:
+		return b.getValue(parts[0], expr.Pos())
+	case 2:
+		x := b.getValue(parts[0], expr.Pos())
+		y := b.getValue(parts[1], expr.Pos())
+		return b.createRuntimeCall("stringConcat", []llvm.Value{x, y}, "")
+	case 3, 4:
+		args := make([]llvm.Value, len(parts))
+		for i, part := range parts {
+			args[i] = b.getValue(part, part.Pos())
+		}
+		return b.createRuntimeCall("stringConcat"+strconv.Itoa(len(parts)), args, "")
+	}
+	stringType := b.getLLVMRuntimeType("_string")
+	arrayType := llvm.ArrayType(stringType, len(parts))
+	array, size := b.createTemporaryAlloca(arrayType, "concat.parts")
+	for i, part := range parts {
+		gep := b.CreateInBoundsGEP(arrayType, array, []llvm.Value{
+			llvm.ConstInt(b.ctx.Int32Type(), 0, false),
+			llvm.ConstInt(b.ctx.Int32Type(), uint64(i), false),
+		}, "")
+		b.CreateStore(b.getValue(part, part.Pos()), gep)
+	}
+	n := llvm.ConstInt(b.uintptrType, uint64(len(parts)), false)
+	result := b.createRuntimeCall("stringConcatN", []llvm.Value{array, n}, "")
+	b.emitLifetimeEnd(array, size)
+	return result
 }

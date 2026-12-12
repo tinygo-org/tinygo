@@ -564,6 +564,42 @@ func testMixedByteStringComparisons() {
 	println("mixed comparisons:", len(cases)*6*6, "results passed")
 }
 
+var concatParts = []string{"a", "bc", "def", "g", "hi", "jkl", "m"}
+
+var concatInit = concatParts[0] + "-" + concatParts[1] + "-" + concatParts[2]
+
+// pick returns p[i] if bit i of mask is set and "" otherwise.
+func pick(p []string, mask, i int) string {
+	if mask&(1<<i) != 0 {
+		return p[i]
+	}
+	return ""
+}
+
+func testStringConcat() {
+	p := concatParts
+	println("concat:", p[0]+p[1]+p[2], p[0]+p[1]+p[2]+p[3], p[0]+p[1]+p[2]+p[3]+p[4])
+	println("concat:", p[0]+p[1]+p[2]+p[3]+p[4]+p[5]+p[6])
+	println("concat:", p[0]+(p[1]+p[2]), p[0]+"/"+p[1]+""+p[2])
+	for mask := 0; mask < 16; mask++ {
+		s3 := pick(p, mask, 0) + pick(p, mask, 1) + pick(p, mask, 2)
+		s4 := pick(p, mask, 0) + pick(p, mask, 1) + pick(p, mask, 2) + pick(p, mask, 3)
+		s5 := pick(p, mask, 0) + pick(p, mask, 1) + pick(p, mask, 2) + pick(p, mask, 3) + pick(p, mask, 0)
+		println("concat mask:", mask, s3, len(s3), s4, len(s4), s5, len(s5))
+	}
+	s := p[0] + p[1]
+	s += p[2]
+	println("concat named:", s)
+	x, y := myString(p[3]), myString(p[4])
+	println("concat myString:", string(x+"+"+y))
+	n := 0
+	for i := 0; i < 3; i++ {
+		n += len("<" + string(rune('a'+i)) + ">" + p[i])
+	}
+	println("concat loop:", n)
+	println("concat init:", concatInit)
+}
+
 func main() {
 	testRangeString()
 	testStringToRunes()
@@ -583,4 +619,5 @@ func main() {
 		mutateGreaterEqualByteString, namedGreaterEqualByteStrings)
 	testMixedByteStringComparisons()
 	var _ = len([]byte(myString("foobar"))) // issue 1246
+	testStringConcat()
 }
