@@ -425,7 +425,7 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 					}
 					continue
 				}
-				a, b, err := uintOperands(r, operands[1], operands[2])
+				a, b, err := r.uintOperands(operands[1], operands[2])
 				if err != nil {
 					if err := r.runAtRuntime(fn, inst, locals, &mem, depth); err != nil {
 						return nil, mem, err
@@ -460,9 +460,12 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 				locals[inst.localIndex] = makeLiteralInt(result, width)
 			case strings.HasPrefix(callFn.name, "llvm.ctlz.i"):
 				width := inst.llvmInst.Type().IntTypeWidth()
-				x, isZeroPoison, err := uintOperands(r, operands[1], operands[2])
+				x, isZeroPoison, err := r.uintOperands(operands[1], operands[2])
 				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
+					if err := r.runAtRuntime(fn, inst, locals, &mem, depth); err != nil {
+						return nil, mem, err
+					}
+					continue
 				}
 				// A zero input is poison when the flag is set.
 				// https://llvm.org/docs/LangRef.html#llvm-ctlz-intrinsic
@@ -476,9 +479,12 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 				count := width - bits.Len64(x)
 				locals[inst.localIndex] = makeLiteralInt(uint64(count), width)
 			case strings.HasPrefix(callFn.name, "llvm.umin."), strings.HasPrefix(callFn.name, "llvm.umax."):
-				lhs, rhs, err := uintOperands(r, operands[1], operands[2])
+				lhs, rhs, err := r.uintOperands(operands[1], operands[2])
 				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
+					if err := r.runAtRuntime(fn, inst, locals, &mem, depth); err != nil {
+						return nil, mem, err
+					}
+					continue
 				}
 				result := min(lhs, rhs)
 				if strings.HasPrefix(callFn.name, "llvm.umax.") {
@@ -486,9 +492,12 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 				}
 				locals[inst.localIndex] = makeLiteralInt(result, inst.llvmInst.Type().IntTypeWidth())
 			case strings.HasPrefix(callFn.name, "llvm.smin."), strings.HasPrefix(callFn.name, "llvm.smax."):
-				lhs, rhs, err := intOperands(r, operands[1], operands[2])
+				lhs, rhs, err := r.intOperands(operands[1], operands[2])
 				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
+					if err := r.runAtRuntime(fn, inst, locals, &mem, depth); err != nil {
+						return nil, mem, err
+					}
+					continue
 				}
 				result := min(lhs, rhs)
 				if strings.HasPrefix(callFn.name, "llvm.smax.") {
@@ -988,7 +997,7 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 		case llvm.FCmp:
 			predicate := llvm.FloatPredicate(operands[2].(literalValue).value.(uint8))
 			var result bool
-			lhsBits, rhsBits, err := uintOperands(r, operands[0], operands[1])
+			lhsBits, rhsBits, err := r.uintOperands(operands[0], operands[1])
 			if err != nil {
 				return nil, mem, r.errorAt(inst, err)
 			}
@@ -1076,7 +1085,7 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 				}
 				continue
 			}
-			lhsUint, rhsUint, err := uintOperands(r, lhs, rhs)
+			lhsUint, rhsUint, err := r.uintOperands(lhs, rhs)
 			if err != nil {
 				return nil, mem, r.errorAt(inst, err)
 			}
@@ -1091,7 +1100,7 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 			case llvm.UDiv:
 				result = lhsUint / rhsUint
 			case llvm.SDiv:
-				lhsInt, rhsInt, err := intOperands(r, lhs, rhs)
+				lhsInt, rhsInt, err := r.intOperands(lhs, rhs)
 				if err != nil {
 					return nil, mem, r.errorAt(inst, err)
 				}
@@ -1099,7 +1108,7 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 			case llvm.URem:
 				result = lhsUint % rhsUint
 			case llvm.SRem:
-				lhsInt, rhsInt, err := intOperands(r, lhs, rhs)
+				lhsInt, rhsInt, err := r.intOperands(lhs, rhs)
 				if err != nil {
 					return nil, mem, r.errorAt(inst, err)
 				}
@@ -1226,7 +1235,7 @@ func (r *runner) interpretICmp(lhs, rhs value, predicate llvm.IntPredicate) (boo
 	}
 	switch predicate {
 	case llvm.IntUGT, llvm.IntUGE, llvm.IntULT, llvm.IntULE:
-		lhs, rhs, err := uintOperands(r, lhs, rhs)
+		lhs, rhs, err := r.uintOperands(lhs, rhs)
 		if err != nil {
 			return false, err
 		}
@@ -1241,7 +1250,7 @@ func (r *runner) interpretICmp(lhs, rhs value, predicate llvm.IntPredicate) (boo
 			return lhs <= rhs, nil
 		}
 	case llvm.IntSGT, llvm.IntSGE, llvm.IntSLT, llvm.IntSLE:
-		lhs, rhs, err := intOperands(r, lhs, rhs)
+		lhs, rhs, err := r.intOperands(lhs, rhs)
 		if err != nil {
 			return false, err
 		}
@@ -1267,11 +1276,11 @@ func (r *runner) interpretAtomicRMW(op llvm.AtomicRMWBinOp, old, val value) (val
 	if op == llvm.AtomicRMWBinOpXchg {
 		return val, true
 	}
-	oldUint, valUint, err := uintOperands(r, old, val)
+	oldUint, valUint, err := r.uintOperands(old, val)
 	if err != nil {
 		return nil, false
 	}
-	oldInt, valInt, _ := intOperands(r, old, val)
+	oldInt, valInt, _ := r.intOperands(old, val)
 	var result uint64
 	switch op {
 	case llvm.AtomicRMWBinOpAdd:
@@ -1300,7 +1309,7 @@ func (r *runner) interpretAtomicRMW(op llvm.AtomicRMWBinOp, old, val value) (val
 	return makeLiteralInt(result, int(val.len(r)*8)), true
 }
 
-func uintOperands(r *runner, lhs, rhs value) (uint64, uint64, error) {
+func (r *runner) uintOperands(lhs, rhs value) (uint64, uint64, error) {
 	if lhs.len(r) > 8 || rhs.len(r) > 8 {
 		return 0, 0, errUnsupportedInst
 	}
@@ -1312,7 +1321,7 @@ func uintOperands(r *runner, lhs, rhs value) (uint64, uint64, error) {
 	return lhsUint, rhsUint, err
 }
 
-func intOperands(r *runner, lhs, rhs value) (int64, int64, error) {
+func (r *runner) intOperands(lhs, rhs value) (int64, int64, error) {
 	if lhs.len(r) > 8 || rhs.len(r) > 8 {
 		return 0, 0, errUnsupportedInst
 	}
