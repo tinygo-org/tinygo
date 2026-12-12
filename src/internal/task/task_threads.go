@@ -43,6 +43,10 @@ type state struct {
 
 	// Semaphore to pause/resume the thread atomically.
 	pauseSem Semaphore
+
+	// Used while waiting in a fairLock queue.
+	lockNext *Task
+	lockSem  Semaphore
 }
 
 // Goroutine counter, starting at 0 for the main goroutine.
@@ -55,7 +59,7 @@ var mainTask Task
 // Queue of tasks (see QueueNext) that currently exist in the program.
 var activeTasks = &mainTask
 var activeTaskCount uint32 = 1
-var activeTaskLock PMutex
+var activeTaskLock fairLock
 var mainExitedByGoexit bool
 
 func OnSystemStack() bool {
@@ -240,4 +244,53 @@ func sched_yield() int32
 
 func NumCPU() int {
 	return int(numCPU)
+}
+
+// fairLock is a mutex that hands the lock to waiters in FIFO order. Unlike
+// Mutex, a thread cannot take the lock again before the threads already
+// waiting for it, so a thread that locks in a loop cannot starve the others.
+type fairLock struct {
+	mu         Mutex // protects the fields below, never held while blocking
+	locked     bool
+	head, tail *Task
+}
+
+func (l *fairLock) Lock() {
+	l.mu.Lock()
+	if !l.locked {
+		l.locked = true
+		l.mu.Unlock()
+		return
+	}
+	t := Current()
+	t.state.lockNext = nil
+	if l.tail == nil {
+		l.head = t
+	} else {
+		l.tail.state.lockNext = t
+	}
+	l.tail = t
+	l.mu.Unlock()
+
+	// Unlock passes ownership to this thread directly.
+	t.state.lockSem.Wait()
+}
+
+func (l *fairLock) Unlock() {
+	l.mu.Lock()
+	if !l.locked {
+		runtimeFatal("sync: unlock of unlocked Mutex")
+	}
+	t := l.head
+	if t == nil {
+		l.locked = false
+		l.mu.Unlock()
+		return
+	}
+	l.head = t.state.lockNext
+	if l.head == nil {
+		l.tail = nil
+	}
+	l.mu.Unlock()
+	t.state.lockSem.Post()
 }
