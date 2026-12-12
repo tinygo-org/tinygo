@@ -1085,8 +1085,10 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 			}
 
 			// Run wasm-opt for wasm binaries
-			if arch, _, _ := strings.Cut(config.Triple(), "-"); arch == "wasm32" {
-				optLevel, _, _ := config.OptLevel()
+			optLevel, _, _ := config.OptLevel()
+			// At -O0 without asyncify wasm-opt does nothing but drop DWARF line rows.
+			needsWasmOpt := optLevel != "O0" || config.Scheduler() == "asyncify"
+			if arch, _, _ := strings.Cut(config.Triple(), "-"); arch == "wasm32" && needsWasmOpt {
 				opt := "-" + optLevel
 
 				var args []string
