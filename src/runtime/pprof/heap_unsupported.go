@@ -1,4 +1,4 @@
-//go:build tinygo.memprofile && !((gc.conservative || gc.precise) && (((darwin || linux) && !baremetal) || (tinygo.wasm && tinygo.shadowstack)))
+//go:build tinygo.memprofile && !((gc.conservative || gc.precise) && ((((darwin && scheduler.threads) || linux) && !baremetal) || (tinygo.wasm && tinygo.shadowstack)))
 
 package pprof
 
@@ -13,6 +13,9 @@ import (
 func errNoMemProfile() error {
 	if runtime.GOARCH == "wasm" {
 		return errors.New("runtime/pprof: heap profiles on wasm need -memprofile-stacks and -gc=precise or -gc=conservative")
+	}
+	if runtime.GOOS == "darwin" {
+		return errors.New("runtime/pprof: heap profiles on darwin need -scheduler=threads and -gc=precise or -gc=conservative")
 	}
 	return errors.New("runtime/pprof: heap profiles need -gc=precise or -gc=conservative on linux or darwin")
 }

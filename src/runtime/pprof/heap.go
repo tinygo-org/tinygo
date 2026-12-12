@@ -1,4 +1,4 @@
-//go:build tinygo.memprofile && (gc.conservative || gc.precise) && (((darwin || linux) && !baremetal) || (tinygo.wasm && tinygo.shadowstack))
+//go:build tinygo.memprofile && (gc.conservative || gc.precise) && ((((darwin && scheduler.threads) || linux) && !baremetal) || (tinygo.wasm && tinygo.shadowstack))
 
 package pprof
 
