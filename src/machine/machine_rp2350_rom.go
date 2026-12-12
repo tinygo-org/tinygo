@@ -527,10 +527,6 @@ func doFlashCommand(tx []byte, rx []byte) error {
 const memoryStart = C.XIP_BASE // memory start for purpose of erase
 
 func (f flashBlockDevice) writeAt(p []byte, off int64) (n int, err error) {
-	if writeAddress(off)+uintptr(C.XIP_BASE) > FlashDataEnd() {
-		return 0, errFlashCannotWritePastEOF
-	}
-
 	// rp2350 writes to offset, not actual address
 	// e.g. real address 0x10003000 is written to at
 	// 0x00003000
@@ -552,9 +548,6 @@ func (f flashBlockDevice) writeAt(p []byte, off int64) (n int, err error) {
 
 func (f flashBlockDevice) eraseBlocks(start, length int64) error {
 	address := writeAddress(start * f.EraseBlockSize())
-	if address+uintptr(C.XIP_BASE) > FlashDataEnd() {
-		return errFlashCannotErasePastEOF
-	}
 
 	state, multicore := rp2EnterFlashSafeSection()
 	defer rp2ExitFlashSafeSection(state, multicore)

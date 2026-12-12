@@ -48,7 +48,7 @@ type flashBlockDevice struct {
 
 // ReadAt reads the given number of bytes from the block device.
 func (f flashBlockDevice) ReadAt(p []byte, off int64) (n int, err error) {
-	if readAddress(off) > FlashDataEnd() {
+	if !flashInRange(off, int64(len(p)), f.Size()) {
 		return 0, errFlashCannotReadPastEOF
 	}
 
@@ -65,6 +65,9 @@ func (f flashBlockDevice) ReadAt(p []byte, off int64) (n int, err error) {
 // With scheduler=cores this must not be called from an interrupt handler or with
 // interrupts disabled; the GC stop-the-world path has the same constraint (see #5610).
 func (f flashBlockDevice) WriteAt(p []byte, off int64) (n int, err error) {
+	if !flashInRange(off, int64(len(p)), f.Size()) {
+		return 0, errFlashCannotWritePastEOF
+	}
 	return f.writeAt(p, off)
 }
 
@@ -101,6 +104,9 @@ func (f flashBlockDevice) EraseBlockSize() int64 {
 // With scheduler=cores this must not be called from an interrupt handler or with
 // interrupts disabled; the GC stop-the-world path has the same constraint (see #5610).
 func (f flashBlockDevice) EraseBlocks(start, length int64) error {
+	if !flashInRange(start, length, f.Size()/f.EraseBlockSize()) {
+		return errFlashCannotErasePastEOF
+	}
 	return f.eraseBlocks(start, length)
 }
 
