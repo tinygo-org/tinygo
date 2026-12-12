@@ -62,12 +62,52 @@ func initHardware() {
 	avr.Asm("sei")
 }
 
+// A tick is 1/1024 second, so a tick is 1e9/1024 = 1953125/2 nanoseconds.
+const tickShift = 10
+
 func ticksToNanoseconds(ticks timeUnit) int64 {
-	return int64(ticks)
+	return int64(ticks) * 1953125 >> 1
 }
 
+// nanosecondsToTicks rounds up, so a sleep is never too short.
+// ns>>20 is 1.048576 ms, and 1 + 1/16 + 1/128 + 1/512 + 1/1024 is close to 1.073741824.
 func nanosecondsToTicks(ns int64) timeUnit {
-	return timeUnit(ns)
+	m := ns + ns>>4 + ns>>7 + ns>>9 + ns>>10
+	return timeUnit((m + 1<<20 - 1) >> 20)
+}
+
+// timeOffsetSec and timeOffsetNsec are the time of the clock start after the Unix epoch.
+var (
+	timeOffsetSec  int64
+	timeOffsetNsec int32
+)
+
+//go:linkname now time.now
+func now() (sec int64, nsec int32, mono int64) {
+	t := ticks()
+	mono = ticksToNanoseconds(t)
+	sec = int64(t>>tickShift) + timeOffsetSec
+	nsec = int32(uint32(t&(1<<tickShift-1))*1953125>>1) + timeOffsetNsec
+	if nsec >= 1e9 {
+		nsec -= 1e9
+		sec++
+	}
+	return
+}
+
+// AdjustTimeOffset adds the given offset to the built-in time offset. A
+// positive value adds to the time (skipping some time), a negative value moves
+// the clock into the past.
+func AdjustTimeOffset(offset int64) {
+	mask := interrupt.Disable()
+	total := timeOffsetSec*1e9 + int64(timeOffsetNsec) + offset
+	timeOffsetSec = total / 1e9
+	timeOffsetNsec = int32(total % 1e9)
+	if timeOffsetNsec < 0 {
+		timeOffsetNsec += 1e9
+		timeOffsetSec--
+	}
+	interrupt.Restore(mask)
 }
 
 // Sleep this number of ticks of nanoseconds.
@@ -108,17 +148,35 @@ func abort() {
 	}
 }
 
-var ticksCount int64 // nanoseconds since start
-// Timer0 overflows every 256 CPU cycles.
-var nanosecondsInTick int64 = 256 * 1e9 / int64(cpuFrequency())
+var ticksCount int64 // ticks of 1/1024 second since start
+
+// Each Timer0 overflow adds tickStep + tickRem/cpuFrequency() ticks.
+// tickFrac holds the fraction, so the clock does not drift over time.
+var (
+	tickStep uint32
+	tickRem  uint32
+	tickFrac uint32
+)
+
+func setTickStep(cycles uint32) {
+	t := cycles << tickShift
+	tickStep = t / cpuFrequency()
+	tickRem = t % cpuFrequency()
+}
 
 func initMonotonicTimer() {
 	ticksCount = 0
+	setTickStep(256 * 64)
 
 	interrupt.New(avr.IRQ_TIMER0_OVF, func(i interrupt.Interrupt) {
-		// use volatile
 		ticks := volatile.LoadUint64((*uint64)(unsafe.Pointer(&ticksCount)))
-		ticks += uint64(nanosecondsInTick)
+		frac := tickFrac + tickRem
+		if frac >= cpuFrequency() {
+			frac -= cpuFrequency()
+			ticks++
+		}
+		tickFrac = frac
+		ticks += uint64(tickStep)
 		volatile.StoreUint64((*uint64)(unsafe.Pointer(&ticksCount)), ticks)
 	}).Enable()
 
@@ -131,8 +189,8 @@ func initMonotonicTimer() {
 	avr.OCR0A.Set(0xff)
 	// - Set mode 3
 	avr.TCCR0A.Set(avr.TCCR0A_WGM00 | avr.TCCR0A_WGM01)
-	// - Set prescaler 1
-	avr.TCCR0B.Set(avr.TCCR0B_CS00)
+	// - Set prescaler 64
+	avr.TCCR0B.Set(avr.TCCR0B_CS00 | avr.TCCR0B_CS01)
 
 	// - Unmask interrupt
 	avr.TIMSK0.SetBits(avr.TIMSK0_TOIE0)
@@ -140,17 +198,17 @@ func initMonotonicTimer() {
 
 //go:linkname adjustMonotonicTimer machine.adjustMonotonicTimer
 func adjustMonotonicTimer() {
-	// AVR has no 64-bit store, so assign with interrupts off.
 	mask := interrupt.Disable()
-	nanosecondsInTick = currentNanosecondsInTick()
+	setTickStep(currentOverflowCycles())
+	tickFrac = 0
 	interrupt.Restore(mask)
 }
 
-func currentNanosecondsInTick() int64 {
+func currentOverflowCycles() uint32 {
 	// This depends on clk_IO, prescaler, WGM mode, and OCR0A
 	// (assuming an internal CPU clock source).
 	tccr0b := avr.TCCR0B.Get()
-	var prescaler int64
+	var prescaler uint32
 	switch tccr0b & 0x7 {
 	case 1:
 		prescaler = 1
@@ -179,7 +237,7 @@ func currentNanosecondsInTick() int64 {
 	 5    1     0     1     PWM, Phase Correct  OCRA TOP        BOTTOM
 	 7    1     1     1     Fast PWM            OCRA BOTTOM     TOP
 	*/
-	var counts int64
+	var counts uint32
 	switch mode {
 	case 0, 3:
 		// Normal & Fast PWM (TOP = 0xFF): 256 counts per overflow.
@@ -190,13 +248,13 @@ func currentNanosecondsInTick() int64 {
 	case 7:
 		// Fast PWM with TOP = OCR0A has OCR0A+1 counts per overflow.
 		// Mode 2 (CTC) sets TOV0 at MAX rather than TOP (ATmega328P datasheet section 15.7.2, Table 15-8).
-		counts = int64(avr.OCR0A.Get()) + 1
+		counts = uint32(avr.OCR0A.Get()) + 1
 	case 5:
 		// Phase Correct PWM (TOP = OCR0A): 2*OCR0A counts per period.
-		counts = int64(avr.OCR0A.Get()) * 2
+		counts = uint32(avr.OCR0A.Get()) * 2
 	default:
 		counts = 1
 	}
 
-	return counts * prescaler * 1e9 / int64(cpuFrequency())
+	return counts * prescaler
 }
