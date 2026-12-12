@@ -1,6 +1,7 @@
 package main
 
 import (
+	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -273,11 +274,20 @@ func testLargeKeys() {
 
 // Each goroutine owns its buffer and mutates it between lookups.
 func testGoroutines() {
+	var mem runtime.MemStats
+	runtime.ReadMemStats(&mem)
+	// Use heap size because larger baremetal targets also report GOARCH arm.
+	smallHeap := mem.Sys != 0 && mem.Sys < 64*1024
+
 	m := map[string]int{}
 	for i := 0; i < 64; i++ {
 		m[string([]byte{byte('a' + i%26), byte('0' + i/26)})] = i + 1
 	}
-	const workers = 4
+	workers := 4
+	if smallHeap {
+		// Leave more heap free on small targets.
+		workers = 3
+	}
 	done := make(chan bool, workers)
 	for w := 0; w < workers; w++ {
 		go func(w int) {
