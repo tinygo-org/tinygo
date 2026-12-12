@@ -65,7 +65,7 @@ struct state_pass {
 };
 
 // Initialize the main thread.
-void tinygo_task_init(void *mainTask, pthread_t *thread, int *numCPU) {
+void tinygo_task_init(void *mainTask, pthread_t *thread, int *numCPU, void *context) {
     current_task = mainTask;
     *thread = pthread_self();
 
@@ -136,7 +136,7 @@ static void* worker_main(void *arg) {
 }
 
 // Start a new goroutine in a thread.
-int tinygo_task_start(uintptr_t fn, void *args, void *task, pthread_t *thread, uintptr_t *stackTop, uintptr_t stackSize) {
+int tinygo_task_start(uintptr_t fn, void *args, void *task, pthread_t *thread, uintptr_t *stackTop, uintptr_t stackSize, void *context) {
     // Reuse an idle thread.
     struct worker *w = idle_workers;
     if (w) {
@@ -185,7 +185,7 @@ void* tinygo_task_current(void) {
 
 // Called when a goroutine ends with Goexit, which cannot return to the start
 // function of the thread. The task is already removed from the task list.
-void tinygo_task_exit_thread(void) {
+void tinygo_task_exit_thread(void *context) {
     struct worker *w = self_worker;
     if (w && ++w->nesting <= MAX_GOEXIT_NESTING) {
         current_task = NULL;
