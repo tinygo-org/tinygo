@@ -42,6 +42,10 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	r.skipPackage("internal/types/errors")
 	// OID encoding and self-signed certificate tests fail.
 	r.skipPackage("crypto/x509")
+	// The examples need TLS servers that net/http does not have on js.
+	if browser {
+		r.skipPackage("crypto/tls")
+	}
 	if wasi {
 		r.skipTests("io",
 			"TestMultiReaderFlatten",
