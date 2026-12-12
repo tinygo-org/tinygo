@@ -321,6 +321,7 @@ func TestBuild(t *testing.T) {
 		"string.go",
 		"stringfrombytes.go",
 		"stringfrombytes_stress.go",
+		"structpad.go",
 		"structs.go",
 		"sync-contention.go",
 		"testing.go",
@@ -915,7 +916,7 @@ func runPlatTests(options compileopts.Options, tests []string, t *testing.T) {
 			// Not all tests are currently supported on AVR.
 			// Skip the ones that aren't.
 			switch name {
-			case "reflect.go", "reflect-method-values.go", "reflect-promoted-lookup.go", "typeassert-typeid.go":
+			case "reflect.go", "reflect-method-values.go", "reflect-promoted-lookup.go", "typeassert-typeid.go", "structpad.go":
 				// Reflect tests do not run correctly, probably because of the
 				// limited amount of memory.
 				continue
