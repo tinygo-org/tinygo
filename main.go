@@ -1974,7 +1974,7 @@ func main() {
 	timeout := flag.Duration("timeout", 20*time.Second, "the length of time to retry locating the MSD volume to be used for flashing")
 	programmer := flag.String("programmer", "", "which hardware programmer to use")
 	ldflags := flag.String("ldflags", "", "Go link tool compatible ldflags")
-	llvmFeatures := flag.String("llvm-features", "", "comma separated LLVM features to enable")
+	llvmFeaturesString := flag.String("llvm-features", "", "comma separated LLVM features to enable")
 	cpuprofile := flag.String("cpuprofile", "", "cpuprofile output")
 	monitor := flag.Bool("monitor", false, "enable serial monitor")
 	baudrate := flag.Int("baudrate", 0, "baudrate of serial monitor (default 115200, 9600 for ATmega targets)")
@@ -2129,7 +2129,7 @@ func main() {
 		ExtLDFlags:              extLDFlags,
 		Programmer:              *programmer,
 		OpenOCDCommands:         ocdCommands,
-		LLVMFeatures:            *llvmFeatures,
+		LLVMFeatures:            compileopts.ParseFeatures(*llvmFeaturesString),
 		Monitor:                 *monitor,
 		BaudRate:                *baudrate,
 		Timeout:                 *timeout,
