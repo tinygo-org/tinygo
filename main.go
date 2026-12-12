@@ -741,6 +741,9 @@ func prepareFlashCommand(target *compileopts.TargetSpec, fileExt, binary, port s
 // Note: this command is expected to execute just before exiting, as it
 // modifies global state.
 func Debug(debugger, pkgName string, ocdOutput bool, options *compileopts.Options) error {
+	if debugger == "lldb" {
+		options.DSYM = true
+	}
 	config, err := builder.NewConfig(options)
 	if err != nil {
 		return err
@@ -770,6 +773,9 @@ func Debug(debugger, pkgName string, ocdOutput bool, options *compileopts.Option
 	result, err := builder.Build(pkgName, fileExt, tmpdir, config)
 	if err != nil {
 		return err
+	}
+	if result.KeepsLTO {
+		writeDSYM(result.Executable, tmpdir)
 	}
 
 	// Find a good way to run GDB.
@@ -2033,6 +2039,7 @@ func main() {
 	flagJSON := flag.Bool("json", false, "print output in JSON format")
 	parallelism := flag.Int("p", runtime.GOMAXPROCS(0), "the number of build jobs that can run in parallel")
 	nodebug := flag.Bool("no-debug", false, "strip debug information")
+	dsym := flag.Bool("g", false, "write a .dSYM bundle with the debug information on macOS")
 	nobounds := flag.Bool("nobounds", false, "do not emit bounds checks")
 	memProfileStacks := flag.Bool("memprofile-stacks", false, "record heap profile stacks on wasm (slower)")
 	ocdCommandsString := flag.String("ocd-commands", "", "OpenOCD commands, overriding target spec (can specify multiple separated by commas)")
@@ -2185,6 +2192,7 @@ func main() {
 		SkipDWARF:               *skipDwarf,
 		Semaphore:               make(chan struct{}, *parallelism),
 		Debug:                   !*nodebug,
+		DSYM:                    *dsym,
 		Nobounds:                *nobounds,
 		MemProfileStacks:        *memProfileStacks,
 		PrintSizes:              *printSize,

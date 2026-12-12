@@ -345,7 +345,7 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 			result.PackagePathMap[filepath.FromSlash(pkg.RecordedDir())] = pkg.Pkg.Path()
 		}
 	}
-	result.KeepsLTO = config.GOOS() == "darwin" && config.Debug() && result.ImportsPprof
+	result.KeepsLTO = config.GOOS() == "darwin" && config.Debug() && (result.ImportsPprof || config.Options.DSYM)
 
 	// Strip default initializers for -X globals from the type info before
 	// building SSA. This prevents go/ssa from emitting init stores for them,
