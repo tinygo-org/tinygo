@@ -782,6 +782,8 @@ func Debug(debugger, pkgName string, ocdOutput bool, options *compileopts.Option
 				gdbInterface = "mgba"
 			} else if emulator == "simavr" {
 				gdbInterface = "simavr"
+			} else if emulator == "wasmtime" {
+				gdbInterface = "wasmtime"
 			} else if strings.HasPrefix(emulator, "qemu-system-") {
 				gdbInterface = "qemu"
 			} else {
@@ -801,6 +803,7 @@ func Debug(debugger, pkgName string, ocdOutput bool, options *compileopts.Option
 	port := ""
 	var gdbCommands []string
 	var daemon *exec.Cmd
+	var wasmtimeStderr io.ReadCloser
 	emulator, err := config.Emulator(format, result.Binary)
 	if err != nil {
 		return err
@@ -895,6 +898,18 @@ func Debug(debugger, pkgName string, ocdOutput bool, options *compileopts.Option
 		daemon = executeCommand(config.Options, emulator[0], args...)
 		daemon.Stdout = os.Stdout
 		daemon.Stderr = os.Stderr
+	case "wasmtime":
+		if debugger != "lldb" {
+			return errors.New("WebAssembly debugging is only supported with lldb")
+		}
+		// Port 0 lets wasmtime pick a free port. It prints the address on stderr.
+		args := slices.Insert(emulator[1:], slices.Index(emulator[1:], "run")+1, "-g", "0")
+		daemon = executeCommand(config.Options, emulator[0], args...)
+		daemon.Stdout = os.Stdout
+		wasmtimeStderr, err = daemon.StderrPipe()
+		if err != nil {
+			return err
+		}
 	case "msd":
 		return errors.New("gdb is not supported for drag-and-drop programmable devices")
 	default:
@@ -925,6 +940,13 @@ func Debug(debugger, pkgName string, ocdOutput bool, options *compileopts.Option
 		}()
 	}
 
+	if wasmtimeStderr != nil {
+		port, err = wasmtimeDebugAddress(wasmtimeStderr)
+		if err != nil {
+			return err
+		}
+	}
+
 	// Ignore Ctrl-C, it must be passed on to GDB.
 	c := make(chan os.Signal, 1)
 	signal.Notify(c, os.Interrupt)
@@ -946,6 +968,11 @@ func Debug(debugger, pkgName string, ocdOutput bool, options *compileopts.Option
 			params = append(params, "-ex", cmd)
 		}
 	case "lldb":
+		if gdbInterface == "wasmtime" {
+			// LLDB gets the module from wasmtime, a local copy would duplicate every symbol.
+			params = []string{"-o", "process connect --plugin wasm connect://" + port}
+			break
+		}
 		params = append(params, "--arch", config.Triple())
 		if port != "" {
 			if strings.HasPrefix(port, ":") {
@@ -973,6 +1000,29 @@ func Debug(debugger, pkgName string, ocdOutput bool, options *compileopts.Option
 		return &commandError{"failed to run " + cmdName + " with", result.Executable, err}
 	}
 	return nil
+}
+
+// wasmtimeDebugAddress waits for wasmtime to print the gdbstub address and
+// then forwards the rest of its stderr.
+func wasmtimeDebugAddress(stderr io.Reader) (string, error) {
+	const marker = "Debugger listening on "
+	scanner := bufio.NewScanner(stderr)
+	for scanner.Scan() {
+		line := scanner.Text()
+		if _, addr, ok := strings.Cut(line, marker); ok {
+			go func() {
+				for scanner.Scan() {
+					line := scanner.Text()
+					if !strings.HasPrefix(line, "Debugger: ") {
+						fmt.Fprintln(os.Stderr, line)
+					}
+				}
+			}()
+			return strings.TrimSpace(addr), nil
+		}
+		fmt.Fprintln(os.Stderr, line)
+	}
+	return "", errors.New("wasmtime exited before starting the debug server")
 }
 
 // Run compiles and runs the given program. Depending on the target provided in
