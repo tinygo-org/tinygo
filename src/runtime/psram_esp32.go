@@ -122,11 +122,11 @@ func psramReasonText(reason uint8) string {
 //go:section .iram.psram
 func psramStart() uint8 {
 	// Chip package and revision. See ESP-IDF hal/esp32/efuse_hal.c.
-	pkg := esp.EFUSE.GetBLK0_RDATA3_RD_CHIP_PACKAGE_4BIT()<<3 | esp.EFUSE.GetBLK0_RDATA3_RD_CHIP_PACKAGE()
+	pkg := ((esp.EFUSE.BLK0_RDATA3.Get()&esp.EFUSE_BLK0_RDATA3_RD_CHIP_PACKAGE_4BIT_Msk)>>esp.EFUSE_BLK0_RDATA3_RD_CHIP_PACKAGE_4BIT_Pos)<<3 | ((esp.EFUSE.BLK0_RDATA3.Get() & esp.EFUSE_BLK0_RDATA3_RD_CHIP_PACKAGE_Msk) >> esp.EFUSE_BLK0_RDATA3_RD_CHIP_PACKAGE_Pos)
 	if pkg > 1 {
 		return psramWrongPackage
 	}
-	if esp.EFUSE.GetBLK0_RDATA3_RD_CHIP_VER_REV1() == 0 || esp.EFUSE.GetBLK0_RDATA5_RD_CHIP_VER_REV2() == 0 ||
+	if !esp.EFUSE.BLK0_RDATA3.HasBits(esp.EFUSE_BLK0_RDATA3_RD_CHIP_VER_REV1) || !esp.EFUSE.BLK0_RDATA5.HasBits(esp.EFUSE_BLK0_RDATA5_RD_CHIP_VER_REV2) ||
 		esp.APB_CTRL.DATE.Get()>>31 == 0 {
 		return psramOldChip
 	}
@@ -135,7 +135,7 @@ func psramStart() uint8 {
 	}
 
 	esp.SPI0.EXT3.Set(1)
-	esp.SPI1.SetUSER_USR_PREP_HOLD(0)
+	esp.SPI1.USER.ClearBits(esp.SPI_USER_USR_PREP_HOLD)
 	psramSPI1Init()
 
 	romMatrixOut(psramClkPin, sigSPICLK, 0, 0)
@@ -213,16 +213,16 @@ func psramTalk() uint8 {
 func psramSPI1Init() {
 	spi := esp.SPI1
 	spi.SLAVE.ClearBits(1 << 9) // transfer done interrupt
-	spi.SetPIN_CK_IDLE_EDGE(0)
-	spi.SetUSER_CK_OUT_EDGE(0)
-	spi.SetCTRL_WR_BIT_ORDER(0)
-	spi.SetCTRL_RD_BIT_ORDER(0)
-	spi.SetUSER_DOUTDIN(0)
+	spi.PIN.ClearBits(esp.SPI_PIN_CK_IDLE_EDGE)
+	spi.USER.ClearBits(esp.SPI_USER_CK_OUT_EDGE)
+	spi.CTRL.ClearBits(esp.SPI_CTRL_WR_BIT_ORDER)
+	spi.CTRL.ClearBits(esp.SPI_CTRL_RD_BIT_ORDER)
+	spi.USER.ClearBits(esp.SPI_USER_DOUTDIN)
 	spi.USER1.Set(0)
-	spi.SetSLAVE_MODE(0)
+	spi.SLAVE.ClearBits(esp.SPI_SLAVE_MODE)
 	psramClearBuffer()
-	spi.SetUSER_CS_HOLD(0) // no select hold or setup time with the delayed clock
-	spi.SetUSER_CS_SETUP(0)
+	spi.USER.ClearBits(esp.SPI_USER_CS_HOLD) // no select hold or setup time with the delayed clock
+	spi.USER.ClearBits(esp.SPI_USER_CS_SETUP)
 }
 
 //go:section .iram.psram
@@ -237,14 +237,14 @@ func psramClearBuffer() {
 //
 //go:section .iram.psram
 func psramSelectTiming() {
-	esp.SPI1.SetUSER_CS_HOLD(1)
-	esp.SPI1.SetUSER_CS_SETUP(1)
-	esp.SPI1.SetCTRL2_HOLD_TIME(1)
-	esp.SPI1.SetCTRL2_SETUP_TIME(0)
-	esp.SPI0.SetUSER_CS_HOLD(1)
-	esp.SPI0.SetUSER_CS_SETUP(1)
-	esp.SPI0.SetCTRL2_HOLD_TIME(1)
-	esp.SPI0.SetCTRL2_SETUP_TIME(0)
+	esp.SPI1.USER.SetBits(esp.SPI_USER_CS_HOLD)
+	esp.SPI1.USER.SetBits(esp.SPI_USER_CS_SETUP)
+	esp.SPI1.CTRL2.ReplaceBits(1, esp.SPI_CTRL2_HOLD_TIME_Msk>>esp.SPI_CTRL2_HOLD_TIME_Pos, esp.SPI_CTRL2_HOLD_TIME_Pos)
+	esp.SPI1.CTRL2.ClearBits(esp.SPI_CTRL2_SETUP_TIME_Msk)
+	esp.SPI0.USER.SetBits(esp.SPI_USER_CS_HOLD)
+	esp.SPI0.USER.SetBits(esp.SPI_USER_CS_SETUP)
+	esp.SPI0.CTRL2.ReplaceBits(1, esp.SPI_CTRL2_HOLD_TIME_Msk>>esp.SPI_CTRL2_HOLD_TIME_Pos, esp.SPI_CTRL2_HOLD_TIME_Pos)
+	esp.SPI0.CTRL2.ClearBits(esp.SPI_CTRL2_SETUP_TIME_Msk)
 }
 
 // psramPins connects flash and PSRAM signals, with SPI0 and SPI1 at 80MHz.
@@ -253,20 +253,20 @@ func psramSelectTiming() {
 func psramPins() {
 	// Wait cycles of the current flash read mode, see ESP-IDF psram_gpio_config.
 	flashWait := uint32(7)
-	if esp.SPI0.GetCTRL_FREAD_QIO() != 0 {
+	if esp.SPI0.CTRL.HasBits(esp.SPI_CTRL_FREAD_QIO) {
 		flashWait = 3
-	} else if esp.SPI0.GetCTRL_FREAD_DIO() != 0 {
+	} else if esp.SPI0.CTRL.HasBits(esp.SPI_CTRL_FREAD_DIO) {
 		flashWait = 1
-		esp.SPI0.SetUSER1_USR_ADDR_BITLEN(27)
+		esp.SPI0.USER1.ReplaceBits(27, esp.SPI_USER1_USR_ADDR_BITLEN_Msk>>esp.SPI_USER1_USR_ADDR_BITLEN_Pos, esp.SPI_USER1_USR_ADDR_BITLEN_Pos)
 	}
 	romExtraWait[0] = matrixWait
 	romExtraWait[1] = matrixWait
-	esp.SPI0.SetUSER1_USR_DUMMY_CYCLELEN(flashWait + matrixWait)
+	esp.SPI0.USER1.ReplaceBits(flashWait+matrixWait, esp.SPI_USER1_USR_DUMMY_CYCLELEN_Msk>>esp.SPI_USER1_USR_DUMMY_CYCLELEN_Pos, esp.SPI_USER1_USR_DUMMY_CYCLELEN_Pos)
 	romSPIClock(1, 0)
 	romSPIClock(1, 1)
 	esp.IO_MUX.GPIO6.ReplaceBits(3, esp.IO_MUX_GPIO16_FUN_DRV_Msk>>esp.IO_MUX_GPIO16_FUN_DRV_Pos, esp.IO_MUX_GPIO16_FUN_DRV_Pos)
 	esp.IO_MUX.GPIO17.ReplaceBits(3, esp.IO_MUX_GPIO16_FUN_DRV_Msk>>esp.IO_MUX_GPIO16_FUN_DRV_Pos, esp.IO_MUX_GPIO16_FUN_DRV_Pos)
-	esp.SPI0.SetUSER_USR_DUMMY(1)
+	esp.SPI0.USER.SetBits(esp.SPI_USER_USR_DUMMY)
 
 	romMatrixOut(flashCSPin, sigSPICS0, 0, 0)
 	romMatrixOut(psramCSPin, sigSPICS1, 0, 0)
@@ -297,25 +297,25 @@ func psramCacheInit() {
 	spi := esp.SPI0
 	spi.DATE.ClearBits(1<<31 | 1<<30) // same 80MHz clock for flash and PSRAM, as ESP-IDF
 
-	spi.SetCACHE_SCTRL_USR_SRAM_DIO(0)
-	spi.SetCACHE_SCTRL_USR_SRAM_QIO(1)
-	spi.SetCACHE_SCTRL_CACHE_SRAM_USR_RCMD(1)
-	spi.SetCACHE_SCTRL_CACHE_SRAM_USR_WCMD(1)
-	spi.SetCACHE_SCTRL_SRAM_ADDR_BITLEN(23)
-	spi.SetCACHE_SCTRL_USR_RD_SRAM_DUMMY(1)
-	spi.SetSRAM_DRD_CMD_CACHE_SRAM_USR_RD_CMD_BITLEN(7)
-	spi.SetSRAM_DRD_CMD_CACHE_SRAM_USR_RD_CMD_VALUE(psramReadQuad)
-	spi.SetSRAM_DWR_CMD_CACHE_SRAM_USR_WR_CMD_BITLEN(7)
-	spi.SetSRAM_DWR_CMD_CACHE_SRAM_USR_WR_CMD_VALUE(psramWriteQuad)
-	spi.SetCACHE_SCTRL_SRAM_DUMMY_CYCLELEN(psramReadWait + matrixWait)
+	spi.CACHE_SCTRL.ClearBits(esp.SPI_CACHE_SCTRL_USR_SRAM_DIO)
+	spi.CACHE_SCTRL.SetBits(esp.SPI_CACHE_SCTRL_USR_SRAM_QIO)
+	spi.CACHE_SCTRL.SetBits(esp.SPI_CACHE_SCTRL_CACHE_SRAM_USR_RCMD)
+	spi.CACHE_SCTRL.SetBits(esp.SPI_CACHE_SCTRL_CACHE_SRAM_USR_WCMD)
+	spi.CACHE_SCTRL.ReplaceBits(23, esp.SPI_CACHE_SCTRL_SRAM_ADDR_BITLEN_Msk>>esp.SPI_CACHE_SCTRL_SRAM_ADDR_BITLEN_Pos, esp.SPI_CACHE_SCTRL_SRAM_ADDR_BITLEN_Pos)
+	spi.CACHE_SCTRL.SetBits(esp.SPI_CACHE_SCTRL_USR_RD_SRAM_DUMMY)
+	spi.SRAM_DRD_CMD.ReplaceBits(7, esp.SPI_SRAM_DRD_CMD_CACHE_SRAM_USR_RD_CMD_BITLEN_Msk>>esp.SPI_SRAM_DRD_CMD_CACHE_SRAM_USR_RD_CMD_BITLEN_Pos, esp.SPI_SRAM_DRD_CMD_CACHE_SRAM_USR_RD_CMD_BITLEN_Pos)
+	spi.SRAM_DRD_CMD.ReplaceBits(psramReadQuad, esp.SPI_SRAM_DRD_CMD_CACHE_SRAM_USR_RD_CMD_VALUE_Msk>>esp.SPI_SRAM_DRD_CMD_CACHE_SRAM_USR_RD_CMD_VALUE_Pos, esp.SPI_SRAM_DRD_CMD_CACHE_SRAM_USR_RD_CMD_VALUE_Pos)
+	spi.SRAM_DWR_CMD.ReplaceBits(7, esp.SPI_SRAM_DWR_CMD_CACHE_SRAM_USR_WR_CMD_BITLEN_Msk>>esp.SPI_SRAM_DWR_CMD_CACHE_SRAM_USR_WR_CMD_BITLEN_Pos, esp.SPI_SRAM_DWR_CMD_CACHE_SRAM_USR_WR_CMD_BITLEN_Pos)
+	spi.SRAM_DWR_CMD.ReplaceBits(psramWriteQuad, esp.SPI_SRAM_DWR_CMD_CACHE_SRAM_USR_WR_CMD_VALUE_Msk>>esp.SPI_SRAM_DWR_CMD_CACHE_SRAM_USR_WR_CMD_VALUE_Pos, esp.SPI_SRAM_DWR_CMD_CACHE_SRAM_USR_WR_CMD_VALUE_Pos)
+	spi.CACHE_SCTRL.ReplaceBits(psramReadWait+matrixWait, esp.SPI_CACHE_SCTRL_SRAM_DUMMY_CYCLELEN_Msk>>esp.SPI_CACHE_SCTRL_SRAM_DUMMY_CYCLELEN_Pos, esp.SPI_CACHE_SCTRL_SRAM_DUMMY_CYCLELEN_Pos)
 
 	// Normal mode with 32KB pages. ESP32 TRM v5.8 table 4.3-14.
-	esp.DPORT.SetPRO_CACHE_CTRL_PRO_DRAM_HL(0)
-	esp.DPORT.SetPRO_CACHE_CTRL_PRO_DRAM_SPLIT(0)
-	esp.DPORT.SetPRO_CACHE_CTRL1_PRO_CACHE_MASK_DRAM1(0)
-	esp.DPORT.SetPRO_CACHE_CTRL1_PRO_CACHE_MASK_OPSDRAM(0)
-	esp.DPORT.SetPRO_CACHE_CTRL1_PRO_CMMU_SRAM_PAGE_MODE(0)
-	spi.SetPIN_CS1_DIS(0) // the cache may now select the PSRAM
+	esp.DPORT.PRO_CACHE_CTRL.ClearBits(esp.DPORT_PRO_CACHE_CTRL_PRO_DRAM_HL)
+	esp.DPORT.PRO_CACHE_CTRL.ClearBits(esp.DPORT_PRO_CACHE_CTRL_PRO_DRAM_SPLIT)
+	esp.DPORT.PRO_CACHE_CTRL1.ClearBits(esp.DPORT_PRO_CACHE_CTRL1_PRO_CACHE_MASK_DRAM1)
+	esp.DPORT.PRO_CACHE_CTRL1.ClearBits(esp.DPORT_PRO_CACHE_CTRL1_PRO_CACHE_MASK_OPSDRAM)
+	esp.DPORT.PRO_CACHE_CTRL1.ClearBits(esp.DPORT_PRO_CACHE_CTRL1_PRO_CMMU_SRAM_PAGE_MODE_Msk)
+	spi.PIN.ClearBits(esp.SPI_PIN_CS1_DIS) // the cache may now select the PSRAM
 }
 
 // psramCmd is one transfer on SPI1. A phase with 0 bits is left out.
@@ -334,49 +334,49 @@ type psramCmd struct {
 //go:section .iram.psram
 func psramCommand(c *psramCmd) (uint32, uint32) {
 	spi := esp.SPI1
-	for spi.GetCMD_USR() != 0 {
+	for spi.CMD.HasBits(esp.SPI_CMD_USR) {
 	}
 	user, user1, user2, ctrl := spi.USER.Get(), spi.USER1.Get(), spi.USER2.Get(), spi.CTRL.Get()
 
-	spi.SetUSER_USR_COMMAND(onIf(c.cmdBits))
-	spi.SetUSER2_USR_COMMAND_BITLEN(minusOne(c.cmdBits))
-	spi.SetUSER2_USR_COMMAND_VALUE(c.cmd)
-	spi.SetUSER_USR_ADDR(onIf(c.addrBits))
-	spi.SetUSER1_USR_ADDR_BITLEN(minusOne(c.addrBits))
+	spi.USER.ReplaceBits(onIf(c.cmdBits), esp.SPI_USER_USR_COMMAND_Msk>>esp.SPI_USER_USR_COMMAND_Pos, esp.SPI_USER_USR_COMMAND_Pos)
+	spi.USER2.ReplaceBits(minusOne(c.cmdBits), esp.SPI_USER2_USR_COMMAND_BITLEN_Msk>>esp.SPI_USER2_USR_COMMAND_BITLEN_Pos, esp.SPI_USER2_USR_COMMAND_BITLEN_Pos)
+	spi.USER2.ReplaceBits(c.cmd, esp.SPI_USER2_USR_COMMAND_VALUE_Msk>>esp.SPI_USER2_USR_COMMAND_VALUE_Pos, esp.SPI_USER2_USR_COMMAND_VALUE_Pos)
+	spi.USER.ReplaceBits(onIf(c.addrBits), esp.SPI_USER_USR_ADDR_Msk>>esp.SPI_USER_USR_ADDR_Pos, esp.SPI_USER_USR_ADDR_Pos)
+	spi.USER1.ReplaceBits(minusOne(c.addrBits), esp.SPI_USER1_USR_ADDR_BITLEN_Msk>>esp.SPI_USER1_USR_ADDR_BITLEN_Pos, esp.SPI_USER1_USR_ADDR_BITLEN_Pos)
 	spi.ADDR.Set(c.addr)
-	spi.SetUSER_USR_MOSI(onIf(c.txBits))
-	spi.SetMOSI_DLEN_USR_MOSI_DBITLEN(minusOne(c.txBits))
+	spi.USER.ReplaceBits(onIf(c.txBits), esp.SPI_USER_USR_MOSI_Msk>>esp.SPI_USER_USR_MOSI_Pos, esp.SPI_USER_USR_MOSI_Pos)
+	spi.MOSI_DLEN.ReplaceBits(minusOne(c.txBits), esp.SPI_MOSI_DLEN_USR_MOSI_DBITLEN_Msk>>esp.SPI_MOSI_DLEN_USR_MOSI_DBITLEN_Pos, esp.SPI_MOSI_DLEN_USR_MOSI_DBITLEN_Pos)
 	spi.W[0].Set(c.tx)
-	spi.SetUSER_USR_MISO(onIf(c.rxBits))
-	spi.SetMISO_DLEN_USR_MISO_DBITLEN(minusOne(c.rxBits))
-	spi.SetUSER_USR_DUMMY(onIf(c.waitBits))
-	spi.SetUSER1_USR_DUMMY_CYCLELEN(minusOne(c.waitBits))
+	spi.USER.ReplaceBits(onIf(c.rxBits), esp.SPI_USER_USR_MISO_Msk>>esp.SPI_USER_USR_MISO_Pos, esp.SPI_USER_USR_MISO_Pos)
+	spi.MISO_DLEN.ReplaceBits(minusOne(c.rxBits), esp.SPI_MISO_DLEN_USR_MISO_DBITLEN_Msk>>esp.SPI_MISO_DLEN_USR_MISO_DBITLEN_Pos, esp.SPI_MISO_DLEN_USR_MISO_DBITLEN_Pos)
+	spi.USER.ReplaceBits(onIf(c.waitBits), esp.SPI_USER_USR_DUMMY_Msk>>esp.SPI_USER_USR_DUMMY_Pos, esp.SPI_USER_USR_DUMMY_Pos)
+	spi.USER1.ReplaceBits(minusOne(c.waitBits), esp.SPI_USER1_USR_DUMMY_CYCLELEN_Msk>>esp.SPI_USER1_USR_DUMMY_CYCLELEN_Pos, esp.SPI_USER1_USR_DUMMY_CYCLELEN_Pos)
 
 	quad := uint32(0)
 	if c.quad {
 		quad = 1
 	}
-	spi.SetUSER_FWRITE_QIO(quad)
-	spi.SetUSER_FWRITE_DIO(0)
-	spi.SetUSER_FWRITE_QUAD(0)
-	spi.SetUSER_FWRITE_DUAL(0)
-	spi.SetCTRL_FREAD_QIO(quad)
-	spi.SetCTRL_FREAD_QUAD(0)
-	spi.SetCTRL_FREAD_DUAL(0)
-	spi.SetCTRL_FREAD_DIO(0)
+	spi.USER.ReplaceBits(quad, esp.SPI_USER_FWRITE_QIO_Msk>>esp.SPI_USER_FWRITE_QIO_Pos, esp.SPI_USER_FWRITE_QIO_Pos)
+	spi.USER.ClearBits(esp.SPI_USER_FWRITE_DIO)
+	spi.USER.ClearBits(esp.SPI_USER_FWRITE_QUAD)
+	spi.USER.ClearBits(esp.SPI_USER_FWRITE_DUAL)
+	spi.CTRL.ReplaceBits(quad, esp.SPI_CTRL_FREAD_QIO_Msk>>esp.SPI_CTRL_FREAD_QIO_Pos, esp.SPI_CTRL_FREAD_QIO_Pos)
+	spi.CTRL.ClearBits(esp.SPI_CTRL_FREAD_QUAD)
+	spi.CTRL.ClearBits(esp.SPI_CTRL_FREAD_DUAL)
+	spi.CTRL.ClearBits(esp.SPI_CTRL_FREAD_DIO)
 
 	// Select line 1 (PSRAM) instead of line 0 (flash).
-	spi.SetPIN_CS1_DIS(0)
-	spi.SetPIN_CS0_DIS(1)
+	spi.PIN.ClearBits(esp.SPI_PIN_CS1_DIS)
+	spi.PIN.SetBits(esp.SPI_PIN_CS0_DIS)
 	for esp.SPI0.EXT2.Get() != 0 { // the cache shares the wires, so wait until it is idle
 	}
 	esp.DPORT.HOST_INF_SEL.SetBits(1 << 14) // not in the TRM, as ESP-IDF
-	spi.SetCMD_USR(1)
-	for spi.GetCMD_USR() != 0 {
+	spi.CMD.SetBits(esp.SPI_CMD_USR)
+	for spi.CMD.HasBits(esp.SPI_CMD_USR) {
 	}
 	esp.DPORT.HOST_INF_SEL.ClearBits(1 << 14)
-	spi.SetPIN_CS1_DIS(1)
-	spi.SetPIN_CS0_DIS(0)
+	spi.PIN.SetBits(esp.SPI_PIN_CS1_DIS)
+	spi.PIN.ClearBits(esp.SPI_PIN_CS0_DIS)
 
 	w0, w1 := spi.W[0].Get(), spi.W[1].Get()
 	spi.USER.Set(user)
