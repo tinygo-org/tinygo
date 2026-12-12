@@ -182,7 +182,7 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 				operands = append(operands, v)
 			}
 		}
-		if isRuntimeInst {
+		if isRuntimeInst && !(inst.opcode == llvm.Ret && len(operands) == len(inst.operands)) {
 			err := r.runAtRuntime(fn, inst, locals, &mem, depth)
 			if err != nil {
 				return nil, mem, err
