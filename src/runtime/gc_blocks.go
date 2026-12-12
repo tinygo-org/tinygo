@@ -958,10 +958,17 @@ func scanConservative(addr, len uintptr) {
 	}
 }
 
+// markCurrentGoroutineStack marks the stack object but does not put it on the
+// scan list. The part below sp holds returned frames. markLiveStack scans the rest.
 func markCurrentGoroutineStack(sp uintptr) {
-	// This could be optimized by only marking the stack area that's currently
-	// in use.
-	markRoot(0, sp)
+	if !isOnHeap(sp) {
+		return
+	}
+	block := blockFromAddr(sp)
+	if block.state() == blockStateFree {
+		return
+	}
+	block.findHead().setState(blockStateMark)
 }
 
 // stackBodySize rounds size up to the size that alloc really provides. The last
