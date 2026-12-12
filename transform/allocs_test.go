@@ -423,3 +423,25 @@ func TestSmallBufferLifetimeOrder(t *testing.T) {
 		ctx.Dispose()
 	}
 }
+
+// Targets with pointers smaller than 32 bits do not get the small buffers.
+func TestSmallBufferSkip16Bit(t *testing.T) {
+	t.Parallel()
+
+	mod := compileGoFileForTesting(t, "../testdata/smallbufferlifetime.go")
+	defer mod.Context().Dispose()
+	defer mod.Dispose()
+	mod.SetDataLayout("e-P1-p:16:8-i8:8-i16:8-i32:8-i64:8-f32:8-f64:8-n8-a:8")
+	transform.OptimizeStringFromBytesStack(mod)
+	transform.OptimizeAllocs(mod, nil, 256, nil)
+
+	for fn := mod.FirstFunction(); !fn.IsNil(); fn = llvm.NextFunction(fn) {
+		for bb := fn.FirstBasicBlock(); !bb.IsNil(); bb = llvm.NextBasicBlock(bb) {
+			for inst := bb.FirstInstruction(); !inst.IsNil(); inst = llvm.NextInstruction(inst) {
+				if name := inst.Name(); name == "alloc.buffer" || name == "string.buffer" {
+					t.Fatalf("%s has a small buffer:\n%s", fn.Name(), fn.String())
+				}
+			}
+		}
+	}
+}

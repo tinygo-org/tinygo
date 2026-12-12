@@ -13,6 +13,13 @@ func OptimizeStringFromBytesStack(mod llvm.Module) {
 	if stringFromBytes.IsNil() {
 		return
 	}
+	targetData := llvm.NewTargetData(mod.DataLayout())
+	pointerSize := targetData.PointerSize()
+	targetData.Dispose()
+	if pointerSize < 4 {
+		// The 32 byte buffers cost too much stack on 8 and 16 bit targets.
+		return
+	}
 
 	builder := mod.Context().NewBuilder()
 	defer builder.Dispose()
