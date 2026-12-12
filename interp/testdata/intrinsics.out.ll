@@ -26,6 +26,11 @@ target triple = "x86_64--linux"
 @fshrI1Result = local_unnamed_addr global i1 false
 @fshlPtrOperandResult = local_unnamed_addr global i64 0
 @fshlPtrShiftResult = local_unnamed_addr global i64 0
+@ctlzPtrOperandResult = local_unnamed_addr global i64 0
+@uminPtrOperandResult = local_unnamed_addr global i64 0
+@umaxPtrOperandResult = local_unnamed_addr global i64 0
+@sminPtrOperandResult = local_unnamed_addr global i64 0
+@smaxPtrOperandResult = local_unnamed_addr global i64 0
 @ptrTarget = global i64 0
 @wideInput = local_unnamed_addr global [16 x i8] c"90\00\00\00\00\00\00\00\00\00\00\00\00\00\00"
 @wideShift = local_unnamed_addr global [16 x i8] c"\0D\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00"
@@ -45,6 +50,16 @@ define void @runtime.initAll() local_unnamed_addr {
   store i64 %r4, ptr @fshlPtrShiftResult, align 8
   %r5 = call i128 @llvm.fshl.i128(i128 12345, i128 12345, i128 13)
   store i128 %r5, ptr @fshlI128Result, align 8
+  %r6 = call i64 @llvm.ctlz.i64(i64 ptrtoint (ptr @ptrTarget to i64), i1 false)
+  store i64 %r6, ptr @ctlzPtrOperandResult, align 8
+  %r7 = call i64 @llvm.umin.i64(i64 ptrtoint (ptr @ptrTarget to i64), i64 1)
+  store i64 %r7, ptr @uminPtrOperandResult, align 8
+  %r8 = call i64 @llvm.umax.i64(i64 ptrtoint (ptr @ptrTarget to i64), i64 1)
+  store i64 %r8, ptr @umaxPtrOperandResult, align 8
+  %r9 = call i64 @llvm.smin.i64(i64 ptrtoint (ptr @ptrTarget to i64), i64 1)
+  store i64 %r9, ptr @sminPtrOperandResult, align 8
+  %r10 = call i64 @llvm.smax.i64(i64 ptrtoint (ptr @ptrTarget to i64), i64 1)
+  store i64 %r10, ptr @smaxPtrOperandResult, align 8
   ret void
 }
 
@@ -61,4 +76,15 @@ declare i128 @llvm.fshl.i128(i128, i128, i128) #0
 
 declare i1 @llvm.fshr.i1(i1, i1, i1) #0
 
+declare i64 @llvm.ctlz.i64(i64, i1 immarg) #1
+
+declare i64 @llvm.umin.i64(i64, i64) #0
+
+declare i64 @llvm.umax.i64(i64, i64) #0
+
+declare i64 @llvm.smin.i64(i64, i64) #0
+
+declare i64 @llvm.smax.i64(i64, i64) #0
+
 attributes #0 = { nocallback nofree nounwind speculatable willreturn memory(none) }
+attributes #1 = { nocallback nofree nounwind speculatable willreturn memory(none) }

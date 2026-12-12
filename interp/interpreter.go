@@ -462,7 +462,10 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 				width := inst.llvmInst.Type().IntTypeWidth()
 				x, isZeroPoison, err := uintOperands(r, operands[1], operands[2])
 				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
+					if err := r.runAtRuntime(fn, inst, locals, &mem, depth); err != nil {
+						return nil, mem, err
+					}
+					continue
 				}
 				// A zero input is poison when the flag is set.
 				// https://llvm.org/docs/LangRef.html#llvm-ctlz-intrinsic
@@ -478,7 +481,10 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 			case strings.HasPrefix(callFn.name, "llvm.umin."), strings.HasPrefix(callFn.name, "llvm.umax."):
 				lhs, rhs, err := uintOperands(r, operands[1], operands[2])
 				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
+					if err := r.runAtRuntime(fn, inst, locals, &mem, depth); err != nil {
+						return nil, mem, err
+					}
+					continue
 				}
 				result := min(lhs, rhs)
 				if strings.HasPrefix(callFn.name, "llvm.umax.") {
@@ -488,7 +494,10 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 			case strings.HasPrefix(callFn.name, "llvm.smin."), strings.HasPrefix(callFn.name, "llvm.smax."):
 				lhs, rhs, err := intOperands(r, operands[1], operands[2])
 				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
+					if err := r.runAtRuntime(fn, inst, locals, &mem, depth); err != nil {
+						return nil, mem, err
+					}
+					continue
 				}
 				result := min(lhs, rhs)
 				if strings.HasPrefix(callFn.name, "llvm.smax.") {
