@@ -297,432 +297,8 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 				r.debugf(depth, "select %v -> %v", operands, result)
 			}
 		case llvm.Call:
-			// A call instruction can either be a regular call or a runtime intrinsic.
-			fnPtr, err := operands[0].asPointer(r)
-			if err != nil {
-				return nil, mem, r.errorAt(inst, err)
-			}
-			callFn := r.getFunction(fnPtr.llvmValue(&mem))
-			switch {
-			case callFn.name == "runtime.trackPointer":
-				// Allocas and such are created as globals, so don't need a
-				// runtime.trackPointer.
-				// Unless the object is allocated at runtime for example, in
-				// which case this call won't even get to this point but will
-				// already be emitted in initAll.
-				continue
-			case callFn.name == "runtime._recover":
-				// Panicking calls stay at runtime, so recover returns nil here.
-				// https://go.dev/ref/spec#Handling_panics
-				locals[inst.localIndex] = r.getValue(llvm.ConstNull(inst.llvmInst.Type()))
-			case strings.HasPrefix(callFn.name, "runtime.print") || callFn.name == "runtime._panic" ||
-				callFn.name == "os.runtime_args" || callFn.name == "internal/task.start" || callFn.name == "internal/task.Current" ||
-				callFn.name == "time.startTimer" || callFn.name == "time.stopTimer" || callFn.name == "time.resetTimer":
-				// These functions should be run at runtime. Specifically:
-				//   * Print and panic functions are best emitted directly without
-				//     interpreting them, otherwise we get a ton of putchar (etc.)
-				//     calls.
-				//   * os.runtime_args reads globals that are initialized outside
-				//     the view of the interp package so it always needs to be run
-				//     at runtime.
-				//   * internal/task.start, internal/task.Current: start and read shcheduler state,
-				//     which is modified elsewhere.
-				//   * Timer functions access runtime internal state which may
-				//     not be initialized.
-				err := r.runAtRuntime(fn, inst, locals, &mem, depth)
-				if err != nil {
-					return nil, mem, err
-				}
-			case callFn.name == "internal/task.Pause" || callFn.name == "internal/task.PauseLocked":
-				// Task scheduling isn't possible at compile time.
-				return nil, mem, r.rollbackAt(inst, "goroutine would block")
-			case callFn.name == "runtime.fastrand" || callFn.name == "runtime.fastrand64":
-				// Use a local sequence instead of the global RNG state. The
-				// state is replaced by initRand before initAll runs anyway.
-				bits := inst.llvmInst.Type().IntTypeWidth()
-				var result uint64
-				if bits == 64 {
-					r.xorshift64State = xorshiftMult64(r.xorshift64State)
-					result = r.xorshift64State
-				} else {
-					r.xorshift32State = xorshift32(r.xorshift32State)
-					result = uint64(r.xorshift32State)
-				}
-				locals[inst.localIndex] = makeLiteralInt(result, bits)
-				if r.debug {
-					r.debugf(depth, "%s -> %v", callFn.name, result)
-				}
-			case callFn.name == "runtime.nanotime" && r.pkgName == "time":
-				// The time package contains a call to runtime.nanotime.
-				// This appears to be to work around a limitation in Windows
-				// Server 2008:
-				//   > Monotonic times are reported as offsets from startNano.
-				//   > We initialize startNano to runtimeNano() - 1 so that on systems where
-				//   > monotonic time resolution is fairly low (e.g. Windows 2008
-				//   > which appears to have a default resolution of 15ms),
-				//   > we avoid ever reporting a monotonic time of 0.
-				//   > (Callers may want to use 0 as "time not set".)
-				// Simply let runtime.nanotime return 0 in this case, which
-				// should be fine and avoids a call to runtime.nanotime. It
-				// means that monotonic time in the time package is counted from
-				// time.Time{}.Sub(1), which should be fine.
-				locals[inst.localIndex] = literalValue{uint64(0)}
-			case callFn.name == "runtime.alloc" || callFn.name == "runtime.alloc_noheap" || callFn.name == "runtime.alloc_zero":
-				// Allocate heap memory. At compile time, this is instead done
-				// by creating a global variable.
-
-				// Get the requested memory size to be allocated.
-				size, err := operands[1].Uint(r)
-				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
-				}
-
-				// Get the object layout, if it is available.
-				llvmLayoutType := r.getLLVMTypeFromLayout(operands[2])
-
-				// Get the alignment of the memory to be allocated.
-				alignment := 0 // use default alignment if unset
-				alignAttr := inst.llvmInst.GetCallSiteEnumAttribute(0, llvm.AttributeKindID("align"))
-				if !alignAttr.IsNil() {
-					alignment = int(alignAttr.GetEnumValue())
-				}
-
-				// Create the object.
-				alloc := object{
-					globalName:     r.pkgName + "$alloc",
-					align:          alignment,
-					llvmLayoutType: llvmLayoutType,
-					buffer:         newRawValue(uint32(size)),
-					size:           uint32(size),
-				}
-				index := len(r.objects)
-				r.objects = append(r.objects, alloc)
-
-				// And create a pointer to this object, for working with it (so
-				// that stores to it copy it, etc).
-				ptr := newPointerValue(r, index, 0)
-				if r.debug {
-					r.debugf(depth, "runtime.alloc: %v -> %v", size, ptr)
-				}
-				locals[inst.localIndex] = ptr
-			case strings.HasPrefix(callFn.name, "llvm.uadd.with.overflow.i"), strings.HasPrefix(callFn.name, "llvm.usub.with.overflow.i"):
-				result, ok, err := interpretOverflow(r, inst.llvmInst.Type(), strings.HasPrefix(callFn.name, "llvm.usub."), operands[1], operands[2])
-				if err != nil || !ok {
-					if err := r.runAtRuntime(fn, inst, locals, &mem, depth); err != nil {
-						return nil, mem, err
-					}
-					continue
-				}
-				locals[inst.localIndex] = result
-				if r.debug {
-					r.debugf(depth, "%s: %v %v -> %v", callFn.name, operands[1], operands[2], result)
-				}
-			case strings.HasPrefix(callFn.name, "llvm.fshl.i"), strings.HasPrefix(callFn.name, "llvm.fshr.i"):
-				width := inst.llvmInst.Type().IntTypeWidth()
-				if width != 8 && width != 16 && width != 32 && width != 64 {
-					if err := r.runAtRuntime(fn, inst, locals, &mem, depth); err != nil {
-						return nil, mem, err
-					}
-					continue
-				}
-				a, b, err := uintOperands(r, operands[1], operands[2])
-				if err != nil {
-					if err := r.runAtRuntime(fn, inst, locals, &mem, depth); err != nil {
-						return nil, mem, err
-					}
-					continue
-				}
-				c, err := operands[3].Uint(r)
-				if err != nil {
-					if err := r.runAtRuntime(fn, inst, locals, &mem, depth); err != nil {
-						return nil, mem, err
-					}
-					continue
-				}
-				mask := ^uint64(0) >> (64 - width)
-				a &= mask
-				b &= mask
-				shift := c % uint64(width)
-				var result uint64
-				if strings.HasPrefix(callFn.name, "llvm.fshl.i") {
-					if shift == 0 {
-						result = a
-					} else {
-						result = (a << shift) | (b >> (uint64(width) - shift))
-					}
-				} else {
-					if shift == 0 {
-						result = b
-					} else {
-						result = (a << (uint64(width) - shift)) | (b >> shift)
-					}
-				}
-				locals[inst.localIndex] = makeLiteralInt(result, width)
-			case strings.HasPrefix(callFn.name, "llvm.ctlz.i"):
-				width := inst.llvmInst.Type().IntTypeWidth()
-				x, isZeroPoison, err := uintOperands(r, operands[1], operands[2])
-				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
-				}
-				// A zero input is poison when the flag is set.
-				// https://llvm.org/docs/LangRef.html#llvm-ctlz-intrinsic
-				if (width != 8 && width != 16 && width != 32 && width != 64) || (x == 0 && isZeroPoison != 0) {
-					err := r.runAtRuntime(fn, inst, locals, &mem, depth)
-					if err != nil {
-						return nil, mem, err
-					}
-					continue
-				}
-				count := width - bits.Len64(x)
-				locals[inst.localIndex] = makeLiteralInt(uint64(count), width)
-			case strings.HasPrefix(callFn.name, "llvm.umin."), strings.HasPrefix(callFn.name, "llvm.umax."):
-				lhs, rhs, err := uintOperands(r, operands[1], operands[2])
-				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
-				}
-				result := min(lhs, rhs)
-				if strings.HasPrefix(callFn.name, "llvm.umax.") {
-					result = max(lhs, rhs)
-				}
-				locals[inst.localIndex] = makeLiteralInt(result, inst.llvmInst.Type().IntTypeWidth())
-			case strings.HasPrefix(callFn.name, "llvm.smin."), strings.HasPrefix(callFn.name, "llvm.smax."):
-				lhs, rhs, err := intOperands(r, operands[1], operands[2])
-				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
-				}
-				result := min(lhs, rhs)
-				if strings.HasPrefix(callFn.name, "llvm.smax.") {
-					result = max(lhs, rhs)
-				}
-				locals[inst.localIndex] = makeLiteralInt(uint64(result), inst.llvmInst.Type().IntTypeWidth())
-			case strings.HasPrefix(callFn.name, "llvm.memset.p0"):
-				nBytes, err := operands[3].Uint(r)
-				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
-				}
-				volatile, err := operands[4].Uint(r)
-				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
-				}
-				if volatile != 0 {
-					if err := r.runAtRuntime(fn, inst, locals, &mem, depth); err != nil {
-						return nil, mem, err
-					}
-					continue
-				}
-				if nBytes == 0 {
-					continue
-				}
-				dst, err := operands[1].asPointer(r)
-				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
-				}
-				obj := mem.get(dst.index())
-				if mem.hasExternalLoadOrStore(dst) || obj.buffer == nil || uint64(dst.offset())+nBytes > uint64(obj.size) {
-					if err := r.runAtRuntime(fn, inst, locals, &mem, depth); err != nil {
-						return nil, mem, err
-					}
-					continue
-				}
-				fill, err := operands[2].Uint(r)
-				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
-				}
-				buf := newRawValue(uint32(nBytes))
-				for i := range buf.buf {
-					buf.buf[i] = fill
-				}
-				mem.store(buf, dst)
-			case strings.HasPrefix(callFn.name, "llvm.memcpy.p0") || strings.HasPrefix(callFn.name, "llvm.memmove.p0"):
-				// Copy a block of memory from one pointer to another.
-				if operands[4].(literalValue).value.(uint8) != 0 {
-					// This is a volatile copy/move.
-					err := r.runAtRuntime(fn, inst, locals, &mem, depth)
-					if err != nil {
-						return nil, mem, err
-					}
-					continue
-				}
-				nBytes, err := operands[3].Uint(r)
-				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
-				}
-				if nBytes != 0 {
-					// Only try to copy bytes when there are any bytes to copy.
-					// This is not just an optimization. If one of the pointers
-					// (or both) are nil, the asPointer method call will fail
-					// even though copying a nil slice is allowed.
-					dst, err := operands[1].asPointer(r)
-					if err != nil {
-						return nil, mem, r.errorAt(inst, err)
-					}
-					src, err := operands[2].asPointer(r)
-					if err != nil {
-						return nil, mem, r.errorAt(inst, err)
-					}
-					if mem.hasExternalStore(src) || mem.hasExternalLoadOrStore(dst) {
-						// These are the same checks as there are on llvm.Load
-						// and llvm.Store in the interpreter. Copying is
-						// essentially loading from the source array and storing
-						// to the destination array, hence why we need to do the
-						// same checks here.
-						// This fixes the following bug:
-						// https://github.com/tinygo-org/tinygo/issues/3890
-						err := r.runAtRuntime(fn, inst, locals, &mem, depth)
-						if err != nil {
-							return nil, mem, err
-						}
-						continue
-					}
-					srcObj := mem.get(src.index())
-					dstObj := mem.getWritable(dst.index())
-					if srcObj.buffer == nil || dstObj.buffer == nil {
-						// If the buffer is nil, it means the memory is external.
-						// This can happen for example when copying data out of
-						// a //go:embed slice, which is not available at interp
-						// time.
-						// See: https://github.com/tinygo-org/tinygo/issues/4895
-						err := r.runAtRuntime(fn, inst, locals, &mem, depth)
-						if err != nil {
-							return nil, mem, err
-						}
-						continue
-					}
-					dstBuf := dstObj.buffer.asRawValue(r)
-					srcBuf := srcObj.buffer.asRawValue(r)
-					copy(dstBuf.buf[dst.offset():][:nBytes], srcBuf.buf[src.offset():][:nBytes])
-					dstObj.buffer = dstBuf
-					mem.put(dst.index(), dstObj)
-				}
-			case callFn.name == "runtime.typeAssert":
-				// This function must be implemented manually as it is normally
-				// implemented by the interface lowering pass.
-				if r.debug {
-					r.debugf(depth, "typeassert: %v", operands[1:])
-				}
-				assertedType, err := operands[2].toLLVMValue(inst.llvmInst.Operand(1).Type(), &mem)
-				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
-				}
-				actualType, err := operands[1].toLLVMValue(inst.llvmInst.Operand(0).Type(), &mem)
-				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
-				}
-				if !actualType.IsAConstantInt().IsNil() && actualType.ZExtValue() == 0 {
-					locals[inst.localIndex] = literalValue{uint8(0)}
-					break
-				}
-				// Strip pointer casts (bitcast, getelementptr).
-				for !actualType.IsAConstantExpr().IsNil() {
-					opcode := actualType.Opcode()
-					if opcode != llvm.GetElementPtr && opcode != llvm.BitCast {
-						break
-					}
-					actualType = actualType.Operand(0)
-				}
-				if strings.TrimPrefix(actualType.Name(), "reflect/types.type:") == strings.TrimPrefix(assertedType.Name(), "reflect/types.typeid:") {
-					locals[inst.localIndex] = literalValue{uint8(1)}
-				} else {
-					locals[inst.localIndex] = literalValue{uint8(0)}
-				}
-			case callFn.name == "__tinygo_interp_raise_test_error":
-				// Special function that will trigger an error.
-				// This is used to test error reporting.
-				return nil, mem, r.errorAt(inst, errors.New("test error"))
-			case strings.HasSuffix(callFn.name, "$invoke"):
-				// This thunk is the interface method dispatcher: it is called
-				// with all regular parameters and a type code. It will then
-				// call the concrete method for it.
-				if r.debug {
-					r.debugf(depth, "invoke method: %v", operands[1:])
-				}
-
-				// Load the type code and method set of the interface value.
-				typecodePtr, err := operands[len(operands)-2].asPointer(r)
-				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
-				}
-				typecodePtrOffset, err := typecodePtr.addOffset(-int64(r.pointerSize))
-				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
-				}
-				methodSetPtr, err := mem.load(typecodePtrOffset, r.pointerSize).asPointer(r)
-				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
-				}
-				methodSet := mem.get(methodSetPtr.index()).llvmGlobal.Initializer()
-
-				// We don't need to load the interface method set.
-
-				// Load the signature of the to-be-called function.
-				llvmFn := inst.llvmInst.CalledValue()
-				invokeName := llvmutil.ReadInterfaceStub(llvmFn).Invoke
-				signature := r.mod.NamedGlobal(invokeName)
-
-				// Iterate through all methods, looking for the one method that
-				// should be returned.
-				var method llvm.Value
-				signatures := methodSet.AggregateElement(1)
-				methods := methodSet.AggregateElement(2)
-				for i := range int(methodSet.AggregateElement(0).ZExtValue()) {
-					if signatures.AggregateElement(i) == signature {
-						method = methods.AggregateElement(i)
-						break
-					}
-				}
-				if method.IsNil() {
-					return nil, mem, r.errorAt(inst, errors.New("could not find method: "+invokeName))
-				}
-
-				// Change the to-be-called function to the underlying method to
-				// be called and fall through to the default case.
-				callFn = r.getFunction(method)
-				fallthrough
-			default:
-				if len(callFn.blocks) == 0 {
-					// Call to a function declaration without a definition
-					// available.
-					err := r.runAtRuntime(fn, inst, locals, &mem, depth)
-					if err != nil {
-						return nil, mem, err
-					}
-					continue
-				}
-				// Call a function with a definition available. Run it as usual,
-				// possibly trying to recover from it if it failed to execute.
-				if r.debug {
-					argStrings := make([]string, len(operands)-1)
-					for i, v := range operands[1:] {
-						argStrings[i] = v.String()
-					}
-					r.debugf(depth, "call: %s(%s)", callFn.name, strings.Join(argStrings, ", "))
-				}
-				retval, callMem, callErr := r.run(callFn, operands[1:], &mem, frames, depth+1)
-				if callErr != nil {
-					if isRecoverableError(callErr.Err) {
-						// This error can be recovered by doing the call at
-						// runtime instead of at compile time. But we need to
-						// revert any changes made by the call first.
-						if r.debug {
-							r.debugf(depth, "!! revert because of error: %s", callErr.Error())
-						}
-						callMem.revert()
-						err := r.runAtRuntime(fn, inst, locals, &mem, depth)
-						if err != nil {
-							return nil, mem, err
-						}
-						continue
-					}
-					// Add to the traceback, so that error handling code can see
-					// how this function got called.
-					callErr.Traceback = append(callErr.Traceback, ErrorLine{
-						Pos:  getPosition(inst.llvmInst),
-						inst: inst.llvmInst,
-					})
-					return nil, mem, callErr
-				}
-				locals[inst.localIndex] = retval
-				mem.extend(callMem)
+			if err := r.evaluateCall(fn, inst, operands, locals, &mem, frames, depth); err != nil {
+				return nil, mem, err
 			}
 		case llvm.Load:
 			// Load instruction, loading some data from the topmost memory view.
@@ -1322,6 +898,391 @@ func intOperands(r *runner, lhs, rhs value) (int64, int64, error) {
 	}
 	rhsInt, err := rhs.Int(r)
 	return lhsInt, rhsInt, err
+}
+
+func (r *runner) evaluateCall(fn *function, inst instruction, operands []value, locals []value, mem *memoryView, frames []value, depth int) *Error {
+	fnPtr, err := operands[0].asPointer(r)
+	if err != nil {
+		return r.errorAt(inst, err)
+	}
+	callFn := r.getFunction(fnPtr.llvmValue(mem))
+	switch {
+	case callFn.name == "runtime.trackPointer":
+		// Allocas and such are created as globals, so don't need a
+		// runtime.trackPointer.
+		// Unless the object is allocated at runtime for example, in
+		// which case this call won't even get to this point but will
+		// already be emitted in initAll.
+		return nil
+	case callFn.name == "runtime._recover":
+		// Panicking calls stay at runtime, so recover returns nil here.
+		// https://go.dev/ref/spec#Handling_panics
+		locals[inst.localIndex] = r.getValue(llvm.ConstNull(inst.llvmInst.Type()))
+	case strings.HasPrefix(callFn.name, "runtime.print") || callFn.name == "runtime._panic" ||
+		callFn.name == "os.runtime_args" || callFn.name == "internal/task.start" || callFn.name == "internal/task.Current" ||
+		callFn.name == "time.startTimer" || callFn.name == "time.stopTimer" || callFn.name == "time.resetTimer":
+		// These functions should be run at runtime. Specifically:
+		//   * Print and panic functions are best emitted directly without
+		//     interpreting them, otherwise we get a ton of putchar (etc.)
+		//     calls.
+		//   * os.runtime_args reads globals that are initialized outside
+		//     the view of the interp package so it always needs to be run
+		//     at runtime.
+		//   * internal/task.start, internal/task.Current: start and read shcheduler state,
+		//     which is modified elsewhere.
+		//   * Timer functions access runtime internal state which may
+		//     not be initialized.
+		return r.runAtRuntime(fn, inst, locals, mem, depth)
+	case callFn.name == "internal/task.Pause" || callFn.name == "internal/task.PauseLocked":
+		// Task scheduling isn't possible at compile time.
+		return r.rollbackAt(inst, "goroutine would block")
+	case callFn.name == "runtime.fastrand" || callFn.name == "runtime.fastrand64":
+		// Use a local sequence instead of the global RNG state. The
+		// state is replaced by initRand before initAll runs anyway.
+		bits := inst.llvmInst.Type().IntTypeWidth()
+		var result uint64
+		if bits == 64 {
+			r.xorshift64State = xorshiftMult64(r.xorshift64State)
+			result = r.xorshift64State
+		} else {
+			r.xorshift32State = xorshift32(r.xorshift32State)
+			result = uint64(r.xorshift32State)
+		}
+		locals[inst.localIndex] = makeLiteralInt(result, bits)
+		if r.debug {
+			r.debugf(depth, "%s -> %v", callFn.name, result)
+		}
+	case callFn.name == "runtime.nanotime" && r.pkgName == "time":
+		// The time package contains a call to runtime.nanotime.
+		// This appears to be to work around a limitation in Windows
+		// Server 2008:
+		//   > Monotonic times are reported as offsets from startNano.
+		//   > We initialize startNano to runtimeNano() - 1 so that on systems where
+		//   > monotonic time resolution is fairly low (e.g. Windows 2008
+		//   > which appears to have a default resolution of 15ms),
+		//   > we avoid ever reporting a monotonic time of 0.
+		//   > (Callers may want to use 0 as "time not set".)
+		// Simply let runtime.nanotime return 0 in this case, which
+		// should be fine and avoids a call to runtime.nanotime. It
+		// means that monotonic time in the time package is counted from
+		// time.Time{}.Sub(1), which should be fine.
+		locals[inst.localIndex] = literalValue{uint64(0)}
+	case callFn.name == "runtime.alloc" || callFn.name == "runtime.alloc_noheap" || callFn.name == "runtime.alloc_zero":
+		// Allocate heap memory. At compile time, this is instead done
+		// by creating a global variable.
+
+		// Get the requested memory size to be allocated.
+		size, err := operands[1].Uint(r)
+		if err != nil {
+			return r.errorAt(inst, err)
+		}
+
+		// Get the object layout, if it is available.
+		llvmLayoutType := r.getLLVMTypeFromLayout(operands[2])
+
+		// Get the alignment of the memory to be allocated.
+		alignment := 0 // use default alignment if unset
+		alignAttr := inst.llvmInst.GetCallSiteEnumAttribute(0, llvm.AttributeKindID("align"))
+		if !alignAttr.IsNil() {
+			alignment = int(alignAttr.GetEnumValue())
+		}
+
+		// Create the object.
+		alloc := object{
+			globalName:     r.pkgName + "$alloc",
+			align:          alignment,
+			llvmLayoutType: llvmLayoutType,
+			buffer:         newRawValue(uint32(size)),
+			size:           uint32(size),
+		}
+		index := len(r.objects)
+		r.objects = append(r.objects, alloc)
+
+		// And create a pointer to this object, for working with it (so
+		// that stores to it copy it, etc).
+		ptr := newPointerValue(r, index, 0)
+		if r.debug {
+			r.debugf(depth, "runtime.alloc: %v -> %v", size, ptr)
+		}
+		locals[inst.localIndex] = ptr
+	case strings.HasPrefix(callFn.name, "llvm.uadd.with.overflow.i"), strings.HasPrefix(callFn.name, "llvm.usub.with.overflow.i"):
+		result, ok, err := interpretOverflow(r, inst.llvmInst.Type(), strings.HasPrefix(callFn.name, "llvm.usub."), operands[1], operands[2])
+		if err != nil || !ok {
+			return r.runAtRuntime(fn, inst, locals, mem, depth)
+		}
+		locals[inst.localIndex] = result
+		if r.debug {
+			r.debugf(depth, "%s: %v %v -> %v", callFn.name, operands[1], operands[2], result)
+		}
+	case strings.HasPrefix(callFn.name, "llvm.fshl.i"), strings.HasPrefix(callFn.name, "llvm.fshr.i"):
+		width := inst.llvmInst.Type().IntTypeWidth()
+		if width != 8 && width != 16 && width != 32 && width != 64 {
+			return r.runAtRuntime(fn, inst, locals, mem, depth)
+		}
+		a, b, err := uintOperands(r, operands[1], operands[2])
+		if err != nil {
+			return r.runAtRuntime(fn, inst, locals, mem, depth)
+		}
+		c, err := operands[3].Uint(r)
+		if err != nil {
+			return r.runAtRuntime(fn, inst, locals, mem, depth)
+		}
+		mask := ^uint64(0) >> (64 - width)
+		a &= mask
+		b &= mask
+		shift := c % uint64(width)
+		var result uint64
+		if strings.HasPrefix(callFn.name, "llvm.fshl.i") {
+			if shift == 0 {
+				result = a
+			} else {
+				result = (a << shift) | (b >> (uint64(width) - shift))
+			}
+		} else {
+			if shift == 0 {
+				result = b
+			} else {
+				result = (a << (uint64(width) - shift)) | (b >> shift)
+			}
+		}
+		locals[inst.localIndex] = makeLiteralInt(result, width)
+	case strings.HasPrefix(callFn.name, "llvm.ctlz.i"):
+		width := inst.llvmInst.Type().IntTypeWidth()
+		x, isZeroPoison, err := uintOperands(r, operands[1], operands[2])
+		if err != nil {
+			return r.errorAt(inst, err)
+		}
+		// A zero input is poison when the flag is set.
+		// https://llvm.org/docs/LangRef.html#llvm-ctlz-intrinsic
+		if (width != 8 && width != 16 && width != 32 && width != 64) || (x == 0 && isZeroPoison != 0) {
+			return r.runAtRuntime(fn, inst, locals, mem, depth)
+		}
+		count := width - bits.Len64(x)
+		locals[inst.localIndex] = makeLiteralInt(uint64(count), width)
+	case strings.HasPrefix(callFn.name, "llvm.umin."), strings.HasPrefix(callFn.name, "llvm.umax."):
+		lhs, rhs, err := uintOperands(r, operands[1], operands[2])
+		if err != nil {
+			return r.errorAt(inst, err)
+		}
+		result := min(lhs, rhs)
+		if strings.HasPrefix(callFn.name, "llvm.umax.") {
+			result = max(lhs, rhs)
+		}
+		locals[inst.localIndex] = makeLiteralInt(result, inst.llvmInst.Type().IntTypeWidth())
+	case strings.HasPrefix(callFn.name, "llvm.smin."), strings.HasPrefix(callFn.name, "llvm.smax."):
+		lhs, rhs, err := intOperands(r, operands[1], operands[2])
+		if err != nil {
+			return r.errorAt(inst, err)
+		}
+		result := min(lhs, rhs)
+		if strings.HasPrefix(callFn.name, "llvm.smax.") {
+			result = max(lhs, rhs)
+		}
+		locals[inst.localIndex] = makeLiteralInt(uint64(result), inst.llvmInst.Type().IntTypeWidth())
+	case strings.HasPrefix(callFn.name, "llvm.memset.p0"):
+		nBytes, err := operands[3].Uint(r)
+		if err != nil {
+			return r.errorAt(inst, err)
+		}
+		volatile, err := operands[4].Uint(r)
+		if err != nil {
+			return r.errorAt(inst, err)
+		}
+		if volatile != 0 {
+			return r.runAtRuntime(fn, inst, locals, mem, depth)
+		}
+		if nBytes == 0 {
+			return nil
+		}
+		dst, err := operands[1].asPointer(r)
+		if err != nil {
+			return r.errorAt(inst, err)
+		}
+		obj := mem.get(dst.index())
+		if mem.hasExternalLoadOrStore(dst) || obj.buffer == nil || uint64(dst.offset())+nBytes > uint64(obj.size) {
+			return r.runAtRuntime(fn, inst, locals, mem, depth)
+		}
+		fill, err := operands[2].Uint(r)
+		if err != nil {
+			return r.errorAt(inst, err)
+		}
+		buf := newRawValue(uint32(nBytes))
+		for i := range buf.buf {
+			buf.buf[i] = fill
+		}
+		mem.store(buf, dst)
+	case strings.HasPrefix(callFn.name, "llvm.memcpy.p0") || strings.HasPrefix(callFn.name, "llvm.memmove.p0"):
+		// Copy a block of memory from one pointer to another.
+		if operands[4].(literalValue).value.(uint8) != 0 {
+			// This is a volatile copy/move.
+			return r.runAtRuntime(fn, inst, locals, mem, depth)
+		}
+		nBytes, err := operands[3].Uint(r)
+		if err != nil {
+			return r.errorAt(inst, err)
+		}
+		if nBytes != 0 {
+			// Only try to copy bytes when there are any bytes to copy.
+			// This is not just an optimization. If one of the pointers
+			// (or both) are nil, the asPointer method call will fail
+			// even though copying a nil slice is allowed.
+			dst, err := operands[1].asPointer(r)
+			if err != nil {
+				return r.errorAt(inst, err)
+			}
+			src, err := operands[2].asPointer(r)
+			if err != nil {
+				return r.errorAt(inst, err)
+			}
+			if mem.hasExternalStore(src) || mem.hasExternalLoadOrStore(dst) {
+				// These are the same checks as there are on llvm.Load
+				// and llvm.Store in the interpreter. Copying is
+				// essentially loading from the source array and storing
+				// to the destination array, hence why we need to do the
+				// same checks here.
+				// This fixes the following bug:
+				// https://github.com/tinygo-org/tinygo/issues/3890
+				return r.runAtRuntime(fn, inst, locals, mem, depth)
+			}
+			srcObj := mem.get(src.index())
+			dstObj := mem.getWritable(dst.index())
+			if srcObj.buffer == nil || dstObj.buffer == nil {
+				// If the buffer is nil, it means the memory is external.
+				// This can happen for example when copying data out of
+				// a //go:embed slice, which is not available at interp
+				// time.
+				// See: https://github.com/tinygo-org/tinygo/issues/4895
+				return r.runAtRuntime(fn, inst, locals, mem, depth)
+			}
+			dstBuf := dstObj.buffer.asRawValue(r)
+			srcBuf := srcObj.buffer.asRawValue(r)
+			copy(dstBuf.buf[dst.offset():][:nBytes], srcBuf.buf[src.offset():][:nBytes])
+			dstObj.buffer = dstBuf
+			mem.put(dst.index(), dstObj)
+		}
+	case callFn.name == "runtime.typeAssert":
+		// This function must be implemented manually as it is normally
+		// implemented by the interface lowering pass.
+		if r.debug {
+			r.debugf(depth, "typeassert: %v", operands[1:])
+		}
+		assertedType, err := operands[2].toLLVMValue(inst.llvmInst.Operand(1).Type(), mem)
+		if err != nil {
+			return r.errorAt(inst, err)
+		}
+		actualType, err := operands[1].toLLVMValue(inst.llvmInst.Operand(0).Type(), mem)
+		if err != nil {
+			return r.errorAt(inst, err)
+		}
+		if !actualType.IsAConstantInt().IsNil() && actualType.ZExtValue() == 0 {
+			locals[inst.localIndex] = literalValue{uint8(0)}
+			return nil
+		}
+		// Strip pointer casts (bitcast, getelementptr).
+		for !actualType.IsAConstantExpr().IsNil() {
+			opcode := actualType.Opcode()
+			if opcode != llvm.GetElementPtr && opcode != llvm.BitCast {
+				break
+			}
+			actualType = actualType.Operand(0)
+		}
+		if strings.TrimPrefix(actualType.Name(), "reflect/types.type:") == strings.TrimPrefix(assertedType.Name(), "reflect/types.typeid:") {
+			locals[inst.localIndex] = literalValue{uint8(1)}
+		} else {
+			locals[inst.localIndex] = literalValue{uint8(0)}
+		}
+	case callFn.name == "__tinygo_interp_raise_test_error":
+		// Special function that will trigger an error.
+		// This is used to test error reporting.
+		return r.errorAt(inst, errors.New("test error"))
+	case strings.HasSuffix(callFn.name, "$invoke"):
+		// This thunk is the interface method dispatcher: it is called
+		// with all regular parameters and a type code. It will then
+		// call the concrete method for it.
+		if r.debug {
+			r.debugf(depth, "invoke method: %v", operands[1:])
+		}
+
+		// Load the type code and method set of the interface value.
+		typecodePtr, err := operands[len(operands)-2].asPointer(r)
+		if err != nil {
+			return r.errorAt(inst, err)
+		}
+		typecodePtrOffset, err := typecodePtr.addOffset(-int64(r.pointerSize))
+		if err != nil {
+			return r.errorAt(inst, err)
+		}
+		methodSetPtr, err := mem.load(typecodePtrOffset, r.pointerSize).asPointer(r)
+		if err != nil {
+			return r.errorAt(inst, err)
+		}
+		methodSet := mem.get(methodSetPtr.index()).llvmGlobal.Initializer()
+
+		// We don't need to load the interface method set.
+
+		// Load the signature of the to-be-called function.
+		llvmFn := inst.llvmInst.CalledValue()
+		invokeName := llvmutil.ReadInterfaceStub(llvmFn).Invoke
+		signature := r.mod.NamedGlobal(invokeName)
+
+		// Iterate through all methods, looking for the one method that
+		// should be returned.
+		var method llvm.Value
+		signatures := methodSet.AggregateElement(1)
+		methods := methodSet.AggregateElement(2)
+		for i := range int(methodSet.AggregateElement(0).ZExtValue()) {
+			if signatures.AggregateElement(i) == signature {
+				method = methods.AggregateElement(i)
+				break
+			}
+		}
+		if method.IsNil() {
+			return r.errorAt(inst, errors.New("could not find method: "+invokeName))
+		}
+
+		// Change the to-be-called function to the underlying method to
+		// be called and fall through to the default case.
+		callFn = r.getFunction(method)
+		fallthrough
+	default:
+		if len(callFn.blocks) == 0 {
+			// Call to a function declaration without a definition
+			// available.
+			return r.runAtRuntime(fn, inst, locals, mem, depth)
+		}
+		// Call a function with a definition available. Run it as usual,
+		// possibly trying to recover from it if it failed to execute.
+		if r.debug {
+			argStrings := make([]string, len(operands)-1)
+			for i, v := range operands[1:] {
+				argStrings[i] = v.String()
+			}
+			r.debugf(depth, "call: %s(%s)", callFn.name, strings.Join(argStrings, ", "))
+		}
+		retval, callMem, callErr := r.run(callFn, operands[1:], mem, frames, depth+1)
+		if callErr != nil {
+			if isRecoverableError(callErr.Err) {
+				// This error can be recovered by doing the call at
+				// runtime instead of at compile time. But we need to
+				// revert any changes made by the call first.
+				if r.debug {
+					r.debugf(depth, "!! revert because of error: %s", callErr.Error())
+				}
+				callMem.revert()
+				return r.runAtRuntime(fn, inst, locals, mem, depth)
+			}
+			// Add to the traceback, so that error handling code can see
+			// how this function got called.
+			callErr.Traceback = append(callErr.Traceback, ErrorLine{
+				Pos:  getPosition(inst.llvmInst),
+				inst: inst.llvmInst,
+			})
+			return callErr
+		}
+		locals[inst.localIndex] = retval
+		mem.extend(callMem)
+	}
+	return nil
 }
 
 func (r *runner) runAtRuntime(fn *function, inst instruction, locals []value, mem *memoryView, depth int) *Error {
