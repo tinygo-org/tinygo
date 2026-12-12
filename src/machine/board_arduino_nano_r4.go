@@ -81,6 +81,10 @@ const (
 	SPI_SDI_PIN Pin = D12
 	SPI_SCK_PIN Pin = D13
 	SPI_CS_PIN  Pin = D10
+
+	SPI0_SDO_PIN Pin = SPI_SDO_PIN
+	SPI0_SDI_PIN Pin = SPI_SDI_PIN
+	SPI0_SCK_PIN Pin = SPI_SCK_PIN
 )
 
 const (
@@ -111,8 +115,12 @@ var (
 	DefaultUART = UART1
 )
 
+// SPI0 is on the D11 to D13 header pins, wired to hardware SPI1.
+var SPI0 = &spi1
+
 func init() {
 	UART1.txPin, UART1.rxPin = UART1_TX_PIN, UART1_RX_PIN
+	SPI0.sckPin, SPI0.sdoPin, SPI0.sdiPin = SPI0_SCK_PIN, SPI0_SDO_PIN, SPI0_SDI_PIN
 }
 
 // USB identifiers
