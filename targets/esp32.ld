@@ -247,6 +247,36 @@ _heap_end = 0x3FFE0000;
 
 _stack_size = 4K;
 
+/* Size of the RAM part of the image. Header, segments, padding to 16 bytes
+ * and the SHA-256 digest, as written by builder/esp.go. */
+_ram_image_payload_size =
+    0x18 +
+    SIZEOF(.data) +
+    ((SIZEOF(.data) != 0) ? 0x08 : 0) +
+    SIZEOF(.iram) +
+    ((SIZEOF(.iram) != 0) ? 0x08 : 0);
+_ram_image_size =
+    _ram_image_payload_size +
+    16 - (_ram_image_payload_size % 16) +
+    0x20;
+
+/* Flash layout from builder/esp.go, which checks _drom_flash_phys. DROM is on
+ * the first 64K page after the image at 0x1000 and IROM follows DROM. */
+_drom_flash_phys = ALIGN(0x1000 + _ram_image_size, 0x10000);
+_rodata_mmu_pages = (_rodata_end - _rodata_start + 0xFFFF) / 0x10000;
+_text_flash_phys = _drom_flash_phys + _rodata_mmu_pages * 0x10000;
+
+/* The machine.Flash area starts at the first 4K sector after IROM and runs to
+ * 4M, the size of the DROM window. esp32.S maps it into DROM after .rodata. */
+__flash_data_phys = ALIGN(_text_flash_phys + (_text_end - _text_start), 4096);
+_flash_data_phys_end = MAX(__flash_data_phys, 4M);
+_flash_data_mmu_paddr = __flash_data_phys - __flash_data_phys % 0x10000;
+_flash_data_mmu_pages = (_flash_data_phys_end - _flash_data_mmu_paddr + 0xFFFF) / 0x10000;
+_flash_data_mmu_vaddr = ORIGIN(DROM) + _rodata_mmu_pages * 0x10000;
+PROVIDE(__flash_data_start = _flash_data_mmu_vaddr + __flash_data_phys % 0x10000);
+PROVIDE(__flash_data_end = __flash_data_start + (_flash_data_phys_end - __flash_data_phys));
+ASSERT(_flash_data_mmu_vaddr + _flash_data_mmu_pages * 0x10000 <= ORIGIN(DROM) + LENGTH(DROM), "machine.Flash area does not fit in the DROM window")
+
 _psram_start = ORIGIN(PSRAM);
 _psram_end = ORIGIN(PSRAM) + LENGTH(PSRAM);
 ASSERT(LENGTH(PSRAM) <= 4M, "__psram_size is larger than the 4MB PSRAM window")
@@ -259,6 +289,13 @@ PROVIDE ( ets_efuse_get_spiconfig = 0x40008658 );
 PROVIDE ( g_rom_spiflash_dummy_len_plus = 0x3ffae290 );
 PROVIDE ( rom_gpio_matrix_in = 0x40009edc );
 PROVIDE ( rom_gpio_matrix_out = 0x40009f0c );
+
+/* ROM SPI flash functions for machine.Flash, from ESP-IDF
+ * components/esp_rom/esp32/ld/esp32.rom.spiflash_legacy.ld and esp32.rom.ld. */
+PROVIDE ( esp_rom_spiflash_erase_sector = 0x40062ccc );
+PROVIDE ( esp_rom_spiflash_read = 0x40062ed8 );
+PROVIDE ( esp_rom_spiflash_write = 0x40062d50 );
+PROVIDE ( g_rom_flashchip = 0x3ffae270 );
 
 /* ESP32 ROM-owned PHY DRAM symbols from ESP-IDF esp32.rom.ld.
  * Exposed as linker symbols so firmware code can reference them without
