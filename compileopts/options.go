@@ -1,6 +1,7 @@
 package compileopts
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -51,6 +52,7 @@ type Options struct {
 	PrintCommands           func(cmd string, args ...string) `json:"-"`
 	Semaphore               chan struct{}                    `json:"-"` // -p controls capacity, which must be positive
 	Debug                   bool
+	DSYM                    bool // write a .dSYM bundle on darwin
 	Nobounds                bool
 	MemProfileStacks        bool // record stacks for the heap profile with a shadow stack on wasm
 	PrintSizes              string
@@ -76,6 +78,9 @@ type Options struct {
 
 // Verify performs a validation on the given options, raising an error if options are not valid.
 func (o *Options) Verify() error {
+	if o.DSYM && !o.Debug {
+		return errors.New("-g cannot be used with -no-debug")
+	}
 	if o.BuildMode != "" {
 		valid := slices.Contains(validBuildModeOptions, o.BuildMode)
 		if !valid {
