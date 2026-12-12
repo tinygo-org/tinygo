@@ -82,19 +82,18 @@ func zeroInitPSRAM() string {
 		return ""
 	}
 
+	words := unsafe.Slice((*uint32)(unsafe.Pointer(&_spsram)), (epsram-spsram)/4)
+
 	// Volatile accesses keep the optimizer from removing the readback checks.
-	first := (*uint32)(unsafe.Pointer(&_spsram))
-	volatile.StoreUint32(first, 0x5A5A5A5A)
-	if volatile.LoadUint32(first) != 0x5A5A5A5A {
+	volatile.StoreUint32(&words[0], 0x5A5A5A5A)
+	if volatile.LoadUint32(&words[0]) != 0x5A5A5A5A {
 		return "read back test failed"
 	}
-	volatile.StoreUint32(first, 0)
-	if volatile.LoadUint32(first) != 0 {
+	volatile.StoreUint32(&words[0], 0)
+	if volatile.LoadUint32(&words[0]) != 0 {
 		return "read back test failed"
 	}
 
-	for addr := spsram + 4; addr < epsram; addr += 4 {
-		*(*uint32)(unsafe.Pointer(addr)) = 0
-	}
+	clear(words[1:])
 	return ""
 }
