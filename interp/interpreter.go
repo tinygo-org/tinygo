@@ -300,129 +300,10 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 			if err := r.evaluateCall(fn, inst, operands, locals, &mem, frames, depth); err != nil {
 				return nil, mem, err
 			}
-		case llvm.Load:
-			// Load instruction, loading some data from the topmost memory view.
-			ptr, err := operands[0].asPointer(r)
-			if err != nil {
-				return nil, mem, r.errorAt(inst, err)
+		case llvm.Load, llvm.Store, llvm.AtomicRMW, llvm.AtomicCmpXchg:
+			if err := r.evaluateMemory(fn, inst, operands, locals, &mem, depth); err != nil {
+				return nil, mem, err
 			}
-			size := operands[1].(literalValue).value.(uint64)
-			if inst.llvmInst.IsVolatile() || mem.hasExternalStore(ptr) {
-				// If there could be an external store (for example, because a
-				// pointer to the object was passed to a function that could not
-				// be interpreted at compile time) then the load must be done at
-				// runtime.
-				err := r.runAtRuntime(fn, inst, locals, &mem, depth)
-				if err != nil {
-					return nil, mem, err
-				}
-				continue
-			}
-			result := mem.load(ptr, uint32(size))
-			if result == nil {
-				err := r.runAtRuntime(fn, inst, locals, &mem, depth)
-				if err != nil {
-					return nil, mem, err
-				}
-				continue
-			}
-			if r.debug {
-				r.debugf(depth, "load: %v -> %v", ptr, result)
-			}
-			locals[inst.localIndex] = result
-		case llvm.Store:
-			// Store instruction. Create a new object in the memory view and
-			// store to that, to make it possible to roll back this store.
-			ptr, err := operands[1].asPointer(r)
-			if err != nil {
-				return nil, mem, r.errorAt(inst, err)
-			}
-			if inst.llvmInst.IsVolatile() || mem.hasExternalLoadOrStore(ptr) {
-				err := r.runAtRuntime(fn, inst, locals, &mem, depth)
-				if err != nil {
-					return nil, mem, err
-				}
-				continue
-			}
-			val := operands[0]
-			if r.debug {
-				r.debugf(depth, "store: %v %v", val, ptr)
-			}
-			ok := mem.store(val, ptr)
-			if !ok {
-				// Could not store the value, do it at runtime.
-				err := r.runAtRuntime(fn, inst, locals, &mem, depth)
-				if err != nil {
-					return nil, mem, err
-				}
-			}
-		case llvm.AtomicRMW:
-			ptr, err := operands[0].asPointer(r)
-			if err != nil {
-				return nil, mem, r.errorAt(inst, err)
-			}
-			val := operands[1]
-			size := val.len(r)
-			var old value
-			if !inst.llvmInst.IsVolatile() && !mem.hasExternalLoadOrStore(ptr) && (size == 1 || size == 2 || size == 4 || size == 8) {
-				old = mem.load(ptr, size)
-			}
-			if old == nil {
-				err := r.runAtRuntime(fn, inst, locals, &mem, depth)
-				if err != nil {
-					return nil, mem, err
-				}
-				continue
-			}
-			result, ok := r.interpretAtomicRMW(llvm.AtomicRMWBinOp(operands[2].(literalValue).value.(uint8)), old, val)
-			if !ok || !mem.store(result, ptr) {
-				err := r.runAtRuntime(fn, inst, locals, &mem, depth)
-				if err != nil {
-					return nil, mem, err
-				}
-				continue
-			}
-			if r.debug {
-				r.debugf(depth, "atomicrmw: %v -> %v", operands, old)
-			}
-			locals[inst.localIndex] = old
-		case llvm.AtomicCmpXchg:
-			ptr, err := operands[0].asPointer(r)
-			if err != nil {
-				return nil, mem, r.errorAt(inst, err)
-			}
-			var old value
-			if !inst.llvmInst.IsVolatile() && !mem.hasExternalLoadOrStore(ptr) {
-				old = mem.load(ptr, operands[1].len(r))
-			}
-			if old == nil {
-				err := r.runAtRuntime(fn, inst, locals, &mem, depth)
-				if err != nil {
-					return nil, mem, err
-				}
-				continue
-			}
-			equal, err := r.interpretICmp(old, operands[1], llvm.IntEQ)
-			if err != nil {
-				return nil, mem, r.errorAt(inst, err)
-			}
-			if equal && !mem.store(operands[2], ptr) {
-				err := r.runAtRuntime(fn, inst, locals, &mem, depth)
-				if err != nil {
-					return nil, mem, err
-				}
-				continue
-			}
-			// The result is {old, success}.
-			result := newRawValue(uint32(operands[3].(literalValue).value.(uint64)))
-			copy(result.buf, old.asRawValue(r).buf)
-			if equal {
-				result.buf[operands[4].(literalValue).value.(uint64)] = 1
-			}
-			if r.debug {
-				r.debugf(depth, "cmpxchg: %v -> %v", operands, result)
-			}
-			locals[inst.localIndex] = result
 		case llvm.Alloca:
 			// Alloca normally allocates some stack memory. In the interpreter,
 			// it allocates a global instead.
@@ -770,6 +651,104 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 		}
 	}
 	return nil, mem, r.errorAt(bb.instructions[len(bb.instructions)-1], errors.New("interp: reached end of basic block without terminator"))
+}
+
+func (r *runner) evaluateMemory(fn *function, inst instruction, operands []value, locals []value, mem *memoryView, depth int) *Error {
+	switch inst.opcode {
+	case llvm.Load:
+		// Load instruction, loading some data from the topmost memory view.
+		ptr, err := operands[0].asPointer(r)
+		if err != nil {
+			return r.errorAt(inst, err)
+		}
+		size := operands[1].(literalValue).value.(uint64)
+		if inst.llvmInst.IsVolatile() || mem.hasExternalStore(ptr) {
+			// If there could be an external store (for example, because a
+			// pointer to the object was passed to a function that could not
+			// be interpreted at compile time) then the load must be done at
+			// runtime.
+			return r.runAtRuntime(fn, inst, locals, mem, depth)
+		}
+		result := mem.load(ptr, uint32(size))
+		if result == nil {
+			return r.runAtRuntime(fn, inst, locals, mem, depth)
+		}
+		if r.debug {
+			r.debugf(depth, "load: %v -> %v", ptr, result)
+		}
+		locals[inst.localIndex] = result
+	case llvm.Store:
+		// Store instruction. Create a new object in the memory view and
+		// store to that, to make it possible to roll back this store.
+		ptr, err := operands[1].asPointer(r)
+		if err != nil {
+			return r.errorAt(inst, err)
+		}
+		if inst.llvmInst.IsVolatile() || mem.hasExternalLoadOrStore(ptr) {
+			return r.runAtRuntime(fn, inst, locals, mem, depth)
+		}
+		val := operands[0]
+		if r.debug {
+			r.debugf(depth, "store: %v %v", val, ptr)
+		}
+		ok := mem.store(val, ptr)
+		if !ok {
+			// Could not store the value, do it at runtime.
+			return r.runAtRuntime(fn, inst, locals, mem, depth)
+		}
+	case llvm.AtomicRMW:
+		ptr, err := operands[0].asPointer(r)
+		if err != nil {
+			return r.errorAt(inst, err)
+		}
+		val := operands[1]
+		size := val.len(r)
+		var old value
+		if !inst.llvmInst.IsVolatile() && !mem.hasExternalLoadOrStore(ptr) && (size == 1 || size == 2 || size == 4 || size == 8) {
+			old = mem.load(ptr, size)
+		}
+		if old == nil {
+			return r.runAtRuntime(fn, inst, locals, mem, depth)
+		}
+		result, ok := r.interpretAtomicRMW(llvm.AtomicRMWBinOp(operands[2].(literalValue).value.(uint8)), old, val)
+		if !ok || !mem.store(result, ptr) {
+			return r.runAtRuntime(fn, inst, locals, mem, depth)
+		}
+		if r.debug {
+			r.debugf(depth, "atomicrmw: %v -> %v", operands, old)
+		}
+		locals[inst.localIndex] = old
+	case llvm.AtomicCmpXchg:
+		ptr, err := operands[0].asPointer(r)
+		if err != nil {
+			return r.errorAt(inst, err)
+		}
+		var old value
+		if !inst.llvmInst.IsVolatile() && !mem.hasExternalLoadOrStore(ptr) {
+			old = mem.load(ptr, operands[1].len(r))
+		}
+		if old == nil {
+			return r.runAtRuntime(fn, inst, locals, mem, depth)
+		}
+		equal, err := r.interpretICmp(old, operands[1], llvm.IntEQ)
+		if err != nil {
+			return r.errorAt(inst, err)
+		}
+		if equal && !mem.store(operands[2], ptr) {
+			return r.runAtRuntime(fn, inst, locals, mem, depth)
+		}
+		// The result is {old, success}.
+		result := newRawValue(uint32(operands[3].(literalValue).value.(uint64)))
+		copy(result.buf, old.asRawValue(r).buf)
+		if equal {
+			result.buf[operands[4].(literalValue).value.(uint64)] = 1
+		}
+		if r.debug {
+			r.debugf(depth, "cmpxchg: %v -> %v", operands, result)
+		}
+		locals[inst.localIndex] = result
+	}
+	return nil
 }
 
 // Interpret an icmp instruction. Doesn't have side effects, only returns the
