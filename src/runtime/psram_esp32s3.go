@@ -293,7 +293,7 @@ func initPSRAM() string {
 
 	// Map PSRAM into the MMU: PSRAM physical page 0 at _psram_start, 64KB
 	// pages, fixed=0 (physical pages grow linearly with virtual pages).
-	mmuErr := romCacheDbusMMUSet(mmuAccessSpiram, uint32(psramStart), 0, 64, mmuPages, 0)
+	mmuErr := romCacheDbusMMUSet(esp.MMU_ENTRY_ACCESS_SPIRAM, uint32(psramStart), 0, 64, mmuPages, 0)
 
 	// Re-enable DCache before checking mmuErr so any error string in .rodata
 	// is readable. Cache_Disable_DCache above already invalidated all tag memory.
@@ -493,5 +493,3 @@ func checkPSRAMConnected() bool {
 
 	return got == refData
 }
-
-const mmuAccessSpiram = 0x8000 // SOC_MMU_TYPE / SOC_MMU_ACCESS_SPIRAM: routes entry to PSRAM instead of flash.
