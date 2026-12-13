@@ -82,48 +82,8 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 				startRTInsts = len(mem.instructions)
 			}
 
-			// There may be PHI nodes that need to be resolved. Resolve all PHI
-			// nodes before continuing with regular instructions.
-			// PHI nodes need to be treated specially because they can have a
-			// mutual dependency:
-			//   for.loop:
-			//     %a = phi i8 [ 1, %entry ], [ %b, %for.loop ]
-			//     %b = phi i8 [ 3, %entry ], [ %a, %for.loop ]
-			// If these PHI nodes are processed like a regular instruction, %a
-			// and %b are both 3 on the second iteration of the loop because %b
-			// loads the value of %a from the second iteration, while it should
-			// load the value from the previous iteration. The correct behavior
-			// is that these two values swap each others place on each
-			// iteration.
-			var phiValues []value
-			var phiIndices []int
-			for _, inst := range bb.phiNodes {
-				if isUnsupportedInt(inst.llvmInst.Type()) {
-					return nil, mem, r.rollbackAt(inst, "integer wider than 64 bits")
-				}
-				var result value
-				for i := 0; i < len(inst.operands); i += 2 {
-					if int(inst.operands[i].(literalValue).value.(uint32)) == lastBB {
-						incoming := inst.operands[i+1]
-						if local, ok := incoming.(localValue); ok {
-							result = locals[fn.locals[local.value]]
-						} else {
-							result = incoming
-						}
-						break
-					}
-				}
-				if r.debug {
-					r.debugf("phi %v -> %v", inst.operands, result)
-				}
-				if result == nil {
-					panic("could not find PHI input")
-				}
-				phiValues = append(phiValues, result)
-				phiIndices = append(phiIndices, inst.localIndex)
-			}
-			for i, value := range phiValues {
-				locals[phiIndices[i]] = value
+			if err := r.resolvePHIs(fn, bb, lastBB, locals); err != nil {
+				return nil, mem, err
 			}
 		}
 
@@ -373,6 +333,54 @@ func (r *runner) resolveOperands(fn *function, inst instruction, locals []value,
 		operands = append(operands, v)
 	}
 	return operands, true, nil
+}
+
+// resolvePHIs sets the PHI nodes of bb to their incoming values from lastBB.
+func (r *runner) resolvePHIs(fn *function, bb *basicBlock, lastBB int, locals []value) *Error {
+	// There may be PHI nodes that need to be resolved. Resolve all PHI
+	// nodes before continuing with regular instructions.
+	// PHI nodes need to be treated specially because they can have a
+	// mutual dependency:
+	//   for.loop:
+	//     %a = phi i8 [ 1, %entry ], [ %b, %for.loop ]
+	//     %b = phi i8 [ 3, %entry ], [ %a, %for.loop ]
+	// If these PHI nodes are processed like a regular instruction, %a
+	// and %b are both 3 on the second iteration of the loop because %b
+	// loads the value of %a from the second iteration, while it should
+	// load the value from the previous iteration. The correct behavior
+	// is that these two values swap each others place on each
+	// iteration.
+	var phiValues []value
+	var phiIndices []int
+	for _, inst := range bb.phiNodes {
+		if isUnsupportedInt(inst.llvmInst.Type()) {
+			return r.rollbackAt(inst, "integer wider than 64 bits")
+		}
+		var result value
+		for i := 0; i < len(inst.operands); i += 2 {
+			if int(inst.operands[i].(literalValue).value.(uint32)) == lastBB {
+				incoming := inst.operands[i+1]
+				if local, ok := incoming.(localValue); ok {
+					result = locals[fn.locals[local.value]]
+				} else {
+					result = incoming
+				}
+				break
+			}
+		}
+		if r.debug {
+			r.debugf("phi %v -> %v", inst.operands, result)
+		}
+		if result == nil {
+			panic("could not find PHI input")
+		}
+		phiValues = append(phiValues, result)
+		phiIndices = append(phiIndices, inst.localIndex)
+	}
+	for i, value := range phiValues {
+		locals[phiIndices[i]] = value
+	}
+	return nil
 }
 
 func (r *runner) evaluateMemory(fn *function, inst instruction, operands []value, locals []value, mem *memoryView) *Error {
