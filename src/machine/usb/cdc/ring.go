@@ -6,6 +6,9 @@ import "sync/atomic"
 // single-consumer (SPSC) pair. The writer calls Put, the reader calls
 // Peek/Discard. Reset may only be called when neither side is active.
 //
+// rx has one writer at a time. A held packet is put by whichever of the
+// interrupt and the reader wins rxHeldState, and the endpoint stays unarmed until then.
+//
 // Implementation uses monotonic counters (head/tail) instead of bounded
 // offsets. Unsigned subtraction (head - tail) always yields
 // correct used count regardless of uint32 overflow.

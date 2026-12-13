@@ -444,9 +444,25 @@ func usbReceive(num, ep uint32) {
 	for i := 0; i < usbSpinLimit && u.D0FIFOSEL.Get()&usbCURPIPEMask != 0; i++ {
 	}
 
-	if n > 0 && usbRxHandler[ep] != nil {
-		usbRxHandler[ep](usbRxBuf[:n])
+	if n > 0 && usbRxHandler[ep] != nil && !usbRxHandler[ep](usbRxBuf[:n]) {
+		// NAK the host until AckUsbOutTransfer.
+		ctr := pipeCtr(num)
+		ctr.Set(ctr.Get() &^ usbCTRPIDMask)
+		u.BRDYENB.ClearBits(1 << num)
 	}
+}
+
+// AckUsbOutTransfer resumes an OUT endpoint that a receive handler paused.
+func AckUsbOutTransfer(ep uint32) {
+	num := uint32(usbPipeOf[0][ep&0xF])
+	if num == 0 {
+		return
+	}
+	state := interrupt.Disable()
+	ctr := pipeCtr(num)
+	ctr.Set(ctr.Get()&^usbCTRPIDMask | usbCTRPIDBUF)
+	renesas.USBFS.BRDYENB.SetBits(1 << num)
+	interrupt.Restore(state)
 }
 
 // ReceiveUSBControlPacket reads the data stage of a control write.
