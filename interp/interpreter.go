@@ -153,9 +153,13 @@ blocks:
 					return nil, mem, err
 				}
 			case llvm.ExtractValue:
-				r.evaluateExtractValue(inst, operands, locals)
+				if err := r.evaluateExtractValue(fn, inst, operands, locals, mem); err != nil {
+					return nil, mem, err
+				}
 			case llvm.InsertValue:
-				r.evaluateInsertValue(inst, operands, locals)
+				if err := r.evaluateInsertValue(fn, inst, operands, locals, mem); err != nil {
+					return nil, mem, err
+				}
 			case llvm.ICmp:
 				if err := r.evaluateICmp(inst, operands, locals); err != nil {
 					return nil, mem, err
@@ -455,7 +459,7 @@ func (r *runner) evaluateMemory(fn *function, inst instruction, operands []value
 		}
 		// The result is {old, success}.
 		result := newRawValue(uint32(operands[3].(literalValue).value.(uint64)))
-		copy(result.buf, old.asRawValue(r).buf)
+		result.write(r, 0, old.asRawValue(r))
 		if equal {
 			result.buf[operands[4].(literalValue).value.(uint64)] = 1
 		}
@@ -986,30 +990,34 @@ func (r *runner) evaluateSelect(inst instruction, operands []value, locals []val
 	return nil
 }
 
-func (r *runner) evaluateExtractValue(inst instruction, operands []value, locals []value) {
+func (r *runner) evaluateExtractValue(fn *function, inst instruction, operands []value, locals []value, mem *memoryView) *Error {
 	agg := operands[0].asRawValue(r)
 	offset := operands[1].(literalValue).value.(uint64)
 	size := operands[2].(literalValue).value.(uint64)
-	elt := rawValue{
-		buf: agg.buf[offset : offset+size],
+	elt, ok := agg.slice(r, uint32(offset), uint32(offset+size))
+	if !ok {
+		return r.runAtRuntime(fn, inst, locals, mem)
 	}
 	if r.debug {
 		r.debugf("extractvalue: %v -> %v", operands, elt)
 	}
 	locals[inst.localIndex] = elt
+	return nil
 }
 
-func (r *runner) evaluateInsertValue(inst instruction, operands []value, locals []value) {
+func (r *runner) evaluateInsertValue(fn *function, inst instruction, operands []value, locals []value, mem *memoryView) *Error {
 	agg := operands[0].asRawValue(r)
 	elt := operands[1].asRawValue(r)
-	offset := int(operands[2].(literalValue).value.(uint64))
-	newagg := newRawValue(uint32(len(agg.buf)))
-	copy(newagg.buf, agg.buf)
-	copy(newagg.buf[offset:], elt.buf)
+	offset := uint32(operands[2].(literalValue).value.(uint64))
+	newagg := agg.clone().(rawValue)
+	if !newagg.write(r, offset, elt) {
+		return r.runAtRuntime(fn, inst, locals, mem)
+	}
 	if r.debug {
 		r.debugf("insertvalue: %v -> %v", operands, newagg)
 	}
 	locals[inst.localIndex] = newagg
+	return nil
 }
 
 func (r *runner) evaluateCall(fn *function, inst instruction, operands []value, locals []value, mem *memoryView, frames []value) *Error {
@@ -1220,9 +1228,12 @@ func (r *runner) evaluateCall(fn *function, inst instruction, operands []value, 
 		}
 		buf := newRawValue(uint32(nBytes))
 		for i := range buf.buf {
-			buf.buf[i] = fill
+			buf.buf[i] = byte(fill)
 		}
-		mem.store(buf, dst)
+		if !mem.store(buf, dst) {
+			// The memset writes some but not all bytes of a pointer.
+			return r.runAtRuntime(fn, inst, locals, mem)
+		}
 	case strings.HasPrefix(callFn.name, "llvm.memcpy.p0") || strings.HasPrefix(callFn.name, "llvm.memmove.p0"):
 		// Copy a block of memory from one pointer to another.
 		volatile, err := operands[4].Uint(r)
@@ -1278,8 +1289,12 @@ func (r *runner) evaluateCall(fn *function, inst instruction, operands []value, 
 				return r.runAtRuntime(fn, inst, locals, mem)
 			}
 			dstBuf := dstObj.buffer.asRawValue(r)
-			srcBuf := srcObj.buffer.asRawValue(r)
-			copy(dstBuf.buf[dst.offset():][:nBytes], srcBuf.buf[src.offset():][:nBytes])
+			srcBytes, ok := srcObj.buffer.asRawValue(r).slice(r, src.offset(), src.offset()+uint32(nBytes))
+			if !ok || !dstBuf.write(r, dst.offset(), srcBytes) {
+				// The copy reads or writes some but not all bytes of a
+				// pointer.
+				return r.runAtRuntime(fn, inst, locals, mem)
+			}
 			dstObj.buffer = dstBuf
 			mem.put(dst.index(), dstObj)
 		}

@@ -53,7 +53,7 @@ func (n uint128) toLLVMValue(t llvm.Type) llvm.Value {
 
 // putBytes writes n to buf, which must have 16 elements, in the target byte
 // order.
-func (n uint128) putBytes(r *runner, buf []uint64) {
+func (n uint128) putBytes(r *runner, buf []byte) {
 	var b [16]byte
 	if r.byteOrder.Uint16([]byte{1, 0}) == 1 {
 		r.byteOrder.PutUint64(b[:8], n.lo)
@@ -62,9 +62,7 @@ func (n uint128) putBytes(r *runner, buf []uint64) {
 		r.byteOrder.PutUint64(b[:8], n.hi)
 		r.byteOrder.PutUint64(b[8:], n.lo)
 	}
-	for i, c := range b {
-		buf[i] = uint64(c)
-	}
+	copy(buf, b[:])
 }
 
 // uint128FromBytes reads a 16-byte integer in the target byte order.
@@ -268,7 +266,7 @@ func interpretOverflow(r *runner, resultType llvm.Type, sub bool, lhs, rhs value
 		return nil, false, nil
 	}
 	raw := newRawValue(uint32(r.targetData.TypeAllocSize(resultType)))
-	copy(raw.buf, makeLiteralInt(sum.lo, width).asRawValue(r).buf)
+	raw.write(r, 0, makeLiteralInt(sum.lo, width).asRawValue(r))
 	if width == 128 {
 		sum.putBytes(r, raw.buf[:16])
 	}
