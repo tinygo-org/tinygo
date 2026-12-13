@@ -86,9 +86,9 @@ func scanstack(sp uintptr) {
 	// Mark the current stack.
 	// This function is called by scanCurrentStack, after pushing all registers
 	// onto the stack.
-	if task.OnSystemStack() {
-		// This is the system stack.
-		// Scan all words on the stack.
+	if task.OnSystemStack() || !isOnHeap(sp) {
+		// Cortex-M takes interrupts in Handler mode, and only Thread mode can use PSP. See
+		// RP2350 datasheet 3.7.4.5 table 121 and 3.7.4.6, RP2040 datasheet 2.4.3.5 table 84.
 		markRoots(sp, coreStackTop(currentCPU()))
 	} else {
 		// This is a goroutine stack.
