@@ -31,6 +31,19 @@ func TestTimerStopResetRace(t *testing.T) {
 	runTest("timer_stop_reset_race.go", optionsFromTarget("", sema), t, nil, nil)
 }
 
+func TestNumCPUInit(t *testing.T) {
+	t.Parallel()
+
+	switch runtime.GOOS {
+	case "darwin", "linux":
+	default:
+		t.Skipf("host GOOS %s does not use the threads scheduler", runtime.GOOS)
+	}
+	options := optionsFromTarget("", sema)
+	options.Scheduler = "threads"
+	runTest("numcpu_init.go", options, t, nil, nil)
+}
+
 func TestAVRGCStackReturn(t *testing.T) {
 	t.Parallel()
 

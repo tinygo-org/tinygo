@@ -1,0 +1,4 @@
+init positive: true
+var positive: true
+main positive: true
+same: true

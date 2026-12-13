@@ -303,6 +303,9 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 				return nil, mem, r.errorAt(inst, err)
 			}
 			callFn := r.getFunction(fnPtr.llvmValue(&mem))
+			// Only the threads scheduler has internal/task.NumCPU.
+			numCPUAtRuntime := callFn.name == "internal/task.NumCPU" ||
+				(callFn.name == "runtime.NumCPU" && !r.mod.NamedFunction("internal/task.NumCPU").IsNil())
 			switch {
 			case callFn.name == "runtime.trackPointer":
 				// Allocas and such are created as globals, so don't need a
@@ -317,7 +320,7 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 				locals[inst.localIndex] = r.getValue(llvm.ConstNull(inst.llvmInst.Type()))
 			case strings.HasPrefix(callFn.name, "runtime.print") || callFn.name == "runtime._panic" ||
 				callFn.name == "os.runtime_args" || callFn.name == "internal/task.start" || callFn.name == "internal/task.Current" ||
-				callFn.name == "time.startTimer" || callFn.name == "time.stopTimer" || callFn.name == "time.resetTimer":
+				numCPUAtRuntime || callFn.name == "time.startTimer" || callFn.name == "time.stopTimer" || callFn.name == "time.resetTimer":
 				// These functions should be run at runtime. Specifically:
 				//   * Print and panic functions are best emitted directly without
 				//     interpreting them, otherwise we get a ton of putchar (etc.)
@@ -325,8 +328,10 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 				//   * os.runtime_args reads globals that are initialized outside
 				//     the view of the interp package so it always needs to be run
 				//     at runtime.
-				//   * internal/task.start, internal/task.Current: start and read shcheduler state,
-				//     which is modified elsewhere.
+				//   * internal/task.start, internal/task.Current, internal/task.NumCPU: access
+				//     scheduler state, which is modified elsewhere.
+				//   * runtime.NumCPU with the threads scheduler reads the CPU count
+				//     initialized at runtime.
 				//   * Timer functions access runtime internal state which may
 				//     not be initialized.
 				err := r.runAtRuntime(fn, inst, locals, &mem, depth)
