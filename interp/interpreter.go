@@ -376,62 +376,12 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 			}
 			locals[inst.localIndex] = newagg
 		case llvm.ICmp:
-			predicate := llvm.IntPredicate(operands[2].(literalValue).value.(uint8))
-			lhs := operands[0]
-			rhs := operands[1]
-			result, err := r.interpretICmp(lhs, rhs, predicate)
-			if err != nil {
-				return nil, mem, r.errorAt(inst, err)
-			}
-			if result {
-				locals[inst.localIndex] = literalValue{uint8(1)}
-			} else {
-				locals[inst.localIndex] = literalValue{uint8(0)}
-			}
-			if r.debug {
-				r.debugf("icmp: %v %v %v -> %v", operands[0], intPredicateString(predicate), operands[1], result)
+			if err := r.evaluateICmp(inst, operands, locals); err != nil {
+				return nil, mem, err
 			}
 		case llvm.FCmp:
-			predicate := llvm.FloatPredicate(operands[2].(literalValue).value.(uint8))
-			var result bool
-			lhsBits, rhsBits, err := r.uintOperands(operands[0], operands[1])
-			if err != nil {
-				return nil, mem, r.errorAt(inst, err)
-			}
-			var lhs, rhs float64
-			switch operands[0].len(r) {
-			case 8:
-				lhs = math.Float64frombits(lhsBits)
-				rhs = math.Float64frombits(rhsBits)
-			case 4:
-				lhs = float64(math.Float32frombits(uint32(lhsBits)))
-				rhs = float64(math.Float32frombits(uint32(rhsBits)))
-			default:
-				panic("unknown float type")
-			}
-			switch predicate {
-			case llvm.FloatOEQ:
-				result = lhs == rhs
-			case llvm.FloatUNE:
-				result = lhs != rhs
-			case llvm.FloatOGT:
-				result = lhs > rhs
-			case llvm.FloatOGE:
-				result = lhs >= rhs
-			case llvm.FloatOLT:
-				result = lhs < rhs
-			case llvm.FloatOLE:
-				result = lhs <= rhs
-			default:
-				return nil, mem, r.errorAt(inst, errors.New("interp: unsupported fcmp"))
-			}
-			if result {
-				locals[inst.localIndex] = literalValue{uint8(1)}
-			} else {
-				locals[inst.localIndex] = literalValue{uint8(0)}
-			}
-			if r.debug {
-				r.debugf("fcmp: %v %v %v -> %v", operands[0], predicate, operands[1], result)
+			if err := r.evaluateFCmp(inst, operands, locals); err != nil {
+				return nil, mem, err
 			}
 		case llvm.Add, llvm.Sub, llvm.Mul, llvm.UDiv, llvm.SDiv, llvm.URem, llvm.SRem, llvm.Shl, llvm.LShr, llvm.AShr, llvm.And, llvm.Or, llvm.Xor:
 			if err := r.evaluateBinOp(fn, inst, operands, locals, &mem); err != nil {
@@ -902,6 +852,70 @@ func (r *runner) evaluateIntToFloat(inst instruction, operands []value, locals [
 		locals[inst.localIndex] = literalValue{math.Float32bits(float32(value))}
 	default:
 		panic("unknown integer size in sitofp/uitofp")
+	}
+	return nil
+}
+
+func (r *runner) evaluateICmp(inst instruction, operands []value, locals []value) *Error {
+	predicate := llvm.IntPredicate(operands[2].(literalValue).value.(uint8))
+	lhs := operands[0]
+	rhs := operands[1]
+	result, err := r.interpretICmp(lhs, rhs, predicate)
+	if err != nil {
+		return r.errorAt(inst, err)
+	}
+	if result {
+		locals[inst.localIndex] = literalValue{uint8(1)}
+	} else {
+		locals[inst.localIndex] = literalValue{uint8(0)}
+	}
+	if r.debug {
+		r.debugf("icmp: %v %v %v -> %v", operands[0], intPredicateString(predicate), operands[1], result)
+	}
+	return nil
+}
+
+func (r *runner) evaluateFCmp(inst instruction, operands []value, locals []value) *Error {
+	predicate := llvm.FloatPredicate(operands[2].(literalValue).value.(uint8))
+	var result bool
+	lhsBits, rhsBits, err := r.uintOperands(operands[0], operands[1])
+	if err != nil {
+		return r.errorAt(inst, err)
+	}
+	var lhs, rhs float64
+	switch operands[0].len(r) {
+	case 8:
+		lhs = math.Float64frombits(lhsBits)
+		rhs = math.Float64frombits(rhsBits)
+	case 4:
+		lhs = float64(math.Float32frombits(uint32(lhsBits)))
+		rhs = float64(math.Float32frombits(uint32(rhsBits)))
+	default:
+		panic("unknown float type")
+	}
+	switch predicate {
+	case llvm.FloatOEQ:
+		result = lhs == rhs
+	case llvm.FloatUNE:
+		result = lhs != rhs
+	case llvm.FloatOGT:
+		result = lhs > rhs
+	case llvm.FloatOGE:
+		result = lhs >= rhs
+	case llvm.FloatOLT:
+		result = lhs < rhs
+	case llvm.FloatOLE:
+		result = lhs <= rhs
+	default:
+		return r.errorAt(inst, errors.New("interp: unsupported fcmp"))
+	}
+	if result {
+		locals[inst.localIndex] = literalValue{uint8(1)}
+	} else {
+		locals[inst.localIndex] = literalValue{uint8(0)}
+	}
+	if r.debug {
+		r.debugf("fcmp: %v %v %v -> %v", operands[0], predicate, operands[1], result)
 	}
 	return nil
 }
