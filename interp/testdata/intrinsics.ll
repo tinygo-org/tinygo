@@ -26,6 +26,11 @@ target triple = "x86_64--linux"
 @fshrI1Result = global i1 false
 @fshlPtrOperandResult = global i64 0
 @fshlPtrShiftResult = global i64 0
+@ctlzPtrOperandResult = global i64 0
+@uminPtrOperandResult = global i64 0
+@umaxPtrOperandResult = global i64 0
+@sminPtrOperandResult = global i64 0
+@smaxPtrOperandResult = global i64 0
 @ptrTarget = global i64 0
 @wideInput = global [16 x i8] c"90\00\00\00\00\00\00\00\00\00\00\00\00\00\00"
 @wideShift = global [16 x i8] c"\0D\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00"
@@ -61,6 +66,11 @@ define internal void @main.init() {
   call void @testFshlPtrOperand()
   call void @testFshlPtrShift()
   call void @testFshlI128()
+  call void @testCtlzPtrOperand()
+  call void @testUMinPtrOperand()
+  call void @testUMaxPtrOperand()
+  call void @testSMinPtrOperand()
+  call void @testSMaxPtrOperand()
   ret void
 }
 
@@ -258,3 +268,48 @@ declare i16 @llvm.fshr.i16(i16, i16, i16)
 declare i32 @llvm.fshr.i32(i32, i32, i32)
 
 declare i64 @llvm.fshr.i64(i64, i64, i64)
+
+define internal void @testCtlzPtrOperand() {
+  %ptrint = ptrtoint ptr @ptrTarget to i64
+  %r = call i64 @llvm.ctlz.i64(i64 %ptrint, i1 false)
+  store i64 %r, ptr @ctlzPtrOperandResult
+  ret void
+}
+
+define internal void @testUMinPtrOperand() {
+  %ptrint = ptrtoint ptr @ptrTarget to i64
+  %r = call i64 @llvm.umin.i64(i64 %ptrint, i64 1)
+  store i64 %r, ptr @uminPtrOperandResult
+  ret void
+}
+
+define internal void @testUMaxPtrOperand() {
+  %ptrint = ptrtoint ptr @ptrTarget to i64
+  %r = call i64 @llvm.umax.i64(i64 %ptrint, i64 1)
+  store i64 %r, ptr @umaxPtrOperandResult
+  ret void
+}
+
+define internal void @testSMinPtrOperand() {
+  %ptrint = ptrtoint ptr @ptrTarget to i64
+  %r = call i64 @llvm.smin.i64(i64 %ptrint, i64 1)
+  store i64 %r, ptr @sminPtrOperandResult
+  ret void
+}
+
+define internal void @testSMaxPtrOperand() {
+  %ptrint = ptrtoint ptr @ptrTarget to i64
+  %r = call i64 @llvm.smax.i64(i64 %ptrint, i64 1)
+  store i64 %r, ptr @smaxPtrOperandResult
+  ret void
+}
+
+declare i64 @llvm.ctlz.i64(i64, i1 immarg)
+
+declare i64 @llvm.umin.i64(i64, i64)
+
+declare i64 @llvm.umax.i64(i64, i64)
+
+declare i64 @llvm.smin.i64(i64, i64)
+
+declare i64 @llvm.smax.i64(i64, i64)
