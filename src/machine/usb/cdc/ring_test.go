@@ -578,7 +578,7 @@ func FuzzRing512_Op2(f *testing.F) {
 		i := 0
 		nops := 0
 		for i+1 < len(ops) && nops < maxOps {
-			op := ops[i] % 3
+			op := ops[i] % 4
 			sz := int(ops[i+1])
 			i += 2
 			nops++
@@ -632,8 +632,26 @@ func FuzzRing512_Op2(f *testing.F) {
 			case 2: // Reset
 				ring.Reset()
 				totalRead = len(written)
+
+			case 3: // getByte
+				for range sz {
+					b, ok := ring.getByte()
+					if ok != (totalRead < len(written)) {
+						t.Fatalf("getByte ok=%v with %d unread", ok, len(written)-totalRead)
+					}
+					if !ok {
+						break
+					}
+					if b != written[totalRead] {
+						t.Fatalf("getByte mismatch at read offset %d", totalRead)
+					}
+					totalRead++
+				}
 			}
 
+			if ring.readable() != ring.Used() {
+				t.Fatalf("readable()=%d Used()=%d", ring.readable(), ring.Used())
+			}
 			if ring.Free()+ring.Used() != buflen {
 				t.Fatalf("invariant: Free(%d)+Used(%d)!=%d", ring.Free(), ring.Used(), buflen)
 			}

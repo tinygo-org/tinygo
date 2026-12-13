@@ -80,20 +80,17 @@ func (usbcdc *USBCDC) Read(data []byte) (n int, err error) {
 // ReadByte reads a single byte from the RX buffer.
 // If there is no data in the buffer, returns an error.
 func (usbcdc *USBCDC) ReadByte() (byte, error) {
-	// check if RX buffer is empty
-	b, _ := usbcdc.rx.Peek()
-	if len(b) > 0 {
-		c := b[0]
-		usbcdc.rx.Discard(1)
-		usbcdc.releaseRx()
-		return c, nil
+	c, ok := usbcdc.rx.getByte()
+	if !ok {
+		return 0, ErrBufferEmpty
 	}
-	return 0, ErrBufferEmpty
+	usbcdc.releaseRx()
+	return c, nil
 }
 
 // Buffered returns the number of bytes currently stored in the RX buffer.
 func (usbcdc *USBCDC) Buffered() int {
-	return int(usbcdc.rx.Used())
+	return int(usbcdc.rx.readable())
 }
 
 // Receive handles adding data to the UART's data buffer.
