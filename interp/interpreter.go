@@ -1139,6 +1139,13 @@ func (r *runner) evaluateCall(fn *function, inst instruction, operands []value, 
 				// See: https://github.com/tinygo-org/tinygo/issues/4895
 				return r.runAtRuntime(fn, inst, locals, mem)
 			}
+			if uint64(dst.offset())+nBytes > uint64(dstObj.size) || uint64(src.offset())+nBytes > uint64(srcObj.size) {
+				// The copy goes past the end of one of the objects, for
+				// example in a branch that interp can't prove is dead.
+				// Leave it for runtime, as memset does, instead of
+				// panicking here.
+				return r.runAtRuntime(fn, inst, locals, mem)
+			}
 			dstBuf := dstObj.buffer.asRawValue(r)
 			srcBuf := srcObj.buffer.asRawValue(r)
 			copy(dstBuf.buf[dst.offset():][:nBytes], srcBuf.buf[src.offset():][:nBytes])
