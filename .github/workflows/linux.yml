@@ -84,10 +84,10 @@ jobs:
       - name: Cache Go
         uses: actions/cache@v5
         with:
-          key: go-cache-linux-alpine-v2-${{ hashFiles('go.mod') }}
+          key: go-cache-linux-alpine-v3-${{ hashFiles('go.mod') }}
           path: |
             ~/.cache/go-build
-            ~/go/pkg/mod
+            /go/pkg/mod
       - name: Restore LLVM source cache
         uses: actions/cache/restore@v5
         id: cache-llvm-source
