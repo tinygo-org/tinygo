@@ -487,104 +487,8 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 				r.debugf("fcmp: %v %v %v -> %v", operands[0], predicate, operands[1], result)
 			}
 		case llvm.Add, llvm.Sub, llvm.Mul, llvm.UDiv, llvm.SDiv, llvm.URem, llvm.SRem, llvm.Shl, llvm.LShr, llvm.AShr, llvm.And, llvm.Or, llvm.Xor:
-			// Integer binary operations.
-			lhs := operands[0]
-			rhs := operands[1]
-			lhsPtr, err := lhs.asPointer(r)
-			if err == nil {
-				// The lhs is a pointer. This sometimes happens for particular
-				// pointer tricks.
-				rhsUint, rhsErr := rhs.Uint(r)
-				if inst.opcode == llvm.Xor && rhsErr == nil && rhsUint == 0 {
-					// Special workaround for strings.noescape, see
-					// src/strings/builder.go in the Go source tree. This is
-					// the identity operator, so we can return the input.
-					locals[inst.localIndex] = lhs
-				} else if inst.opcode == llvm.And && rhsErr == nil && rhsUint < 8 {
-					// This is probably part of a pattern to get the lower bits
-					// of a pointer for pointer tagging, like this:
-					//     uintptr(unsafe.Pointer(t)) & 0b11
-					// We can actually support this easily by ANDing with the
-					// pointer offset.
-					result := uint64(lhsPtr.offset()) & rhsUint
-					locals[inst.localIndex] = makeLiteralInt(result, int(lhs.len(r)*8))
-				} else {
-					// Catch-all for weird operations that should just be done
-					// at runtime.
-					err := r.runAtRuntime(fn, inst, locals, &mem)
-					if err != nil {
-						return nil, mem, err
-					}
-				}
-				continue
-			}
-			if lhs.len(r) == 16 {
-				result, ok, err := interpretBinOp128(r, inst.opcode, lhs, rhs)
-				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
-				}
-				if !ok {
-					if err := r.runAtRuntime(fn, inst, locals, &mem); err != nil {
-						return nil, mem, err
-					}
-					continue
-				}
-				locals[inst.localIndex] = literalValue{result}
-				if r.debug {
-					r.debugf("%s: %v %v -> %v", instructionNameMap[inst.opcode], lhs, rhs, result)
-				}
-				continue
-			}
-			lhsUint, rhsUint, err := r.uintOperands(lhs, rhs)
-			if err != nil {
-				return nil, mem, r.errorAt(inst, err)
-			}
-			var result uint64
-			switch inst.opcode {
-			case llvm.Add:
-				result = lhsUint + rhsUint
-			case llvm.Sub:
-				result = lhsUint - rhsUint
-			case llvm.Mul:
-				result = lhsUint * rhsUint
-			case llvm.UDiv:
-				result = lhsUint / rhsUint
-			case llvm.SDiv:
-				lhsInt, rhsInt, err := r.intOperands(lhs, rhs)
-				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
-				}
-				result = uint64(lhsInt / rhsInt)
-			case llvm.URem:
-				result = lhsUint % rhsUint
-			case llvm.SRem:
-				lhsInt, rhsInt, err := r.intOperands(lhs, rhs)
-				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
-				}
-				result = uint64(lhsInt % rhsInt)
-			case llvm.Shl:
-				result = lhsUint << rhsUint
-			case llvm.LShr:
-				result = lhsUint >> rhsUint
-			case llvm.AShr:
-				lhsInt, err := lhs.Int(r)
-				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
-				}
-				result = uint64(lhsInt >> rhsUint)
-			case llvm.And:
-				result = lhsUint & rhsUint
-			case llvm.Or:
-				result = lhsUint | rhsUint
-			case llvm.Xor:
-				result = lhsUint ^ rhsUint
-			default:
-				panic("unreachable")
-			}
-			locals[inst.localIndex] = makeLiteralInt(result, int(lhs.len(r)*8))
-			if r.debug {
-				r.debugf("%s: %v %v -> %v", instructionNameMap[inst.opcode], lhs, rhs, result)
+			if err := r.evaluateBinOp(fn, inst, operands, locals, &mem); err != nil {
+				return nil, mem, err
 			}
 		case llvm.SExt, llvm.ZExt, llvm.Trunc:
 			// Change the size of an integer to a larger or smaller bit width.
@@ -749,6 +653,103 @@ func (r *runner) evaluateMemory(fn *function, inst instruction, operands []value
 			r.debugf("cmpxchg: %v -> %v", operands, result)
 		}
 		locals[inst.localIndex] = result
+	}
+	return nil
+}
+
+func (r *runner) evaluateBinOp(fn *function, inst instruction, operands []value, locals []value, mem *memoryView) *Error {
+	// Integer binary operations.
+	lhs := operands[0]
+	rhs := operands[1]
+	lhsPtr, err := lhs.asPointer(r)
+	if err == nil {
+		// The lhs is a pointer. This sometimes happens for particular
+		// pointer tricks.
+		rhsUint, rhsErr := rhs.Uint(r)
+		if inst.opcode == llvm.Xor && rhsErr == nil && rhsUint == 0 {
+			// Special workaround for strings.noescape, see
+			// src/strings/builder.go in the Go source tree. This is
+			// the identity operator, so we can return the input.
+			locals[inst.localIndex] = lhs
+		} else if inst.opcode == llvm.And && rhsErr == nil && rhsUint < 8 {
+			// This is probably part of a pattern to get the lower bits
+			// of a pointer for pointer tagging, like this:
+			//     uintptr(unsafe.Pointer(t)) & 0b11
+			// We can actually support this easily by ANDing with the
+			// pointer offset.
+			result := uint64(lhsPtr.offset()) & rhsUint
+			locals[inst.localIndex] = makeLiteralInt(result, int(lhs.len(r)*8))
+		} else {
+			// Catch-all for weird operations that should just be done
+			// at runtime.
+			return r.runAtRuntime(fn, inst, locals, mem)
+		}
+		return nil
+	}
+	if lhs.len(r) == 16 {
+		result, ok, err := interpretBinOp128(r, inst.opcode, lhs, rhs)
+		if err != nil {
+			return r.errorAt(inst, err)
+		}
+		if !ok {
+			return r.runAtRuntime(fn, inst, locals, mem)
+		}
+		locals[inst.localIndex] = literalValue{result}
+		if r.debug {
+			r.debugf("%s: %v %v -> %v", instructionNameMap[inst.opcode], lhs, rhs, result)
+		}
+		return nil
+	}
+	lhsUint, rhsUint, err := r.uintOperands(lhs, rhs)
+	if err != nil {
+		return r.errorAt(inst, err)
+	}
+	var result uint64
+	switch inst.opcode {
+	case llvm.Add:
+		result = lhsUint + rhsUint
+	case llvm.Sub:
+		result = lhsUint - rhsUint
+	case llvm.Mul:
+		result = lhsUint * rhsUint
+	case llvm.UDiv:
+		result = lhsUint / rhsUint
+	case llvm.SDiv:
+		lhsInt, rhsInt, err := r.intOperands(lhs, rhs)
+		if err != nil {
+			return r.errorAt(inst, err)
+		}
+		result = uint64(lhsInt / rhsInt)
+	case llvm.URem:
+		result = lhsUint % rhsUint
+	case llvm.SRem:
+		lhsInt, rhsInt, err := r.intOperands(lhs, rhs)
+		if err != nil {
+			return r.errorAt(inst, err)
+		}
+		result = uint64(lhsInt % rhsInt)
+	case llvm.Shl:
+		result = lhsUint << rhsUint
+	case llvm.LShr:
+		result = lhsUint >> rhsUint
+	case llvm.AShr:
+		lhsInt, err := lhs.Int(r)
+		if err != nil {
+			return r.errorAt(inst, err)
+		}
+		result = uint64(lhsInt >> rhsUint)
+	case llvm.And:
+		result = lhsUint & rhsUint
+	case llvm.Or:
+		result = lhsUint | rhsUint
+	case llvm.Xor:
+		result = lhsUint ^ rhsUint
+	default:
+		panic("unreachable")
+	}
+	locals[inst.localIndex] = makeLiteralInt(result, int(lhs.len(r)*8))
+	if r.debug {
+		r.debugf("%s: %v %v -> %v", instructionNameMap[inst.opcode], lhs, rhs, result)
 	}
 	return nil
 }
