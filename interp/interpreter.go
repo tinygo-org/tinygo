@@ -1094,7 +1094,11 @@ func (r *runner) evaluateCall(fn *function, inst instruction, operands []value, 
 		mem.store(buf, dst)
 	case strings.HasPrefix(callFn.name, "llvm.memcpy.p0") || strings.HasPrefix(callFn.name, "llvm.memmove.p0"):
 		// Copy a block of memory from one pointer to another.
-		if operands[4].(literalValue).value.(uint8) != 0 {
+		volatile, err := operands[4].Uint(r)
+		if err != nil {
+			return r.errorAt(inst, err)
+		}
+		if volatile != 0 {
 			// This is a volatile copy/move.
 			return r.runAtRuntime(fn, inst, locals, mem)
 		}
