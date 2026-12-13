@@ -17,8 +17,9 @@ import (
 )
 
 var (
-	ErrTimer = errors.New("deepsleep: timer wake not supported")
-	ErrPin   = errors.New("deepsleep: pin cannot wake the chip")
+	ErrTimer    = errors.New("deepsleep: timer wake not supported")
+	ErrPin      = errors.New("deepsleep: pin cannot wake the chip")
+	ErrDuration = errors.New("deepsleep: negative duration")
 )
 
 // Ensure every supported chip implements the full API.

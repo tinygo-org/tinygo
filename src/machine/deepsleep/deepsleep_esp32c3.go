@@ -40,7 +40,7 @@ const (
 
 var (
 	sleepTime time.Duration
-	wakePins  uint32
+	wakeMask  uint32
 
 	retained = [RetainedCount]*volatile.Register32{&esp.RTC_CNTL.STORE2, &esp.RTC_CNTL.STORE3}
 )
@@ -50,9 +50,13 @@ func init() {
 	esp.RTC_CNTL.PAD_HOLD.ClearBits(0x3f)
 }
 
-// WakeAfter wakes the chip after d. Zero turns the timer off.
+// WakeAfter sets the timer to wake the chip d after Sleep is called. Zero
+// turns the timer off.
 func WakeAfter(d time.Duration) error {
-	sleepTime = max(d, 0)
+	if d < 0 {
+		return ErrDuration
+	}
+	sleepTime = d
 	return nil
 }
 
@@ -80,7 +84,7 @@ func WakeOnPin(pin machine.Pin, level bool) error {
 	v |= intr<<shift | 1<<(esp.RTC_CNTL_GPIO_WAKEUP_GPIO_PIN0_WAKEUP_ENABLE_Pos-uint32(pin))
 	r.GPIO_WAKEUP.Set(v)
 
-	wakePins |= 1 << pin
+	wakeMask |= 1 << pin
 	return nil
 }
 
@@ -98,9 +102,9 @@ func Sleep() error {
 		r.SLP_TIMER1.Set(uint32(target>>32)&0xFFFF | esp.RTC_CNTL_SLP_TIMER1_MAIN_TIMER_ALARM_EN)
 		wake |= rtcTimerTrigEn
 	}
-	if wakePins != 0 {
+	if wakeMask != 0 {
 		// Keep the pulls through the sleep, ESP-IDF esp_sleep.c gpio_deep_sleep_wakeup_prepare.
-		r.PAD_HOLD.SetBits(wakePins)
+		r.PAD_HOLD.SetBits(wakeMask)
 		r.SetGPIO_WAKEUP_GPIO_WAKEUP_STATUS_CLR(1)
 		r.SetGPIO_WAKEUP_GPIO_WAKEUP_STATUS_CLR(0)
 		wake |= rtcGPIOTrigEn
@@ -152,7 +156,7 @@ func Sleep() error {
 	r.INT_CLR.Set(esp.RTC_CNTL_INT_CLR_SLP_REJECT | esp.RTC_CNTL_INT_CLR_SLP_WAKEUP)
 	r.STATE0.SetBits(esp.RTC_CNTL_STATE0_SLP_REJECT_CAUSE_CLR)
 	r.STATE0.SetBits(esp.RTC_CNTL_STATE0_SLEEP_EN)
-	for r.INT_RAW.Get()&(esp.RTC_CNTL_INT_RAW_SLP_REJECT|esp.RTC_CNTL_INT_RAW_SLP_WAKEUP) == 0 {
+	for !r.INT_RAW.HasBits(esp.RTC_CNTL_INT_RAW_SLP_REJECT | esp.RTC_CNTL_INT_RAW_SLP_WAKEUP) {
 	}
 
 	machine.CPUReset()
