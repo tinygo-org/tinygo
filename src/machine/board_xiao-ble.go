@@ -69,7 +69,9 @@ const (
 	SDA_PIN = SDA1_PIN
 	SCL_PIN = SCL1_PIN
 
-	// I2C0 (external) pins
+	// I2C0 (external) pins. An empty I2CConfig selects the internal pins
+	// even on I2C0. To use the header pins, pass both explicitly:
+	// I2C0.Configure(I2CConfig{SDA: SDA0_PIN, SCL: SCL0_PIN})
 	SDA0_PIN = P0_04
 	SCL0_PIN = P0_05
 
