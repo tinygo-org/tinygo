@@ -484,6 +484,10 @@ func (mv *memoryView) store(v value, p pointerValue) bool {
 	if checks && p.offset()+valueLen > obj.size {
 		panic("interp: store out of bounds")
 	}
+	if _, ok := v.(literalValue); !ok && !mv.r.pointersFit(obj, p.offset(), v.asRawValue(mv.r)) {
+		// The write-back type of the object cannot hold a pointer in v.
+		return false
+	}
 	if p.offset() == 0 && valueLen == obj.buffer.len(mv.r) {
 		obj.buffer = v.clone()
 		mv.put(index, obj)
@@ -1419,6 +1423,78 @@ func (v *rawValue) set(llvmValue llvm.Value, r *runner) bool {
 // buffer.
 func (v rawValue) hasPointer() bool {
 	return len(v.pointers) != 0
+}
+
+// pointersFit returns true if the write-back type of obj has a pointer or a
+// pointer-sized integer at the offset of each pointer in v, when v is stored at
+// offset.
+func (r *runner) pointersFit(obj object, offset uint32, v rawValue) bool {
+	for _, p := range v.pointers {
+		if !r.pointerFits(obj, uint64(offset+p.offset)) {
+			return false
+		}
+	}
+	return true
+}
+
+// pointerFits returns true if the write-back type of obj has a pointer or a
+// pointer-sized integer at offset.
+func (r *runner) pointerFits(obj object, offset uint64) bool {
+	switch {
+	case !obj.llvmGlobal.IsNil():
+		return r.typeHasPointerAt(obj.llvmGlobal.GlobalValueType(), offset)
+	case !obj.llvmType.IsNil():
+		return r.typeHasPointerAt(obj.llvmType, offset)
+	case !obj.llvmLayoutType.IsNil():
+		// The layout repeats to fill the object, see pointerValue.toLLVMValue.
+		return r.typeHasPointerAt(obj.llvmLayoutType, offset%r.targetData.TypeAllocSize(obj.llvmLayoutType))
+	default:
+		// rawLLVMValue puts each pointer in a struct that is not packed.
+		return offset%uint64(r.targetData.ABITypeAlignment(r.dataPtrType)) == 0
+	}
+}
+
+// typeHoldsPointers returns true if t has a pointer or a pointer-sized integer
+// at the offset of each pointer in v.
+func (r *runner) typeHoldsPointers(t llvm.Type, v rawValue) bool {
+	for _, p := range v.pointers {
+		if !r.typeHasPointerAt(t, uint64(p.offset)) {
+			return false
+		}
+	}
+	return true
+}
+
+// typeHasPointerAt returns true if t has a pointer or a pointer-sized integer
+// at offset.
+func (r *runner) typeHasPointerAt(t llvm.Type, offset uint64) bool {
+	for {
+		switch t.TypeKind() {
+		case llvm.PointerTypeKind:
+			return offset == 0
+		case llvm.IntegerTypeKind:
+			return offset == 0 && t.IntTypeWidth() == int(r.pointerSize)*8
+		case llvm.ArrayTypeKind:
+			elementSize := r.targetData.TypeAllocSize(t.ElementType())
+			if elementSize == 0 || offset/elementSize >= uint64(t.ArrayLength()) {
+				return false
+			}
+			offset %= elementSize
+			t = t.ElementType()
+		case llvm.StructTypeKind:
+			i := t.StructElementTypesCount() - 1
+			for i >= 0 && r.targetData.ElementOffset(t, i) > offset {
+				i--
+			}
+			if i < 0 {
+				return false
+			}
+			offset -= r.targetData.ElementOffset(t, i)
+			t = t.StructElementTypes()[i]
+		default:
+			return false
+		}
+	}
 }
 
 // localValue is a special implementation of the value interface. It is a
