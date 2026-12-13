@@ -395,6 +395,10 @@ func (r *runner) evaluateMemory(fn *function, inst instruction, operands []value
 			return r.runAtRuntime(fn, inst, locals, mem)
 		}
 		result := mem.load(ptr, uint32(size))
+		if raw, ok := result.(rawValue); ok && !r.typeHoldsPointers(inst.llvmInst.Type(), raw) {
+			// The loaded type cannot hold a pointer in the result.
+			result = nil
+		}
 		if result == nil {
 			return r.runAtRuntime(fn, inst, locals, mem)
 		}
@@ -1313,9 +1317,10 @@ func (r *runner) evaluateCall(fn *function, inst instruction, operands []value, 
 				return r.runAtRuntime(fn, inst, locals, mem)
 			}
 			srcBytes, ok := srcObj.buffer.asRawValue(r).slice(r, src.offset(), src.offset()+uint32(nBytes))
-			if !ok || !mem.writeRaw(dst.index(), dst.offset(), srcBytes) {
+			if !ok || !r.pointersFit(dstObj, dst.offset(), srcBytes) || !mem.writeRaw(dst.index(), dst.offset(), srcBytes) {
 				// The copy reads or writes some but not all bytes of a
-				// pointer.
+				// pointer, or the write-back type of the destination cannot
+				// hold a pointer in the copied bytes.
 				return r.runAtRuntime(fn, inst, locals, mem)
 			}
 		}
