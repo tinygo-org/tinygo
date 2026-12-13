@@ -112,8 +112,15 @@ func (usbcdc *USBCDC) Flush() {
 	}
 }
 
-// Write data to the USBCDC.
+// Write data to the USBCDC. Goroutines on any core may call it at once.
 func (usbcdc *USBCDC) Write(data []byte) (n int, err error) {
+	locked := lockTx()
+	n, err = usbcdc.write(data)
+	unlockTx(locked)
+	return n, err
+}
+
+func (usbcdc *USBCDC) write(data []byte) (n int, err error) {
 	n = len(data)
 	if usbLineInfo.lineState <= 0 {
 		return n, nil
@@ -201,8 +208,10 @@ func (usbcdc *USBCDC) sendFromRing() {
 
 // WriteByte writes a byte of data to the USB CDC interface.
 func (usbcdc *USBCDC) WriteByte(c byte) error {
+	locked := lockTx()
 	usbcdc.wbuf[0] = c
-	usbcdc.Write(usbcdc.wbuf[:])
+	usbcdc.write(usbcdc.wbuf[:])
+	unlockTx(locked)
 	return nil
 }
 
