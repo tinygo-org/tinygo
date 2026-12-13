@@ -42,734 +42,728 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 	// loops that are too expensive to evaluate at compile time.
 	blockCounts := make([]uint32, len(fn.blocks))
 
-	// Start with the first basic block and the first instruction.
-	// Branch instructions may modify both bb and instIndex when branching.
-	bb := fn.blocks[0]
+	// Start with the first basic block. Branch instructions set currentBB.
 	currentBB := 0
 	lastBB := -1 // last basic block is undefined, only defined after a branch
 	var operands []value
 	startRTInsts := len(mem.instructions)
-	for instIndex := 0; instIndex < len(bb.instructions); instIndex++ {
-		if instIndex == 0 {
-			// This is the start of a new basic block.
+blocks:
+	for {
+		// This is the start of a new basic block.
+		bb := fn.blocks[currentBB]
 
-			// Check whether this block has been entered too many times,
-			// which indicates an expensive loop that should be deferred
-			// to runtime.
-			blockCounts[currentBB]++
-			if r.maxLoopIterations > 0 && int(blockCounts[currentBB]) > r.maxLoopIterations {
-				return nil, mem, r.rollbackAt(bb.instructions[0], "loop ran too many iterations")
-			}
-
-			if len(mem.instructions) != startRTInsts {
-				if _, ok := runtimeBlocks[lastBB]; ok {
-					// This loop has been unrolled.
-					// Avoid doing this, as it can result in a large amount of extra machine code.
-					// This currently uses the branch from the last block, as there is no available information to give a better location.
-					lastBBInsts := fn.blocks[lastBB].instructions
-					return nil, mem, r.rollbackAt(lastBBInsts[len(lastBBInsts)-1], "loop unrolled")
-				}
-
-				// Flag the last block as having run stuff at runtime.
-				if runtimeBlocks == nil {
-					runtimeBlocks = make(map[int]struct{})
-				}
-				runtimeBlocks[lastBB] = struct{}{}
-
-				// Reset the block-start runtime instructions counter.
-				startRTInsts = len(mem.instructions)
-			}
-
-			// There may be PHI nodes that need to be resolved. Resolve all PHI
-			// nodes before continuing with regular instructions.
-			// PHI nodes need to be treated specially because they can have a
-			// mutual dependency:
-			//   for.loop:
-			//     %a = phi i8 [ 1, %entry ], [ %b, %for.loop ]
-			//     %b = phi i8 [ 3, %entry ], [ %a, %for.loop ]
-			// If these PHI nodes are processed like a regular instruction, %a
-			// and %b are both 3 on the second iteration of the loop because %b
-			// loads the value of %a from the second iteration, while it should
-			// load the value from the previous iteration. The correct behavior
-			// is that these two values swap each others place on each
-			// iteration.
-			var phiValues []value
-			var phiIndices []int
-			for _, inst := range bb.phiNodes {
-				if isUnsupportedInt(inst.llvmInst.Type()) {
-					return nil, mem, r.rollbackAt(inst, "integer wider than 64 bits")
-				}
-				var result value
-				for i := 0; i < len(inst.operands); i += 2 {
-					if int(inst.operands[i].(literalValue).value.(uint32)) == lastBB {
-						incoming := inst.operands[i+1]
-						if local, ok := incoming.(localValue); ok {
-							result = locals[fn.locals[local.value]]
-						} else {
-							result = incoming
-						}
-						break
-					}
-				}
-				if r.debug {
-					r.debugf(depth, "phi %v -> %v", inst.operands, result)
-				}
-				if result == nil {
-					panic("could not find PHI input")
-				}
-				phiValues = append(phiValues, result)
-				phiIndices = append(phiIndices, inst.localIndex)
-			}
-			for i, value := range phiValues {
-				locals[phiIndices[i]] = value
-			}
+		// Check whether this block has been entered too many times,
+		// which indicates an expensive loop that should be deferred
+		// to runtime.
+		blockCounts[currentBB]++
+		if r.maxLoopIterations > 0 && int(blockCounts[currentBB]) > r.maxLoopIterations {
+			return nil, mem, r.rollbackAt(bb.instructions[0], "loop ran too many iterations")
 		}
 
-		inst := bb.instructions[instIndex]
-		if isUnsupportedInt(inst.llvmInst.Type()) {
-			return nil, mem, r.rollbackAt(inst, "integer wider than 64 bits")
-		}
-		// compiler/defer.go emits these checkpoints for panic recovery.
-		// A fully evaluated call cannot panic or need a runtime defer frame.
-		if !fn.deferFrame.IsNil() && inst.opcode == llvm.Call {
-			if inst.llvmInst == fn.deferStack {
-				locals[inst.localIndex] = literalValue{uint64(0)}
-				continue
+		if len(mem.instructions) != startRTInsts {
+			if _, ok := runtimeBlocks[lastBB]; ok {
+				// This loop has been unrolled.
+				// Avoid doing this, as it can result in a large amount of extra machine code.
+				// This currently uses the branch from the last block, as there is no available information to give a better location.
+				lastBBInsts := fn.blocks[lastBB].instructions
+				return nil, mem, r.rollbackAt(lastBBInsts[len(lastBBInsts)-1], "loop unrolled")
 			}
-			called := inst.llvmInst.CalledValue()
-			if inst.llvmInst.OperandsCount() >= 2 && inst.llvmInst.Operand(0) == fn.deferFrame {
-				name := called.Name()
-				if name == "runtime.setupDeferFrame" || name == "runtime.destroyDeferFrame" {
-					continue
-				}
-				if attr := inst.llvmInst.GetCallSiteEnumAttribute(-1, llvm.AttributeKindID("returns_twice")); !attr.IsNil() {
-					locals[inst.localIndex] = makeLiteralInt(0, inst.llvmInst.Type().IntTypeWidth())
-					continue
-				}
+
+			// Flag the last block as having run stuff at runtime.
+			if runtimeBlocks == nil {
+				runtimeBlocks = make(map[int]struct{})
 			}
+			runtimeBlocks[lastBB] = struct{}{}
+
+			// Reset the block-start runtime instructions counter.
+			startRTInsts = len(mem.instructions)
 		}
-		operands = operands[:0]
-		isRuntimeInst := false
-		if inst.opcode != llvm.PHI {
-			for _, v := range inst.operands {
-				if v, ok := v.(localValue); ok {
-					index, ok := fn.locals[v.value]
-					if !ok {
-						// This is a localValue that is not local to the
-						// function. An example would be an inline assembly call
-						// operand.
-						isRuntimeInst = true
-						break
-					}
-					localVal := locals[index]
-					if localVal == nil {
-						// Trying to read a function-local value before it is
-						// set.
-						return nil, mem, r.errorAt(inst, errors.New("interp: local not defined"))
+
+		// There may be PHI nodes that need to be resolved. Resolve all PHI
+		// nodes before continuing with regular instructions.
+		// PHI nodes need to be treated specially because they can have a
+		// mutual dependency:
+		//   for.loop:
+		//     %a = phi i8 [ 1, %entry ], [ %b, %for.loop ]
+		//     %b = phi i8 [ 3, %entry ], [ %a, %for.loop ]
+		// If these PHI nodes are processed like a regular instruction, %a
+		// and %b are both 3 on the second iteration of the loop because %b
+		// loads the value of %a from the second iteration, while it should
+		// load the value from the previous iteration. The correct behavior
+		// is that these two values swap each others place on each
+		// iteration.
+		var phiValues []value
+		var phiIndices []int
+		for _, inst := range bb.phiNodes {
+			if isUnsupportedInt(inst.llvmInst.Type()) {
+				return nil, mem, r.rollbackAt(inst, "integer wider than 64 bits")
+			}
+			var result value
+			for i := 0; i < len(inst.operands); i += 2 {
+				if int(inst.operands[i].(literalValue).value.(uint32)) == lastBB {
+					incoming := inst.operands[i+1]
+					if local, ok := incoming.(localValue); ok {
+						result = locals[fn.locals[local.value]]
 					} else {
-						operands = append(operands, localVal)
-						if _, ok := localVal.(localValue); ok {
-							// The function-local value is still just a
-							// localValue (which can't be interpreted at compile
-							// time). Not sure whether this ever happens in
-							// practice.
-							isRuntimeInst = true
-							break
-						}
+						result = incoming
+					}
+					break
+				}
+			}
+			if r.debug {
+				r.debugf(depth, "phi %v -> %v", inst.operands, result)
+			}
+			if result == nil {
+				panic("could not find PHI input")
+			}
+			phiValues = append(phiValues, result)
+			phiIndices = append(phiIndices, inst.localIndex)
+		}
+		for i, value := range phiValues {
+			locals[phiIndices[i]] = value
+		}
+
+		for _, inst := range bb.instructions {
+			if isUnsupportedInt(inst.llvmInst.Type()) {
+				return nil, mem, r.rollbackAt(inst, "integer wider than 64 bits")
+			}
+			// compiler/defer.go emits these checkpoints for panic recovery.
+			// A fully evaluated call cannot panic or need a runtime defer frame.
+			if !fn.deferFrame.IsNil() && inst.opcode == llvm.Call {
+				if inst.llvmInst == fn.deferStack {
+					locals[inst.localIndex] = literalValue{uint64(0)}
+					continue
+				}
+				called := inst.llvmInst.CalledValue()
+				if inst.llvmInst.OperandsCount() >= 2 && inst.llvmInst.Operand(0) == fn.deferFrame {
+					name := called.Name()
+					if name == "runtime.setupDeferFrame" || name == "runtime.destroyDeferFrame" {
+						continue
+					}
+					if attr := inst.llvmInst.GetCallSiteEnumAttribute(-1, llvm.AttributeKindID("returns_twice")); !attr.IsNil() {
+						locals[inst.localIndex] = makeLiteralInt(0, inst.llvmInst.Type().IntTypeWidth())
 						continue
 					}
 				}
-				operands = append(operands, v)
 			}
-		}
-		if isRuntimeInst {
-			err := r.runAtRuntime(fn, inst, locals, &mem, depth)
-			if err != nil {
-				return nil, mem, err
-			}
-			continue
-		}
-		if inst.branch {
-			switch len(operands) {
-			case 1:
-				// Unconditional branch: [nextBB]
-				lastBB = currentBB
-				currentBB = int(operands[0].(literalValue).value.(uint32))
-				bb = fn.blocks[currentBB]
-				instIndex = -1 // start at 0 the next cycle
-				if r.debug {
-					r.debugf(depth, "br %v -> %v", operands, currentBB)
+			operands = operands[:0]
+			isRuntimeInst := false
+			if inst.opcode != llvm.PHI {
+				for _, v := range inst.operands {
+					if v, ok := v.(localValue); ok {
+						index, ok := fn.locals[v.value]
+						if !ok {
+							// This is a localValue that is not local to the
+							// function. An example would be an inline assembly call
+							// operand.
+							isRuntimeInst = true
+							break
+						}
+						localVal := locals[index]
+						if localVal == nil {
+							// Trying to read a function-local value before it is
+							// set.
+							return nil, mem, r.errorAt(inst, errors.New("interp: local not defined"))
+						} else {
+							operands = append(operands, localVal)
+							if _, ok := localVal.(localValue); ok {
+								// The function-local value is still just a
+								// localValue (which can't be interpreted at compile
+								// time). Not sure whether this ever happens in
+								// practice.
+								isRuntimeInst = true
+								break
+							}
+							continue
+						}
+					}
+					operands = append(operands, v)
 				}
-			case 3:
-				// Conditional branch: [cond, thenBB, elseBB]
+			}
+			if isRuntimeInst {
+				err := r.runAtRuntime(fn, inst, locals, &mem, depth)
+				if err != nil {
+					return nil, mem, err
+				}
+				continue
+			}
+			if inst.branch {
+				switch len(operands) {
+				case 1:
+					// Unconditional branch: [nextBB]
+					lastBB = currentBB
+					currentBB = int(operands[0].(literalValue).value.(uint32))
+					if r.debug {
+						r.debugf(depth, "br %v -> %v", operands, currentBB)
+					}
+				case 3:
+					// Conditional branch: [cond, thenBB, elseBB]
+					cond, err := operands[0].Uint(r)
+					if err != nil {
+						return nil, mem, r.errorAt(inst, err)
+					}
+					lastBB = currentBB
+					switch cond {
+					case 1: // true -> thenBB
+						currentBB = int(operands[1].(literalValue).value.(uint32))
+					case 0: // false -> elseBB
+						currentBB = int(operands[2].(literalValue).value.(uint32))
+					default:
+						panic("bool should be 0 or 1")
+					}
+					if r.debug {
+						r.debugf(depth, "br %v -> %v", operands, currentBB)
+					}
+				default:
+					panic("unknown operands length")
+				}
+				continue blocks
+			}
+			switch inst.opcode {
+			case llvm.Ret:
+				if !fn.deferFrame.IsNil() && len(mem.instructions) != 0 {
+					return nil, mem, r.rollbackAt(inst, "cannot partially evaluate a function with defer")
+				}
+				if fn.noruntime && len(mem.instructions) != 0 {
+					return nil, mem, r.rollbackAt(inst, "cannot partially evaluate a //go:noruntime function")
+				}
+				if time.Since(r.start) > r.timeout {
+					// Running for more than the allowed timeout; This shouldn't happen, but it does.
+					// See github.com/tinygo-org/tinygo/issues/2124
+					return nil, mem, r.errorAt(fn.blocks[0].instructions[0], fmt.Errorf("interp: running for more than %s, timing out (executed calls: %d)", r.timeout, r.callsExecuted))
+				}
+
+				if len(operands) != 0 {
+					if r.debug {
+						r.debugf(depth, "ret %v", operands[0])
+					}
+					// Return instruction has a value to return.
+					return operands[0], mem, nil
+				}
+				if r.debug {
+					r.debugf(depth, "ret")
+				}
+				// Return instruction doesn't return anything, it's just 'ret void'.
+				return nil, mem, nil
+			case llvm.Switch:
+				// Switch statement: [value, defaultLabel, case0, label0, case1, label1, ...]
+				value, err := operands[0].Uint(r)
+				if err != nil {
+					return nil, mem, r.errorAt(inst, err)
+				}
+				targetLabel := operands[1].(literalValue).value.(uint32) // default label
+				// Do a lazy switch by iterating over all cases.
+				for i := 2; i < len(operands); i += 2 {
+					caseValue, err := operands[i].Uint(r)
+					if err != nil {
+						return nil, mem, r.errorAt(inst, err)
+					}
+					if value == caseValue {
+						targetLabel = operands[i+1].(literalValue).value.(uint32)
+						break
+					}
+				}
+				lastBB = currentBB
+				currentBB = int(targetLabel)
+				if r.debug {
+					r.debugf(depth, "switch %v -> %v", operands, currentBB)
+				}
+				continue blocks
+			case llvm.Select:
+				// Select is much like a ternary operator: it picks a result from
+				// the second and third operand based on the boolean first operand.
 				cond, err := operands[0].Uint(r)
 				if err != nil {
 					return nil, mem, r.errorAt(inst, err)
 				}
-				lastBB = currentBB
+				var result value
 				switch cond {
-				case 1: // true -> thenBB
-					currentBB = int(operands[1].(literalValue).value.(uint32))
-				case 0: // false -> elseBB
-					currentBB = int(operands[2].(literalValue).value.(uint32))
+				case 1:
+					result = operands[1]
+				case 0:
+					result = operands[2]
 				default:
-					panic("bool should be 0 or 1")
+					panic("boolean must be 0 or 1")
 				}
+				locals[inst.localIndex] = result
 				if r.debug {
-					r.debugf(depth, "br %v -> %v", operands, currentBB)
+					r.debugf(depth, "select %v -> %v", operands, result)
 				}
-				bb = fn.blocks[currentBB]
-				instIndex = -1 // start at 0 the next cycle
-			default:
-				panic("unknown operands length")
-			}
-			continue
-		}
-		switch inst.opcode {
-		case llvm.Ret:
-			if !fn.deferFrame.IsNil() && len(mem.instructions) != 0 {
-				return nil, mem, r.rollbackAt(inst, "cannot partially evaluate a function with defer")
-			}
-			if fn.noruntime && len(mem.instructions) != 0 {
-				return nil, mem, r.rollbackAt(inst, "cannot partially evaluate a //go:noruntime function")
-			}
-			if time.Since(r.start) > r.timeout {
-				// Running for more than the allowed timeout; This shouldn't happen, but it does.
-				// See github.com/tinygo-org/tinygo/issues/2124
-				return nil, mem, r.errorAt(fn.blocks[0].instructions[0], fmt.Errorf("interp: running for more than %s, timing out (executed calls: %d)", r.timeout, r.callsExecuted))
-			}
-
-			if len(operands) != 0 {
-				if r.debug {
-					r.debugf(depth, "ret %v", operands[0])
+			case llvm.Call:
+				if err := r.evaluateCall(fn, inst, operands, locals, &mem, frames, depth); err != nil {
+					return nil, mem, err
 				}
-				// Return instruction has a value to return.
-				return operands[0], mem, nil
-			}
-			if r.debug {
-				r.debugf(depth, "ret")
-			}
-			// Return instruction doesn't return anything, it's just 'ret void'.
-			return nil, mem, nil
-		case llvm.Switch:
-			// Switch statement: [value, defaultLabel, case0, label0, case1, label1, ...]
-			value, err := operands[0].Uint(r)
-			if err != nil {
-				return nil, mem, r.errorAt(inst, err)
-			}
-			targetLabel := operands[1].(literalValue).value.(uint32) // default label
-			// Do a lazy switch by iterating over all cases.
-			for i := 2; i < len(operands); i += 2 {
-				caseValue, err := operands[i].Uint(r)
+			case llvm.Load:
+				// Load instruction, loading some data from the topmost memory view.
+				ptr, err := operands[0].asPointer(r)
 				if err != nil {
 					return nil, mem, r.errorAt(inst, err)
 				}
-				if value == caseValue {
-					targetLabel = operands[i+1].(literalValue).value.(uint32)
-					break
-				}
-			}
-			lastBB = currentBB
-			currentBB = int(targetLabel)
-			bb = fn.blocks[currentBB]
-			instIndex = -1 // start at 0 the next cycle
-			if r.debug {
-				r.debugf(depth, "switch %v -> %v", operands, currentBB)
-			}
-		case llvm.Select:
-			// Select is much like a ternary operator: it picks a result from
-			// the second and third operand based on the boolean first operand.
-			cond, err := operands[0].Uint(r)
-			if err != nil {
-				return nil, mem, r.errorAt(inst, err)
-			}
-			var result value
-			switch cond {
-			case 1:
-				result = operands[1]
-			case 0:
-				result = operands[2]
-			default:
-				panic("boolean must be 0 or 1")
-			}
-			locals[inst.localIndex] = result
-			if r.debug {
-				r.debugf(depth, "select %v -> %v", operands, result)
-			}
-		case llvm.Call:
-			if err := r.evaluateCall(fn, inst, operands, locals, &mem, frames, depth); err != nil {
-				return nil, mem, err
-			}
-		case llvm.Load:
-			// Load instruction, loading some data from the topmost memory view.
-			ptr, err := operands[0].asPointer(r)
-			if err != nil {
-				return nil, mem, r.errorAt(inst, err)
-			}
-			size := operands[1].(literalValue).value.(uint64)
-			if inst.llvmInst.IsVolatile() || mem.hasExternalStore(ptr) {
-				// If there could be an external store (for example, because a
-				// pointer to the object was passed to a function that could not
-				// be interpreted at compile time) then the load must be done at
-				// runtime.
-				err := r.runAtRuntime(fn, inst, locals, &mem, depth)
-				if err != nil {
-					return nil, mem, err
-				}
-				continue
-			}
-			result := mem.load(ptr, uint32(size))
-			if result == nil {
-				err := r.runAtRuntime(fn, inst, locals, &mem, depth)
-				if err != nil {
-					return nil, mem, err
-				}
-				continue
-			}
-			if r.debug {
-				r.debugf(depth, "load: %v -> %v", ptr, result)
-			}
-			locals[inst.localIndex] = result
-		case llvm.Store:
-			// Store instruction. Create a new object in the memory view and
-			// store to that, to make it possible to roll back this store.
-			ptr, err := operands[1].asPointer(r)
-			if err != nil {
-				return nil, mem, r.errorAt(inst, err)
-			}
-			if inst.llvmInst.IsVolatile() || mem.hasExternalLoadOrStore(ptr) {
-				err := r.runAtRuntime(fn, inst, locals, &mem, depth)
-				if err != nil {
-					return nil, mem, err
-				}
-				continue
-			}
-			val := operands[0]
-			if r.debug {
-				r.debugf(depth, "store: %v %v", val, ptr)
-			}
-			ok := mem.store(val, ptr)
-			if !ok {
-				// Could not store the value, do it at runtime.
-				err := r.runAtRuntime(fn, inst, locals, &mem, depth)
-				if err != nil {
-					return nil, mem, err
-				}
-			}
-		case llvm.AtomicRMW:
-			ptr, err := operands[0].asPointer(r)
-			if err != nil {
-				return nil, mem, r.errorAt(inst, err)
-			}
-			val := operands[1]
-			size := val.len(r)
-			var old value
-			if !inst.llvmInst.IsVolatile() && !mem.hasExternalLoadOrStore(ptr) && (size == 1 || size == 2 || size == 4 || size == 8) {
-				old = mem.load(ptr, size)
-			}
-			if old == nil {
-				err := r.runAtRuntime(fn, inst, locals, &mem, depth)
-				if err != nil {
-					return nil, mem, err
-				}
-				continue
-			}
-			result, ok := r.interpretAtomicRMW(llvm.AtomicRMWBinOp(operands[2].(literalValue).value.(uint8)), old, val)
-			if !ok || !mem.store(result, ptr) {
-				err := r.runAtRuntime(fn, inst, locals, &mem, depth)
-				if err != nil {
-					return nil, mem, err
-				}
-				continue
-			}
-			if r.debug {
-				r.debugf(depth, "atomicrmw: %v -> %v", operands, old)
-			}
-			locals[inst.localIndex] = old
-		case llvm.AtomicCmpXchg:
-			ptr, err := operands[0].asPointer(r)
-			if err != nil {
-				return nil, mem, r.errorAt(inst, err)
-			}
-			var old value
-			if !inst.llvmInst.IsVolatile() && !mem.hasExternalLoadOrStore(ptr) {
-				old = mem.load(ptr, operands[1].len(r))
-			}
-			if old == nil {
-				err := r.runAtRuntime(fn, inst, locals, &mem, depth)
-				if err != nil {
-					return nil, mem, err
-				}
-				continue
-			}
-			equal, err := r.interpretICmp(old, operands[1], llvm.IntEQ)
-			if err != nil {
-				return nil, mem, r.errorAt(inst, err)
-			}
-			if equal && !mem.store(operands[2], ptr) {
-				err := r.runAtRuntime(fn, inst, locals, &mem, depth)
-				if err != nil {
-					return nil, mem, err
-				}
-				continue
-			}
-			// The result is {old, success}.
-			result := newRawValue(uint32(operands[3].(literalValue).value.(uint64)))
-			copy(result.buf, old.asRawValue(r).buf)
-			if equal {
-				result.buf[operands[4].(literalValue).value.(uint64)] = 1
-			}
-			if r.debug {
-				r.debugf(depth, "cmpxchg: %v -> %v", operands, result)
-			}
-			locals[inst.localIndex] = result
-		case llvm.Alloca:
-			// Alloca normally allocates some stack memory. In the interpreter,
-			// it allocates a global instead.
-			// This can likely be optimized, as all it really needs is an alloca
-			// in the initAll function and creating a global is wasteful for
-			// this purpose.
-
-			// Create the new object.
-			size := operands[0].(literalValue).value.(uint64)
-			alloca := object{
-				llvmType:   inst.llvmInst.AllocatedType(),
-				globalName: r.pkgName + "$alloca",
-				buffer:     newRawValue(uint32(size)),
-				size:       uint32(size),
-				align:      inst.llvmInst.Alignment(),
-			}
-			index := len(r.objects)
-			r.objects = append(r.objects, alloca)
-
-			// Create a pointer to this object (an alloca produces a pointer).
-			ptr := newPointerValue(r, index, 0)
-			if r.debug {
-				r.debugf(depth, "alloca: %v -> %v", operands, ptr)
-			}
-			locals[inst.localIndex] = ptr
-		case llvm.GetElementPtr:
-			// GetElementPtr does pointer arithmetic, changing the offset of the
-			// pointer into the underlying object.
-			var offset int64
-			for i := 1; i < len(operands); i += 2 {
-				index, err := operands[i].Int(r)
-				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
-				}
-				elementSize := int64(operands[i+1].(literalValue).value.(uint64))
-				if elementSize < 0 {
-					// This is a struct field.
-					offset += index
-				} else {
-					// This is a normal GEP, probably an array index.
-					offset += elementSize * index
-				}
-			}
-			ptr, err := operands[0].asPointer(r)
-			if err != nil {
-				if err != errIntegerAsPointer {
-					return nil, mem, r.errorAt(inst, err)
-				}
-				// GEP on fixed pointer value (for example, memory-mapped I/O).
-				ptrValue, err := operands[0].Uint(r)
-				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
-				}
-				locals[inst.localIndex] = makeLiteralInt(ptrValue+uint64(offset), int(operands[0].len(r)*8))
-				continue
-			}
-			ptr, err = ptr.addOffset(int64(offset))
-			if err != nil {
-				return nil, mem, r.errorAt(inst, err)
-			}
-			locals[inst.localIndex] = ptr
-			if r.debug {
-				r.debugf(depth, "gep: %v -> %v", operands, ptr)
-			}
-		case llvm.BitCast, llvm.IntToPtr, llvm.PtrToInt:
-			// Various bitcast-like instructions that all keep the same bits
-			// while changing the LLVM type.
-			// Because interp doesn't preserve the type, these operations are
-			// identity operations.
-			if inst.opcode != llvm.BitCast {
-				bits := int(r.pointerSize * 8)
-				if inst.opcode == llvm.PtrToInt {
-					bits = inst.llvmInst.Type().IntTypeWidth()
-				}
-				if int(operands[0].len(r)*8) != bits {
-					// ptrtoint and inttoptr truncate or zero-extend when sizes differ.
-					// https://llvm.org/docs/LangRef.html#ptrtoint-to-instruction
-					_, isPtr := operands[0].(pointerValue)
-					if raw, ok := operands[0].(rawValue); ok && raw.hasPointer() {
-						isPtr = true
-					}
-					if isPtr || (bits != 8 && bits != 16 && bits != 32 && bits != 64) {
-						err := r.runAtRuntime(fn, inst, locals, &mem, depth)
-						if err != nil {
-							return nil, mem, err
-						}
-						continue
-					}
-					value, err := operands[0].Uint(r)
+				size := operands[1].(literalValue).value.(uint64)
+				if inst.llvmInst.IsVolatile() || mem.hasExternalStore(ptr) {
+					// If there could be an external store (for example, because a
+					// pointer to the object was passed to a function that could not
+					// be interpreted at compile time) then the load must be done at
+					// runtime.
+					err := r.runAtRuntime(fn, inst, locals, &mem, depth)
 					if err != nil {
-						return nil, mem, r.errorAt(inst, err)
+						return nil, mem, err
 					}
-					locals[inst.localIndex] = makeLiteralInt(value, bits)
 					continue
 				}
-			}
-			if r.debug {
-				r.debugf(depth, "%s: %v", instructionNameMap[inst.opcode], operands[0])
-			}
-			locals[inst.localIndex] = operands[0]
-		case llvm.ExtractValue:
-			agg := operands[0].asRawValue(r)
-			offset := operands[1].(literalValue).value.(uint64)
-			size := operands[2].(literalValue).value.(uint64)
-			elt := rawValue{
-				buf: agg.buf[offset : offset+size],
-			}
-			if r.debug {
-				r.debugf(depth, "extractvalue: %v -> %v", operands, elt)
-			}
-			locals[inst.localIndex] = elt
-		case llvm.InsertValue:
-			agg := operands[0].asRawValue(r)
-			elt := operands[1].asRawValue(r)
-			offset := int(operands[2].(literalValue).value.(uint64))
-			newagg := newRawValue(uint32(len(agg.buf)))
-			copy(newagg.buf, agg.buf)
-			copy(newagg.buf[offset:], elt.buf)
-			if r.debug {
-				r.debugf(depth, "insertvalue: %v -> %v", operands, newagg)
-			}
-			locals[inst.localIndex] = newagg
-		case llvm.ICmp:
-			predicate := llvm.IntPredicate(operands[2].(literalValue).value.(uint8))
-			lhs := operands[0]
-			rhs := operands[1]
-			result, err := r.interpretICmp(lhs, rhs, predicate)
-			if err != nil {
-				return nil, mem, r.errorAt(inst, err)
-			}
-			if result {
-				locals[inst.localIndex] = literalValue{uint8(1)}
-			} else {
-				locals[inst.localIndex] = literalValue{uint8(0)}
-			}
-			if r.debug {
-				r.debugf(depth, "icmp: %v %v %v -> %v", operands[0], intPredicateString(predicate), operands[1], result)
-			}
-		case llvm.FCmp:
-			predicate := llvm.FloatPredicate(operands[2].(literalValue).value.(uint8))
-			var result bool
-			lhsBits, rhsBits, err := uintOperands(r, operands[0], operands[1])
-			if err != nil {
-				return nil, mem, r.errorAt(inst, err)
-			}
-			var lhs, rhs float64
-			switch operands[0].len(r) {
-			case 8:
-				lhs = math.Float64frombits(lhsBits)
-				rhs = math.Float64frombits(rhsBits)
-			case 4:
-				lhs = float64(math.Float32frombits(uint32(lhsBits)))
-				rhs = float64(math.Float32frombits(uint32(rhsBits)))
-			default:
-				panic("unknown float type")
-			}
-			switch predicate {
-			case llvm.FloatOEQ:
-				result = lhs == rhs
-			case llvm.FloatUNE:
-				result = lhs != rhs
-			case llvm.FloatOGT:
-				result = lhs > rhs
-			case llvm.FloatOGE:
-				result = lhs >= rhs
-			case llvm.FloatOLT:
-				result = lhs < rhs
-			case llvm.FloatOLE:
-				result = lhs <= rhs
-			default:
-				return nil, mem, r.errorAt(inst, errors.New("interp: unsupported fcmp"))
-			}
-			if result {
-				locals[inst.localIndex] = literalValue{uint8(1)}
-			} else {
-				locals[inst.localIndex] = literalValue{uint8(0)}
-			}
-			if r.debug {
-				r.debugf(depth, "fcmp: %v %v %v -> %v", operands[0], predicate, operands[1], result)
-			}
-		case llvm.Add, llvm.Sub, llvm.Mul, llvm.UDiv, llvm.SDiv, llvm.URem, llvm.SRem, llvm.Shl, llvm.LShr, llvm.AShr, llvm.And, llvm.Or, llvm.Xor:
-			// Integer binary operations.
-			lhs := operands[0]
-			rhs := operands[1]
-			lhsPtr, err := lhs.asPointer(r)
-			if err == nil {
-				// The lhs is a pointer. This sometimes happens for particular
-				// pointer tricks.
-				rhsUint, rhsErr := rhs.Uint(r)
-				if inst.opcode == llvm.Xor && rhsErr == nil && rhsUint == 0 {
-					// Special workaround for strings.noescape, see
-					// src/strings/builder.go in the Go source tree. This is
-					// the identity operator, so we can return the input.
-					locals[inst.localIndex] = lhs
-				} else if inst.opcode == llvm.And && rhsErr == nil && rhsUint < 8 {
-					// This is probably part of a pattern to get the lower bits
-					// of a pointer for pointer tagging, like this:
-					//     uintptr(unsafe.Pointer(t)) & 0b11
-					// We can actually support this easily by ANDing with the
-					// pointer offset.
-					result := uint64(lhsPtr.offset()) & rhsUint
-					locals[inst.localIndex] = makeLiteralInt(result, int(lhs.len(r)*8))
-				} else {
-					// Catch-all for weird operations that should just be done
-					// at runtime.
+				result := mem.load(ptr, uint32(size))
+				if result == nil {
+					err := r.runAtRuntime(fn, inst, locals, &mem, depth)
+					if err != nil {
+						return nil, mem, err
+					}
+					continue
+				}
+				if r.debug {
+					r.debugf(depth, "load: %v -> %v", ptr, result)
+				}
+				locals[inst.localIndex] = result
+			case llvm.Store:
+				// Store instruction. Create a new object in the memory view and
+				// store to that, to make it possible to roll back this store.
+				ptr, err := operands[1].asPointer(r)
+				if err != nil {
+					return nil, mem, r.errorAt(inst, err)
+				}
+				if inst.llvmInst.IsVolatile() || mem.hasExternalLoadOrStore(ptr) {
+					err := r.runAtRuntime(fn, inst, locals, &mem, depth)
+					if err != nil {
+						return nil, mem, err
+					}
+					continue
+				}
+				val := operands[0]
+				if r.debug {
+					r.debugf(depth, "store: %v %v", val, ptr)
+				}
+				ok := mem.store(val, ptr)
+				if !ok {
+					// Could not store the value, do it at runtime.
 					err := r.runAtRuntime(fn, inst, locals, &mem, depth)
 					if err != nil {
 						return nil, mem, err
 					}
 				}
-				continue
-			}
-			if lhs.len(r) == 16 {
-				result, ok, err := interpretBinOp128(r, inst.opcode, lhs, rhs)
+			case llvm.AtomicRMW:
+				ptr, err := operands[0].asPointer(r)
 				if err != nil {
 					return nil, mem, r.errorAt(inst, err)
 				}
-				if !ok {
-					if err := r.runAtRuntime(fn, inst, locals, &mem, depth); err != nil {
+				val := operands[1]
+				size := val.len(r)
+				var old value
+				if !inst.llvmInst.IsVolatile() && !mem.hasExternalLoadOrStore(ptr) && (size == 1 || size == 2 || size == 4 || size == 8) {
+					old = mem.load(ptr, size)
+				}
+				if old == nil {
+					err := r.runAtRuntime(fn, inst, locals, &mem, depth)
+					if err != nil {
 						return nil, mem, err
 					}
 					continue
 				}
-				locals[inst.localIndex] = literalValue{result}
+				result, ok := r.interpretAtomicRMW(llvm.AtomicRMWBinOp(operands[2].(literalValue).value.(uint8)), old, val)
+				if !ok || !mem.store(result, ptr) {
+					err := r.runAtRuntime(fn, inst, locals, &mem, depth)
+					if err != nil {
+						return nil, mem, err
+					}
+					continue
+				}
+				if r.debug {
+					r.debugf(depth, "atomicrmw: %v -> %v", operands, old)
+				}
+				locals[inst.localIndex] = old
+			case llvm.AtomicCmpXchg:
+				ptr, err := operands[0].asPointer(r)
+				if err != nil {
+					return nil, mem, r.errorAt(inst, err)
+				}
+				var old value
+				if !inst.llvmInst.IsVolatile() && !mem.hasExternalLoadOrStore(ptr) {
+					old = mem.load(ptr, operands[1].len(r))
+				}
+				if old == nil {
+					err := r.runAtRuntime(fn, inst, locals, &mem, depth)
+					if err != nil {
+						return nil, mem, err
+					}
+					continue
+				}
+				equal, err := r.interpretICmp(old, operands[1], llvm.IntEQ)
+				if err != nil {
+					return nil, mem, r.errorAt(inst, err)
+				}
+				if equal && !mem.store(operands[2], ptr) {
+					err := r.runAtRuntime(fn, inst, locals, &mem, depth)
+					if err != nil {
+						return nil, mem, err
+					}
+					continue
+				}
+				// The result is {old, success}.
+				result := newRawValue(uint32(operands[3].(literalValue).value.(uint64)))
+				copy(result.buf, old.asRawValue(r).buf)
+				if equal {
+					result.buf[operands[4].(literalValue).value.(uint64)] = 1
+				}
+				if r.debug {
+					r.debugf(depth, "cmpxchg: %v -> %v", operands, result)
+				}
+				locals[inst.localIndex] = result
+			case llvm.Alloca:
+				// Alloca normally allocates some stack memory. In the interpreter,
+				// it allocates a global instead.
+				// This can likely be optimized, as all it really needs is an alloca
+				// in the initAll function and creating a global is wasteful for
+				// this purpose.
+
+				// Create the new object.
+				size := operands[0].(literalValue).value.(uint64)
+				alloca := object{
+					llvmType:   inst.llvmInst.AllocatedType(),
+					globalName: r.pkgName + "$alloca",
+					buffer:     newRawValue(uint32(size)),
+					size:       uint32(size),
+					align:      inst.llvmInst.Alignment(),
+				}
+				index := len(r.objects)
+				r.objects = append(r.objects, alloca)
+
+				// Create a pointer to this object (an alloca produces a pointer).
+				ptr := newPointerValue(r, index, 0)
+				if r.debug {
+					r.debugf(depth, "alloca: %v -> %v", operands, ptr)
+				}
+				locals[inst.localIndex] = ptr
+			case llvm.GetElementPtr:
+				// GetElementPtr does pointer arithmetic, changing the offset of the
+				// pointer into the underlying object.
+				var offset int64
+				for i := 1; i < len(operands); i += 2 {
+					index, err := operands[i].Int(r)
+					if err != nil {
+						return nil, mem, r.errorAt(inst, err)
+					}
+					elementSize := int64(operands[i+1].(literalValue).value.(uint64))
+					if elementSize < 0 {
+						// This is a struct field.
+						offset += index
+					} else {
+						// This is a normal GEP, probably an array index.
+						offset += elementSize * index
+					}
+				}
+				ptr, err := operands[0].asPointer(r)
+				if err != nil {
+					if err != errIntegerAsPointer {
+						return nil, mem, r.errorAt(inst, err)
+					}
+					// GEP on fixed pointer value (for example, memory-mapped I/O).
+					ptrValue, err := operands[0].Uint(r)
+					if err != nil {
+						return nil, mem, r.errorAt(inst, err)
+					}
+					locals[inst.localIndex] = makeLiteralInt(ptrValue+uint64(offset), int(operands[0].len(r)*8))
+					continue
+				}
+				ptr, err = ptr.addOffset(int64(offset))
+				if err != nil {
+					return nil, mem, r.errorAt(inst, err)
+				}
+				locals[inst.localIndex] = ptr
+				if r.debug {
+					r.debugf(depth, "gep: %v -> %v", operands, ptr)
+				}
+			case llvm.BitCast, llvm.IntToPtr, llvm.PtrToInt:
+				// Various bitcast-like instructions that all keep the same bits
+				// while changing the LLVM type.
+				// Because interp doesn't preserve the type, these operations are
+				// identity operations.
+				if inst.opcode != llvm.BitCast {
+					bits := int(r.pointerSize * 8)
+					if inst.opcode == llvm.PtrToInt {
+						bits = inst.llvmInst.Type().IntTypeWidth()
+					}
+					if int(operands[0].len(r)*8) != bits {
+						// ptrtoint and inttoptr truncate or zero-extend when sizes differ.
+						// https://llvm.org/docs/LangRef.html#ptrtoint-to-instruction
+						_, isPtr := operands[0].(pointerValue)
+						if raw, ok := operands[0].(rawValue); ok && raw.hasPointer() {
+							isPtr = true
+						}
+						if isPtr || (bits != 8 && bits != 16 && bits != 32 && bits != 64) {
+							err := r.runAtRuntime(fn, inst, locals, &mem, depth)
+							if err != nil {
+								return nil, mem, err
+							}
+							continue
+						}
+						value, err := operands[0].Uint(r)
+						if err != nil {
+							return nil, mem, r.errorAt(inst, err)
+						}
+						locals[inst.localIndex] = makeLiteralInt(value, bits)
+						continue
+					}
+				}
+				if r.debug {
+					r.debugf(depth, "%s: %v", instructionNameMap[inst.opcode], operands[0])
+				}
+				locals[inst.localIndex] = operands[0]
+			case llvm.ExtractValue:
+				agg := operands[0].asRawValue(r)
+				offset := operands[1].(literalValue).value.(uint64)
+				size := operands[2].(literalValue).value.(uint64)
+				elt := rawValue{
+					buf: agg.buf[offset : offset+size],
+				}
+				if r.debug {
+					r.debugf(depth, "extractvalue: %v -> %v", operands, elt)
+				}
+				locals[inst.localIndex] = elt
+			case llvm.InsertValue:
+				agg := operands[0].asRawValue(r)
+				elt := operands[1].asRawValue(r)
+				offset := int(operands[2].(literalValue).value.(uint64))
+				newagg := newRawValue(uint32(len(agg.buf)))
+				copy(newagg.buf, agg.buf)
+				copy(newagg.buf[offset:], elt.buf)
+				if r.debug {
+					r.debugf(depth, "insertvalue: %v -> %v", operands, newagg)
+				}
+				locals[inst.localIndex] = newagg
+			case llvm.ICmp:
+				predicate := llvm.IntPredicate(operands[2].(literalValue).value.(uint8))
+				lhs := operands[0]
+				rhs := operands[1]
+				result, err := r.interpretICmp(lhs, rhs, predicate)
+				if err != nil {
+					return nil, mem, r.errorAt(inst, err)
+				}
+				if result {
+					locals[inst.localIndex] = literalValue{uint8(1)}
+				} else {
+					locals[inst.localIndex] = literalValue{uint8(0)}
+				}
+				if r.debug {
+					r.debugf(depth, "icmp: %v %v %v -> %v", operands[0], intPredicateString(predicate), operands[1], result)
+				}
+			case llvm.FCmp:
+				predicate := llvm.FloatPredicate(operands[2].(literalValue).value.(uint8))
+				var result bool
+				lhsBits, rhsBits, err := uintOperands(r, operands[0], operands[1])
+				if err != nil {
+					return nil, mem, r.errorAt(inst, err)
+				}
+				var lhs, rhs float64
+				switch operands[0].len(r) {
+				case 8:
+					lhs = math.Float64frombits(lhsBits)
+					rhs = math.Float64frombits(rhsBits)
+				case 4:
+					lhs = float64(math.Float32frombits(uint32(lhsBits)))
+					rhs = float64(math.Float32frombits(uint32(rhsBits)))
+				default:
+					panic("unknown float type")
+				}
+				switch predicate {
+				case llvm.FloatOEQ:
+					result = lhs == rhs
+				case llvm.FloatUNE:
+					result = lhs != rhs
+				case llvm.FloatOGT:
+					result = lhs > rhs
+				case llvm.FloatOGE:
+					result = lhs >= rhs
+				case llvm.FloatOLT:
+					result = lhs < rhs
+				case llvm.FloatOLE:
+					result = lhs <= rhs
+				default:
+					return nil, mem, r.errorAt(inst, errors.New("interp: unsupported fcmp"))
+				}
+				if result {
+					locals[inst.localIndex] = literalValue{uint8(1)}
+				} else {
+					locals[inst.localIndex] = literalValue{uint8(0)}
+				}
+				if r.debug {
+					r.debugf(depth, "fcmp: %v %v %v -> %v", operands[0], predicate, operands[1], result)
+				}
+			case llvm.Add, llvm.Sub, llvm.Mul, llvm.UDiv, llvm.SDiv, llvm.URem, llvm.SRem, llvm.Shl, llvm.LShr, llvm.AShr, llvm.And, llvm.Or, llvm.Xor:
+				// Integer binary operations.
+				lhs := operands[0]
+				rhs := operands[1]
+				lhsPtr, err := lhs.asPointer(r)
+				if err == nil {
+					// The lhs is a pointer. This sometimes happens for particular
+					// pointer tricks.
+					rhsUint, rhsErr := rhs.Uint(r)
+					if inst.opcode == llvm.Xor && rhsErr == nil && rhsUint == 0 {
+						// Special workaround for strings.noescape, see
+						// src/strings/builder.go in the Go source tree. This is
+						// the identity operator, so we can return the input.
+						locals[inst.localIndex] = lhs
+					} else if inst.opcode == llvm.And && rhsErr == nil && rhsUint < 8 {
+						// This is probably part of a pattern to get the lower bits
+						// of a pointer for pointer tagging, like this:
+						//     uintptr(unsafe.Pointer(t)) & 0b11
+						// We can actually support this easily by ANDing with the
+						// pointer offset.
+						result := uint64(lhsPtr.offset()) & rhsUint
+						locals[inst.localIndex] = makeLiteralInt(result, int(lhs.len(r)*8))
+					} else {
+						// Catch-all for weird operations that should just be done
+						// at runtime.
+						err := r.runAtRuntime(fn, inst, locals, &mem, depth)
+						if err != nil {
+							return nil, mem, err
+						}
+					}
+					continue
+				}
+				if lhs.len(r) == 16 {
+					result, ok, err := interpretBinOp128(r, inst.opcode, lhs, rhs)
+					if err != nil {
+						return nil, mem, r.errorAt(inst, err)
+					}
+					if !ok {
+						if err := r.runAtRuntime(fn, inst, locals, &mem, depth); err != nil {
+							return nil, mem, err
+						}
+						continue
+					}
+					locals[inst.localIndex] = literalValue{result}
+					if r.debug {
+						r.debugf(depth, "%s: %v %v -> %v", instructionNameMap[inst.opcode], lhs, rhs, result)
+					}
+					continue
+				}
+				lhsUint, rhsUint, err := uintOperands(r, lhs, rhs)
+				if err != nil {
+					return nil, mem, r.errorAt(inst, err)
+				}
+				var result uint64
+				switch inst.opcode {
+				case llvm.Add:
+					result = lhsUint + rhsUint
+				case llvm.Sub:
+					result = lhsUint - rhsUint
+				case llvm.Mul:
+					result = lhsUint * rhsUint
+				case llvm.UDiv:
+					result = lhsUint / rhsUint
+				case llvm.SDiv:
+					lhsInt, rhsInt, err := intOperands(r, lhs, rhs)
+					if err != nil {
+						return nil, mem, r.errorAt(inst, err)
+					}
+					result = uint64(lhsInt / rhsInt)
+				case llvm.URem:
+					result = lhsUint % rhsUint
+				case llvm.SRem:
+					lhsInt, rhsInt, err := intOperands(r, lhs, rhs)
+					if err != nil {
+						return nil, mem, r.errorAt(inst, err)
+					}
+					result = uint64(lhsInt % rhsInt)
+				case llvm.Shl:
+					result = lhsUint << rhsUint
+				case llvm.LShr:
+					result = lhsUint >> rhsUint
+				case llvm.AShr:
+					lhsInt, err := lhs.Int(r)
+					if err != nil {
+						return nil, mem, r.errorAt(inst, err)
+					}
+					result = uint64(lhsInt >> rhsUint)
+				case llvm.And:
+					result = lhsUint & rhsUint
+				case llvm.Or:
+					result = lhsUint | rhsUint
+				case llvm.Xor:
+					result = lhsUint ^ rhsUint
+				default:
+					panic("unreachable")
+				}
+				locals[inst.localIndex] = makeLiteralInt(result, int(lhs.len(r)*8))
 				if r.debug {
 					r.debugf(depth, "%s: %v %v -> %v", instructionNameMap[inst.opcode], lhs, rhs, result)
 				}
-				continue
-			}
-			lhsUint, rhsUint, err := uintOperands(r, lhs, rhs)
-			if err != nil {
-				return nil, mem, r.errorAt(inst, err)
-			}
-			var result uint64
-			switch inst.opcode {
-			case llvm.Add:
-				result = lhsUint + rhsUint
-			case llvm.Sub:
-				result = lhsUint - rhsUint
-			case llvm.Mul:
-				result = lhsUint * rhsUint
-			case llvm.UDiv:
-				result = lhsUint / rhsUint
-			case llvm.SDiv:
-				lhsInt, rhsInt, err := intOperands(r, lhs, rhs)
-				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
+			case llvm.SExt, llvm.ZExt, llvm.Trunc:
+				// Change the size of an integer to a larger or smaller bit width.
+				// We make use of the fact that the Uint() function already
+				// zero-extends the value and that Int() already sign-extends the
+				// value, so we only need to truncate it to the appropriate bit
+				// width. This means we can implement sext, zext and trunc in the
+				// same way, by first {zero,sign}extending all the way up to uint64
+				// and then truncating it as necessary.
+				var value uint64
+				if inst.opcode == llvm.SExt {
+					n, err := operands[0].Int(r)
+					if err != nil {
+						return nil, mem, r.errorAt(inst, err)
+					}
+					value = uint64(n)
+				} else {
+					n, err := operands[0].Uint(r)
+					if err != nil {
+						return nil, mem, r.errorAt(inst, err)
+					}
+					value = n
 				}
-				result = uint64(lhsInt / rhsInt)
-			case llvm.URem:
-				result = lhsUint % rhsUint
-			case llvm.SRem:
-				lhsInt, rhsInt, err := intOperands(r, lhs, rhs)
-				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
+				bitwidth := operands[1].(literalValue).value.(uint64)
+				if r.debug {
+					r.debugf(depth, "%s: %v %v", instructionNameMap[inst.opcode], value, bitwidth)
 				}
-				result = uint64(lhsInt % rhsInt)
-			case llvm.Shl:
-				result = lhsUint << rhsUint
-			case llvm.LShr:
-				result = lhsUint >> rhsUint
-			case llvm.AShr:
-				lhsInt, err := lhs.Int(r)
-				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
+				if inst.opcode == llvm.SExt && bitwidth == 128 {
+					locals[inst.localIndex] = literalValue{uint128{value, uint64(int64(value) >> 63)}}
+					continue
 				}
-				result = uint64(lhsInt >> rhsUint)
-			case llvm.And:
-				result = lhsUint & rhsUint
-			case llvm.Or:
-				result = lhsUint | rhsUint
-			case llvm.Xor:
-				result = lhsUint ^ rhsUint
+				locals[inst.localIndex] = makeLiteralInt(value, int(bitwidth))
+			case llvm.SIToFP, llvm.UIToFP:
+				var value float64
+				switch inst.opcode {
+				case llvm.SIToFP:
+					n, err := operands[0].Int(r)
+					if err != nil {
+						return nil, mem, r.errorAt(inst, err)
+					}
+					value = float64(n)
+				case llvm.UIToFP:
+					n, err := operands[0].Uint(r)
+					if err != nil {
+						return nil, mem, r.errorAt(inst, err)
+					}
+					value = float64(n)
+				}
+				bitwidth := operands[1].(literalValue).value.(uint64)
+				if r.debug {
+					r.debugf(depth, "%s: %v %v", instructionNameMap[inst.opcode], value, bitwidth)
+				}
+				switch bitwidth {
+				case 64:
+					locals[inst.localIndex] = literalValue{math.Float64bits(value)}
+				case 32:
+					locals[inst.localIndex] = literalValue{math.Float32bits(float32(value))}
+				default:
+					panic("unknown integer size in sitofp/uitofp")
+				}
 			default:
-				panic("unreachable")
-			}
-			locals[inst.localIndex] = makeLiteralInt(result, int(lhs.len(r)*8))
-			if r.debug {
-				r.debugf(depth, "%s: %v %v -> %v", instructionNameMap[inst.opcode], lhs, rhs, result)
-			}
-		case llvm.SExt, llvm.ZExt, llvm.Trunc:
-			// Change the size of an integer to a larger or smaller bit width.
-			// We make use of the fact that the Uint() function already
-			// zero-extends the value and that Int() already sign-extends the
-			// value, so we only need to truncate it to the appropriate bit
-			// width. This means we can implement sext, zext and trunc in the
-			// same way, by first {zero,sign}extending all the way up to uint64
-			// and then truncating it as necessary.
-			var value uint64
-			if inst.opcode == llvm.SExt {
-				n, err := operands[0].Int(r)
-				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
+				if r.debug {
+					r.debugf(depth, "%s", inst.String())
 				}
-				value = uint64(n)
-			} else {
-				n, err := operands[0].Uint(r)
-				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
-				}
-				value = n
+				return nil, mem, r.rollbackAt(inst, "unsupported instruction: "+opcodeName(inst.llvmInst))
 			}
-			bitwidth := operands[1].(literalValue).value.(uint64)
-			if r.debug {
-				r.debugf(depth, "%s: %v %v", instructionNameMap[inst.opcode], value, bitwidth)
-			}
-			if inst.opcode == llvm.SExt && bitwidth == 128 {
-				locals[inst.localIndex] = literalValue{uint128{value, uint64(int64(value) >> 63)}}
-				continue
-			}
-			locals[inst.localIndex] = makeLiteralInt(value, int(bitwidth))
-		case llvm.SIToFP, llvm.UIToFP:
-			var value float64
-			switch inst.opcode {
-			case llvm.SIToFP:
-				n, err := operands[0].Int(r)
-				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
-				}
-				value = float64(n)
-			case llvm.UIToFP:
-				n, err := operands[0].Uint(r)
-				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
-				}
-				value = float64(n)
-			}
-			bitwidth := operands[1].(literalValue).value.(uint64)
-			if r.debug {
-				r.debugf(depth, "%s: %v %v", instructionNameMap[inst.opcode], value, bitwidth)
-			}
-			switch bitwidth {
-			case 64:
-				locals[inst.localIndex] = literalValue{math.Float64bits(value)}
-			case 32:
-				locals[inst.localIndex] = literalValue{math.Float32bits(float32(value))}
-			default:
-				panic("unknown integer size in sitofp/uitofp")
-			}
-		default:
-			if r.debug {
-				r.debugf(depth, "%s", inst.String())
-			}
-			return nil, mem, r.rollbackAt(inst, "unsupported instruction: "+opcodeName(inst.llvmInst))
 		}
+		return nil, mem, r.errorAt(bb.instructions[len(bb.instructions)-1], errors.New("interp: reached end of basic block without terminator"))
 	}
-	return nil, mem, r.errorAt(bb.instructions[len(bb.instructions)-1], errors.New("interp: reached end of basic block without terminator"))
 }
 
 // Interpret an icmp instruction. Doesn't have side effects, only returns the
