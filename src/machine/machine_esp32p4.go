@@ -19,6 +19,10 @@ const maxPin = 55
 
 const cpuInterruptFromPin = 6
 
+// The interrupt matrix takes the CLIC source, which is the CPU interrupt plus 16.
+// See CLIC_EXT_INTR_NUM_OFFSET in ESP-IDF soc/esp32p4/include/soc/clic_reg.h.
+const cpuInterruptMapOffset = 16
+
 // CurrentCore returns the core number the call was made from.
 func CurrentCore() int {
 	return int(currentCPU())
@@ -297,7 +301,7 @@ var (
 )
 
 func setupPinInterrupt() error {
-	esp.INTERRUPT_CORE0.CORE_0_INTR_MAP[esp.IRQ_GPIO].Set(cpuInterruptFromPin)
+	esp.INTERRUPT_CORE0.CORE_0_INTR_MAP[esp.IRQ_GPIO].Set(cpuInterruptFromPin + cpuInterruptMapOffset)
 	return interrupt.New(cpuInterruptFromPin, func(interrupt.Interrupt) {
 		status := esp.GPIO.STATUS.Get()
 		status1 := esp.GPIO.STATUS1.Get()
@@ -335,13 +339,13 @@ func busFor(bus *esp.UART_Type) registerSet {
 	switch bus {
 	case esp.UART0:
 		return registerSet{
-			cpuInterrupt:     cpuInterruptFromUART0,
+			cpuInterrupt:     cpuInterruptFromUART0 + cpuInterruptMapOffset,
 			interruptMapReg:  &esp.INTERRUPT_CORE0.CORE_0_INTR_MAP[esp.IRQ_UART0],
 			gpioMatrixSignal: uartSignalU0,
 		}
 	case esp.UART1:
 		return registerSet{
-			cpuInterrupt:     cpuInterruptFromUART1,
+			cpuInterrupt:     cpuInterruptFromUART1 + cpuInterruptMapOffset,
 			interruptMapReg:  &esp.INTERRUPT_CORE0.CORE_0_INTR_MAP[esp.IRQ_UART1],
 			gpioMatrixSignal: uartSignalU1,
 		}
