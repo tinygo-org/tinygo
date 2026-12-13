@@ -276,9 +276,6 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	if !linux && !darwin && !windows && !wasi {
 		r.skipPackage("archive/zip")
 	}
-	if windows && !opts.bench {
-		r.short("archive/zip")
-	}
 
 	if !hosted && !wasi {
 		r.skipPackage("mime/multipart")
@@ -440,13 +437,11 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 		}
 	}
 
-	if wasi && !opts.bench {
-		r.short("archive/zip")
-	}
 	if hosted && !opts.bench && (opts.mode == modeFull || opts.mode == modeFast) {
 		r.parallel("archive/zip", 1)
 	}
 	if !opts.bench {
+		r.short("archive/zip")
 		if wasi {
 			r.short("compress/flate")
 		}
