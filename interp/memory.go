@@ -22,6 +22,7 @@ import (
 	"math"
 	"math/big"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -250,11 +251,8 @@ func (mv *memoryView) markExternal(llvmValue llvm.Value, mark uint8) error {
 // markExternalPointers marks every object that the given value points to as
 // having an external load and store.
 func (mv *memoryView) markExternalPointers(v value) error {
-	for _, p := range v.asRawValue(mv.r).buf {
-		if p <= 255 {
-			continue // a byte, not a pointer
-		}
-		err := mv.markExternalObject(pointerValue{p}.index())
+	for _, p := range v.asRawValue(mv.r).pointers {
+		err := mv.markExternalObject(p.value.index())
 		if err != nil {
 			return err
 		}
@@ -371,14 +369,17 @@ func (mv *memoryView) load(p pointerValue, size uint32) value {
 		// runtime instead of crashing the compiler.
 		return nil
 	}
-	v := obj.buffer.asRawValue(mv.r)
-	loadedBuf := v.buf[p.offset() : p.offset()+size]
+	loaded, ok := obj.buffer.asRawValue(mv.r).slice(mv.r, p.offset(), p.offset()+size)
+	if !ok {
+		// The load reads some but not all bytes of a pointer.
+		return nil
+	}
 	if mv.owned(p.index()) {
 		// A store in an owning view may change the buffer in place, so copy
 		// the slice to keep the loaded value independent of it.
-		loadedBuf = slices.Clone(loadedBuf)
+		loaded.buf = slices.Clone(loaded.buf)
 	}
-	return rawValue{buf: loadedBuf}
+	return loaded
 }
 
 // owned reports whether this view or a parent view holds the object, so that a
@@ -424,11 +425,11 @@ func (mv *memoryView) store(v value, p pointerValue) bool {
 			obj = obj.clone()
 		}
 		buffer := obj.buffer.asRawValue(mv.r)
-		obj.buffer = buffer
-		v := v.asRawValue(mv.r)
-		for i := range valueLen {
-			buffer.buf[p.offset()+i] = v.buf[i]
+		if !buffer.write(mv.r, p.offset(), v.asRawValue(mv.r)) {
+			// The store writes some but not all bytes of a pointer.
+			return false
 		}
+		obj.buffer = buffer
 	}
 	mv.put(index, obj)
 	return true // success
@@ -529,9 +530,7 @@ func (v literalValue) asRawValue(r *runner) rawValue {
 		panic("unknown value type")
 	}
 	raw := newRawValue(uint32(len(buf)))
-	for i, b := range buf {
-		raw.buf[i] = uint64(b)
-	}
+	copy(raw.buf, buf)
 	return raw
 }
 
@@ -648,11 +647,7 @@ func (v pointerValue) asPointer(r *runner) (pointerValue, error) {
 }
 
 func (v pointerValue) asRawValue(r *runner) rawValue {
-	rv := newRawValue(r.pointerSize)
-	for i := range rv.buf {
-		rv.buf[i] = v.pointer
-	}
-	return rv
+	return rawPointerValue(r, v)
 }
 
 func (v pointerValue) Uint(r *runner) (uint64, error) {
@@ -774,15 +769,93 @@ func (v pointerValue) toLLVMValue(llvmType llvm.Type, mem *memoryView) (llvm.Val
 // data. This is the fallback data for everything that isn't clearly a
 // literalValue or pointerValue.
 type rawValue struct {
-	// An integer in buf contains either pointers or bytes.
-	// If it is a byte, it is smaller than 256.
-	// If it is a pointer, the index is contained in the upper 32 bits and the
-	// offset is contained in the lower 32 bits.
-	buf []uint64
+	// buf contains the bytes of the value. The bytes of a pointer are zero.
+	buf []byte
+
+	// pointers contains each pointer in the value, sorted by offset. Each
+	// pointer is pointerSize bytes long, and pointers do not overlap.
+	pointers []rawPointer
+}
+
+// rawPointer is a pointer at offset in a rawValue.
+type rawPointer struct {
+	offset uint32
+	value  pointerValue
 }
 
 func newRawValue(size uint32) rawValue {
-	return rawValue{make([]uint64, size)}
+	return rawValue{buf: make([]byte, size)}
+}
+
+// rawPointerValue returns a rawValue that contains only the pointer p.
+func rawPointerValue(r *runner, p pointerValue) rawValue {
+	return rawValue{buf: make([]byte, r.pointerSize), pointers: []rawPointer{{0, p}}}
+}
+
+// search returns the index of the first pointer in v at or after offset.
+func (v rawValue) search(offset uint32) int {
+	return sort.Search(len(v.pointers), func(i int) bool {
+		return v.pointers[i].offset >= offset
+	})
+}
+
+// crosses returns true if a pointer in v starts before offset and ends after it.
+func (v rawValue) crosses(r *runner, offset uint32) bool {
+	i := v.search(offset)
+	return i > 0 && v.pointers[i-1].offset+r.pointerSize > offset
+}
+
+// slice returns the bytes from start to end. It returns false if a pointer
+// crosses start or end. The returned value shares buf with v.
+func (v rawValue) slice(r *runner, start, end uint32) (rawValue, bool) {
+	if v.crosses(r, start) || v.crosses(r, end) {
+		return rawValue{}, false
+	}
+	result := rawValue{buf: v.buf[start:end]}
+	for _, p := range v.pointers[v.search(start):v.search(end)] {
+		result.pointers = append(result.pointers, rawPointer{p.offset - start, p.value})
+	}
+	return result, true
+}
+
+// write copies src into v at offset. It returns false, and does not change v,
+// if a pointer in v crosses the start or end of the written bytes.
+func (v *rawValue) write(r *runner, offset uint32, src rawValue) bool {
+	end := offset + uint32(len(src.buf))
+	if v.crosses(r, offset) || v.crosses(r, end) {
+		return false
+	}
+	lo, hi := v.search(offset), v.search(end)
+	pointers := v.pointers
+	if lo < len(v.pointers) {
+		// v has pointers at or after offset, so the result needs a new slice.
+		pointers = make([]rawPointer, lo, len(v.pointers)-(hi-lo)+len(src.pointers))
+		copy(pointers, v.pointers[:lo])
+	}
+	for _, p := range src.pointers {
+		pointers = append(pointers, rawPointer{p.offset + offset, p.value})
+	}
+	pointers = append(pointers, v.pointers[hi:]...)
+	copy(v.buf[offset:end], src.buf)
+	v.pointers = pointers
+	return true
+}
+
+// pointerAt returns the pointer at offset, if there is one.
+func (v rawValue) pointerAt(offset uint32) (pointerValue, bool) {
+	if i := v.search(offset); i < len(v.pointers) && v.pointers[i].offset == offset {
+		return v.pointers[i].value, true
+	}
+	return pointerValue{}, false
+}
+
+// uintPrefix returns the first size bytes of v as an integer.
+func (v rawValue) uintPrefix(r *runner, size uint32) (uint64, error) {
+	prefix, ok := v.slice(r, 0, size)
+	if !ok {
+		return 0, errUnsupportedInst
+	}
+	return prefix.Uint(r)
 }
 
 func (v rawValue) len(r *runner) uint32 {
@@ -792,17 +865,8 @@ func (v rawValue) len(r *runner) uint32 {
 func (v rawValue) String() string {
 	if len(v.buf) == 2 || len(v.buf) == 4 || len(v.buf) == 8 {
 		// Format as a pointer if the entire buf is this pointer.
-		if v.buf[0] > 255 {
-			isPointer := true
-			for _, p := range v.buf {
-				if p != v.buf[0] {
-					isPointer = false
-					break
-				}
-			}
-			if isPointer {
-				return pointerValue{v.buf[0]}.String()
-			}
+		if len(v.pointers) == 1 && v.pointers[0].offset == 0 {
+			return v.pointers[0].value.String()
 		}
 		// Format as number if none of the buf is a pointer.
 		if !v.hasPointer() {
@@ -819,18 +883,19 @@ func (v rawValue) String() string {
 }
 
 func (v rawValue) clone() value {
-	newValue := v
-	newValue.buf = make([]uint64, len(v.buf))
-	copy(newValue.buf, v.buf)
-	return newValue
+	return rawValue{buf: slices.Clone(v.buf), pointers: slices.Clone(v.pointers)}
 }
 
 func (v rawValue) asPointer(r *runner) (pointerValue, error) {
-	if v.buf[0] <= 255 {
+	if len(v.pointers) == 0 {
 		// Probably a null pointer or memory-mapped I/O.
 		return pointerValue{}, errIntegerAsPointer
 	}
-	return pointerValue{v.buf[0]}, nil
+	if len(v.buf) != int(r.pointerSize) || v.pointers[0].offset != 0 {
+		// The value contains a pointer and other bytes.
+		return pointerValue{}, errUnsupportedInst
+	}
+	return v.pointers[0].value, nil
 }
 
 func (v rawValue) asRawValue(r *runner) rawValue {
@@ -838,14 +903,10 @@ func (v rawValue) asRawValue(r *runner) rawValue {
 }
 
 func (v rawValue) bytes() ([]byte, error) {
-	buf := make([]byte, len(v.buf))
-	for i, p := range v.buf {
-		if p > 255 {
-			return nil, errUnsupportedInst
-		}
-		buf[i] = byte(p)
+	if len(v.pointers) != 0 {
+		return nil, errUnsupportedInst
 	}
-	return buf, nil
+	return v.buf, nil
 }
 
 func (v rawValue) Uint(r *runner) (uint64, error) {
@@ -895,12 +956,7 @@ func (v rawValue) equal(rhs rawValue) bool {
 	if len(v.buf) != len(rhs.buf) {
 		panic("comparing values of different size")
 	}
-	for i, p := range v.buf {
-		if rhs.buf[i] != p {
-			return false
-		}
-	}
-	return true
+	return slices.Equal(v.buf, rhs.buf) && slices.Equal(v.pointers, rhs.pointers)
 }
 
 // rawLLVMValue returns a llvm.Value for this rawValue, making up a type as it
@@ -929,9 +985,9 @@ func (v rawValue) rawLLVMValue(mem *memoryView) (llvm.Value, error) {
 
 	// Create structFields, converting the rawValue to a LLVM value.
 	for i := uint32(0); i < uint32(len(v.buf)); {
-		if v.buf[i] > 255 {
+		if ptr, ok := v.pointerAt(i); ok {
 			addBytes()
-			field, err := pointerValue{v.buf[i]}.toLLVMValue(llvm.Type{}, mem)
+			field, err := ptr.toLLVMValue(llvm.Type{}, mem)
 			if err != nil {
 				return llvm.Value{}, err
 			}
@@ -953,23 +1009,12 @@ func (v rawValue) rawLLVMValue(mem *memoryView) (llvm.Value, error) {
 }
 
 func (v rawValue) toLLVMValue(llvmType llvm.Type, mem *memoryView) (llvm.Value, error) {
-	isZero := true
-	for _, p := range v.buf {
-		if p != 0 {
-			isZero = false
-			break
-		}
-	}
-	if isZero {
+	if !v.hasPointer() && !slices.ContainsFunc(v.buf, func(b byte) bool { return b != 0 }) {
 		return llvm.ConstNull(llvmType), nil
 	}
 	switch llvmType.TypeKind() {
 	case llvm.IntegerTypeKind:
-		if v.buf[0] > 255 {
-			ptr, err := v.asPointer(mem.r)
-			if err != nil {
-				panic(err)
-			}
+		if ptr, ok := v.pointerAt(0); ok {
 			if checks && mem.r.targetData.TypeAllocSize(llvmType) != mem.r.targetData.TypeAllocSize(mem.r.dataPtrType) {
 				// Probably trying to serialize a pointer to a byte array,
 				// perhaps as a result of rawLLVMValue() in a previous interp
@@ -982,33 +1027,22 @@ func (v rawValue) toLLVMValue(llvmType llvm.Type, mem *memoryView) (llvm.Value, 
 			}
 			return llvm.ConstPtrToInt(v, llvmType), nil
 		}
-		var n uint64
-		var err error
-		switch llvmType.IntTypeWidth() {
-		case 128:
-			buf, err := rawValue{v.buf[:16]}.bytes()
-			if err != nil {
-				return llvm.Value{}, err
+		width := llvmType.IntTypeWidth()
+		if width == 128 {
+			if v.hasPointer() {
+				return llvm.Value{}, errUnsupportedInst
 			}
-			return uint128FromBytes(mem.r, buf).toLLVMValue(llvmType), nil
-		case 64:
-			n, err = rawValue{v.buf[:8]}.Uint(mem.r)
-		case 32:
-			n, err = rawValue{v.buf[:4]}.Uint(mem.r)
-		case 16:
-			n, err = rawValue{v.buf[:2]}.Uint(mem.r)
-		case 8:
-			n = uint64(v.buf[0])
-		case 1:
-			n = uint64(v.buf[0])
-			if n != 0 && n != 1 {
-				panic("bool must be 0 or 1")
-			}
-		default:
+			return uint128FromBytes(mem.r, v.buf[:16]).toLLVMValue(llvmType), nil
+		}
+		if width != 64 && width != 32 && width != 16 && width != 8 && width != 1 {
 			return llvm.Value{}, errUnsupportedInst
 		}
+		n, err := v.uintPrefix(mem.r, uint32(max(width, 8)/8))
 		if err != nil {
 			return llvm.Value{}, err
+		}
+		if width == 1 && n != 0 && n != 1 {
+			panic("bool must be 0 or 1")
 		}
 		return llvm.ConstInt(llvmType, n, false), nil
 	case llvm.StructTypeKind:
@@ -1016,8 +1050,10 @@ func (v rawValue) toLLVMValue(llvmType llvm.Type, mem *memoryView) (llvm.Value, 
 		fields := make([]llvm.Value, len(fieldTypes))
 		for i, fieldType := range fieldTypes {
 			offset := mem.r.targetData.ElementOffset(llvmType, i)
-			field := rawValue{
-				buf: v.buf[offset : offset+mem.r.targetData.TypeStoreSize(fieldType)],
+			field, ok := v.slice(mem.r, uint32(offset), uint32(offset+mem.r.targetData.TypeStoreSize(fieldType)))
+			if !ok {
+				// A pointer crosses the bounds of this field.
+				return llvm.Value{}, errInvalidPtrToIntSize
 			}
 			var err error
 			fields[i], err = field.toLLVMValue(fieldType, mem)
@@ -1035,9 +1071,11 @@ func (v rawValue) toLLVMValue(llvmType llvm.Type, mem *memoryView) (llvm.Value, 
 		childTypeSize := mem.r.targetData.TypeAllocSize(childType)
 		fields := make([]llvm.Value, numElements)
 		for i := range fields {
-			offset := i * int(childTypeSize)
-			field := rawValue{
-				buf: v.buf[offset : offset+int(childTypeSize)],
+			offset := uint32(i) * uint32(childTypeSize)
+			field, ok := v.slice(mem.r, offset, offset+uint32(childTypeSize))
+			if !ok {
+				// A pointer crosses the bounds of this element.
+				return llvm.Value{}, errInvalidPtrToIntSize
 			}
 			var err error
 			fields[i], err = field.toLLVMValue(childType, mem)
@@ -1050,9 +1088,9 @@ func (v rawValue) toLLVMValue(llvmType llvm.Type, mem *memoryView) (llvm.Value, 
 		}
 		return llvm.ConstArray(childType, fields), nil
 	case llvm.PointerTypeKind:
-		if v.buf[0] > 255 {
+		if ptr, ok := v.pointerAt(0); ok {
 			// This is a regular pointer.
-			llvmValue, err := pointerValue{v.buf[0]}.toLLVMValue(llvm.Type{}, mem)
+			llvmValue, err := ptr.toLLVMValue(llvm.Type{}, mem)
 			if err != nil {
 				return llvm.Value{}, err
 			}
@@ -1068,7 +1106,7 @@ func (v rawValue) toLLVMValue(llvmType llvm.Type, mem *memoryView) (llvm.Value, 
 		}
 		// This is either a null pointer or a raw pointer for memory-mapped I/O
 		// (such as 0xe000ed00).
-		ptr, err := rawValue{v.buf[:mem.r.pointerSize]}.Uint(mem.r)
+		ptr, err := v.uintPrefix(mem.r, mem.r.pointerSize)
 		if err != nil {
 			return llvm.Value{}, err
 		}
@@ -1089,14 +1127,14 @@ func (v rawValue) toLLVMValue(llvmType llvm.Type, mem *memoryView) (llvm.Value, 
 		}
 		return llvm.ConstIntToPtr(ptrValue, llvmType), nil
 	case llvm.DoubleTypeKind:
-		b, err := rawValue{v.buf[:8]}.Uint(mem.r)
+		b, err := v.uintPrefix(mem.r, 8)
 		if err != nil {
 			return llvm.Value{}, err
 		}
 		f := math.Float64frombits(b)
 		return llvm.ConstFloat(llvmType, f), nil
 	case llvm.FloatTypeKind:
-		b, err := rawValue{v.buf[:4]}.Uint(mem.r)
+		b, err := v.uintPrefix(mem.r, 4)
 		if err != nil {
 			return llvm.Value{}, err
 		}
@@ -1107,6 +1145,18 @@ func (v rawValue) toLLVMValue(llvmType llvm.Type, mem *memoryView) (llvm.Value, 
 	}
 }
 
+// setAt sets the bytes at offset to the constant llvmValue. It returns false if
+// the constant can only be computed at run time.
+func (v *rawValue) setAt(offset uint32, llvmValue llvm.Value, r *runner) bool {
+	field := newRawValue(uint32(r.targetData.TypeAllocSize(llvmValue.Type())))
+	if !field.set(llvmValue, r) {
+		return false
+	}
+	// The tail padding of the field may extend past the end of v.
+	field, ok := field.slice(r, 0, min(field.len(r), v.len(r)-offset))
+	return ok && v.write(r, offset, field)
+}
+
 // set returns false if the constant can only be computed at runtime.
 func (v *rawValue) set(llvmValue llvm.Value, r *runner) bool {
 	if llvmValue.IsNull() {
@@ -1114,14 +1164,11 @@ func (v *rawValue) set(llvmValue llvm.Value, r *runner) bool {
 		return true
 	}
 	if !llvmValue.IsAGlobalValue().IsNil() {
-		ptrSize := r.pointerSize
 		ptr, err := r.getValue(llvmValue).asPointer(r)
 		if err != nil {
 			panic(err)
 		}
-		for i := range ptrSize {
-			v.buf[i] = ptr.pointer
-		}
+		v.write(r, 0, rawPointerValue(r, ptr))
 	} else if !llvmValue.IsAConstantExpr().IsNil() {
 		switch llvmValue.Opcode() {
 		case llvm.BitCast:
@@ -1142,7 +1189,10 @@ func (v *rawValue) set(llvmValue llvm.Value, r *runner) bool {
 				// Widths like i1 don't fill their bytes, so leave them for runtime.
 				return false
 			}
-			copy(v.buf[:size], src.buf)
+			prefix, ok := src.slice(r, 0, min(size, src.len(r)))
+			if !ok || !v.write(r, 0, prefix) {
+				return false
+			}
 		case llvm.GetElementPtr:
 			ptr := llvmValue.Operand(0)
 			index := llvmValue.Operand(1)
@@ -1182,9 +1232,7 @@ func (v *rawValue) set(llvmValue llvm.Value, r *runner) bool {
 				panic(err)
 			}
 			ptrValue.pointer += totalOffset
-			for i := range ptrSize {
-				v.buf[i] = ptrValue.pointer
-			}
+			v.write(r, 0, rawPointerValue(r, ptrValue))
 		case llvm.Add, llvm.Sub, llvm.Mul, llvm.Shl, llvm.LShr, llvm.AShr, llvm.And, llvm.Or, llvm.Xor:
 			// The IR builder folds these into constant expressions when both
 			// operands are constant. LLVM 17 can emit all of them, LLVM 19 only
@@ -1240,23 +1288,17 @@ func (v *rawValue) set(llvmValue llvm.Value, r *runner) bool {
 			case 64:
 				var buf [8]byte
 				r.byteOrder.PutUint64(buf[:], n)
-				for i, b := range buf {
-					v.buf[i] = uint64(b)
-				}
+				copy(v.buf, buf[:])
 			case 32:
 				var buf [4]byte
 				r.byteOrder.PutUint32(buf[:], uint32(n))
-				for i, b := range buf {
-					v.buf[i] = uint64(b)
-				}
+				copy(v.buf, buf[:])
 			case 16:
 				var buf [2]byte
 				r.byteOrder.PutUint16(buf[:], uint16(n))
-				for i, b := range buf {
-					v.buf[i] = uint64(b)
-				}
+				copy(v.buf, buf[:])
 			case 8, 1:
-				v.buf[0] = n
+				v.buf[0] = byte(n)
 			default:
 				panic("unknown integer size")
 			}
@@ -1264,10 +1306,7 @@ func (v *rawValue) set(llvmValue llvm.Value, r *runner) bool {
 			numElements := llvmType.StructElementTypesCount()
 			for i := range numElements {
 				offset := r.targetData.ElementOffset(llvmType, i)
-				field := rawValue{
-					buf: v.buf[offset:],
-				}
-				if !field.set(llvmValue.AggregateElement(i), r) {
+				if !v.setAt(uint32(offset), llvmValue.AggregateElement(i), r) {
 					return false
 				}
 			}
@@ -1276,11 +1315,7 @@ func (v *rawValue) set(llvmValue llvm.Value, r *runner) bool {
 			childType := llvmType.ElementType()
 			childTypeSize := r.targetData.TypeAllocSize(childType)
 			for i := range numElements {
-				offset := i * int(childTypeSize)
-				field := rawValue{
-					buf: v.buf[offset:],
-				}
-				if !field.set(llvmValue.AggregateElement(i), r) {
+				if !v.setAt(uint32(i)*uint32(childTypeSize), llvmValue.AggregateElement(i), r) {
 					return false
 				}
 			}
@@ -1288,16 +1323,12 @@ func (v *rawValue) set(llvmValue llvm.Value, r *runner) bool {
 			f, _ := llvmValue.DoubleValue()
 			var buf [8]byte
 			r.byteOrder.PutUint64(buf[:], math.Float64bits(f))
-			for i, b := range buf {
-				v.buf[i] = uint64(b)
-			}
+			copy(v.buf, buf[:])
 		case llvm.FloatTypeKind:
 			f, _ := llvmValue.DoubleValue()
 			var buf [4]byte
 			r.byteOrder.PutUint32(buf[:], math.Float32bits(float32(f)))
-			for i, b := range buf {
-				v.buf[i] = uint64(b)
-			}
+			copy(v.buf, buf[:])
 		default:
 			llvmValue.Dump()
 			println()
@@ -1310,12 +1341,7 @@ func (v *rawValue) set(llvmValue llvm.Value, r *runner) bool {
 // hasPointer returns true if this raw value contains a pointer somewhere in the
 // buffer.
 func (v rawValue) hasPointer() bool {
-	for _, p := range v.buf {
-		if p > 255 {
-			return true
-		}
-	}
-	return false
+	return len(v.pointers) != 0
 }
 
 // localValue is a special implementation of the value interface. It is a
@@ -1481,18 +1507,14 @@ func (r *runner) readObjectLayout(layoutValue value) (uint64, *big.Int) {
 
 	// Read the object size in words and the bitmap from the global.
 	buf := r.objects[ptr.index()].buffer.(rawValue)
-	objectSizeWords, err := rawValue{buf: buf.buf[:r.pointerSize]}.Uint(r)
-	if err != nil {
+	if buf.hasPointer() {
 		panic("interp: GC layout contains pointer data")
 	}
-	rawByteValues := buf.buf[r.pointerSize:]
-	rawBytes := make([]byte, len(rawByteValues))
-	for i, v := range rawByteValues {
-		if uint64(byte(v)) != v {
-			panic("found pointer in data array?") // sanity check
-		}
-		rawBytes[i] = byte(v)
+	objectSizeWords, err := buf.uintPrefix(r, r.pointerSize)
+	if err != nil {
+		panic(err)
 	}
+	rawBytes := slices.Clone(buf.buf[r.pointerSize:])
 	reverseBytes(rawBytes) // little-endian to big-endian
 	bitmap := new(big.Int).SetBytes(rawBytes)
 	return objectSizeWords, bitmap
