@@ -278,68 +278,10 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 				return nil, mem, err
 			}
 		case llvm.Alloca:
-			// Alloca normally allocates some stack memory. In the interpreter,
-			// it allocates a global instead.
-			// This can likely be optimized, as all it really needs is an alloca
-			// in the initAll function and creating a global is wasteful for
-			// this purpose.
-
-			// Create the new object.
-			size := operands[0].(literalValue).value.(uint64)
-			alloca := object{
-				llvmType:   inst.llvmInst.AllocatedType(),
-				globalName: r.pkgName + "$alloca",
-				buffer:     newRawValue(uint32(size)),
-				size:       uint32(size),
-				align:      inst.llvmInst.Alignment(),
-			}
-			index := len(r.objects)
-			r.objects = append(r.objects, alloca)
-
-			// Create a pointer to this object (an alloca produces a pointer).
-			ptr := newPointerValue(r, index, 0)
-			if r.debug {
-				r.debugf("alloca: %v -> %v", operands, ptr)
-			}
-			locals[inst.localIndex] = ptr
+			r.evaluateAlloca(inst, operands, locals)
 		case llvm.GetElementPtr:
-			// GetElementPtr does pointer arithmetic, changing the offset of the
-			// pointer into the underlying object.
-			var offset int64
-			for i := 1; i < len(operands); i += 2 {
-				index, err := operands[i].Int(r)
-				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
-				}
-				elementSize := int64(operands[i+1].(literalValue).value.(uint64))
-				if elementSize < 0 {
-					// This is a struct field.
-					offset += index
-				} else {
-					// This is a normal GEP, probably an array index.
-					offset += elementSize * index
-				}
-			}
-			ptr, err := operands[0].asPointer(r)
-			if err != nil {
-				if err != errIntegerAsPointer {
-					return nil, mem, r.errorAt(inst, err)
-				}
-				// GEP on fixed pointer value (for example, memory-mapped I/O).
-				ptrValue, err := operands[0].Uint(r)
-				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
-				}
-				locals[inst.localIndex] = makeLiteralInt(ptrValue+uint64(offset), int(operands[0].len(r)*8))
-				continue
-			}
-			ptr, err = ptr.addOffset(int64(offset))
-			if err != nil {
-				return nil, mem, r.errorAt(inst, err)
-			}
-			locals[inst.localIndex] = ptr
-			if r.debug {
-				r.debugf("gep: %v -> %v", operands, ptr)
+			if err := r.evaluateGEP(inst, operands, locals); err != nil {
+				return nil, mem, err
 			}
 		case llvm.BitCast, llvm.IntToPtr, llvm.PtrToInt:
 			if err := r.evaluateBitCast(fn, inst, operands, locals, &mem); err != nil {
@@ -916,6 +858,75 @@ func (r *runner) evaluateFCmp(inst instruction, operands []value, locals []value
 	}
 	if r.debug {
 		r.debugf("fcmp: %v %v %v -> %v", operands[0], predicate, operands[1], result)
+	}
+	return nil
+}
+
+func (r *runner) evaluateAlloca(inst instruction, operands []value, locals []value) {
+	// Alloca normally allocates some stack memory. In the interpreter,
+	// it allocates a global instead.
+	// This can likely be optimized, as all it really needs is an alloca
+	// in the initAll function and creating a global is wasteful for
+	// this purpose.
+
+	// Create the new object.
+	size := operands[0].(literalValue).value.(uint64)
+	alloca := object{
+		llvmType:   inst.llvmInst.AllocatedType(),
+		globalName: r.pkgName + "$alloca",
+		buffer:     newRawValue(uint32(size)),
+		size:       uint32(size),
+		align:      inst.llvmInst.Alignment(),
+	}
+	index := len(r.objects)
+	r.objects = append(r.objects, alloca)
+
+	// Create a pointer to this object (an alloca produces a pointer).
+	ptr := newPointerValue(r, index, 0)
+	if r.debug {
+		r.debugf("alloca: %v -> %v", operands, ptr)
+	}
+	locals[inst.localIndex] = ptr
+}
+
+func (r *runner) evaluateGEP(inst instruction, operands []value, locals []value) *Error {
+	// GetElementPtr does pointer arithmetic, changing the offset of the
+	// pointer into the underlying object.
+	var offset int64
+	for i := 1; i < len(operands); i += 2 {
+		index, err := operands[i].Int(r)
+		if err != nil {
+			return r.errorAt(inst, err)
+		}
+		elementSize := int64(operands[i+1].(literalValue).value.(uint64))
+		if elementSize < 0 {
+			// This is a struct field.
+			offset += index
+		} else {
+			// This is a normal GEP, probably an array index.
+			offset += elementSize * index
+		}
+	}
+	ptr, err := operands[0].asPointer(r)
+	if err != nil {
+		if err != errIntegerAsPointer {
+			return r.errorAt(inst, err)
+		}
+		// GEP on fixed pointer value (for example, memory-mapped I/O).
+		ptrValue, err := operands[0].Uint(r)
+		if err != nil {
+			return r.errorAt(inst, err)
+		}
+		locals[inst.localIndex] = makeLiteralInt(ptrValue+uint64(offset), int(operands[0].len(r)*8))
+		return nil
+	}
+	ptr, err = ptr.addOffset(int64(offset))
+	if err != nil {
+		return r.errorAt(inst, err)
+	}
+	locals[inst.localIndex] = ptr
+	if r.debug {
+		r.debugf("gep: %v -> %v", operands, ptr)
 	}
 	return nil
 }
