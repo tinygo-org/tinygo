@@ -21,7 +21,9 @@ import (
 // the init function to runtime.
 const DefaultMaxInterpBlockEntries = 1000
 
-func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames []value, depth int) (value, memoryView, *Error) {
+func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames []value) (value, memoryView, *Error) {
+	r.depth++
+	defer func() { r.depth-- }()
 	mem := memoryView{r: r, parent: parentMem}
 	mem.attributes = mem.attributes.Merge(fn.attributes)
 	frames = slices.Grow(frames, len(fn.locals))[:len(fn.locals)] // make room for this call's slots; a reallocation copies nothing
@@ -112,7 +114,7 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 					}
 				}
 				if r.debug {
-					r.debugf(depth, "phi %v -> %v", inst.operands, result)
+					r.debugf("phi %v -> %v", inst.operands, result)
 				}
 				if result == nil {
 					panic("could not find PHI input")
@@ -183,7 +185,7 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 			}
 		}
 		if isRuntimeInst {
-			err := r.runAtRuntime(fn, inst, locals, &mem, depth)
+			err := r.runAtRuntime(fn, inst, locals, &mem)
 			if err != nil {
 				return nil, mem, err
 			}
@@ -198,7 +200,7 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 				bb = fn.blocks[currentBB]
 				instIndex = -1 // start at 0 the next cycle
 				if r.debug {
-					r.debugf(depth, "br %v -> %v", operands, currentBB)
+					r.debugf("br %v -> %v", operands, currentBB)
 				}
 			case 3:
 				// Conditional branch: [cond, thenBB, elseBB]
@@ -216,7 +218,7 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 					panic("bool should be 0 or 1")
 				}
 				if r.debug {
-					r.debugf(depth, "br %v -> %v", operands, currentBB)
+					r.debugf("br %v -> %v", operands, currentBB)
 				}
 				bb = fn.blocks[currentBB]
 				instIndex = -1 // start at 0 the next cycle
@@ -241,13 +243,13 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 
 			if len(operands) != 0 {
 				if r.debug {
-					r.debugf(depth, "ret %v", operands[0])
+					r.debugf("ret %v", operands[0])
 				}
 				// Return instruction has a value to return.
 				return operands[0], mem, nil
 			}
 			if r.debug {
-				r.debugf(depth, "ret")
+				r.debugf("ret")
 			}
 			// Return instruction doesn't return anything, it's just 'ret void'.
 			return nil, mem, nil
@@ -274,7 +276,7 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 			bb = fn.blocks[currentBB]
 			instIndex = -1 // start at 0 the next cycle
 			if r.debug {
-				r.debugf(depth, "switch %v -> %v", operands, currentBB)
+				r.debugf("switch %v -> %v", operands, currentBB)
 			}
 		case llvm.Select:
 			// Select is much like a ternary operator: it picks a result from
@@ -294,14 +296,14 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 			}
 			locals[inst.localIndex] = result
 			if r.debug {
-				r.debugf(depth, "select %v -> %v", operands, result)
+				r.debugf("select %v -> %v", operands, result)
 			}
 		case llvm.Call:
-			if err := r.evaluateCall(fn, inst, operands, locals, &mem, frames, depth); err != nil {
+			if err := r.evaluateCall(fn, inst, operands, locals, &mem, frames); err != nil {
 				return nil, mem, err
 			}
 		case llvm.Load, llvm.Store, llvm.AtomicRMW, llvm.AtomicCmpXchg:
-			if err := r.evaluateMemory(fn, inst, operands, locals, &mem, depth); err != nil {
+			if err := r.evaluateMemory(fn, inst, operands, locals, &mem); err != nil {
 				return nil, mem, err
 			}
 		case llvm.Alloca:
@@ -326,7 +328,7 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 			// Create a pointer to this object (an alloca produces a pointer).
 			ptr := newPointerValue(r, index, 0)
 			if r.debug {
-				r.debugf(depth, "alloca: %v -> %v", operands, ptr)
+				r.debugf("alloca: %v -> %v", operands, ptr)
 			}
 			locals[inst.localIndex] = ptr
 		case llvm.GetElementPtr:
@@ -366,7 +368,7 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 			}
 			locals[inst.localIndex] = ptr
 			if r.debug {
-				r.debugf(depth, "gep: %v -> %v", operands, ptr)
+				r.debugf("gep: %v -> %v", operands, ptr)
 			}
 		case llvm.BitCast, llvm.IntToPtr, llvm.PtrToInt:
 			// Various bitcast-like instructions that all keep the same bits
@@ -386,7 +388,7 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 						isPtr = true
 					}
 					if isPtr || (bits != 8 && bits != 16 && bits != 32 && bits != 64) {
-						err := r.runAtRuntime(fn, inst, locals, &mem, depth)
+						err := r.runAtRuntime(fn, inst, locals, &mem)
 						if err != nil {
 							return nil, mem, err
 						}
@@ -401,7 +403,7 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 				}
 			}
 			if r.debug {
-				r.debugf(depth, "%s: %v", instructionNameMap[inst.opcode], operands[0])
+				r.debugf("%s: %v", instructionNameMap[inst.opcode], operands[0])
 			}
 			locals[inst.localIndex] = operands[0]
 		case llvm.ExtractValue:
@@ -412,7 +414,7 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 				buf: agg.buf[offset : offset+size],
 			}
 			if r.debug {
-				r.debugf(depth, "extractvalue: %v -> %v", operands, elt)
+				r.debugf("extractvalue: %v -> %v", operands, elt)
 			}
 			locals[inst.localIndex] = elt
 		case llvm.InsertValue:
@@ -423,7 +425,7 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 			copy(newagg.buf, agg.buf)
 			copy(newagg.buf[offset:], elt.buf)
 			if r.debug {
-				r.debugf(depth, "insertvalue: %v -> %v", operands, newagg)
+				r.debugf("insertvalue: %v -> %v", operands, newagg)
 			}
 			locals[inst.localIndex] = newagg
 		case llvm.ICmp:
@@ -440,7 +442,7 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 				locals[inst.localIndex] = literalValue{uint8(0)}
 			}
 			if r.debug {
-				r.debugf(depth, "icmp: %v %v %v -> %v", operands[0], intPredicateString(predicate), operands[1], result)
+				r.debugf("icmp: %v %v %v -> %v", operands[0], intPredicateString(predicate), operands[1], result)
 			}
 		case llvm.FCmp:
 			predicate := llvm.FloatPredicate(operands[2].(literalValue).value.(uint8))
@@ -482,7 +484,7 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 				locals[inst.localIndex] = literalValue{uint8(0)}
 			}
 			if r.debug {
-				r.debugf(depth, "fcmp: %v %v %v -> %v", operands[0], predicate, operands[1], result)
+				r.debugf("fcmp: %v %v %v -> %v", operands[0], predicate, operands[1], result)
 			}
 		case llvm.Add, llvm.Sub, llvm.Mul, llvm.UDiv, llvm.SDiv, llvm.URem, llvm.SRem, llvm.Shl, llvm.LShr, llvm.AShr, llvm.And, llvm.Or, llvm.Xor:
 			// Integer binary operations.
@@ -509,7 +511,7 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 				} else {
 					// Catch-all for weird operations that should just be done
 					// at runtime.
-					err := r.runAtRuntime(fn, inst, locals, &mem, depth)
+					err := r.runAtRuntime(fn, inst, locals, &mem)
 					if err != nil {
 						return nil, mem, err
 					}
@@ -522,14 +524,14 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 					return nil, mem, r.errorAt(inst, err)
 				}
 				if !ok {
-					if err := r.runAtRuntime(fn, inst, locals, &mem, depth); err != nil {
+					if err := r.runAtRuntime(fn, inst, locals, &mem); err != nil {
 						return nil, mem, err
 					}
 					continue
 				}
 				locals[inst.localIndex] = literalValue{result}
 				if r.debug {
-					r.debugf(depth, "%s: %v %v -> %v", instructionNameMap[inst.opcode], lhs, rhs, result)
+					r.debugf("%s: %v %v -> %v", instructionNameMap[inst.opcode], lhs, rhs, result)
 				}
 				continue
 			}
@@ -582,7 +584,7 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 			}
 			locals[inst.localIndex] = makeLiteralInt(result, int(lhs.len(r)*8))
 			if r.debug {
-				r.debugf(depth, "%s: %v %v -> %v", instructionNameMap[inst.opcode], lhs, rhs, result)
+				r.debugf("%s: %v %v -> %v", instructionNameMap[inst.opcode], lhs, rhs, result)
 			}
 		case llvm.SExt, llvm.ZExt, llvm.Trunc:
 			// Change the size of an integer to a larger or smaller bit width.
@@ -608,7 +610,7 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 			}
 			bitwidth := operands[1].(literalValue).value.(uint64)
 			if r.debug {
-				r.debugf(depth, "%s: %v %v", instructionNameMap[inst.opcode], value, bitwidth)
+				r.debugf("%s: %v %v", instructionNameMap[inst.opcode], value, bitwidth)
 			}
 			if inst.opcode == llvm.SExt && bitwidth == 128 {
 				locals[inst.localIndex] = literalValue{uint128{value, uint64(int64(value) >> 63)}}
@@ -633,7 +635,7 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 			}
 			bitwidth := operands[1].(literalValue).value.(uint64)
 			if r.debug {
-				r.debugf(depth, "%s: %v %v", instructionNameMap[inst.opcode], value, bitwidth)
+				r.debugf("%s: %v %v", instructionNameMap[inst.opcode], value, bitwidth)
 			}
 			switch bitwidth {
 			case 64:
@@ -645,7 +647,7 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 			}
 		default:
 			if r.debug {
-				r.debugf(depth, "%s", inst.String())
+				r.debugf("%s", inst.String())
 			}
 			return nil, mem, r.rollbackAt(inst, "unsupported instruction: "+opcodeName(inst.llvmInst))
 		}
@@ -653,7 +655,7 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 	return nil, mem, r.errorAt(bb.instructions[len(bb.instructions)-1], errors.New("interp: reached end of basic block without terminator"))
 }
 
-func (r *runner) evaluateMemory(fn *function, inst instruction, operands []value, locals []value, mem *memoryView, depth int) *Error {
+func (r *runner) evaluateMemory(fn *function, inst instruction, operands []value, locals []value, mem *memoryView) *Error {
 	switch inst.opcode {
 	case llvm.Load:
 		// Load instruction, loading some data from the topmost memory view.
@@ -667,14 +669,14 @@ func (r *runner) evaluateMemory(fn *function, inst instruction, operands []value
 			// pointer to the object was passed to a function that could not
 			// be interpreted at compile time) then the load must be done at
 			// runtime.
-			return r.runAtRuntime(fn, inst, locals, mem, depth)
+			return r.runAtRuntime(fn, inst, locals, mem)
 		}
 		result := mem.load(ptr, uint32(size))
 		if result == nil {
-			return r.runAtRuntime(fn, inst, locals, mem, depth)
+			return r.runAtRuntime(fn, inst, locals, mem)
 		}
 		if r.debug {
-			r.debugf(depth, "load: %v -> %v", ptr, result)
+			r.debugf("load: %v -> %v", ptr, result)
 		}
 		locals[inst.localIndex] = result
 	case llvm.Store:
@@ -685,16 +687,16 @@ func (r *runner) evaluateMemory(fn *function, inst instruction, operands []value
 			return r.errorAt(inst, err)
 		}
 		if inst.llvmInst.IsVolatile() || mem.hasExternalLoadOrStore(ptr) {
-			return r.runAtRuntime(fn, inst, locals, mem, depth)
+			return r.runAtRuntime(fn, inst, locals, mem)
 		}
 		val := operands[0]
 		if r.debug {
-			r.debugf(depth, "store: %v %v", val, ptr)
+			r.debugf("store: %v %v", val, ptr)
 		}
 		ok := mem.store(val, ptr)
 		if !ok {
 			// Could not store the value, do it at runtime.
-			return r.runAtRuntime(fn, inst, locals, mem, depth)
+			return r.runAtRuntime(fn, inst, locals, mem)
 		}
 	case llvm.AtomicRMW:
 		ptr, err := operands[0].asPointer(r)
@@ -708,14 +710,14 @@ func (r *runner) evaluateMemory(fn *function, inst instruction, operands []value
 			old = mem.load(ptr, size)
 		}
 		if old == nil {
-			return r.runAtRuntime(fn, inst, locals, mem, depth)
+			return r.runAtRuntime(fn, inst, locals, mem)
 		}
 		result, ok := r.interpretAtomicRMW(llvm.AtomicRMWBinOp(operands[2].(literalValue).value.(uint8)), old, val)
 		if !ok || !mem.store(result, ptr) {
-			return r.runAtRuntime(fn, inst, locals, mem, depth)
+			return r.runAtRuntime(fn, inst, locals, mem)
 		}
 		if r.debug {
-			r.debugf(depth, "atomicrmw: %v -> %v", operands, old)
+			r.debugf("atomicrmw: %v -> %v", operands, old)
 		}
 		locals[inst.localIndex] = old
 	case llvm.AtomicCmpXchg:
@@ -728,14 +730,14 @@ func (r *runner) evaluateMemory(fn *function, inst instruction, operands []value
 			old = mem.load(ptr, operands[1].len(r))
 		}
 		if old == nil {
-			return r.runAtRuntime(fn, inst, locals, mem, depth)
+			return r.runAtRuntime(fn, inst, locals, mem)
 		}
 		equal, err := r.interpretICmp(old, operands[1], llvm.IntEQ)
 		if err != nil {
 			return r.errorAt(inst, err)
 		}
 		if equal && !mem.store(operands[2], ptr) {
-			return r.runAtRuntime(fn, inst, locals, mem, depth)
+			return r.runAtRuntime(fn, inst, locals, mem)
 		}
 		// The result is {old, success}.
 		result := newRawValue(uint32(operands[3].(literalValue).value.(uint64)))
@@ -744,7 +746,7 @@ func (r *runner) evaluateMemory(fn *function, inst instruction, operands []value
 			result.buf[operands[4].(literalValue).value.(uint64)] = 1
 		}
 		if r.debug {
-			r.debugf(depth, "cmpxchg: %v -> %v", operands, result)
+			r.debugf("cmpxchg: %v -> %v", operands, result)
 		}
 		locals[inst.localIndex] = result
 	}
@@ -879,7 +881,7 @@ func (r *runner) intOperands(lhs, rhs value) (int64, int64, error) {
 	return lhsInt, rhsInt, err
 }
 
-func (r *runner) evaluateCall(fn *function, inst instruction, operands []value, locals []value, mem *memoryView, frames []value, depth int) *Error {
+func (r *runner) evaluateCall(fn *function, inst instruction, operands []value, locals []value, mem *memoryView, frames []value) *Error {
 	fnPtr, err := operands[0].asPointer(r)
 	if err != nil {
 		return r.errorAt(inst, err)
@@ -911,7 +913,7 @@ func (r *runner) evaluateCall(fn *function, inst instruction, operands []value, 
 		//     which is modified elsewhere.
 		//   * Timer functions access runtime internal state which may
 		//     not be initialized.
-		return r.runAtRuntime(fn, inst, locals, mem, depth)
+		return r.runAtRuntime(fn, inst, locals, mem)
 	case callFn.name == "internal/task.Pause" || callFn.name == "internal/task.PauseLocked":
 		// Task scheduling isn't possible at compile time.
 		return r.rollbackAt(inst, "goroutine would block")
@@ -929,7 +931,7 @@ func (r *runner) evaluateCall(fn *function, inst instruction, operands []value, 
 		}
 		locals[inst.localIndex] = makeLiteralInt(result, bits)
 		if r.debug {
-			r.debugf(depth, "%s -> %v", callFn.name, result)
+			r.debugf("%s -> %v", callFn.name, result)
 		}
 	case callFn.name == "runtime.nanotime" && r.pkgName == "time":
 		// The time package contains a call to runtime.nanotime.
@@ -981,30 +983,30 @@ func (r *runner) evaluateCall(fn *function, inst instruction, operands []value, 
 		// that stores to it copy it, etc).
 		ptr := newPointerValue(r, index, 0)
 		if r.debug {
-			r.debugf(depth, "runtime.alloc: %v -> %v", size, ptr)
+			r.debugf("runtime.alloc: %v -> %v", size, ptr)
 		}
 		locals[inst.localIndex] = ptr
 	case strings.HasPrefix(callFn.name, "llvm.uadd.with.overflow.i"), strings.HasPrefix(callFn.name, "llvm.usub.with.overflow.i"):
 		result, ok, err := interpretOverflow(r, inst.llvmInst.Type(), strings.HasPrefix(callFn.name, "llvm.usub."), operands[1], operands[2])
 		if err != nil || !ok {
-			return r.runAtRuntime(fn, inst, locals, mem, depth)
+			return r.runAtRuntime(fn, inst, locals, mem)
 		}
 		locals[inst.localIndex] = result
 		if r.debug {
-			r.debugf(depth, "%s: %v %v -> %v", callFn.name, operands[1], operands[2], result)
+			r.debugf("%s: %v %v -> %v", callFn.name, operands[1], operands[2], result)
 		}
 	case strings.HasPrefix(callFn.name, "llvm.fshl.i"), strings.HasPrefix(callFn.name, "llvm.fshr.i"):
 		width := inst.llvmInst.Type().IntTypeWidth()
 		if width != 8 && width != 16 && width != 32 && width != 64 {
-			return r.runAtRuntime(fn, inst, locals, mem, depth)
+			return r.runAtRuntime(fn, inst, locals, mem)
 		}
 		a, b, err := r.uintOperands(operands[1], operands[2])
 		if err != nil {
-			return r.runAtRuntime(fn, inst, locals, mem, depth)
+			return r.runAtRuntime(fn, inst, locals, mem)
 		}
 		c, err := operands[3].Uint(r)
 		if err != nil {
-			return r.runAtRuntime(fn, inst, locals, mem, depth)
+			return r.runAtRuntime(fn, inst, locals, mem)
 		}
 		mask := ^uint64(0) >> (64 - width)
 		a &= mask
@@ -1029,19 +1031,19 @@ func (r *runner) evaluateCall(fn *function, inst instruction, operands []value, 
 		width := inst.llvmInst.Type().IntTypeWidth()
 		x, isZeroPoison, err := r.uintOperands(operands[1], operands[2])
 		if err != nil {
-			return r.runAtRuntime(fn, inst, locals, mem, depth)
+			return r.runAtRuntime(fn, inst, locals, mem)
 		}
 		// A zero input is poison when the flag is set.
 		// https://llvm.org/docs/LangRef.html#llvm-ctlz-intrinsic
 		if (width != 8 && width != 16 && width != 32 && width != 64) || (x == 0 && isZeroPoison != 0) {
-			return r.runAtRuntime(fn, inst, locals, mem, depth)
+			return r.runAtRuntime(fn, inst, locals, mem)
 		}
 		count := width - bits.Len64(x)
 		locals[inst.localIndex] = makeLiteralInt(uint64(count), width)
 	case strings.HasPrefix(callFn.name, "llvm.umin."), strings.HasPrefix(callFn.name, "llvm.umax."):
 		lhs, rhs, err := r.uintOperands(operands[1], operands[2])
 		if err != nil {
-			return r.runAtRuntime(fn, inst, locals, mem, depth)
+			return r.runAtRuntime(fn, inst, locals, mem)
 		}
 		result := min(lhs, rhs)
 		if strings.HasPrefix(callFn.name, "llvm.umax.") {
@@ -1051,7 +1053,7 @@ func (r *runner) evaluateCall(fn *function, inst instruction, operands []value, 
 	case strings.HasPrefix(callFn.name, "llvm.smin."), strings.HasPrefix(callFn.name, "llvm.smax."):
 		lhs, rhs, err := r.intOperands(operands[1], operands[2])
 		if err != nil {
-			return r.runAtRuntime(fn, inst, locals, mem, depth)
+			return r.runAtRuntime(fn, inst, locals, mem)
 		}
 		result := min(lhs, rhs)
 		if strings.HasPrefix(callFn.name, "llvm.smax.") {
@@ -1068,7 +1070,7 @@ func (r *runner) evaluateCall(fn *function, inst instruction, operands []value, 
 			return r.errorAt(inst, err)
 		}
 		if volatile != 0 {
-			return r.runAtRuntime(fn, inst, locals, mem, depth)
+			return r.runAtRuntime(fn, inst, locals, mem)
 		}
 		if nBytes == 0 {
 			return nil
@@ -1079,7 +1081,7 @@ func (r *runner) evaluateCall(fn *function, inst instruction, operands []value, 
 		}
 		obj := mem.get(dst.index())
 		if mem.hasExternalLoadOrStore(dst) || obj.buffer == nil || uint64(dst.offset())+nBytes > uint64(obj.size) {
-			return r.runAtRuntime(fn, inst, locals, mem, depth)
+			return r.runAtRuntime(fn, inst, locals, mem)
 		}
 		fill, err := operands[2].Uint(r)
 		if err != nil {
@@ -1094,7 +1096,7 @@ func (r *runner) evaluateCall(fn *function, inst instruction, operands []value, 
 		// Copy a block of memory from one pointer to another.
 		if operands[4].(literalValue).value.(uint8) != 0 {
 			// This is a volatile copy/move.
-			return r.runAtRuntime(fn, inst, locals, mem, depth)
+			return r.runAtRuntime(fn, inst, locals, mem)
 		}
 		nBytes, err := operands[3].Uint(r)
 		if err != nil {
@@ -1121,7 +1123,7 @@ func (r *runner) evaluateCall(fn *function, inst instruction, operands []value, 
 				// same checks here.
 				// This fixes the following bug:
 				// https://github.com/tinygo-org/tinygo/issues/3890
-				return r.runAtRuntime(fn, inst, locals, mem, depth)
+				return r.runAtRuntime(fn, inst, locals, mem)
 			}
 			srcObj := mem.get(src.index())
 			dstObj := mem.getWritable(dst.index())
@@ -1131,7 +1133,7 @@ func (r *runner) evaluateCall(fn *function, inst instruction, operands []value, 
 				// a //go:embed slice, which is not available at interp
 				// time.
 				// See: https://github.com/tinygo-org/tinygo/issues/4895
-				return r.runAtRuntime(fn, inst, locals, mem, depth)
+				return r.runAtRuntime(fn, inst, locals, mem)
 			}
 			dstBuf := dstObj.buffer.asRawValue(r)
 			srcBuf := srcObj.buffer.asRawValue(r)
@@ -1143,7 +1145,7 @@ func (r *runner) evaluateCall(fn *function, inst instruction, operands []value, 
 		// This function must be implemented manually as it is normally
 		// implemented by the interface lowering pass.
 		if r.debug {
-			r.debugf(depth, "typeassert: %v", operands[1:])
+			r.debugf("typeassert: %v", operands[1:])
 		}
 		assertedType, err := operands[2].toLLVMValue(inst.llvmInst.Operand(1).Type(), mem)
 		if err != nil {
@@ -1179,7 +1181,7 @@ func (r *runner) evaluateCall(fn *function, inst instruction, operands []value, 
 		// with all regular parameters and a type code. It will then
 		// call the concrete method for it.
 		if r.debug {
-			r.debugf(depth, "invoke method: %v", operands[1:])
+			r.debugf("invoke method: %v", operands[1:])
 		}
 
 		// Load the type code and method set of the interface value.
@@ -1227,7 +1229,7 @@ func (r *runner) evaluateCall(fn *function, inst instruction, operands []value, 
 		if len(callFn.blocks) == 0 {
 			// Call to a function declaration without a definition
 			// available.
-			return r.runAtRuntime(fn, inst, locals, mem, depth)
+			return r.runAtRuntime(fn, inst, locals, mem)
 		}
 		// Call a function with a definition available. Run it as usual,
 		// possibly trying to recover from it if it failed to execute.
@@ -1236,19 +1238,19 @@ func (r *runner) evaluateCall(fn *function, inst instruction, operands []value, 
 			for i, v := range operands[1:] {
 				argStrings[i] = v.String()
 			}
-			r.debugf(depth, "call: %s(%s)", callFn.name, strings.Join(argStrings, ", "))
+			r.debugf("call: %s(%s)", callFn.name, strings.Join(argStrings, ", "))
 		}
-		retval, callMem, callErr := r.run(callFn, operands[1:], mem, frames, depth+1)
+		retval, callMem, callErr := r.run(callFn, operands[1:], mem, frames)
 		if callErr != nil {
 			if isRecoverableError(callErr.Err) {
 				// This error can be recovered by doing the call at
 				// runtime instead of at compile time. But we need to
 				// revert any changes made by the call first.
 				if r.debug {
-					r.debugf(depth, "!! revert because of error: %s", callErr.Error())
+					r.debugf("!! revert because of error: %s", callErr.Error())
 				}
 				callMem.revert()
-				return r.runAtRuntime(fn, inst, locals, mem, depth)
+				return r.runAtRuntime(fn, inst, locals, mem)
 			}
 			// Add to the traceback, so that error handling code can see
 			// how this function got called.
@@ -1264,7 +1266,7 @@ func (r *runner) evaluateCall(fn *function, inst instruction, operands []value, 
 	return nil
 }
 
-func (r *runner) runAtRuntime(fn *function, inst instruction, locals []value, mem *memoryView, depth int) *Error {
+func (r *runner) runAtRuntime(fn *function, inst instruction, locals []value, mem *memoryView) *Error {
 	if !fn.deferFrame.IsNil() {
 		return r.rollbackAt(inst, "cannot partially evaluate a function with defer: "+opcodeName(inst.llvmInst))
 	}
@@ -1285,7 +1287,7 @@ func (r *runner) runAtRuntime(fn *function, inst instruction, locals []value, me
 		operands[i] = operand
 	}
 	if r.debug {
-		r.debugf(depth, "%s", inst.String())
+		r.debugf("%s", inst.String())
 	}
 	var result llvm.Value
 	switch inst.opcode {
@@ -1437,6 +1439,6 @@ func intPredicateString(predicate llvm.IntPredicate) string {
 }
 
 // debugf prints a debug line indented by the call depth.
-func (r *runner) debugf(depth int, format string, args ...any) {
-	fmt.Fprintf(os.Stderr, strings.Repeat("    ", depth)+format+"\n", args...)
+func (r *runner) debugf(format string, args ...any) {
+	fmt.Fprintf(os.Stderr, strings.Repeat("    ", r.depth)+format+"\n", args...)
 }
