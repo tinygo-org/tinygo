@@ -44,259 +44,252 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 	// loops that are too expensive to evaluate at compile time.
 	blockCounts := make([]uint32, len(fn.blocks))
 
-	// Start with the first basic block and the first instruction.
-	// Branch instructions may modify both bb and instIndex when branching.
-	bb := fn.blocks[0]
+	// Start with the first basic block. Branch instructions set currentBB.
 	currentBB := 0
 	lastBB := -1 // last basic block is undefined, only defined after a branch
 	var operands []value
 	startRTInsts := len(mem.instructions)
-	for instIndex := 0; instIndex < len(bb.instructions); instIndex++ {
-		if instIndex == 0 {
-			// This is the start of a new basic block.
+blocks:
+	for {
+		bb := fn.blocks[currentBB]
 
-			// Check whether this block has been entered too many times,
-			// which indicates an expensive loop that should be deferred
-			// to runtime.
-			blockCounts[currentBB]++
-			if r.maxLoopIterations > 0 && int(blockCounts[currentBB]) > r.maxLoopIterations {
-				return nil, mem, r.rollbackAt(bb.instructions[0], "loop ran too many iterations")
-			}
-
-			if len(mem.instructions) != startRTInsts {
-				if _, ok := runtimeBlocks[lastBB]; ok {
-					// This loop has been unrolled.
-					// Avoid doing this, as it can result in a large amount of extra machine code.
-					// This currently uses the branch from the last block, as there is no available information to give a better location.
-					lastBBInsts := fn.blocks[lastBB].instructions
-					return nil, mem, r.rollbackAt(lastBBInsts[len(lastBBInsts)-1], "loop unrolled")
-				}
-
-				// Flag the last block as having run stuff at runtime.
-				if runtimeBlocks == nil {
-					runtimeBlocks = make(map[int]struct{})
-				}
-				runtimeBlocks[lastBB] = struct{}{}
-
-				// Reset the block-start runtime instructions counter.
-				startRTInsts = len(mem.instructions)
-			}
-
-			if err := r.resolvePHIs(fn, bb, lastBB, locals); err != nil {
-				return nil, mem, err
-			}
+		// Check whether this block has been entered too many times,
+		// which indicates an expensive loop that should be deferred
+		// to runtime.
+		blockCounts[currentBB]++
+		if r.maxLoopIterations > 0 && int(blockCounts[currentBB]) > r.maxLoopIterations {
+			return nil, mem, r.rollbackAt(bb.instructions[0], "loop ran too many iterations")
 		}
 
-		inst := bb.instructions[instIndex]
-		if isUnsupportedInt(inst.llvmInst.Type()) {
-			return nil, mem, r.rollbackAt(inst, "integer wider than 64 bits")
-		}
-		// compiler/defer.go emits these checkpoints for panic recovery.
-		// A fully evaluated call cannot panic or need a runtime defer frame.
-		if !fn.deferFrame.IsNil() && inst.opcode == llvm.Call {
-			if inst.llvmInst == fn.deferStack {
-				locals[inst.localIndex] = literalValue{uint64(0)}
-				continue
+		if len(mem.instructions) != startRTInsts {
+			if _, ok := runtimeBlocks[lastBB]; ok {
+				// This loop has been unrolled.
+				// Avoid doing this, as it can result in a large amount of extra machine code.
+				// This currently uses the branch from the last block, as there is no available information to give a better location.
+				lastBBInsts := fn.blocks[lastBB].instructions
+				return nil, mem, r.rollbackAt(lastBBInsts[len(lastBBInsts)-1], "loop unrolled")
 			}
-			called := inst.llvmInst.CalledValue()
-			if inst.llvmInst.OperandsCount() >= 2 && inst.llvmInst.Operand(0) == fn.deferFrame {
-				name := called.Name()
-				if name == "runtime.setupDeferFrame" || name == "runtime.destroyDeferFrame" {
-					continue
-				}
-				if attr := inst.llvmInst.GetCallSiteEnumAttribute(-1, llvm.AttributeKindID("returns_twice")); !attr.IsNil() {
-					locals[inst.localIndex] = makeLiteralInt(0, inst.llvmInst.Type().IntTypeWidth())
-					continue
-				}
+
+			// Flag the last block as having run stuff at runtime.
+			if runtimeBlocks == nil {
+				runtimeBlocks = make(map[int]struct{})
 			}
+			runtimeBlocks[lastBB] = struct{}{}
+
+			// Reset the block-start runtime instructions counter.
+			startRTInsts = len(mem.instructions)
 		}
-		var ok bool
-		var err *Error
-		operands, ok, err = r.resolveOperands(fn, inst, locals, operands[:0])
-		if err != nil {
+
+		if err := r.resolvePHIs(fn, bb, lastBB, locals); err != nil {
 			return nil, mem, err
 		}
-		if !ok {
-			if err := r.runAtRuntime(fn, inst, locals, &mem); err != nil {
+
+		for _, inst := range bb.instructions {
+			if isUnsupportedInt(inst.llvmInst.Type()) {
+				return nil, mem, r.rollbackAt(inst, "integer wider than 64 bits")
+			}
+			// compiler/defer.go emits these checkpoints for panic recovery.
+			// A fully evaluated call cannot panic or need a runtime defer frame.
+			if !fn.deferFrame.IsNil() && inst.opcode == llvm.Call {
+				if inst.llvmInst == fn.deferStack {
+					locals[inst.localIndex] = literalValue{uint64(0)}
+					continue
+				}
+				called := inst.llvmInst.CalledValue()
+				if inst.llvmInst.OperandsCount() >= 2 && inst.llvmInst.Operand(0) == fn.deferFrame {
+					name := called.Name()
+					if name == "runtime.setupDeferFrame" || name == "runtime.destroyDeferFrame" {
+						continue
+					}
+					if attr := inst.llvmInst.GetCallSiteEnumAttribute(-1, llvm.AttributeKindID("returns_twice")); !attr.IsNil() {
+						locals[inst.localIndex] = makeLiteralInt(0, inst.llvmInst.Type().IntTypeWidth())
+						continue
+					}
+				}
+			}
+			var ok bool
+			var err *Error
+			operands, ok, err = r.resolveOperands(fn, inst, locals, operands[:0])
+			if err != nil {
 				return nil, mem, err
 			}
-			continue
-		}
-		if inst.branch {
-			switch len(operands) {
-			case 1:
-				// Unconditional branch: [nextBB]
-				lastBB = currentBB
-				currentBB = int(operands[0].(literalValue).value.(uint32))
-				bb = fn.blocks[currentBB]
-				instIndex = -1 // start at 0 the next cycle
-				if r.debug {
-					r.debugf("br %v -> %v", operands, currentBB)
+			if !ok {
+				if err := r.runAtRuntime(fn, inst, locals, &mem); err != nil {
+					return nil, mem, err
 				}
-			case 3:
-				// Conditional branch: [cond, thenBB, elseBB]
+				continue
+			}
+			if inst.branch {
+				switch len(operands) {
+				case 1:
+					// Unconditional branch: [nextBB]
+					lastBB = currentBB
+					currentBB = int(operands[0].(literalValue).value.(uint32))
+					if r.debug {
+						r.debugf("br %v -> %v", operands, currentBB)
+					}
+				case 3:
+					// Conditional branch: [cond, thenBB, elseBB]
+					cond, err := operands[0].Uint(r)
+					if err != nil {
+						return nil, mem, r.errorAt(inst, err)
+					}
+					lastBB = currentBB
+					switch cond {
+					case 1: // true -> thenBB
+						currentBB = int(operands[1].(literalValue).value.(uint32))
+					case 0: // false -> elseBB
+						currentBB = int(operands[2].(literalValue).value.(uint32))
+					default:
+						panic("bool should be 0 or 1")
+					}
+					if r.debug {
+						r.debugf("br %v -> %v", operands, currentBB)
+					}
+				default:
+					panic("unknown operands length")
+				}
+				continue blocks
+			}
+			switch inst.opcode {
+			case llvm.Ret:
+				if !fn.deferFrame.IsNil() && len(mem.instructions) != 0 {
+					return nil, mem, r.rollbackAt(inst, "cannot partially evaluate a function with defer")
+				}
+				if fn.noruntime && len(mem.instructions) != 0 {
+					return nil, mem, r.rollbackAt(inst, "cannot partially evaluate a //go:noruntime function")
+				}
+				if time.Since(r.start) > r.timeout {
+					// Running for more than the allowed timeout; This shouldn't happen, but it does.
+					// See github.com/tinygo-org/tinygo/issues/2124
+					return nil, mem, r.errorAt(fn.blocks[0].instructions[0], fmt.Errorf("interp: running for more than %s, timing out (executed calls: %d)", r.timeout, r.callsExecuted))
+				}
+
+				if len(operands) != 0 {
+					if r.debug {
+						r.debugf("ret %v", operands[0])
+					}
+					// Return instruction has a value to return.
+					return operands[0], mem, nil
+				}
+				if r.debug {
+					r.debugf("ret")
+				}
+				// Return instruction doesn't return anything, it's just 'ret void'.
+				return nil, mem, nil
+			case llvm.Switch:
+				// Switch statement: [value, defaultLabel, case0, label0, case1, label1, ...]
+				value, err := operands[0].Uint(r)
+				if err != nil {
+					return nil, mem, r.errorAt(inst, err)
+				}
+				targetLabel := operands[1].(literalValue).value.(uint32) // default label
+				// Do a lazy switch by iterating over all cases.
+				for i := 2; i < len(operands); i += 2 {
+					caseValue, err := operands[i].Uint(r)
+					if err != nil {
+						return nil, mem, r.errorAt(inst, err)
+					}
+					if value == caseValue {
+						targetLabel = operands[i+1].(literalValue).value.(uint32)
+						break
+					}
+				}
+				lastBB = currentBB
+				currentBB = int(targetLabel)
+				if r.debug {
+					r.debugf("switch %v -> %v", operands, currentBB)
+				}
+				continue blocks
+			case llvm.Select:
+				// Select is much like a ternary operator: it picks a result from
+				// the second and third operand based on the boolean first operand.
 				cond, err := operands[0].Uint(r)
 				if err != nil {
 					return nil, mem, r.errorAt(inst, err)
 				}
-				lastBB = currentBB
+				var result value
 				switch cond {
-				case 1: // true -> thenBB
-					currentBB = int(operands[1].(literalValue).value.(uint32))
-				case 0: // false -> elseBB
-					currentBB = int(operands[2].(literalValue).value.(uint32))
+				case 1:
+					result = operands[1]
+				case 0:
+					result = operands[2]
 				default:
-					panic("bool should be 0 or 1")
+					panic("boolean must be 0 or 1")
+				}
+				locals[inst.localIndex] = result
+				if r.debug {
+					r.debugf("select %v -> %v", operands, result)
+				}
+			case llvm.Call:
+				if err := r.evaluateCall(fn, inst, operands, locals, &mem, frames); err != nil {
+					return nil, mem, err
+				}
+			case llvm.Load, llvm.Store, llvm.AtomicRMW, llvm.AtomicCmpXchg:
+				if err := r.evaluateMemory(fn, inst, operands, locals, &mem); err != nil {
+					return nil, mem, err
+				}
+			case llvm.Alloca:
+				r.evaluateAlloca(inst, operands, locals)
+			case llvm.GetElementPtr:
+				if err := r.evaluateGEP(inst, operands, locals); err != nil {
+					return nil, mem, err
+				}
+			case llvm.BitCast, llvm.IntToPtr, llvm.PtrToInt:
+				if err := r.evaluateBitCast(fn, inst, operands, locals, &mem); err != nil {
+					return nil, mem, err
+				}
+			case llvm.SExt, llvm.ZExt, llvm.Trunc:
+				if err := r.evaluateIntResize(inst, operands, locals); err != nil {
+					return nil, mem, err
+				}
+			case llvm.SIToFP, llvm.UIToFP:
+				if err := r.evaluateIntToFloat(inst, operands, locals); err != nil {
+					return nil, mem, err
+				}
+			case llvm.ExtractValue:
+				agg := operands[0].asRawValue(r)
+				offset := operands[1].(literalValue).value.(uint64)
+				size := operands[2].(literalValue).value.(uint64)
+				elt := rawValue{
+					buf: agg.buf[offset : offset+size],
 				}
 				if r.debug {
-					r.debugf("br %v -> %v", operands, currentBB)
+					r.debugf("extractvalue: %v -> %v", operands, elt)
 				}
-				bb = fn.blocks[currentBB]
-				instIndex = -1 // start at 0 the next cycle
-			default:
-				panic("unknown operands length")
-			}
-			continue
-		}
-		switch inst.opcode {
-		case llvm.Ret:
-			if !fn.deferFrame.IsNil() && len(mem.instructions) != 0 {
-				return nil, mem, r.rollbackAt(inst, "cannot partially evaluate a function with defer")
-			}
-			if fn.noruntime && len(mem.instructions) != 0 {
-				return nil, mem, r.rollbackAt(inst, "cannot partially evaluate a //go:noruntime function")
-			}
-			if time.Since(r.start) > r.timeout {
-				// Running for more than the allowed timeout; This shouldn't happen, but it does.
-				// See github.com/tinygo-org/tinygo/issues/2124
-				return nil, mem, r.errorAt(fn.blocks[0].instructions[0], fmt.Errorf("interp: running for more than %s, timing out (executed calls: %d)", r.timeout, r.callsExecuted))
-			}
-
-			if len(operands) != 0 {
+				locals[inst.localIndex] = elt
+			case llvm.InsertValue:
+				agg := operands[0].asRawValue(r)
+				elt := operands[1].asRawValue(r)
+				offset := int(operands[2].(literalValue).value.(uint64))
+				newagg := newRawValue(uint32(len(agg.buf)))
+				copy(newagg.buf, agg.buf)
+				copy(newagg.buf[offset:], elt.buf)
 				if r.debug {
-					r.debugf("ret %v", operands[0])
+					r.debugf("insertvalue: %v -> %v", operands, newagg)
 				}
-				// Return instruction has a value to return.
-				return operands[0], mem, nil
-			}
-			if r.debug {
-				r.debugf("ret")
-			}
-			// Return instruction doesn't return anything, it's just 'ret void'.
-			return nil, mem, nil
-		case llvm.Switch:
-			// Switch statement: [value, defaultLabel, case0, label0, case1, label1, ...]
-			value, err := operands[0].Uint(r)
-			if err != nil {
-				return nil, mem, r.errorAt(inst, err)
-			}
-			targetLabel := operands[1].(literalValue).value.(uint32) // default label
-			// Do a lazy switch by iterating over all cases.
-			for i := 2; i < len(operands); i += 2 {
-				caseValue, err := operands[i].Uint(r)
-				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
+				locals[inst.localIndex] = newagg
+			case llvm.ICmp:
+				if err := r.evaluateICmp(inst, operands, locals); err != nil {
+					return nil, mem, err
 				}
-				if value == caseValue {
-					targetLabel = operands[i+1].(literalValue).value.(uint32)
-					break
+			case llvm.FCmp:
+				if err := r.evaluateFCmp(inst, operands, locals); err != nil {
+					return nil, mem, err
 				}
-			}
-			lastBB = currentBB
-			currentBB = int(targetLabel)
-			bb = fn.blocks[currentBB]
-			instIndex = -1 // start at 0 the next cycle
-			if r.debug {
-				r.debugf("switch %v -> %v", operands, currentBB)
-			}
-		case llvm.Select:
-			// Select is much like a ternary operator: it picks a result from
-			// the second and third operand based on the boolean first operand.
-			cond, err := operands[0].Uint(r)
-			if err != nil {
-				return nil, mem, r.errorAt(inst, err)
-			}
-			var result value
-			switch cond {
-			case 1:
-				result = operands[1]
-			case 0:
-				result = operands[2]
+			case llvm.Add, llvm.Sub, llvm.Mul, llvm.UDiv, llvm.SDiv, llvm.URem, llvm.SRem, llvm.Shl, llvm.LShr, llvm.AShr, llvm.And, llvm.Or, llvm.Xor:
+				if err := r.evaluateBinOp(fn, inst, operands, locals, &mem); err != nil {
+					return nil, mem, err
+				}
 			default:
-				panic("boolean must be 0 or 1")
+				if r.debug {
+					r.debugf("%s", inst.String())
+				}
+				return nil, mem, r.rollbackAt(inst, "unsupported instruction: "+opcodeName(inst.llvmInst))
 			}
-			locals[inst.localIndex] = result
-			if r.debug {
-				r.debugf("select %v -> %v", operands, result)
-			}
-		case llvm.Call:
-			if err := r.evaluateCall(fn, inst, operands, locals, &mem, frames); err != nil {
-				return nil, mem, err
-			}
-		case llvm.Load, llvm.Store, llvm.AtomicRMW, llvm.AtomicCmpXchg:
-			if err := r.evaluateMemory(fn, inst, operands, locals, &mem); err != nil {
-				return nil, mem, err
-			}
-		case llvm.Alloca:
-			r.evaluateAlloca(inst, operands, locals)
-		case llvm.GetElementPtr:
-			if err := r.evaluateGEP(inst, operands, locals); err != nil {
-				return nil, mem, err
-			}
-		case llvm.BitCast, llvm.IntToPtr, llvm.PtrToInt:
-			if err := r.evaluateBitCast(fn, inst, operands, locals, &mem); err != nil {
-				return nil, mem, err
-			}
-		case llvm.SExt, llvm.ZExt, llvm.Trunc:
-			if err := r.evaluateIntResize(inst, operands, locals); err != nil {
-				return nil, mem, err
-			}
-		case llvm.SIToFP, llvm.UIToFP:
-			if err := r.evaluateIntToFloat(inst, operands, locals); err != nil {
-				return nil, mem, err
-			}
-		case llvm.ExtractValue:
-			agg := operands[0].asRawValue(r)
-			offset := operands[1].(literalValue).value.(uint64)
-			size := operands[2].(literalValue).value.(uint64)
-			elt := rawValue{
-				buf: agg.buf[offset : offset+size],
-			}
-			if r.debug {
-				r.debugf("extractvalue: %v -> %v", operands, elt)
-			}
-			locals[inst.localIndex] = elt
-		case llvm.InsertValue:
-			agg := operands[0].asRawValue(r)
-			elt := operands[1].asRawValue(r)
-			offset := int(operands[2].(literalValue).value.(uint64))
-			newagg := newRawValue(uint32(len(agg.buf)))
-			copy(newagg.buf, agg.buf)
-			copy(newagg.buf[offset:], elt.buf)
-			if r.debug {
-				r.debugf("insertvalue: %v -> %v", operands, newagg)
-			}
-			locals[inst.localIndex] = newagg
-		case llvm.ICmp:
-			if err := r.evaluateICmp(inst, operands, locals); err != nil {
-				return nil, mem, err
-			}
-		case llvm.FCmp:
-			if err := r.evaluateFCmp(inst, operands, locals); err != nil {
-				return nil, mem, err
-			}
-		case llvm.Add, llvm.Sub, llvm.Mul, llvm.UDiv, llvm.SDiv, llvm.URem, llvm.SRem, llvm.Shl, llvm.LShr, llvm.AShr, llvm.And, llvm.Or, llvm.Xor:
-			if err := r.evaluateBinOp(fn, inst, operands, locals, &mem); err != nil {
-				return nil, mem, err
-			}
-		default:
-			if r.debug {
-				r.debugf("%s", inst.String())
-			}
-			return nil, mem, r.rollbackAt(inst, "unsupported instruction: "+opcodeName(inst.llvmInst))
 		}
+		return nil, mem, r.errorAt(bb.instructions[len(bb.instructions)-1], errors.New("interp: reached end of basic block without terminator"))
 	}
-	return nil, mem, r.errorAt(bb.instructions[len(bb.instructions)-1], errors.New("interp: reached end of basic block without terminator"))
 }
 
 // resolveOperands appends the operand values of inst to operands. It returns
