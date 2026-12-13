@@ -437,7 +437,7 @@ func usbReceive(num, ep uint32) {
 	n := int(u.D0FIFOCTR.Get() & usbFIFOCTRDTLN)
 	n = min(n, usbPacketSize)
 	fifoRead(&u.D0FIFO, usbRxBuf[:n])
-	if n < usbPacketSize {
+	if n == 0 {
 		u.D0FIFOCTR.Set(usbFIFOCTRBCLR)
 	}
 	u.D0FIFOSEL.Set(0)
