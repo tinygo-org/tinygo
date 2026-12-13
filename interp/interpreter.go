@@ -150,43 +150,14 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 				}
 			}
 		}
-		operands = operands[:0]
-		isRuntimeInst := false
-		if inst.opcode != llvm.PHI {
-			for _, v := range inst.operands {
-				if v, ok := v.(localValue); ok {
-					index, ok := fn.locals[v.value]
-					if !ok {
-						// This is a localValue that is not local to the
-						// function. An example would be an inline assembly call
-						// operand.
-						isRuntimeInst = true
-						break
-					}
-					localVal := locals[index]
-					if localVal == nil {
-						// Trying to read a function-local value before it is
-						// set.
-						return nil, mem, r.errorAt(inst, errors.New("interp: local not defined"))
-					} else {
-						operands = append(operands, localVal)
-						if _, ok := localVal.(localValue); ok {
-							// The function-local value is still just a
-							// localValue (which can't be interpreted at compile
-							// time). Not sure whether this ever happens in
-							// practice.
-							isRuntimeInst = true
-							break
-						}
-						continue
-					}
-				}
-				operands = append(operands, v)
-			}
+		var ok bool
+		var err *Error
+		operands, ok, err = r.resolveOperands(fn, inst, locals, operands[:0])
+		if err != nil {
+			return nil, mem, err
 		}
-		if isRuntimeInst {
-			err := r.runAtRuntime(fn, inst, locals, &mem)
-			if err != nil {
+		if !ok {
+			if err := r.runAtRuntime(fn, inst, locals, &mem); err != nil {
 				return nil, mem, err
 			}
 			continue
@@ -557,6 +528,42 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 		}
 	}
 	return nil, mem, r.errorAt(bb.instructions[len(bb.instructions)-1], errors.New("interp: reached end of basic block without terminator"))
+}
+
+// resolveOperands appends the operand values of inst to operands. It returns
+// false if an operand has no value at compile time.
+func (r *runner) resolveOperands(fn *function, inst instruction, locals []value, operands []value) ([]value, bool, *Error) {
+	if inst.opcode == llvm.PHI {
+		return operands, true, nil
+	}
+	for _, v := range inst.operands {
+		if v, ok := v.(localValue); ok {
+			index, ok := fn.locals[v.value]
+			if !ok {
+				// This is a localValue that is not local to the
+				// function. An example would be an inline assembly call
+				// operand.
+				return operands, false, nil
+			}
+			localVal := locals[index]
+			if localVal == nil {
+				// Trying to read a function-local value before it is
+				// set.
+				return operands, false, r.errorAt(inst, errors.New("interp: local not defined"))
+			}
+			if _, ok := localVal.(localValue); ok {
+				// The function-local value is still just a
+				// localValue (which can't be interpreted at compile
+				// time). Not sure whether this ever happens in
+				// practice.
+				return operands, false, nil
+			}
+			operands = append(operands, localVal)
+			continue
+		}
+		operands = append(operands, v)
+	}
+	return operands, true, nil
 }
 
 func (r *runner) evaluateMemory(fn *function, inst instruction, operands []value, locals []value, mem *memoryView) *Error {
