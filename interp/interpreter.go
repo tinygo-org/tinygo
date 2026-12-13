@@ -909,7 +909,7 @@ func (r *runner) evaluateCall(fn *function, inst instruction, operands []value, 
 		//   * os.runtime_args reads globals that are initialized outside
 		//     the view of the interp package so it always needs to be run
 		//     at runtime.
-		//   * internal/task.start, internal/task.Current: start and read shcheduler state,
+		//   * internal/task.start, internal/task.Current: start and read scheduler state,
 		//     which is modified elsewhere.
 		//   * Timer functions access runtime internal state which may
 		//     not be initialized.
@@ -920,16 +920,16 @@ func (r *runner) evaluateCall(fn *function, inst instruction, operands []value, 
 	case callFn.name == "runtime.fastrand" || callFn.name == "runtime.fastrand64":
 		// Use a local sequence instead of the global RNG state. The
 		// state is replaced by initRand before initAll runs anyway.
-		bits := inst.llvmInst.Type().IntTypeWidth()
+		width := inst.llvmInst.Type().IntTypeWidth()
 		var result uint64
-		if bits == 64 {
+		if width == 64 {
 			r.xorshift64State = xorshiftMult64(r.xorshift64State)
 			result = r.xorshift64State
 		} else {
 			r.xorshift32State = xorshift32(r.xorshift32State)
 			result = uint64(r.xorshift32State)
 		}
-		locals[inst.localIndex] = makeLiteralInt(result, bits)
+		locals[inst.localIndex] = makeLiteralInt(result, width)
 		if r.debug {
 			r.debugf("%s -> %v", callFn.name, result)
 		}
