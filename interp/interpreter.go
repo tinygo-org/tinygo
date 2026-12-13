@@ -342,41 +342,17 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 				r.debugf("gep: %v -> %v", operands, ptr)
 			}
 		case llvm.BitCast, llvm.IntToPtr, llvm.PtrToInt:
-			// Various bitcast-like instructions that all keep the same bits
-			// while changing the LLVM type.
-			// Because interp doesn't preserve the type, these operations are
-			// identity operations.
-			if inst.opcode != llvm.BitCast {
-				bits := int(r.pointerSize * 8)
-				if inst.opcode == llvm.PtrToInt {
-					bits = inst.llvmInst.Type().IntTypeWidth()
-				}
-				if int(operands[0].len(r)*8) != bits {
-					// ptrtoint and inttoptr truncate or zero-extend when sizes differ.
-					// https://llvm.org/docs/LangRef.html#ptrtoint-to-instruction
-					_, isPtr := operands[0].(pointerValue)
-					if raw, ok := operands[0].(rawValue); ok && raw.hasPointer() {
-						isPtr = true
-					}
-					if isPtr || (bits != 8 && bits != 16 && bits != 32 && bits != 64) {
-						err := r.runAtRuntime(fn, inst, locals, &mem)
-						if err != nil {
-							return nil, mem, err
-						}
-						continue
-					}
-					value, err := operands[0].Uint(r)
-					if err != nil {
-						return nil, mem, r.errorAt(inst, err)
-					}
-					locals[inst.localIndex] = makeLiteralInt(value, bits)
-					continue
-				}
+			if err := r.evaluateBitCast(fn, inst, operands, locals, &mem); err != nil {
+				return nil, mem, err
 			}
-			if r.debug {
-				r.debugf("%s: %v", instructionNameMap[inst.opcode], operands[0])
+		case llvm.SExt, llvm.ZExt, llvm.Trunc:
+			if err := r.evaluateIntResize(inst, operands, locals); err != nil {
+				return nil, mem, err
 			}
-			locals[inst.localIndex] = operands[0]
+		case llvm.SIToFP, llvm.UIToFP:
+			if err := r.evaluateIntToFloat(inst, operands, locals); err != nil {
+				return nil, mem, err
+			}
 		case llvm.ExtractValue:
 			agg := operands[0].asRawValue(r)
 			offset := operands[1].(literalValue).value.(uint64)
@@ -460,65 +436,6 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 		case llvm.Add, llvm.Sub, llvm.Mul, llvm.UDiv, llvm.SDiv, llvm.URem, llvm.SRem, llvm.Shl, llvm.LShr, llvm.AShr, llvm.And, llvm.Or, llvm.Xor:
 			if err := r.evaluateBinOp(fn, inst, operands, locals, &mem); err != nil {
 				return nil, mem, err
-			}
-		case llvm.SExt, llvm.ZExt, llvm.Trunc:
-			// Change the size of an integer to a larger or smaller bit width.
-			// We make use of the fact that the Uint() function already
-			// zero-extends the value and that Int() already sign-extends the
-			// value, so we only need to truncate it to the appropriate bit
-			// width. This means we can implement sext, zext and trunc in the
-			// same way, by first {zero,sign}extending all the way up to uint64
-			// and then truncating it as necessary.
-			var value uint64
-			if inst.opcode == llvm.SExt {
-				n, err := operands[0].Int(r)
-				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
-				}
-				value = uint64(n)
-			} else {
-				n, err := operands[0].Uint(r)
-				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
-				}
-				value = n
-			}
-			bitwidth := operands[1].(literalValue).value.(uint64)
-			if r.debug {
-				r.debugf("%s: %v %v", instructionNameMap[inst.opcode], value, bitwidth)
-			}
-			if inst.opcode == llvm.SExt && bitwidth == 128 {
-				locals[inst.localIndex] = literalValue{uint128{value, uint64(int64(value) >> 63)}}
-				continue
-			}
-			locals[inst.localIndex] = makeLiteralInt(value, int(bitwidth))
-		case llvm.SIToFP, llvm.UIToFP:
-			var value float64
-			switch inst.opcode {
-			case llvm.SIToFP:
-				n, err := operands[0].Int(r)
-				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
-				}
-				value = float64(n)
-			case llvm.UIToFP:
-				n, err := operands[0].Uint(r)
-				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
-				}
-				value = float64(n)
-			}
-			bitwidth := operands[1].(literalValue).value.(uint64)
-			if r.debug {
-				r.debugf("%s: %v %v", instructionNameMap[inst.opcode], value, bitwidth)
-			}
-			switch bitwidth {
-			case 64:
-				locals[inst.localIndex] = literalValue{math.Float64bits(value)}
-			case 32:
-				locals[inst.localIndex] = literalValue{math.Float32bits(float32(value))}
-			default:
-				panic("unknown integer size in sitofp/uitofp")
 			}
 		default:
 			if r.debug {
@@ -887,6 +804,106 @@ func (r *runner) intOperands(lhs, rhs value) (int64, int64, error) {
 	}
 	rhsInt, err := rhs.Int(r)
 	return lhsInt, rhsInt, err
+}
+
+func (r *runner) evaluateBitCast(fn *function, inst instruction, operands []value, locals []value, mem *memoryView) *Error {
+	// Various bitcast-like instructions that all keep the same bits
+	// while changing the LLVM type.
+	// Because interp doesn't preserve the type, these operations are
+	// identity operations.
+	if inst.opcode != llvm.BitCast {
+		bits := int(r.pointerSize * 8)
+		if inst.opcode == llvm.PtrToInt {
+			bits = inst.llvmInst.Type().IntTypeWidth()
+		}
+		if int(operands[0].len(r)*8) != bits {
+			// ptrtoint and inttoptr truncate or zero-extend when sizes differ.
+			// https://llvm.org/docs/LangRef.html#ptrtoint-to-instruction
+			_, isPtr := operands[0].(pointerValue)
+			if raw, ok := operands[0].(rawValue); ok && raw.hasPointer() {
+				isPtr = true
+			}
+			if isPtr || (bits != 8 && bits != 16 && bits != 32 && bits != 64) {
+				return r.runAtRuntime(fn, inst, locals, mem)
+			}
+			value, err := operands[0].Uint(r)
+			if err != nil {
+				return r.errorAt(inst, err)
+			}
+			locals[inst.localIndex] = makeLiteralInt(value, bits)
+			return nil
+		}
+	}
+	if r.debug {
+		r.debugf("%s: %v", instructionNameMap[inst.opcode], operands[0])
+	}
+	locals[inst.localIndex] = operands[0]
+	return nil
+}
+
+func (r *runner) evaluateIntResize(inst instruction, operands []value, locals []value) *Error {
+	// Change the size of an integer to a larger or smaller bit width.
+	// We make use of the fact that the Uint() function already
+	// zero-extends the value and that Int() already sign-extends the
+	// value, so we only need to truncate it to the appropriate bit
+	// width. This means we can implement sext, zext and trunc in the
+	// same way, by first {zero,sign}extending all the way up to uint64
+	// and then truncating it as necessary.
+	var value uint64
+	if inst.opcode == llvm.SExt {
+		n, err := operands[0].Int(r)
+		if err != nil {
+			return r.errorAt(inst, err)
+		}
+		value = uint64(n)
+	} else {
+		n, err := operands[0].Uint(r)
+		if err != nil {
+			return r.errorAt(inst, err)
+		}
+		value = n
+	}
+	bitwidth := operands[1].(literalValue).value.(uint64)
+	if r.debug {
+		r.debugf("%s: %v %v", instructionNameMap[inst.opcode], value, bitwidth)
+	}
+	if inst.opcode == llvm.SExt && bitwidth == 128 {
+		locals[inst.localIndex] = literalValue{uint128{value, uint64(int64(value) >> 63)}}
+		return nil
+	}
+	locals[inst.localIndex] = makeLiteralInt(value, int(bitwidth))
+	return nil
+}
+
+func (r *runner) evaluateIntToFloat(inst instruction, operands []value, locals []value) *Error {
+	var value float64
+	switch inst.opcode {
+	case llvm.SIToFP:
+		n, err := operands[0].Int(r)
+		if err != nil {
+			return r.errorAt(inst, err)
+		}
+		value = float64(n)
+	case llvm.UIToFP:
+		n, err := operands[0].Uint(r)
+		if err != nil {
+			return r.errorAt(inst, err)
+		}
+		value = float64(n)
+	}
+	bitwidth := operands[1].(literalValue).value.(uint64)
+	if r.debug {
+		r.debugf("%s: %v %v", instructionNameMap[inst.opcode], value, bitwidth)
+	}
+	switch bitwidth {
+	case 64:
+		locals[inst.localIndex] = literalValue{math.Float64bits(value)}
+	case 32:
+		locals[inst.localIndex] = literalValue{math.Float32bits(float32(value))}
+	default:
+		panic("unknown integer size in sitofp/uitofp")
+	}
+	return nil
 }
 
 func (r *runner) evaluateCall(fn *function, inst instruction, operands []value, locals []value, mem *memoryView, frames []value) *Error {
