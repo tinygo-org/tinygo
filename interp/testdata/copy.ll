@@ -13,6 +13,10 @@ target triple = "x86_64--linux"
 
 @volatileSrc = global [2 x i8] c"xy"
 @volatileDst = global [2 x i8] zeroinitializer
+@overflowDstSrc = global [2 x i8] c"xy"
+@overflowDstDst = global [4 x i8] zeroinitializer
+@overflowSrcSrc = global [2 x i8] c"xy"
+@overflowSrcDst = global [4 x i8] zeroinitializer
 @fillDst = global [4 x i8] c"ABCD"
 @fillEscapedDst = global [4 x i8] c"ABCD"
 @fillVolatileDst = global [4 x i8] c"ABCD"
@@ -30,6 +34,8 @@ define internal void @main.init() {
   call void @testMoveExternal()
   call void @testMoveEscaped()
   call void @testVolatileCopy()
+  call void @testCopyOverflowDst()
+  call void @testCopyOverflowSrc()
   call void @testFill()
   call void @testFillEscaped()
   call void @testVolatileFill()
@@ -66,6 +72,21 @@ define internal void @testMoveEscaped() {
 ; This should always be run at runtime.
 define internal void @testVolatileCopy() {
   call void @llvm.memcpy.p0.p0.i64(ptr @volatileDst, ptr @volatileSrc, i64 2, i1 true)
+  ret void
+}
+
+; Test a memcpy that writes past the end of the destination.
+; This should be run at runtime.
+define internal void @testCopyOverflowDst() {
+  %dst = getelementptr [4 x i8], ptr @overflowDstDst, i64 0, i64 3
+  call void @llvm.memcpy.p0.p0.i64(ptr %dst, ptr @overflowDstSrc, i64 2, i1 false)
+  ret void
+}
+
+; Test a memmove that reads past the end of the source.
+; This should be run at runtime.
+define internal void @testCopyOverflowSrc() {
+  call void @llvm.memmove.p0.p0.i64(ptr @overflowSrcDst, ptr @overflowSrcSrc, i64 4, i1 false)
   ret void
 }
 
