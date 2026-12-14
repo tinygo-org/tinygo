@@ -16,10 +16,8 @@ import (
 // XCHAL_INT3_LEVEL in esp-idf components/xtensa/<chip>/include/xtensa/config/core-isa.h.
 const crossCoreCPUInterrupt = 3
 
-// Return the current core number: 0 or 1. PRID bit 13 is the core ID, see
-// xt_utils_get_raw_core_id in esp-idf components/xtensa/include/xt_utils.h.
 func currentCPU() uint32 {
-	return uint32(device.AsmFull("rsr {}, PRID", nil)>>13) & 1
+	return esp.CurrentCPU()
 }
 
 var crossCoreInterrupt interrupt.Interrupt
