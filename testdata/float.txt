@@ -35,3 +35,4 @@ complex128 sub: (-7.000000e+000+8.000000e+000i)
 complex128 mul: (-1.000000e+001+1.000000e+001i)
 complex128 div: (-2.500000e+000+7.000000e+000i)
 complex128 neg: (+5.000000e+000-2.000000e+000i)
+init float to int: 1
