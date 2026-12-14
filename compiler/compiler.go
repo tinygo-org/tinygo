@@ -3964,14 +3964,15 @@ func (b *builder) createBinOp(op token.Token, typ, ytyp types.Type, x, y llvm.Va
 		//     are comparable. Two array values are equal if their corresponding
 		//     elements are equal.
 		result := b.i1True
+		canPanic := memCmpHasInterface(b.memCmpPattern(typ.Elem()))
 		for i := 0; i < int(typ.Len()); i++ {
 			xField := b.CreateExtractValue(x, i, "")
 			yField := b.CreateExtractValue(y, i, "")
-			fieldEqual, err := b.createBinOp(token.EQL, typ.Elem(), typ.Elem(), xField, yField, pos)
+			var err error
+			result, err = b.andEqual(result, canPanic, typ.Elem(), xField, yField, pos)
 			if err != nil {
 				return llvm.Value{}, err
 			}
-			result = b.CreateAnd(result, fieldEqual, "")
 		}
 		switch op {
 		case token.EQL: // ==
@@ -3995,11 +3996,12 @@ func (b *builder) createBinOp(op token.Token, typ, ytyp types.Type, x, y llvm.Va
 			fieldType := typ.Field(i).Type()
 			xField := b.CreateExtractValue(x, i, "")
 			yField := b.CreateExtractValue(y, i, "")
-			fieldEqual, err := b.createBinOp(token.EQL, fieldType, fieldType, xField, yField, pos)
+			var err error
+			canPanic := memCmpHasInterface(b.memCmpPattern(fieldType))
+			result, err = b.andEqual(result, canPanic, fieldType, xField, yField, pos)
 			if err != nil {
 				return llvm.Value{}, err
 			}
-			result = b.CreateAnd(result, fieldEqual, "")
 		}
 		switch op {
 		case token.EQL: // ==
@@ -4012,6 +4014,37 @@ func (b *builder) createBinOp(op token.Token, typ, ytyp types.Type, x, y llvm.Va
 	default:
 		return llvm.Value{}, b.makeError(pos, "todo: binop type: "+typ.String())
 	}
+}
+
+// andEqual returns result && x == y. If canPanic is set the comparison only runs
+// when result is true, because the spec stops at the first mismatch.
+// https://go.dev/ref/spec#Comparison_operators
+func (b *builder) andEqual(result llvm.Value, canPanic bool, typ types.Type, x, y llvm.Value, pos token.Pos) (llvm.Value, error) {
+	if !canPanic {
+		equal, err := b.createBinOp(token.EQL, typ, typ, x, y, pos)
+		if err != nil {
+			return llvm.Value{}, err
+		}
+		return b.CreateAnd(result, equal, ""), nil
+	}
+	prevBlock := b.GetInsertBlock()
+	nextBlock := b.insertBasicBlock("cmp.next")
+	cmpBlock := b.insertBasicBlock("cmp.field")
+	b.CreateCondBr(result, cmpBlock, nextBlock)
+	b.SetInsertPointAtEnd(cmpBlock)
+	equal, err := b.createBinOp(token.EQL, typ, typ, x, y, pos)
+	if err != nil {
+		return llvm.Value{}, err
+	}
+	cmpEnd := b.GetInsertBlock()
+	b.CreateBr(nextBlock)
+	b.SetInsertPointAtEnd(nextBlock)
+	if b.currentBlockInfo != nil {
+		b.currentBlockInfo.exit = nextBlock
+	}
+	phi := b.CreatePHI(b.i1, "")
+	phi.AddIncoming([]llvm.Value{b.i1False, equal}, []llvm.BasicBlock{prevBlock, cmpEnd})
+	return phi, nil
 }
 
 // createConst creates a LLVM constant value from a Go constant.

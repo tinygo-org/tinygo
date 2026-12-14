@@ -745,23 +745,6 @@ type memCmpPattern interface {
 	fmt.Stringer
 }
 
-// memCmpGroup determines when a comparison should be performed relative to other nodes in a struct.
-type memCmpGroup uint8
-
-const (
-	// memCmpGroupBytes indicates that a memCmpPattern only contains byte comparisons.
-	memCmpGroupBytes memCmpGroup = iota
-	// memCmpGroupFloat indicates that a memCmpPattern only contains float/byte comparisons.
-	// Floating-point comparisons are expensive without an FPU, so it is best to wait until all byte comparisons have passed.
-	memCmpGroupFloat
-	// memCmpGroupString indicates that a memCmpPattern contains string comparisons but no interfaces.
-	// String comparisons are expensive, so it is best to wait until all other comparisons have passed.
-	memCmpGroupString
-	// memCmpGroupInterface indicates that a memCmpPattern contains interface comparisons.
-	// It must always be performed, even if another comparison has failed.
-	memCmpGroupInterface
-)
-
 func (c *context) memCmpPatternStruct(t *types.Struct) memCmpPattern {
 	// Get the underlying type.
 	llvmType := c.getLLVMType(t)
