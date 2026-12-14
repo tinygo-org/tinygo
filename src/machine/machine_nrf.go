@@ -3,7 +3,6 @@
 package machine
 
 import (
-	"device/arm"
 	"device/nrf"
 	"errors"
 	"internal/byteorder"
@@ -404,13 +403,13 @@ func (f flashBlockDevice) WriteAt(p []byte, off int64) (n int, err error) {
 
 	// When the SoftDevice is enabled, access to the flash is restricted and
 	// must go through the SoftDevice API.
-	if isSoftDeviceEnabled() {
+	if nrf.IsSoftDeviceEnabled() {
 		// Call sd_flash_write, which is SVC_SOC_BASE + 9 in all the
 		// SoftDevices I've checked.
 		// Documentation:
 		// https://docs.nordicsemi.com/bundle/s140_v6.0.0_api/page/group_n_r_f_s_o_c_f_u_n_c_t_i_o_n_s.html
 		numberOfWords := len(padded) / 4 // flash access goes in 32-bit words
-		result := arm.SVCall3(0x20+9, address, &padded[0], uint32(numberOfWords))
+		result := nrf.SDFlashWrite(address, &padded[0], uint32(numberOfWords))
 		if result != 0 {
 			// Could not queue flash operation? Not sure when this can
 			// happen.
@@ -474,7 +473,7 @@ func (f flashBlockDevice) EraseBlockSize() int64 {
 func (f flashBlockDevice) EraseBlocks(start, len int64) error {
 	// When the SoftDevice is enabled, access to the flash is restricted and
 	// must go through the SoftDevice API.
-	if isSoftDeviceEnabled() {
+	if nrf.IsSoftDeviceEnabled() {
 		for i := range uint32(len) {
 			flashPage := uint32(FlashDataStart())/eraseBlockSizeValue + uint32(start) + i
 
@@ -482,7 +481,7 @@ func (f flashBlockDevice) EraseBlocks(start, len int64) error {
 			// SoftDevices I've checked.
 			// Documentation:
 			// https://docs.nordicsemi.com/bundle/s140_v6.0.0_api/page/group_n_r_f_s_o_c_f_u_n_c_t_i_o_n_s.html#ga9c93dd94a138ad8b5ed3693ea38ffb3e
-			result := arm.SVCall1(0x20+8, flashPage)
+			result := nrf.SDFlashPageErase(flashPage)
 			if result != 0 {
 				// Could not queue flash operation? Not sure when this can
 				// happen.
@@ -554,8 +553,7 @@ func handleSoftDeviceEvents() {
 	for {
 		var result uintptr
 		if nrf.Device == "nrf52" || nrf.Device == "nrf52840" || nrf.Device == "nrf52833" {
-			// sd_evt_get: SOC_SVC_BASE_NOT_AVAILABLE + 31
-			result = arm.SVCall1(0x2C+31, &sdEvent)
+			result = nrf.SDEvtGet(&sdEvent)
 		} else {
 			return // TODO: nrf51 etc
 		}
