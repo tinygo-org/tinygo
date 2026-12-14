@@ -86,6 +86,10 @@ func main() {
 		_ = esp.SYSTEM.CPU_PER_CONF.Get()
 	}
 
+	// Let WAITI gate the CPU clock, the reset value 1 keeps it running. TRM v1.8 Register 17.3,
+	// ESP-IDF components/esp_hw_support/port/esp32s3/rtc_init.c rtc_init, cpu_waiti_clk_gate.
+	esp.SYSTEM.SetCPU_PER_CONF_CPU_WAIT_MODE_FORCE_ON(0)
+
 	// Clear bss. Repeat many times while we wait for cpu/clock to stabilize
 	for x := 0; x < 30; x++ {
 		clearbss()
@@ -183,8 +187,8 @@ func initTimerInterrupt() {
 	timerAlarmInterrupt.Enable()
 }
 
-// sleepTicks spins until the given number of ticks have elapsed, using the
-// TIMG0 alarm interrupt to avoid busy-waiting for the entire duration.
+// sleepTicks waits until the given number of ticks have elapsed. Between
+// the checks it calls waitForInterrupt.
 func sleepTicks(d timeUnit) {
 	printlock()
 	machine.FlushSerial()
@@ -210,6 +214,7 @@ func sleepTicks(d timeUnit) {
 			if ticks() >= target || sleepWoken(core) {
 				return
 			}
+			waitForInterrupt(core)
 		}
 	}
 }
