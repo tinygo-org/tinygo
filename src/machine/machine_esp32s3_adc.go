@@ -21,7 +21,6 @@ import (
 	"device/esp"
 	"errors"
 	"runtime/volatile"
-	"unsafe"
 )
 
 // ENCAL_GND routes internal ground to the ADC input during self-calibration.
@@ -398,29 +397,14 @@ func adcCalStore() (store0, store1 *volatile.Register32) {
 
 // fuse
 const (
-	// Base address for eFuse controller (EFUSE_BLKx region in TRM).
-	efuseBase = uintptr(0x60007000)
-
-	// EFUSE_*_REG offsets mirror ESP-IDF's efuse_reg.h layout.
-	efuseClkReg        = efuseBase + 0x1c8
-	efuseConfReg       = efuseBase + 0x1cc
-	efuseCmdReg        = efuseBase + 0x1d4
-	efuseDacConfReg    = efuseBase + 0x1e8
-	efuseWrTimConf1Reg = efuseBase + 0x1f4
-	efuseWrTimConf2Reg = efuseBase + 0x1f8
-	efuseRdData4Reg    = efuseBase + 0x6c // EFUSE_RD_WR_DIS_REG / RD_DATA4
-	efuseRdData5Reg    = efuseBase + 0x70 // EFUSE_RD_REPEAT_DATA1_REG / RD_DATA5
-	efuseRdData6Reg    = efuseBase + 0x74 // EFUSE_RD_SYS_PART1_DATA6_REG
-	efuseRdData7Reg    = efuseBase + 0x78 // EFUSE_RD_REPEAT_DATA3_REG / RD_DATA7
-
-	// Read opcode and clock enable bit used by EFUSE HAL (see efuse_ll).
+	// Read opcode from TRM v1.8 section 5.3.3, VDDQ timing from table 5.3-5,
+	// as in IDF efuse_hal_read and efuse_hal_set_timing.
 	efuseReadOpCode   = 0x5AA5
-	efuseClkEnBit     = 1 << 16
+	efuseDacClkDiv    = 0x28
+	efuseDacNum       = 0xFF
+	efusePwrOnNum     = 0x3000
+	efusePwrOffNum    = 0x190
 	efuseBlkVersionV1 = 1 // EFUSE_BLK_VERSION major version = 1
-
-	// SYSTEM_PERIP_CLK_EN0 register and EFUSE clock gate bit.
-	systemPeripClkEn0   = uintptr(0x600C0018)
-	systemEfuseClkEnBit = 1 << 14
 )
 
 type fuse struct{}
@@ -462,7 +446,7 @@ func (f *fuse) adc2InitCodeAtten3() (uint32, bool) {
 		return 0, false
 	}
 	// BLK2 bits 175 (8 bit), 183, 189 and 195 (6 bit), esp32s3/esp_efuse_table.csv.
-	data6 := (*volatile.Register32)(unsafe.Pointer(efuseRdData6Reg)).Get()
+	data6 := esp.EFUSE.RD_SYS_PART1_DATA6.Get()
 	diff0 := (data5 >> 15) & 0xFF
 	diff1 := (data5 >> 23) & 0x3F
 	diff2 := (data5 >> 29) | ((data6 & 7) << 3)
@@ -483,42 +467,33 @@ func (f *fuse) adc1CalDigiAtten3() (uint32, bool) {
 	return diff3 + 900, true
 }
 
-// triggerReadSequence performs one eFuse read operation using the
-// controller's timing/opcode sequence. This roughly corresponds to
-// the low-level logic in the ESP-IDF eFuse HAL (see efuse_ll_* in
-// the IDF sources and the "eFuse Manager" docs:
-// https://docs.espressif.com/projects/esp-idf/en/latest/esp32s3/api-reference/system/efuse.html).
+// triggerReadSequence reloads the eFuse read registers,
+// see TRM v1.8 section 5.3.3.
 func (f *fuse) triggerReadSequence() {
-	clk := (*volatile.Register32)(unsafe.Pointer(systemPeripClkEn0))
-	clk.Set(clk.Get() | systemEfuseClkEnBit)
-	efuseClk := (*volatile.Register32)(unsafe.Pointer(efuseClkReg))
-	efuseClk.Set(efuseClk.Get() | efuseClkEnBit)
-	dac := (*volatile.Register32)(unsafe.Pointer(efuseDacConfReg))
-	dac.Set(0x28 | (0xFF << 9))
-	(*volatile.Register32)(unsafe.Pointer(efuseWrTimConf1Reg)).Set(0x3000 << 8)
-	(*volatile.Register32)(unsafe.Pointer(efuseWrTimConf2Reg)).Set(0x190)
-	(*volatile.Register32)(unsafe.Pointer(efuseConfReg)).Set(efuseReadOpCode)
-	cmd := (*volatile.Register32)(unsafe.Pointer(efuseCmdReg))
-	cmd.Set(1)
-	for cmd.Get()&1 != 0 {
+	esp.SYSTEM.SetPERIP_CLK_EN0_EFUSE_CLK_EN(1)
+	esp.EFUSE.SetCLK_EN(1)
+	esp.EFUSE.SetDAC_CONF_DAC_CLK_DIV(efuseDacClkDiv)
+	esp.EFUSE.SetDAC_CONF_DAC_NUM(efuseDacNum)
+	esp.EFUSE.SetWR_TIM_CONF1_PWR_ON_NUM(efusePwrOnNum)
+	esp.EFUSE.SetWR_TIM_CONF2_PWR_OFF_NUM(efusePwrOffNum)
+	esp.EFUSE.SetCONF_OP_CODE(efuseReadOpCode)
+	esp.EFUSE.SetCMD_READ_CMD(1)
+	for esp.EFUSE.GetCMD_READ_CMD() != 0 {
 	}
 }
 
-// readBlock2Data4Data5 reads the EFUSE_BLK2 data words that contain
-// ADC calibration and version information. It returns RD_DATA4,
-// RD_DATA5 and the decoded block version (BLK_VERSION).
-//
-// Layout is derived from the ESP32-S3 TRM and IDF eFuse tables.
+// readBlock2Data4Data5 returns BLK2 words 4 and 5 and BLK_VERSION_MAJOR
+// from BLK2 bit 128, see IDF esp32s3/esp_efuse_table.csv.
 func (f *fuse) readBlock2Data4Data5() (data4, data5 uint32, blkVer uint8) {
-	data4 = (*volatile.Register32)(unsafe.Pointer(efuseRdData4Reg)).Get()
-	data5 = (*volatile.Register32)(unsafe.Pointer(efuseRdData5Reg)).Get()
+	data4 = esp.EFUSE.RD_SYS_PART1_DATA4.Get()
+	data5 = esp.EFUSE.RD_SYS_PART1_DATA5.Get()
 	blkVer = uint8(data4 & 3)
 	return data4, data5, blkVer
 }
 
 // readBlock2Data7 reads EFUSE_BLK2 bits 224..255, which hold ADC1_CAL_VOL_ATTEN3.
 func (f *fuse) readBlock2Data7() uint32 {
-	return (*volatile.Register32)(unsafe.Pointer(efuseRdData7Reg)).Get()
+	return esp.EFUSE.RD_SYS_PART1_DATA7.Get()
 }
 
 // readAdcCalibBlock2 triggers an eFuse read and returns the raw
