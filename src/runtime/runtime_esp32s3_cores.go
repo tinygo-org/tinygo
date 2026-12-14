@@ -17,3 +17,7 @@ func resetCore1() {
 	esp.SYSTEM.SetCORE_1_CONTROL_0_CONTROL_CORE_1_RESETING(1)
 	esp.SYSTEM.SetCORE_1_CONTROL_0_CONTROL_CORE_1_RESETING(0)
 }
+
+// waitForInterrupt returns at once. A sleep on this scheduler ends with a flag and no
+// interrupt, and the TIMG0 alarm goes to core 0 only.
+func waitForInterrupt(core uint32) {}
