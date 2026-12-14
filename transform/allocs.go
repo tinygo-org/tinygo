@@ -47,6 +47,7 @@ func OptimizeAllocs(mod llvm.Module, printAllocs *regexp.Regexp, maxStackAlloc u
 	// Determine the maximum alignment on this platform.
 	complex128Type := ctx.StructType([]llvm.Type{ctx.DoubleType(), ctx.DoubleType()}, false)
 	maxAlign := int64(targetData.ABITypeAlignment(complex128Type))
+	useSmallBuffer := targetData.PointerSize() >= 4
 
 	// Compiler storage for aggregates that used to be SSA values is not
 	// limited by maxStackAlloc. See createIndirectStorage.
@@ -64,8 +65,8 @@ func OptimizeAllocs(mod llvm.Module, printAllocs *regexp.Regexp, maxStackAlloc u
 			reportHeapAlloc(heapalloc, reason, printAllocs, logger)
 		}
 		if heapalloc.Operand(0).IsAConstantInt().IsNil() {
-			// Do not allocate variable length arrays on the stack.
-			if logAllocs {
+			// A variable size can use a small stack buffer when it fits.
+			if !(useSmallBuffer && useSmallBufferForAlloc(mod, builder, heapalloc, maxAlign)) && logAllocs {
 				report("size is not constant")
 			}
 			continue

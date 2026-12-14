@@ -553,7 +553,7 @@ declare ptr @runtime.panicRewindStackPointer(ptr) #0
 
 declare void @tinygo_set_panic_rewind_stack_pointer(ptr, ptr) #0
 
-declare void @runtime.asyncifyStartRewindImport(ptr captures(none)) #6
+declare void @runtime.asyncifyStartRewindImport(ptr) #6
 
 declare void @runtime.asyncifyStopUnwindImport() #7
 

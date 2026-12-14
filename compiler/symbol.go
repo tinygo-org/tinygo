@@ -312,7 +312,8 @@ func (c *context) getFunction(fn *ssa.Function) (llvm.Type, llvm.Value) {
 	// External/exported functions may not retain pointer values.
 	// https://golang.org/cmd/cgo/#hdr-Passing_pointers
 	if info.isExported() {
-		if c.archFamily() == "wasm32" && len(fn.Blocks) == 0 {
+		wasmImport := c.archFamily() == "wasm32" && len(fn.Blocks) == 0
+		if wasmImport {
 			// We need to add the wasm-import-module and the wasm-import-name
 			// attributes.
 			if info.wasmModule != "" {
@@ -328,6 +329,11 @@ func (c *context) getFunction(fn *ssa.Function) (llvm.Type, llvm.Value) {
 		// the stack.
 		mayReturnParam := len(fn.Blocks) == 0 && typeHasPointers(fnType.ReturnType())
 		for i, typ := range paramTypes {
+			if wasmImport {
+				// A host call may write pointers into its arguments back to
+				// guest memory, like WASI args_get does.
+				break
+			}
 			if typ.TypeKind() == llvm.PointerTypeKind && !mayReturnParam {
 				llvmFn.AddAttributeAtIndex(i+1, c.nocapture)
 			}
