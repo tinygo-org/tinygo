@@ -800,9 +800,11 @@ func (i2c *I2C) Tx(addr uint16, w, r []byte) error {
 			}
 		}
 
-		err = i2c.signalStop()
-		if err != nil {
-			return err
+		if len(r) == 0 {
+			err = i2c.signalStop()
+			if err != nil {
+				return err
+			}
 		}
 	}
 	if len(r) != 0 {
