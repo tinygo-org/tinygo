@@ -23,16 +23,15 @@ const cpuInterruptFromPin = 6
 // See CLIC_EXT_INTR_NUM_OFFSET in ESP-IDF soc/esp32p4/include/soc/clic_reg.h.
 const cpuInterruptMapOffset = 16
 
+const numCores = 2
+
 // CurrentCore returns the core number the call was made from.
 func CurrentCore() int {
-	return int(currentCPU())
+	return int(riscv.MHARTID.Get() % numCores)
 }
 
-//go:linkname currentCPU runtime.currentCPU
-func currentCPU() uint32
-
 // NumCores returns number of cores available on the device.
-func NumCores() int { return 2 }
+func NumCores() int { return numCores }
 
 // CPUFrequency returns the current CPU frequency of the chip.
 func CPUFrequency() uint32 {
