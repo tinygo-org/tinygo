@@ -8,7 +8,6 @@ import (
 	"runtime/interrupt"
 	"runtime/volatile"
 	"sync"
-	_ "unsafe"
 )
 
 const deviceName = esp.Device
@@ -20,16 +19,15 @@ const xtalClock = 40_000000       // 40MHz
 const apbClock = 80_000000        // 80MHz
 const cryptoPWMClock = 160_000000 // 160MHz
 
+const numCores = 2
+
 // CurrentCore returns the core number the call was made from.
 func CurrentCore() int {
-	return int(currentCPU())
+	return int(esp.CurrentCPU() % numCores)
 }
 
-//go:linkname currentCPU runtime.currentCPU
-func currentCPU() uint32
-
 // NumCores returns number of cores available on the device.
-func NumCores() int { return 2 }
+func NumCores() int { return numCores }
 
 // CPUFrequency returns the CPU frequency set by the runtime at boot.
 func CPUFrequency() uint32 {

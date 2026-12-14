@@ -20,16 +20,15 @@ const flashImageOffset = 0x1000
 
 const peripheralClock = 80000000 // 80MHz
 
+const numCores = 2
+
 // CurrentCore returns the core number the call was made from.
 func CurrentCore() int {
-	return int(currentCPU())
+	return int(esp.CurrentCPU() % numCores)
 }
 
-//go:linkname currentCPU runtime.currentCPU
-func currentCPU() uint32
-
 // NumCores returns number of cores available on the device.
-func NumCores() int { return 2 }
+func NumCores() int { return numCores }
 
 // CPUFrequency returns the current CPU frequency of the chip.
 // Currently it is a fixed frequency but it may allow changing in the future.
