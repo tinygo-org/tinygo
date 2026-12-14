@@ -716,28 +716,31 @@ func (r *runner) evaluateBitCast(fn *function, inst instruction, operands []valu
 	// while changing the LLVM type.
 	// Because interp doesn't preserve the type, these operations are
 	// identity operations.
-	if inst.opcode != llvm.BitCast {
-		bits := int(r.pointerSize * 8)
-		if inst.opcode == llvm.PtrToInt {
-			bits = inst.llvmInst.Type().IntTypeWidth()
+	var bits int
+	switch inst.opcode {
+	case llvm.BitCast:
+		bits = int(operands[0].len(r) * 8)
+	case llvm.IntToPtr:
+		bits = int(r.pointerSize * 8)
+	case llvm.PtrToInt:
+		bits = inst.llvmInst.Type().IntTypeWidth()
+	}
+	if int(operands[0].len(r)*8) != bits {
+		// ptrtoint and inttoptr truncate or zero-extend when sizes differ.
+		// https://llvm.org/docs/LangRef.html#ptrtoint-to-instruction
+		_, isPtr := operands[0].(pointerValue)
+		if raw, ok := operands[0].(rawValue); ok && raw.hasPointer() {
+			isPtr = true
 		}
-		if int(operands[0].len(r)*8) != bits {
-			// ptrtoint and inttoptr truncate or zero-extend when sizes differ.
-			// https://llvm.org/docs/LangRef.html#ptrtoint-to-instruction
-			_, isPtr := operands[0].(pointerValue)
-			if raw, ok := operands[0].(rawValue); ok && raw.hasPointer() {
-				isPtr = true
-			}
-			if isPtr || (bits != 8 && bits != 16 && bits != 32 && bits != 64) {
-				return r.runAtRuntime(fn, inst, locals, mem)
-			}
-			value, err := operands[0].Uint(r)
-			if err != nil {
-				return r.errorAt(inst, err)
-			}
-			locals[inst.localIndex] = makeLiteralInt(value, bits)
-			return nil
+		if isPtr || (bits != 8 && bits != 16 && bits != 32 && bits != 64) {
+			return r.runAtRuntime(fn, inst, locals, mem)
 		}
+		value, err := operands[0].Uint(r)
+		if err != nil {
+			return r.errorAt(inst, err)
+		}
+		locals[inst.localIndex] = makeLiteralInt(value, bits)
+		return nil
 	}
 	if r.debug {
 		r.debugf("%s: %v", instructionNameMap[inst.opcode], operands[0])
