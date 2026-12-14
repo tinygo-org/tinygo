@@ -36,7 +36,7 @@ func initSensor() {
 
 func configurePad(pin machine.Pin, pad uint32) {
 	pin.Configure(machine.PinConfig{Mode: machine.PinAnalog})
-	padReg(pad).ClearBits(esp.RTC_IO_TOUCH_PAD_MUX_SEL_Msk | esp.RTC_IO_TOUCH_PAD_XPD_Msk)
+	esp.RTC_IO.RTC_PAD[pad].ClearBits(esp.RTC_IO_RTC_PAD_MUX_SEL_Msk | esp.RTC_IO_RTC_PAD_XPD_Msk)
 
 	// Charge speed 7 is the ESP-IDF default.
 	if pad < 10 {
