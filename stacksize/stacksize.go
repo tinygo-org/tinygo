@@ -60,6 +60,7 @@ type CallNode struct {
 	stackSize        uint64
 	stackSizeType    SizeType
 	missingFrameInfo *CallNode // the child function that is the cause for not being able to determine the stack size
+	recursesOnce     bool      // calls itself at most once more, see CallGraph
 }
 
 func (n *CallNode) String() string {
@@ -74,9 +75,12 @@ func (n *CallNode) String() string {
 // at this point it is not possible to determine indirect calls, a list of
 // indirect function calling functions needs to be supplied separately.
 //
+// The functions in recursesOnce may call themselves or each other, but at
+// most once more in total, for example because they share one runtime check.
+//
 // This function does not attempt to determine the stack size for functions.
 // This is done by calling StackSize on a function in the call graph.
-func CallGraph(f *elf.File, callsIndirectFunction []string) (map[string][]*CallNode, error) {
+func CallGraph(f *elf.File, callsIndirectFunction, recursesOnce []string) (map[string][]*CallNode, error) {
 	// Sanity check that there is exactly one symbol table.
 	// Multiple symbol tables are possible, but aren't yet supported below.
 	numSymbolTables := 0
@@ -240,6 +244,11 @@ func CallGraph(f *elf.File, callsIndirectFunction []string) (map[string][]*CallN
 			fn.missingFrameInfo = fn
 		}
 	}
+	for _, name := range recursesOnce {
+		for _, fn := range symbolNames[name] {
+			fn.recursesOnce = true
+		}
+	}
 
 	// Read the .debug_frame section.
 	section := f.Section(".debug_frame")
@@ -283,6 +292,10 @@ func (node *CallNode) StackSize() (uint64, SizeType, *CallNode) {
 // determineStackSize tries to determine the maximum stack size for this
 // function, recursively.
 func (node *CallNode) determineStackSize(parents map[*CallNode]struct{}) {
+	if node.recursesOnce && node.stackSizeType == Undefined {
+		node.determineRecursesOnceStackSize()
+		return
+	}
 	if _, ok := parents[node]; ok {
 		// The function calls itself (directly or indirectly).
 		node.stackSizeType = Recursive
@@ -322,4 +335,71 @@ func (node *CallNode) determineStackSize(parents map[*CallNode]struct{}) {
 	default:
 		panic("unknown frame size type") // unreachable
 	}
+}
+
+// determineRecursesOnceStackSize determines the stack size of a function with
+// recursesOnce. These functions share one guard, so only one nested call to
+// any of them can occur. The stack size is one pass through this function plus
+// the largest pass through a function with recursesOnce that it can reach.
+func (node *CallNode) determineRecursesOnceStackSize() {
+	size, sizeType, missing, nested := node.recursesOncePass()
+	extra := size
+	for _, n := range nested {
+		if sizeType != Bounded {
+			break
+		}
+		var nestedSize uint64
+		nestedSize, sizeType, missing, _ = n.recursesOncePass()
+		extra = max(extra, nestedSize)
+	}
+	node.stackSize = size + extra
+	node.stackSizeType = sizeType
+	node.missingFrameInfo = missing
+}
+
+// recursesOncePass determines the stack size of one pass through node, with
+// each call to a function with recursesOnce counted as zero. It returns the
+// functions with recursesOnce that node can reach, and restores all earlier
+// results below node.
+func (node *CallNode) recursesOncePass() (uint64, SizeType, *CallNode, []*CallNode) {
+	type state struct {
+		size    uint64
+		typ     SizeType
+		missing *CallNode
+	}
+	saved := map[*CallNode]state{node: {node.stackSize, node.stackSizeType, node.missingFrameInfo}}
+	var nested []*CallNode
+	var visit func(*CallNode)
+	visit = func(n *CallNode) {
+		for _, child := range n.Children {
+			if _, ok := saved[child]; ok {
+				continue
+			}
+			saved[child] = state{child.stackSize, child.stackSizeType, child.missingFrameInfo}
+			if child.stackSizeType == IndirectCall && child.missingFrameInfo == child {
+				// Set by CallGraph, not a calculated result.
+				continue
+			}
+			child.stackSize = 0
+			child.stackSizeType = Undefined
+			child.missingFrameInfo = nil
+			if child.recursesOnce {
+				child.stackSizeType = Bounded
+				nested = append(nested, child)
+			}
+			visit(child)
+		}
+	}
+	visit(node)
+
+	node.stackSize = 0
+	node.stackSizeType = Bounded
+	node.determineStackSize(make(map[*CallNode]struct{}))
+	size, sizeType, missing := node.stackSize, node.stackSizeType, node.missingFrameInfo
+	for n, s := range saved {
+		n.stackSize = s.size
+		n.stackSizeType = s.typ
+		n.missingFrameInfo = s.missing
+	}
+	return size, sizeType, missing, nested
 }
