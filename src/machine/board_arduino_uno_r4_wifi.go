@@ -74,6 +74,11 @@ const (
 
 	SDA1_PIN Pin = D27
 	SCL1_PIN Pin = D26
+
+	I2C0_SDA_PIN Pin = SDA_PIN
+	I2C0_SCL_PIN Pin = SCL_PIN
+	I2C1_SDA_PIN Pin = SDA1_PIN
+	I2C1_SCL_PIN Pin = SCL1_PIN
 )
 
 const (
@@ -124,9 +129,18 @@ var (
 // SPI0 is on the D11 to D13 header pins.
 var SPI0 = &spi0
 
+// I2C0 is on the A4/A5 header pins (hardware IIC1).
+// I2C1 is on the Qwiic connector (hardware IIC0).
+var (
+	I2C0 = &iic1
+	I2C1 = &iic0
+)
+
 func init() {
 	UART1.txPin, UART1.rxPin = UART1_TX_PIN, UART1_RX_PIN
 	UART2.txPin, UART2.rxPin = UART2_TX_PIN, UART2_RX_PIN
 	UART3.txPin, UART3.rxPin = UART3_TX_PIN, UART3_RX_PIN
 	SPI0.sckPin, SPI0.sdoPin, SPI0.sdiPin = SPI0_SCK_PIN, SPI0_SDO_PIN, SPI0_SDI_PIN
+	I2C0.sdaPin, I2C0.sclPin = I2C0_SDA_PIN, I2C0_SCL_PIN
+	I2C1.sdaPin, I2C1.sclPin = I2C1_SDA_PIN, I2C1_SCL_PIN
 }
