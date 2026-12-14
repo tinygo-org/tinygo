@@ -30,6 +30,9 @@ func TestCacheDir(t *testing.T) {
 		if got := CacheDir(); got != tc.dir {
 			t.Errorf("TINYGOCACHE=%q: CacheDir returned %q, want %q", tc.env, got, tc.dir)
 		}
+		if got := Get("GOCACHE"); got != tc.dir {
+			t.Errorf("TINYGOCACHE=%q: Get(GOCACHE) returned %q, want %q", tc.env, got, tc.dir)
+		}
 		var msg string
 		if err := CheckCacheDir(); err != nil {
 			msg = err.Error()

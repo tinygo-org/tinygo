@@ -145,6 +145,11 @@ func Get(name string) string {
 	case "GOPATH":
 		readGoEnvVars()
 		return goEnvVars.GOPATH
+	case "GOCACHE":
+		// GOCACHE is answered with the TinyGo cache directory so that
+		// "tinygo env GOCACHE" keeps working for CI scripts. The GOCACHE
+		// environment variable itself is never read.
+		return CacheDir()
 	case "TINYGOCACHE":
 		if os.Getenv("TINYGOCACHE") == "off" {
 			return "off"
