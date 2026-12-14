@@ -3,7 +3,8 @@
 package machine
 
 import (
-	"device/arm"
+	"device/nrf"
+
 	"errors"
 	"internal/byteorder"
 )
@@ -21,23 +22,15 @@ var (
 func GetRNG() (ret uint32, err error) {
 	// First check whether the SoftDevice is enabled.
 	// sd_rand_application_bytes_available_get cannot be called when the SoftDevice is not enabled.
-	if !isSoftDeviceEnabled() {
+	if !nrf.IsSoftDeviceEnabled() {
 		return getRNG()
 	}
 
-	// call into the SoftDevice to get random data bytes available
-	arm.SVCall1(sdRandAppBytesAvailableGet, &bytesAvailable)
-
+	nrf.SDRandApplicationBytesAvailableGet(&bytesAvailable)
 	if bytesAvailable < 4 {
 		return 0, errNotEnoughRandomData
 	}
-
-	arm.SVCall2(sdRandAppVectorGet, &buf, 4)
+	nrf.SDRandApplicationVectorGet(&buf, 4)
 
 	return byteorder.LEUint32(buf[:]), nil
 }
-
-// This function is defined in the runtime, but we need it too.
-//
-//go:linkname isSoftDeviceEnabled runtime.isSoftDeviceEnabled
-func isSoftDeviceEnabled() bool

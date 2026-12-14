@@ -8,13 +8,6 @@ import (
 	"unsafe"
 )
 
-// SoftDevice RNG calls, from nrf_soc.h.
-const (
-	socSVCBaseNotAvailable     = 0x2C // SOC_SVC_BASE_NOT_AVAILABLE
-	sdRandAppBytesAvailableGet = socSVCBaseNotAvailable + 4
-	sdRandAppVectorGet         = socSVCBaseNotAvailable + 5
-)
-
 func CPUFrequency() uint32 {
 	return 64000000
 }
