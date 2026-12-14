@@ -88,24 +88,8 @@ blocks:
 			if isUnsupportedInt(inst.llvmInst.Type()) {
 				return nil, mem, r.rollbackAt(inst, "integer wider than 64 bits")
 			}
-			// compiler/defer.go emits these checkpoints for panic recovery.
-			// A fully evaluated call cannot panic or need a runtime defer frame.
-			if !fn.deferFrame.IsNil() && inst.opcode == llvm.Call {
-				if inst.llvmInst == fn.deferStack {
-					locals[inst.localIndex] = literalValue{uint64(0)}
-					continue
-				}
-				called := inst.llvmInst.CalledValue()
-				if inst.llvmInst.OperandsCount() >= 2 && inst.llvmInst.Operand(0) == fn.deferFrame {
-					name := called.Name()
-					if name == "runtime.setupDeferFrame" || name == "runtime.destroyDeferFrame" {
-						continue
-					}
-					if attr := inst.llvmInst.GetCallSiteEnumAttribute(-1, llvm.AttributeKindID("returns_twice")); !attr.IsNil() {
-						locals[inst.localIndex] = makeLiteralInt(0, inst.llvmInst.Type().IntTypeWidth())
-						continue
-					}
-				}
+			if evaluateDeferCheckpoint(fn, inst, locals) {
+				continue
 			}
 			var ok bool
 			var err *Error
@@ -374,6 +358,31 @@ func (r *runner) resolvePHIs(fn *function, bb *basicBlock, lastBB int, locals []
 		locals[phiIndices[i]] = value
 	}
 	return nil
+}
+
+// evaluateDeferCheckpoint evaluates inst if it is a defer checkpoint and reports
+// whether it is one. It sets the value of a checkpoint that has a result in locals.
+func evaluateDeferCheckpoint(fn *function, inst instruction, locals []value) bool {
+	// compiler/defer.go emits these checkpoints for panic recovery.
+	// A fully evaluated call cannot panic or need a runtime defer frame.
+	if !fn.deferFrame.IsNil() && inst.opcode == llvm.Call {
+		if inst.llvmInst == fn.deferStack {
+			locals[inst.localIndex] = literalValue{uint64(0)}
+			return true
+		}
+		called := inst.llvmInst.CalledValue()
+		if inst.llvmInst.OperandsCount() >= 2 && inst.llvmInst.Operand(0) == fn.deferFrame {
+			name := called.Name()
+			if name == "runtime.setupDeferFrame" || name == "runtime.destroyDeferFrame" {
+				return true
+			}
+			if attr := inst.llvmInst.GetCallSiteEnumAttribute(-1, llvm.AttributeKindID("returns_twice")); !attr.IsNil() {
+				locals[inst.localIndex] = makeLiteralInt(0, inst.llvmInst.Type().IntTypeWidth())
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (r *runner) evaluateMemory(fn *function, inst instruction, operands []value, locals []value, mem *memoryView) *Error {
