@@ -255,12 +255,36 @@ func disableWritingPmnPFS() {
 	renesas.PMISC.SetPWPR_B0WI(0x1)
 }
 
-func configureGPIO(p Pin, mode uint32) {
+// configurePeripheralPin selects peripheral function psel on p. extra holds
+// additional PFS bits such as PCR or DSCR.
+func configurePeripheralPin(p Pin, psel uint32, extra uint32) {
+	if p == NoPin {
+		return
+	}
+	enableWritingPmnPFS()
+	mask := uint32(renesas.PFS_P000PFS_PSEL_Msk |
+		renesas.PFS_P000PFS_PMR_Msk |
+		renesas.PFS_P000PFS_ASEL_Msk |
+		renesas.PFS_P000PFS_ISEL_Msk |
+		renesas.PFS_P000PFS_PCR_Msk |
+		renesas.PFS_P000PFS_PDR_Msk |
+		renesas.PFS_P000PFS_NCODR_Msk |
+		renesas.PFS_P000PFS_DSCR_Msk)
+	mode := psel<<renesas.PFS_P000PFS_PSEL_Pos | renesas.PFS_P000PFS_PMR_Msk | extra
+	pfsReg(p).ReplaceBits(mode, mask, 0)
+	disableWritingPmnPFS()
+}
+
+func pfsReg(p Pin) *volatile.Register32 {
 	port := getPortNumber(p)
 	bit := getPinNumber(p)
-	reg := (*volatile.Register32)(
+	return (*volatile.Register32)(
 		unsafe.Add(unsafe.Pointer(renesas.PFS), 0x40*port+4*int(bit)),
 	)
+}
+
+func configureGPIO(p Pin, mode uint32) {
+	reg := pfsReg(p)
 	modeMask := uint32(renesas.PFS_P000PFS_PSEL_Msk |
 		renesas.PFS_P000PFS_PMR_Msk |
 		renesas.PFS_P000PFS_ASEL_Msk |

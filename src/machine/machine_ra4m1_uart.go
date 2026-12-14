@@ -171,22 +171,7 @@ func (uart *UART) SetBaudRate(br uint32) {
 }
 
 func (uart *UART) configurePin(p Pin) {
-	if p == NoPin {
-		return
-	}
-	enableWritingPmnPFS()
-	port := getPortNumber(p)
-	bit := getPinNumber(p)
-	reg := (*volatile.Register32)(unsafe.Add(unsafe.Pointer(renesas.PFS), 0x40*port+4*int(bit)))
-	mode := uart.psel<<renesas.PFS_P000PFS_PSEL_Pos | renesas.PFS_P000PFS_PMR_Msk
-	mask := uint32(renesas.PFS_P000PFS_PSEL_Msk |
-		renesas.PFS_P000PFS_PMR_Msk |
-		renesas.PFS_P000PFS_ASEL_Msk |
-		renesas.PFS_P000PFS_ISEL_Msk |
-		renesas.PFS_P000PFS_PCR_Msk |
-		renesas.PFS_P000PFS_PDR_Msk)
-	reg.ReplaceBits(mode, mask, 0)
-	disableWritingPmnPFS()
+	configurePeripheralPin(p, uart.psel, 0)
 }
 
 func (uart *UART) handleRXI(interrupt.Interrupt) {
