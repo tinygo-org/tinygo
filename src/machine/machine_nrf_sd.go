@@ -31,8 +31,8 @@ func GetRNG() (ret uint32, err error) {
 	// call into the SoftDevice to get random data bytes available
 	switch nrf.Device {
 	case "nrf51":
-		// sd_rand_application_bytes_available_get: SOC_SVC_BASE_NOT_AVAILABLE + 4
-		arm.SVCall1(0x2B+4, &bytesAvailable)
+		// sd_rand_application_bytes_available_get: SOC_SVC_BASE_NOT_AVAILABLE + 14
+		arm.SVCall1(0x2B+14, &bytesAvailable)
 	case "nrf52", "nrf52840", "nrf52833":
 		// sd_rand_application_bytes_available_get: SOC_SVC_BASE_NOT_AVAILABLE + 4
 		arm.SVCall1(0x2C+4, &bytesAvailable)
@@ -46,8 +46,8 @@ func GetRNG() (ret uint32, err error) {
 
 	switch nrf.Device {
 	case "nrf51":
-		// sd_rand_application_vector_get: SOC_SVC_BASE_NOT_AVAILABLE + 5
-		arm.SVCall2(0x2B+5, &buf, 4)
+		// sd_rand_application_vector_get: SOC_SVC_BASE_NOT_AVAILABLE + 15
+		arm.SVCall2(0x2B+15, &buf, 4)
 	case "nrf52", "nrf52840", "nrf52833":
 		// sd_rand_application_vector_get: SOC_SVC_BASE_NOT_AVAILABLE + 5
 		arm.SVCall2(0x2C+5, &buf, 4)
