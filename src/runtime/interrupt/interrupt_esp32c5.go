@@ -2,6 +2,8 @@
 
 package interrupt
 
+const numCores = 1
+
 // numCPUInterrupts is SOC_CPU_INTR_NUM in ESP-IDF soc/esp32c5/include/soc/soc_caps.h.
 const numCPUInterrupts = 32
 

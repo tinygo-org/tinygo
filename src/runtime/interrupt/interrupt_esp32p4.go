@@ -2,6 +2,8 @@
 
 package interrupt
 
+const numCores = 2
+
 // numCPUInterrupts keeps the earlier P4 limit of CPU interrupts 1 through 47.
 const numCPUInterrupts = 48
 

@@ -20,6 +20,13 @@ func In() bool {
 	return interruptDepth[currentCPU()&1] != 0
 }
 
+func currentCPU() uint32 {
+	if numCores > 1 {
+		return uint32(riscv.MHARTID.Get() % numCores)
+	}
+	return 0
+}
+
 // CLIC register access for the ESP32-P4.
 // The CLIC is at 0x20800000, with per-interrupt registers at 0x20801000.
 // Each interrupt source has 4 bytes: [ip, ie, attr, ctl].
@@ -124,9 +131,6 @@ func callHandlers(num int)
 
 //go:linkname signalInterrupt runtime.signalInterrupt
 func signalInterrupt()
-
-//go:linkname currentCPU runtime.currentCPU
-func currentCPU() uint32
 
 //go:linkname enableOnCore0 runtime.enableInterruptOnCore0
 func enableOnCore0(num uintptr)
