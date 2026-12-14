@@ -4,7 +4,9 @@ target triple = "x86_64--linux"
 @intToPtrResult = global i8 0
 @ptrToIntResult = global i8 0
 @pointerTagResult = global i64 0
-@someArray = internal global {i16, i8, i8} zeroinitializer
+@unalignedPointerTagResult = global i64 0
+@someArray = internal global {i16, i8, i8} zeroinitializer, align 4
+@someBytes = internal global [4 x i8] zeroinitializer, align 1
 @someArrayPointer = global ptr zeroinitializer
 
 define void @runtime.initAll() {
@@ -17,6 +19,7 @@ define internal void @main.init() {
   call void @testPtrToInt()
   call void @testConstGEP()
   call void @testPointerTag()
+  call void @testUnalignedPointerTag()
   ret void
 }
 
@@ -54,5 +57,11 @@ define internal void @testConstGEP() {
 define internal void @testPointerTag() {
   %val = and i64 ptrtoint (ptr getelementptr inbounds (i8, ptr @someArray, i32 2) to i64), 3
   store i64 %val, ptr @pointerTagResult
+  ret void
+}
+
+define internal void @testUnalignedPointerTag() {
+  %val = and i64 ptrtoint (ptr getelementptr inbounds (i8, ptr @someBytes, i32 1) to i64), 3
+  store i64 %val, ptr @unalignedPointerTagResult
   ret void
 }

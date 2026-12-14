@@ -493,16 +493,15 @@ func (r *runner) evaluateBinOp(fn *function, inst instruction, operands []value,
 		// pointer tricks.
 		rhsUint, rhsErr := rhs.Uint(r)
 		if inst.opcode == llvm.Xor && rhsErr == nil && rhsUint == 0 {
-			// Special workaround for strings.noescape, see
-			// src/strings/builder.go in the Go source tree. This is
-			// the identity operator, so we can return the input.
+			// Go's internal/abi.NoEscape hides a pointer as uintptr(p) ^ 0.
+			// This is the identity operator, so we can return the input.
 			locals[inst.localIndex] = lhs
-		} else if inst.opcode == llvm.And && rhsErr == nil && rhsUint < 8 {
+		} else if inst.opcode == llvm.And && rhsErr == nil && rhsUint < uint64(r.objectAlign(mem, lhsPtr)) {
 			// This is probably part of a pattern to get the lower bits
 			// of a pointer for pointer tagging, like this:
 			//     uintptr(unsafe.Pointer(t)) & 0b11
-			// We can actually support this easily by ANDing with the
-			// pointer offset.
+			// The object alignment clears these bits of the base address,
+			// so the result is the pointer offset ANDed with the mask.
 			result := uint64(lhsPtr.offset()) & rhsUint
 			locals[inst.localIndex] = makeLiteralInt(result, int(lhs.len(r)*8))
 		} else {
@@ -682,6 +681,22 @@ func (r *runner) interpretAtomicRMW(op llvm.AtomicRMWBinOp, old, val value) (val
 		return nil, false
 	}
 	return makeLiteralInt(result, int(val.len(r)*8)), true
+}
+
+// objectAlign returns the alignment of the object that ptr points into.
+func (r *runner) objectAlign(mem *memoryView, ptr pointerValue) int {
+	obj := mem.get(ptr.index())
+	if !obj.llvmGlobal.IsNil() {
+		if align := obj.llvmGlobal.Alignment(); align != 0 {
+			return align
+		}
+		return r.targetData.ABITypeAlignment(obj.llvmGlobal.GlobalValueType())
+	}
+	if obj.align == 0 {
+		// toLLVMValue creates the global with maxAlign.
+		return r.maxAlign
+	}
+	return obj.align
 }
 
 func (r *runner) uintOperands(lhs, rhs value) (uint64, uint64, error) {
