@@ -101,6 +101,7 @@ func InitADC() {
 	esp.APB_SARADC.SetFILTER_CTRL1_FILTER_FACTOR1(0)
 
 	adcSelfCalibrate()
+	adc2Calibrate()
 }
 
 const (
@@ -148,6 +149,54 @@ func adc2ArbiterDefault() {
 	esp.APB_SARADC.SetARB_CTRL_WIFI_FORCE(1)
 }
 
+// adc2Convert runs one ADC2 conversion through the RTC controller and returns
+// the 12-bit result, or adc2Invalid if the arbiter flag is set.
+func adc2Convert() uint32 {
+	esp.SENS.SetSAR_MEAS2_CTRL2_MEAS2_START_SAR(0)
+	esp.SENS.SetSAR_MEAS2_CTRL2_MEAS2_START_SAR(1)
+	for esp.SENS.GetSAR_MEAS2_CTRL2_MEAS2_DONE_SAR() == 0 {
+	}
+	raw := esp.SENS.GetSAR_MEAS2_CTRL2_MEAS2_DATA_SAR()
+	if raw>>adc2FlagShift != 0 {
+		return adc2Invalid
+	}
+	return raw & 0xfff
+}
+
+// adc2InitCode is the ADC2 offset code for attenuation 3, found by InitADC.
+// The offset register is 0 after power-on, which reads about 2000 at 0 V.
+var adc2InitCode uint32
+
+// adc2SetInitCode loads the ADC2 offset code before each read, like IDF
+// adc_oneshot_read (adc_hal_calibration_init, adc_set_hw_calibration_code).
+func adc2SetInitCode() {
+	reg := newRegI2C()
+	reg.calibrationInit(1)
+	reg.setCalibrationParam(1, adc2InitCode)
+}
+
+// adc2Calibrate finds the ADC2 offset code like IDF adc_calc_hw_calibration_code,
+// from eFuse or else by self-calibration against internal ground.
+func adc2Calibrate() {
+	reg := newRegI2C()
+	reg.sarEnable()
+	reg.calibrationInit(1)
+	f := fuse{}
+	if code, ok := f.adc2InitCodeAtten3(); ok {
+		adc2InitCode = code
+		return
+	}
+	// Like IDF cal_setup, with all pads off the hardware uses the channel 0 attenuation.
+	esp.SENS.SetSAR_MEAS2_CTRL2_MEAS2_START_FORCE(1)
+	esp.SENS.SetSAR_MEAS2_CTRL2_SAR2_EN_PAD_FORCE(1)
+	esp.SENS.SetSAR_MEAS2_CTRL2_SAR2_EN_PAD(0)
+	setSensAtten2(0, attenDefault)
+	adc2ArbiterDefault()
+	reg.calibrationPrepare(1)
+	adc2InitCode = reg.calibrateBinarySearch(1, adc2Convert)
+	reg.calibrationFinish(1)
+}
+
 func (a ADC) Configure(config ADCConfig) error {
 	if a.Pin < 1 || a.Pin > 20 {
 		return errors.New("invalid ADC pin for ESP32-S3")
@@ -188,13 +237,9 @@ func (a ADC) Get() uint16 {
 		esp.SENS.SetSAR_MEAS2_CTRL2_SAR2_EN_PAD(1 << ch)
 		setSensAtten2(ch, attenDefault)
 		adc2ArbiterDefault()
-		// SENS.SAR_MEAS2_CTRL2.MEAS2_START_SAR: one-shot start
-		esp.SENS.SetSAR_MEAS2_CTRL2_MEAS2_START_SAR(0)
-		esp.SENS.SetSAR_MEAS2_CTRL2_MEAS2_START_SAR(1)
-		for esp.SENS.GetSAR_MEAS2_CTRL2_MEAS2_DONE_SAR() == 0 {
-		}
-		raw = esp.SENS.GetSAR_MEAS2_CTRL2_MEAS2_DATA_SAR()
-		if raw>>adc2FlagShift != 0 {
+		adc2SetInitCode()
+		raw = adc2Convert()
+		if raw == adc2Invalid {
 			return adc2Invalid
 		}
 	}
@@ -365,6 +410,7 @@ const (
 	efuseWrTimConf2Reg = efuseBase + 0x1f8
 	efuseRdData4Reg    = efuseBase + 0x6c // EFUSE_RD_WR_DIS_REG / RD_DATA4
 	efuseRdData5Reg    = efuseBase + 0x70 // EFUSE_RD_REPEAT_DATA1_REG / RD_DATA5
+	efuseRdData6Reg    = efuseBase + 0x74 // EFUSE_RD_SYS_PART1_DATA6_REG
 	efuseRdData7Reg    = efuseBase + 0x78 // EFUSE_RD_REPEAT_DATA3_REG / RD_DATA7
 
 	// Read opcode and clock enable bit used by EFUSE HAL (see efuse_ll).
@@ -406,6 +452,22 @@ func (f *fuse) adc1InitCodeAtten3() (uint32, bool) {
 		}
 	}
 	return 0, false
+}
+
+// adc2InitCodeAtten3 returns the ADC2 init code for attenuation 3 like IDF v5.4
+// esp_efuse_rtc_calib_get_init_code: 2020 plus ADC2_INIT_CODE_ATTEN0..3.
+func (f *fuse) adc2InitCodeAtten3() (uint32, bool) {
+	_, data5, blkVer := f.readAdcCalibBlock2()
+	if blkVer != efuseBlkVersionV1 {
+		return 0, false
+	}
+	// BLK2 bits 175 (8 bit), 183, 189 and 195 (6 bit), esp32s3/esp_efuse_table.csv.
+	data6 := (*volatile.Register32)(unsafe.Pointer(efuseRdData6Reg)).Get()
+	diff0 := (data5 >> 15) & 0xFF
+	diff1 := (data5 >> 23) & 0x3F
+	diff2 := (data5 >> 29) | ((data6 & 7) << 3)
+	diff3 := (data6 >> 3) & 0x3F
+	return 2020 + diff0 + diff1 + diff2 + diff3, true
 }
 
 // adc1CalDigiAtten3 returns the 11 dB reading of an adcCalVoltMv input like IDF v5.4
