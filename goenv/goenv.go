@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -205,6 +206,84 @@ func CheckCacheDir() error {
 		return errors.New("TINYGOCACHE is not an absolute path")
 	}
 	return nil
+}
+
+// Names that TinyGo gives to the files and directories it writes at the top
+// level of the cache directory. The hashes are hex encoded SHA-512/224 and
+// SHA-512/256 sums, the digits are the suffixes of os.CreateTemp and
+// os.MkdirTemp.
+var (
+	cacheFile = regexp.MustCompile(`^(` +
+		`pkg-[0-9a-f]{56}\.bc([0-9]+|\.lock)?` + // compiled Go packages
+		`|obj-[0-9a-f]{56}\.bc` + // compiled C files
+		`|tmp-[0-9]+\.bc` +
+		`|dep-[0-9a-f]{56}\.json[0-9]*` + // C file dependencies
+		`|[0-9a-f]{56}\.c\.lock` +
+		`)$`)
+	cacheGoroot  = regexp.MustCompile(`^goroot-[0-9a-f]{64}(\.tmp[0-9]+)?$`)
+	cacheLibrary = regexp.MustCompile(`^(bdwgc|compiler-rt|mingw-w64|musl|picolibc|wasi-libc|wasmbuiltins)[-+]`)
+)
+
+// CleanCache removes the entries that TinyGo wrote to the cache directory.
+// Like "go clean -cache", it leaves the directory itself and anything else
+// stored in it alone, so that a TINYGOCACHE that points at a directory with
+// other contents does not lose them.
+func CleanCache() error {
+	if err := CheckCacheDir(); err != nil {
+		return err
+	}
+	// All removals go through the root, so that they stay inside the
+	// directory that was listed.
+	root, err := os.OpenRoot(CacheDir())
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	entries, err := fs.ReadDir(root.FS(), ".")
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		switch {
+		case entry.IsDir() && (name == "thinlto" || cacheGoroot.MatchString(name) || isCachedLibrary(root, name)):
+			err = root.RemoveAll(name)
+		case !entry.IsDir() && cacheFile.MatchString(name):
+			err = root.Remove(name)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	// The library locks are needed above to recognize the libraries.
+	for _, entry := range entries {
+		name := entry.Name()
+		if !entry.IsDir() && cacheLibrary.MatchString(name) && strings.HasSuffix(name, ".lock") {
+			if err := root.Remove(name); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// isCachedLibrary reports whether the directory is a C library built by
+// TinyGo. The name alone is not enough: musl-1.2.5 could just as well be a
+// source tree. A library has its lock file next to it or, where locking is
+// not supported, the finished archive inside.
+func isCachedLibrary(root *os.Root, name string) bool {
+	if !cacheLibrary.MatchString(name) {
+		return false
+	}
+	for _, sign := range []string{name + ".lock", name + "/lib.a"} {
+		if info, err := root.Lstat(sign); err == nil && info.Mode().IsRegular() {
+			return true
+		}
+	}
+	return false
 }
 
 // SplitFlags splits a quoted flag list the same way as the go command.
