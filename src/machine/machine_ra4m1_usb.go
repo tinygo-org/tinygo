@@ -444,7 +444,7 @@ func usbReceive(num, ep uint32) {
 	for i := 0; i < usbSpinLimit && u.D0FIFOSEL.Get()&usbCURPIPEMask != 0; i++ {
 	}
 
-	if n > 0 && usbRxHandler[ep] != nil && !usbRxHandler[ep](usbRxBuf[:n]) {
+	if usbRxHandler[ep] != nil && !usbRxHandler[ep](usbRxBuf[:n]) {
 		// NAK the host until AckUsbOutTransfer.
 		ctr := pipeCtr(num)
 		ctr.Set(ctr.Get() &^ usbCTRPIDMask)
