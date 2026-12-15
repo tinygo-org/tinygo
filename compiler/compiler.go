@@ -847,6 +847,97 @@ func (b *builder) getLocalVariable(variable *types.Var) llvm.Metadata {
 	return dilocal
 }
 
+func (b *builder) debugRefLoc(instr *ssa.DebugRef) llvm.DebugLoc {
+	pos := b.program.Fset.Position(instr.Pos())
+	return llvm.DebugLoc{
+		Line:  uint(pos.Line),
+		Col:   uint(pos.Column),
+		Scope: b.difunc,
+	}
+}
+
+// createAddrDebugRef describes a variable through the memory that holds it,
+// which stays valid while the variable lives in an alloca or on the heap.
+func (b *builder) createAddrDebugRef(instr *ssa.DebugRef, variable *types.Var) {
+	if variable.IsField() {
+		return
+	}
+	switch instr.X.(type) {
+	case *ssa.Alloc, *ssa.FreeVar:
+	default:
+		return
+	}
+	ptrType, ok := instr.X.Type().Underlying().(*types.Pointer)
+	if !ok || !types.Identical(ptrType.Elem(), variable.Type()) {
+		return
+	}
+	value := b.getValue(instr.X, getPos(instr))
+	expr := b.dibuilder.CreateExpression([]uint64{0x06}) // DW_OP_deref, DWARF 5 section 2.5.1.3.
+	b.dibuilder.InsertValueAtEnd(value, b.getLocalVariable(variable), expr, b.debugRefLoc(instr), b.GetInsertBlock())
+}
+
+// insertAggregateDebugValue describes a struct value one field at a time.
+// Codegen only records the first register of a whole aggregate.
+func (b *builder) insertAggregateDebugValue(value llvm.Value, dbgVar llvm.Metadata, loc llvm.DebugLoc) {
+	fields, ok := b.debugAggregateFields(value)
+	if !ok {
+		// Field values would need extractvalue instructions, which nothing
+		// else uses, so they would be removed together with their debug values.
+		fields = []llvm.Value{value}
+	}
+	if len(fields) == 1 {
+		b.dibuilder.InsertValueAtEnd(fields[0], dbgVar, b.dibuilder.CreateExpression(nil), loc, b.GetInsertBlock())
+		return
+	}
+	offsets := b.flattenAggregateTypeOffsets(value.Type())
+	for i, field := range fields {
+		expr := b.dibuilder.CreateExpression([]uint64{
+			0x1000, // DW_OP_LLVM_fragment
+			offsets[i] * 8,
+			b.targetData.TypeAllocSize(field.Type()) * 8,
+		})
+		b.dibuilder.InsertValueAtEnd(field, dbgVar, expr, loc, b.GetInsertBlock())
+	}
+}
+
+// debugAggregateFields is like flattenAggregate but only uses constants and
+// insertvalue operands. It reports false if any field is not available.
+func (b *builder) debugAggregateFields(v llvm.Value) ([]llvm.Value, bool) {
+	if v.Type().TypeKind() != llvm.StructTypeKind {
+		return []llvm.Value{v}, true
+	}
+	var fields []llvm.Value
+	for i, field := range v.Type().StructElementTypes() {
+		if b.targetData.TypeAllocSize(field) == 0 {
+			continue
+		}
+		fieldValue, ok := b.debugExtractValue(v, i)
+		if !ok {
+			return nil, false
+		}
+		subfields, ok := b.debugAggregateFields(fieldValue)
+		if !ok {
+			return nil, false
+		}
+		fields = append(fields, subfields...)
+	}
+	return fields, true
+}
+
+func (b *builder) debugExtractValue(v llvm.Value, index int) (llvm.Value, bool) {
+	agg := v
+	for ; !agg.IsAInsertValueInst().IsNil(); agg = agg.Operand(0) {
+		if indices := agg.Indices(); len(indices) == 1 && int(indices[0]) == index {
+			return agg.Operand(1), true
+		}
+	}
+	if agg.IsConstant() {
+		// The IR builder folds this to a constant.
+		return b.CreateExtractValue(agg, index, ""), true
+	}
+	return llvm.Value{}, false
+}
+
 // attachDebugInfo adds debug info to a function. It returns the
 // DISubprogram metadata node.
 func (c *context) attachDebugInfo(f *ssa.Function) llvm.Metadata {
@@ -1498,12 +1589,10 @@ func (b *builder) createFunction() {
 					continue
 				}
 				if instr.IsAddr {
-					// TODO, this may happen for *ssa.Alloc and *ssa.FieldAddr
-					// for example.
+					b.createAddrDebugRef(instr, variable)
 					continue
 				}
 				dbgVar := b.getLocalVariable(variable)
-				pos := b.program.Fset.Position(instr.Pos())
 				expr := b.dibuilder.CreateExpression(nil)
 				var value llvm.Value
 				ptr, indirect := b.indirectValues[instr.X]
@@ -1517,11 +1606,13 @@ func (b *builder) createFunction() {
 				} else {
 					value = b.getValue(instr.X, getPos(instr))
 				}
-				b.dibuilder.InsertValueAtEnd(value, dbgVar, expr, llvm.DebugLoc{
-					Line:  uint(pos.Line),
-					Col:   uint(pos.Column),
-					Scope: b.difunc,
-				}, b.GetInsertBlock())
+				loc := b.debugRefLoc(instr)
+				if !indirect && value.Type().TypeKind() == llvm.StructTypeKind &&
+					b.targetData.TypeAllocSize(value.Type()) == b.targetData.TypeAllocSize(b.getLLVMType(variable.Type())) {
+					b.insertAggregateDebugValue(value, dbgVar, loc)
+					continue
+				}
+				b.dibuilder.InsertValueAtEnd(value, dbgVar, expr, loc, b.GetInsertBlock())
 				continue
 			}
 			if b.dumpSSA {
