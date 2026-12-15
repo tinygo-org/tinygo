@@ -939,6 +939,7 @@ type I2S struct {
 	DataFormat I2SDataFormat
 	ser        uint8
 	extClock   bool
+	compact    bool
 }
 
 var I2S0 = I2S{Bus: sam.I2S}
@@ -981,6 +982,7 @@ func (i2s *I2S) Configure(config I2SConfig) error {
 	}
 	i2s.DataFormat = config.DataFormat
 	i2s.extClock = config.ClockSource == I2SClockSourceExternal
+	i2s.compact = config.DataFormat == I2SDataFormat16bit && (config.Stereo || config.Mode == I2SModeReceiver)
 	if config.Mode == I2SModeReceiver && config.SDI != NoPin {
 		i2s.ser = i2sSerializer(config.SDI)
 	} else if config.SDO != NoPin {
@@ -1040,7 +1042,7 @@ func (i2s *I2S) Configure(config I2SConfig) error {
 	case I2SDataFormat8bit:
 		serctrl |= sam.I2S_SERCTRL_DATASIZE_8 << sam.I2S_SERCTRL_DATASIZE_Pos
 	case I2SDataFormat16bit:
-		if config.Stereo || config.Mode == I2SModeReceiver {
+		if i2s.compact {
 			serctrl |= sam.I2S_SERCTRL_DATASIZE_16C << sam.I2S_SERCTRL_DATASIZE_Pos
 		} else {
 			serctrl |= sam.I2S_SERCTRL_DATASIZE_16 << sam.I2S_SERCTRL_DATASIZE_Pos
@@ -1052,7 +1054,7 @@ func (i2s *I2S) Configure(config I2SConfig) error {
 	}
 
 	// Compact 16-bit stereo fills the 16-bit slot and requires SLOTADJ=1 on SAMD21.
-	if config.Standard != I2SStandardLSB || (config.DataFormat == I2SDataFormat16bit && (config.Stereo || config.Mode == I2SModeReceiver)) {
+	if config.Standard != I2SStandardLSB || i2s.compact {
 		serctrl |= sam.I2S_SERCTRL_SLOTADJ
 	}
 	if !config.Stereo && config.Mode != I2SModeReceiver {
@@ -1121,17 +1123,18 @@ func i2sRead[T uint16 | uint32](i2s *I2S, p []T) (int, error) {
 
 // Write mono data to the I2S bus from the provided slice.
 // The I2S bus must already have been configured correctly.
+// In compact 16-bit stereo each sample is sent on both channels.
 func (i2s *I2S) WriteMono(p []uint16) (n int, err error) {
-	return i2sWrite(i2s, p)
+	return i2sWrite(i2s, p, i2s.compact)
 }
 
 // Write stereo data to the I2S bus from the provided slice.
 // The I2S bus must already have been configured correctly.
 func (i2s *I2S) WriteStereo(p []uint32) (n int, err error) {
-	return i2sWrite(i2s, p)
+	return i2sWrite(i2s, p, false)
 }
 
-func i2sWrite[T uint16 | uint32](i2s *I2S, p []T) (int, error) {
+func i2sWrite[T uint16 | uint32](i2s *I2S, p []T, dup bool) (int, error) {
 	rdy := uint16(sam.I2S_INTFLAG_TXRDY1)
 	sync := uint16(sam.I2S_SYNCBUSY_DATA1)
 	data := &i2s.Bus.DATA1
@@ -1147,7 +1150,11 @@ func i2sWrite[T uint16 | uint32](i2s *I2S, p []T) (int, error) {
 		}
 		for i2s.Bus.SYNCBUSY.HasBits(sync) {
 		}
-		data.Set(uint32(p[i]))
+		v := uint32(p[i])
+		if dup {
+			v |= v << 16
+		}
+		data.Set(v)
 		i2s.Bus.INTFLAG.Set(rdy)
 	}
 	return i, nil
