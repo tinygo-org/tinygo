@@ -32,8 +32,6 @@ jobs:
           cache: false
       - name: Download drivers repo
         run: git clone https://github.com/tinygo-org/drivers.git
-      - name: Download espradio repo
-        run: git clone https://github.com/tinygo-org/espradio.git
       - name: Restore dev sizes
         id: base-cache
         uses: ./.github/actions/sizediff-cache
