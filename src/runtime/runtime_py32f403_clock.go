@@ -60,7 +60,8 @@ func configureHSI() {
 	if !py32WaitClock(&py32.RCC.CFGR, py32.RCC_CFGR_SWS_Msk, 2<<py32.RCC_CFGR_SWS_Pos) {
 		panic("PY32F403: cannot select PLL")
 	}
-	arm.Asm("dsb\nisb")
+	arm.DSB()
+	arm.ISB()
 	setCPUFrequency(72_000_000)
 }
 
