@@ -8,6 +8,13 @@ import (
 
 const eraseBlockSizeValue = 1024
 
+// SoftDevice RNG calls, from the S110 nrf_soc.h.
+const (
+	socSVCBaseNotAvailable     = 0x2B // SOC_SVC_BASE_NOT_AVAILABLE
+	sdRandAppBytesAvailableGet = socSVCBaseNotAvailable + 14
+	sdRandAppVectorGet         = socSVCBaseNotAvailable + 15
+)
+
 func eraseBlockSize() int64 {
 	return eraseBlockSizeValue
 }
