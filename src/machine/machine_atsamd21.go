@@ -978,10 +978,11 @@ func (i2s *I2S) Configure(config I2SConfig) error {
 	}
 
 	// Build CLKCTRL0 (SAMD21 datasheet section 36.8.2).
+	// FSINV=1/FSOUTINV=1 puts slot 0 (left) on WS=0 and slot 1 (right) on WS=1.
 	var clkctrl uint32
-	if config.Stereo {
-		clkctrl |= 1 << sam.I2S_CLKCTRL_NBSLOTS_Pos
-	}
+	clkctrl |= 1 << sam.I2S_CLKCTRL_NBSLOTS_Pos
+	clkctrl |= sam.I2S_CLKCTRL_FSWIDTH_HALF << sam.I2S_CLKCTRL_FSWIDTH_Pos
+	clkctrl |= sam.I2S_CLKCTRL_FSINV | sam.I2S_CLKCTRL_FSOUTINV
 
 	if config.ClockSource == I2SClockSourceExternal {
 		clkctrl |= sam.I2S_CLKCTRL_SCKSEL | sam.I2S_CLKCTRL_FSSEL
