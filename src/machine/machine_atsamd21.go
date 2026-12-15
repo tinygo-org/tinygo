@@ -937,6 +937,7 @@ type I2S struct {
 	Bus        *sam.I2S_Type
 	Frequency  uint32
 	DataFormat I2SDataFormat
+	extClock   bool
 }
 
 var I2S0 = I2S{Bus: sam.I2S}
@@ -964,6 +965,7 @@ func (i2s *I2S) Configure(config I2SConfig) error {
 		}
 	}
 	i2s.DataFormat = config.DataFormat
+	i2s.extClock = config.ClockSource == I2SClockSourceExternal
 
 	// Turn on clock for I2S
 	sam.PM.APBCMASK.SetBits(sam.PM_APBCMASK_I2S_)
@@ -1054,17 +1056,6 @@ func (i2s *I2S) Configure(config I2SConfig) error {
 	}
 
 	i2s.Enable(true)
-
-	// enable i2s clock
-	i2s.Bus.CTRLA.SetBits(sam.I2S_CTRLA_CKEN0)
-	for i2s.Bus.SYNCBUSY.HasBits(sam.I2S_SYNCBUSY_CKEN0) {
-	}
-
-	// enable i2s serializer
-	i2s.Bus.CTRLA.SetBits(sam.I2S_CTRLA_SEREN1)
-	for i2s.Bus.SYNCBUSY.HasBits(sam.I2S_SYNCBUSY_SEREN1) {
-	}
-
 	return nil
 }
 
@@ -1177,22 +1168,30 @@ func (i2s *I2S) SetSampleFrequency(freq uint32) error {
 	return nil
 }
 
-// Enabled is used to enable or disable the I2S bus.
+// Enable is used to enable or disable the I2S bus.
 func (i2s *I2S) Enable(enabled bool) {
 	if enabled {
 		i2s.Bus.CTRLA.SetBits(sam.I2S_CTRLA_ENABLE)
 		for i2s.Bus.SYNCBUSY.HasBits(sam.I2S_SYNCBUSY_ENABLE) {
 		}
-
+		i2s.Bus.CTRLA.SetBits(sam.I2S_CTRLA_CKEN0)
+		if !i2s.extClock {
+			for i2s.Bus.SYNCBUSY.HasBits(sam.I2S_SYNCBUSY_CKEN0) {
+			}
+		}
+		i2s.Bus.CTRLA.SetBits(sam.I2S_CTRLA_SEREN1)
+		if !i2s.extClock {
+			for i2s.Bus.SYNCBUSY.HasBits(sam.I2S_SYNCBUSY_SEREN1) {
+			}
+		}
 		return
 	}
 
-	// disable
 	for i2s.Bus.SYNCBUSY.HasBits(sam.I2S_SYNCBUSY_ENABLE) {
 	}
-	i2s.Bus.CTRLA.ClearBits(sam.I2S_CTRLA_ENABLE)
-
-	return
+	i2s.Bus.CTRLA.ClearBits(sam.I2S_CTRLA_ENABLE | sam.I2S_CTRLA_CKEN0 | sam.I2S_CTRLA_SEREN1)
+	for i2s.Bus.SYNCBUSY.HasBits(sam.I2S_SYNCBUSY_ENABLE) {
+	}
 }
 
 func waitForSync() {
