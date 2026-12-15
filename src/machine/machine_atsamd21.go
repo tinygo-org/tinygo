@@ -943,6 +943,8 @@ type I2S struct {
 
 var I2S0 = I2S{Bus: sam.I2S}
 
+var errI2SUnsupported = errors.New("i2s: unsupported configuration")
+
 func i2sSerializer(pin Pin) uint8 {
 	if pin == PA07 || pin == PA19 {
 		return 0
@@ -953,6 +955,11 @@ func i2sSerializer(pin Pin) uint8 {
 // Configure is used to configure the I2S interface. You must call this
 // before you can use the I2S bus.
 func (i2s *I2S) Configure(config I2SConfig) error {
+	// Full duplex needs a second serializer, and MCK would equal SCK here.
+	if config.Mode == I2SModeSourceReceiver || config.MainClockOutput {
+		return errI2SUnsupported
+	}
+
 	// handle defaults
 	if config.SCK == 0 {
 		config.SCK = I2S_SCK_PIN
