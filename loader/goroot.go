@@ -23,6 +23,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"sync"
 
@@ -282,6 +283,12 @@ func pathsToOverride(config *compileopts.Config) map[string]bool {
 		paths["syscall/"] = true // include syscall/js
 		paths["internal/syscall/"] = true
 		paths["internal/syscall/unix/"] = false
+	}
+
+	// Go's crypto/tls does TLS in software. It adds about 2 MB to a js program
+	// that uses net/http, so it is opt in.
+	if slices.Contains(config.BuildTags(), "tinygo.gotls") {
+		delete(paths, "crypto/tls/")
 	}
 
 	return paths
