@@ -116,7 +116,7 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 		if err != nil {
 			return nil, mem, err
 		}
-		if !ok {
+		if !ok && !(inst.opcode == llvm.Ret && len(operands) == len(inst.operands)) {
 			if err := r.runAtRuntime(fn, inst, locals, &mem); err != nil {
 				return nil, mem, err
 			}
@@ -325,7 +325,7 @@ func (r *runner) resolveOperands(fn *function, inst instruction, locals []value,
 				// localValue (which can't be interpreted at compile
 				// time). Not sure whether this ever happens in
 				// practice.
-				return operands, false, nil
+				return append(operands, localVal), false, nil
 			}
 			operands = append(operands, localVal)
 			continue
