@@ -1510,6 +1510,9 @@ func optimizeProgram(mod llvm.Module, config *compileopts.Config) error {
 	if err := llvm.VerifyModule(mod, llvm.PrintMessageAction); err != nil {
 		return errors.New("verification failure after LLVM optimization passes")
 	}
+	if llvm.VersionMajor < 24 && strings.HasPrefix(config.Triple(), "avr") {
+		transform.AVRReserveCallFrame(mod)
+	}
 
 	return nil
 }

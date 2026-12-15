@@ -180,4 +180,21 @@ func main() {
 	int8s()
 	ints()
 	structs()
+	large()
+}
+
+// large sorts enough elements to use sort.medianAdjacent_func.
+func large() {
+	s := make([]int32, 60)
+	x := uint32(1)
+	for i := range s {
+		x = x*1103515245 + 12345
+		s[i] = int32(x >> 16)
+	}
+	sort.Slice(s, func(i, j int) bool {
+		return s[i] < s[j]
+	})
+	println("large", s[0], s[59], sort.SliceIsSorted(s, func(i, j int) bool {
+		return s[i] < s[j]
+	}))
 }
