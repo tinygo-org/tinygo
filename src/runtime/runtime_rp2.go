@@ -5,7 +5,6 @@ package runtime
 import (
 	"device/arm"
 	"device/rp"
-	"internal/task"
 	_ "machine/usb/cdc"
 	"runtime/volatile"
 	"unsafe"
@@ -175,12 +174,9 @@ func gcInterruptHandler(hartID uint32) {
 	}
 	gcSignalWait.Set(0)
 
-	// Scan the stack(s) of this core.
+	// Handler mode runs on MSP, so scanstack already scans the system stack to its top.
+	// See RP2040 datasheet 2.4.3.5 table 84 and RP2350 datasheet 3.7.4.5 table 121.
 	scanCurrentStack()
-	if !task.OnSystemStack() {
-		// Mark system stack.
-		markRoots(task.SystemStack(), coreStackTop(hartID))
-	}
 
 	// Signal we've finished scanning.
 	gcScanState.Store(1)
