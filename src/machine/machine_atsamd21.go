@@ -968,6 +968,8 @@ func (i2s *I2S) Configure(config I2SConfig) error {
 	// Turn on clock for I2S
 	sam.PM.APBCMASK.SetBits(sam.PM_APBCMASK_I2S_)
 
+	// Force GCLK setup on Configure.
+	i2s.Frequency = 0
 	if err := i2s.SetSampleFrequency(config.AudioFrequency); err != nil {
 		return err
 	}
@@ -1129,23 +1131,33 @@ func (i2s *I2S) SetSampleFrequency(freq uint32) error {
 	if freq == 0 {
 		return ErrInvalidSampleFrequency
 	}
-
 	if i2s.Frequency == freq {
 		return nil
 	}
 
+	bits := uint32(i2s.DataFormat)
+	if bits == 0 {
+		bits = 16
+	}
+	sck := uint64(freq) * uint64(bits) * 2
+	src := uint32(sam.GCLK_GENCTRL_SRC_DFLL48M)
+	div := (uint64(CPUFrequency()) + sck/2) / sck
+	if div > 255 {
+		src = sam.GCLK_GENCTRL_SRC_OSC8M
+		div = (8_000_000 + sck/2) / sck
+	}
+	if div == 0 || div > 255 {
+		return ErrInvalidSampleFrequency
+	}
+
 	i2s.Frequency = freq
 
-	// setting clock rate for sample.
-	division_factor := CPUFrequency() / (i2s.Frequency * uint32(i2s.DataFormat))
-
-	// Switch Generic Clock Generator 3 to DFLL48M.
 	sam.GCLK.GENDIV.Set((sam.GCLK_CLKCTRL_GEN_GCLK3 << sam.GCLK_GENDIV_ID_Pos) |
-		(division_factor << sam.GCLK_GENDIV_DIV_Pos))
+		(uint32(div) << sam.GCLK_GENDIV_DIV_Pos))
 	waitForSync()
 
 	sam.GCLK.GENCTRL.Set((sam.GCLK_CLKCTRL_GEN_GCLK3 << sam.GCLK_GENCTRL_ID_Pos) |
-		(sam.GCLK_GENCTRL_SRC_DFLL48M << sam.GCLK_GENCTRL_SRC_Pos) |
+		(src << sam.GCLK_GENCTRL_SRC_Pos) |
 		sam.GCLK_GENCTRL_IDC |
 		sam.GCLK_GENCTRL_GENEN)
 	waitForSync()
