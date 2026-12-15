@@ -73,7 +73,7 @@ func isPSRAMReadbackChecked(load llvm.Value, want uint64) bool {
 		}
 		for use := cmp.FirstUse(); !use.IsNil(); use = use.NextUse() {
 			branch := use.User()
-			if !branch.IsAInstruction().IsNil() && branch.InstructionOpcode() == llvm.Br &&
+			if !branch.IsABranchInst().IsNil() &&
 				branch.SuccessorsCount() == 2 && branch.Successor(0) != branch.Successor(1) {
 				return true
 			}
