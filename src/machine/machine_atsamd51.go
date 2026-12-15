@@ -1278,6 +1278,7 @@ func (i2c *I2C) Tx(addr uint16, w, r []byte) error {
 		for !i2c.Bus.INTFLAG.HasBits(sam.SERCOM_I2CM_INTFLAG_MB) {
 			timeout--
 			if timeout == 0 {
+				i2c.signalStop()
 				return errI2CWriteTimeout
 			}
 		}
