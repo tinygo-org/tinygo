@@ -385,7 +385,9 @@ func CompilePackage(moduleName string, pkg *loader.Package, ssaPkg *ssa.Package,
 	// Initialize debug information.
 	if c.Debug {
 		c.cu = c.dibuilder.CreateCompileUnit(llvm.DICompileUnit{
-			Language:  0xb, // DW_LANG_C99 (0xc, off-by-one?)
+			// LLVMDWARFSourceLanguage in llvm-c/DebugInfo.h starts at DW_LANG_C89 = 0, so 0xb is DW_LANG_C99.
+			// Not DW_LANG_Go, because lldb has no Go plugin and then shows no variables.
+			Language:  0xb,
 			File:      "<unknown>",
 			Dir:       "",
 			Producer:  "TinyGo",
