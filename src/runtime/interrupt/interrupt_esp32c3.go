@@ -26,7 +26,7 @@ func enableLine(num uintptr) {
 	esp.INTERRUPT_CORE0.CPU_INT_CLEAR.ClearBits(1 << num)
 
 	// we must wait for any pending write operations to complete
-	riscv.Asm("fence")
+	riscv.Fence()
 	riscv.EnableInterrupts(mask)
 }
 
@@ -62,7 +62,7 @@ func handleInterrupt() {
 		reg := &esp.INTERRUPT_CORE0.CPU_INT_PRI[interruptNumber]
 		thresholdSave := reg.Get()
 		reg.Set(disableThreshold)
-		riscv.Asm("fence")
+		riscv.Fence()
 
 		interruptBit := uint32(1 << interruptNumber)
 
@@ -90,7 +90,7 @@ func handleInterrupt() {
 
 		// restore interrupt threshold to enable interrupt again
 		reg.Set(thresholdSave)
-		riscv.Asm("fence")
+		riscv.Fence()
 
 		// Zero MCAUSE so that interrupt.In() returns false once we
 		// return to normal (non-interrupt) code.  Other RISC-V targets

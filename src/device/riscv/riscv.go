@@ -33,3 +33,14 @@ func DisableInterrupts() uintptr
 //
 //export EnableInterrupts
 func EnableInterrupts(mask uintptr)
+
+// Fence orders all earlier device I/O and memory accesses before all later
+// ones (fence iorw, iorw).
+//
+//export tinygo_riscv_fence
+func Fence()
+
+// FenceI synchronizes the instruction stream with earlier memory writes.
+//
+//export tinygo_riscv_fence_i
+func FenceI()

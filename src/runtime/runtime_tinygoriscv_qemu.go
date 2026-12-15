@@ -85,7 +85,7 @@ func handleInterrupt() {
 			// Clear the interrupt before checking state so a new request stays pending.
 			// See RISC-V Unprivileged ISA, section 2.7.
 			aclintMSWI.MSIP[hartID].Set(0)
-			riscv.Asm("fence")
+			riscv.Fence()
 			if exitCodePlusOne.Load() != 0 {
 				exitNow(exitCodePlusOne.Load() - 1)
 			}
@@ -159,7 +159,7 @@ func gcWaitForSignal(hartID uint32) {
 		// Clear unrelated wakeups before checking state to avoid losing a signal.
 		// See RISC-V Unprivileged ISA, section 2.7.
 		aclintMSWI.MSIP[hartID].Set(0)
-		riscv.Asm("fence")
+		riscv.Fence()
 		if hartID == 0 && exitCodePlusOne.Load() != 0 {
 			exitNow(exitCodePlusOne.Load() - 1)
 		}
@@ -169,7 +169,7 @@ func gcWaitForSignal(hartID uint32) {
 	}
 	gcSignalWait[hartID].Store(0)
 	aclintMSWI.MSIP[hartID].Set(0)
-	riscv.Asm("fence")
+	riscv.Fence()
 }
 
 //go:extern _stack_top
@@ -283,7 +283,7 @@ func gcSignalCore(core uint32) {
 func signalHart(hart uint32) {
 	// Order state writes before the interrupt notification.
 	// See RISC-V Unprivileged ISA, section 2.7.
-	riscv.Asm("fence")
+	riscv.Fence()
 	aclintMSWI.MSIP[hart].Set(1)
 }
 

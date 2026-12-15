@@ -47,7 +47,7 @@ func (i Interrupt) Enable() error {
 	plic.MXINT_CLEAR.SetBits(1 << i.num)
 	plic.MXINT_CLEAR.ClearBits(1 << i.num)
 
-	riscv.Asm("fence")
+	riscv.Fence()
 	riscv.EnableInterrupts(mask)
 	return nil
 }
@@ -182,7 +182,7 @@ func handleInterrupt() {
 		// below the threshold.
 		thresholdSave := plic.MXINT_PRI[interruptNumber].Get()
 		plic.MXINT_PRI[interruptNumber].Set(disableThreshold)
-		riscv.Asm("fence")
+		riscv.Fence()
 
 		interruptBit := uint32(1 << interruptNumber)
 
@@ -210,7 +210,7 @@ func handleInterrupt() {
 
 		// Restore interrupt priority to enable interrupt again.
 		plic.MXINT_PRI[interruptNumber].Set(thresholdSave)
-		riscv.Asm("fence")
+		riscv.Fence()
 
 		// Zero MCAUSE so that interrupt.In() returns false once we
 		// return to normal (non-interrupt) code.

@@ -84,7 +84,7 @@ func initTimerInterrupt() {
 	// Set priority above threshold.
 	clicSetPriority(timerAlarmCPUInterrupt, 10)
 
-	riscv.Asm("fence")
+	riscv.Fence()
 
 	// Enable this interrupt in the CLIC.
 	clicSetEnable(timerAlarmCPUInterrupt, true)

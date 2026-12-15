@@ -123,7 +123,7 @@ func EnableCPLL360() bool {
 	cpllSwitchToCPLL()
 
 	// Step 5: Ensure instruction cache sees the new clock domain.
-	riscv.Asm("fence.i")
+	riscv.FenceI()
 
 	return true
 }
