@@ -46,6 +46,22 @@ func Normalize(s string) string {
 	// LLVM 22 renamed the wasm32-unknown-wasi triple to wasm32-unknown-wasip1.
 	s = strings.ReplaceAll(s, `target triple = "wasm32-unknown-wasi"`, `target triple = "wasm32-unknown-wasip1"`)
 
+	// TODO: the three rewrites below exist because the golden files hold LLVM
+	// 22 output. Revisit them, and canonical.go, when LLVM 22 is no longer the default.
+
+	// LLVM 23 prints a float that has no short decimal form as its own bits,
+	// for example f0x4F800000. Older LLVM printed the bits of the equal double.
+	s = floatBitsRe.ReplaceAllStringFunc(s, floatBitsToHex)
+
+	// LLVM 23 instcombine rewrites the source element type of a GEP with one
+	// index to an i8 array of the same size. Do the same on both sides.
+	s = normalizeGEPTypes(s)
+
+	// The numbers of the attribute groups change when LLVM adds or removes an
+	// attribute. Compare the contents of the groups and not their numbers. This
+	// runs last, so that the groups contain the normalized attributes.
+	s = resolveAttributeGroups(s)
+
 	return s
 }
 
