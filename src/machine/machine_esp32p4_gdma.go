@@ -244,7 +244,7 @@ func gdmaGateClocks() {
 	esp.HP_SYS_CLKRST.SetHP_RST_EN0_RST_EN_GDMA(0)
 	// display73: fence + nops give the clock tree time to settle after
 	// enable before the first DMA register access.
-	riscv.Asm("fence iorw, iorw")
+	riscv.Fence()
 	for i := 0; i < 32; i++ {
 		riscv.Asm("nop")
 	}
@@ -334,7 +334,7 @@ func (c *GDMAChannel) SetupLinkList(lli *dmaLLIItem, srcAddr, dstAddr uintptr, w
 	nc.CtlLo = ctl0
 	nc.CtlHi = ctl1
 	nc.SStat, nc.DStat, nc.StatLo, nc.StatHi = 0, 0, 0, 0
-	riscv.Asm("fence")
+	riscv.Fence()
 
 	// Point the channel at the LLI.  LLP0.loc0 occupies register bits [31:6]
 	// and holds the item address >> 6; writing the register therefore needs the
@@ -535,7 +535,7 @@ func (c *GDMAChannel) SetupLinkListChainStride(lli *dmaLLIItem, count int, srcAd
 		nc.LLPHi = 0
 		nc.SStat, nc.DStat, nc.StatLo, nc.StatHi = 0, 0, 0, 0
 	}
-	riscv.Asm("fence")
+	riscv.Fence()
 	CacheInvalidateL1(uintptr(unsafe.Pointer(lli)), uintptr(count)*esp32p4dsi.GdmaLLISize)
 	c.lli = lli
 	c.lliCount = count
@@ -578,7 +578,7 @@ func (c *GDMAChannel) SetupCircularChain(lli *dmaLLIItem, count int, srcAddr, ds
 		nc.LLPHi = 0
 		nc.SStat, nc.DStat, nc.StatLo, nc.StatHi = 0, 0, 0, 0
 	}
-	riscv.Asm("fence")
+	riscv.Fence()
 	CacheInvalidateL1(uintptr(unsafe.Pointer(lli)), uintptr(count)*esp32p4dsi.GdmaLLISize)
 	c.lli = lli
 	c.lliCount = count
@@ -606,7 +606,7 @@ func (c *GDMAChannel) Rearm() {
 		isLast := i == count-1
 		nc.CtlHi = esp32p4dsi.GDMAChannelCtl1(15, 15, false, isLast, true)
 	}
-	riscv.Asm("fence")
+	riscv.Fence()
 	lliBase := uintptr(unsafe.Pointer(c.lli))
 	c.ch.LLP0.Set(uint32(lliBase)&^0x3F | esp32p4dsi.GDMMasterMem)
 }
@@ -646,7 +646,7 @@ func (c *GDMAChannel) Start() {
 	// Fence ensures the CHEN0 write reaches the bus before the caller polls
 	// CHEN0 for done detection — without this, a back-to-back read could
 	// see the old value (0) and falsely report the channel as finished.
-	riscv.Asm("fence iorw, iorw")
+	riscv.Fence()
 }
 
 // StartSuspended enables the channel with the suspend request already set.
@@ -655,7 +655,7 @@ func (c *GDMAChannel) Start() {
 // DMA channel and an empty bridge FIFO.
 func (c *GDMAChannel) StartSuspended() {
 	gdmaHW().CHEN0.Set((gdmaChEnLow << (c.num * 2)) | (0x1010000 << c.num))
-	riscv.Asm("fence iorw, iorw")
+	riscv.Fence()
 }
 
 // Stop disables the channel (EN_W|!EN).
@@ -668,13 +668,13 @@ func (c *GDMAChannel) Stop() {
 // the same block.  This is the DW-GDMA CHEN0 suspend protocol.
 func (c *GDMAChannel) Suspend() {
 	gdmaHW().CHEN0.Set(0x1010000 << c.num)
-	riscv.Asm("fence iorw, iorw")
+	riscv.Fence()
 }
 
 // Resume clears the channel suspend request and continues the block.
 func (c *GDMAChannel) Resume() {
 	gdmaHW().CHEN0.Set(0x1000000 << c.num)
-	riscv.Asm("fence iorw, iorw")
+	riscv.Fence()
 }
 
 // Suspended reports whether the channel's suspend bit is set.

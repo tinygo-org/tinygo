@@ -119,7 +119,7 @@ func enableLocal(num uintptr) {
 	// Clear pending.
 	clicClearPending(num)
 
-	riscv.Asm("fence")
+	riscv.Fence()
 	riscv.EnableInterrupts(mask)
 }
 
@@ -308,7 +308,7 @@ func handleInterrupt() {
 		// below the threshold.
 		thresholdSave := clicGetPriority(interruptNumber)
 		clicSetPriority(interruptNumber, disableThreshold)
-		riscv.Asm("fence")
+		riscv.Fence()
 
 		// Clear pending.
 		clicClearPending(interruptNumber)
@@ -330,7 +330,7 @@ func handleInterrupt() {
 
 		// Restore interrupt priority to enable interrupt again.
 		clicSetPriority(interruptNumber, thresholdSave)
-		riscv.Asm("fence")
+		riscv.Fence()
 
 		// Restore MCAUSE to the value captured at trap entry.  On the CLIC,
 		// mcause[23:16] holds the interrupt level that was active before this
