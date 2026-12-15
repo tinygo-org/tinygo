@@ -15,3 +15,14 @@ func addrLocal() int {
 	use(&p)
 	return p.x
 }
+
+func noParams() int { return 1 }
+
+func twoResults(a int) (int, bool) { return a, true }
+
+func generic[E any](x E) E {
+	var s E = x
+	return s
+}
+
+var genericResult = generic(3)

@@ -250,6 +250,12 @@ func (c *Config) OptLevel() (level string, speedLevel, sizeLevel int) {
 	}
 }
 
+// Optimized returns whether LLVM optimizations run for this build.
+func (c *Config) Optimized() bool {
+	_, speedLevel, sizeLevel := c.OptLevel()
+	return speedLevel > 0 || sizeLevel > 0
+}
+
 // PanicStrategy returns the panic strategy selected for this target. Valid
 // values are "print" (print the panic value, then exit) or "trap" (issue a trap
 // instruction).

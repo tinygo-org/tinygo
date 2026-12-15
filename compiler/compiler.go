@@ -62,6 +62,7 @@ type Config struct {
 	MaxStackAlloc      uint64
 	NeedsStackObjects  bool
 	Debug              bool // Whether to emit debug information in the LLVM module.
+	Optimized          bool // Whether LLVM optimizations run, recorded in debug info.
 	Nobounds           bool // Whether to skip bounds checks
 	PanicStrategy      string
 	PanicUnwind        string
@@ -391,7 +392,7 @@ func CompilePackage(moduleName string, pkg *loader.Package, ssaPkg *ssa.Package,
 			File:      "<unknown>",
 			Dir:       "",
 			Producer:  "TinyGo",
-			Optimized: true,
+			Optimized: c.Optimized,
 		})
 	}
 
@@ -797,7 +798,7 @@ func (b *builder) setDebugLocation(pos token.Pos) {
 				IsDefinition: true,
 				ScopeLine:    0,
 				Flags:        llvm.FlagPrototyped,
-				Optimized:    true,
+				Optimized:    b.Optimized,
 			})
 			b.initPseudoFuncs[name] = difunc
 		}
@@ -842,11 +843,62 @@ func (b *builder) getLocalVariable(variable *types.Var) llvm.Metadata {
 		Name:           variable.Name(),
 		File:           b.getDIFile(pos.Filename),
 		Line:           pos.Line,
-		Type:           b.getDIType(variable.Type()),
+		Type:           b.getDIType(b.substTypeArgs(variable.Type())),
 		AlwaysPreserve: true,
 	})
 	b.dilocals[variable] = dilocal
 	return dilocal
+}
+
+// substTypeArgs replaces type parameters in a variable type with the type
+// arguments of this instance. Unhandled types are returned unchanged.
+func (b *builder) substTypeArgs(t types.Type) types.Type {
+	fn := b.fn
+	for fn != nil && fn.Origin() == nil {
+		fn = fn.Parent()
+	}
+	if fn == nil {
+		return t
+	}
+	params := fn.Origin().TypeParams()
+	args := fn.TypeArgs()
+	if params.Len() != len(args) {
+		return t
+	}
+	var subst func(t types.Type) types.Type
+	subst = func(t types.Type) types.Type {
+		switch t := t.(type) {
+		case *types.TypeParam:
+			for i := range params.Len() {
+				if params.At(i) == t {
+					return args[i]
+				}
+			}
+		case *types.Pointer:
+			return types.NewPointer(subst(t.Elem()))
+		case *types.Slice:
+			return types.NewSlice(subst(t.Elem()))
+		case *types.Array:
+			return types.NewArray(subst(t.Elem()), t.Len())
+		case *types.Map:
+			return types.NewMap(subst(t.Key()), subst(t.Elem()))
+		case *types.Chan:
+			return types.NewChan(t.Dir(), subst(t.Elem()))
+		case *types.Named:
+			if t.TypeArgs().Len() == 0 {
+				return t
+			}
+			targs := make([]types.Type, t.TypeArgs().Len())
+			for i := range targs {
+				targs[i] = subst(t.TypeArgs().At(i))
+			}
+			if inst, err := types.Instantiate(nil, t.Origin(), targs, false); err == nil {
+				return inst
+			}
+		}
+		return t
+	}
+	return subst(t)
 }
 
 func (b *builder) debugRefLoc(instr *ssa.DebugRef) llvm.DebugLoc {
@@ -869,8 +921,7 @@ func (b *builder) createAddrDebugRef(instr *ssa.DebugRef, variable *types.Var) {
 	default:
 		return
 	}
-	ptrType, ok := instr.X.Type().Underlying().(*types.Pointer)
-	if !ok || !types.Identical(ptrType.Elem(), variable.Type()) {
+	if _, ok := instr.X.Type().Underlying().(*types.Pointer); !ok {
 		return
 	}
 	value := b.getValue(instr.X, getPos(instr))
@@ -961,7 +1012,9 @@ func (c *context) attachDebugInfoDeclarationRaw(f *ssa.Function, llvmFn llvm.Val
 
 func (c *context) attachDebugInfoRawWithDefinition(f *ssa.Function, llvmFn llvm.Value, suffix, filename string, line int, isDefinition bool) llvm.Metadata {
 	// Debug info for this function.
-	diparams := make([]llvm.Metadata, 0, f.Signature.Params().Len()+1)
+	// The first element is the return type, see DISubroutineType in llvm/IR/DebugInfoMetadata.h.
+	diparams := make([]llvm.Metadata, 0, f.Signature.Params().Len()+2)
+	diparams = append(diparams, c.getDIResultType(f.Signature.Results()))
 	for _, param := range getParams(f.Signature) {
 		diparams = append(diparams, c.getDIType(param.Type()))
 	}
@@ -980,10 +1033,26 @@ func (c *context) attachDebugInfoRawWithDefinition(f *ssa.Function, llvmFn llvm.
 		IsDefinition: isDefinition,
 		ScopeLine:    0,
 		Flags:        llvm.FlagPrototyped,
-		Optimized:    true,
+		Optimized:    c.Optimized,
 	})
 	llvmFn.SetSubprogram(difunc)
 	return difunc
+}
+
+// getDIResultType returns the debug type of a function result. Multiple
+// results are returned as a struct, like in the LLVM function type.
+func (c *context) getDIResultType(results *types.Tuple) llvm.Metadata {
+	switch results.Len() {
+	case 0:
+		return llvm.Metadata{}
+	case 1:
+		return c.getDIType(results.At(0).Type())
+	}
+	fields := make([]*types.Var, results.Len())
+	for i := range fields {
+		fields[i] = types.NewField(token.NoPos, nil, "r"+strconv.Itoa(i), results.At(i).Type(), false)
+	}
+	return c.getDIType(types.NewStruct(fields, nil))
 }
 
 // getDIFile returns a DIFile metadata node for the given filename. It tries to
@@ -1610,7 +1679,7 @@ func (b *builder) createFunction() {
 				}
 				loc := b.debugRefLoc(instr)
 				if !indirect && value.Type().TypeKind() == llvm.StructTypeKind &&
-					b.targetData.TypeAllocSize(value.Type()) == b.targetData.TypeAllocSize(b.getLLVMType(variable.Type())) {
+					b.targetData.TypeAllocSize(value.Type()) == b.targetData.TypeAllocSize(b.getLLVMType(b.substTypeArgs(variable.Type()))) {
 					b.insertAggregateDebugValue(value, dbgVar, loc)
 					continue
 				}
