@@ -1265,7 +1265,8 @@ func (i2c *I2C) SetBaudRate(br uint32) error {
 
 // Tx does a single I2C transaction at the specified address.
 // It clocks out the given address, writes the bytes in w, reads back len(r)
-// bytes and stores them in r, and generates a stop condition on the bus.
+// bytes and stores them in r, and generates a stop condition on the bus. When
+// both w and r are non-empty, the read is started with a repeated start.
 func (i2c *I2C) Tx(addr uint16, w, r []byte) error {
 	var err error
 	if len(w) != 0 {
@@ -1277,12 +1278,14 @@ func (i2c *I2C) Tx(addr uint16, w, r []byte) error {
 		for !i2c.Bus.INTFLAG.HasBits(sam.SERCOM_I2CM_INTFLAG_MB) {
 			timeout--
 			if timeout == 0 {
+				i2c.signalStop()
 				return errI2CWriteTimeout
 			}
 		}
 
 		// ACK received (0: ACK, 1: NACK)
 		if i2c.Bus.STATUS.HasBits(sam.SERCOM_I2CM_STATUS_RXNACK) {
+			i2c.signalStop()
 			return errI2CAckExpected
 		}
 
@@ -1290,13 +1293,16 @@ func (i2c *I2C) Tx(addr uint16, w, r []byte) error {
 		for _, b := range w {
 			err = i2c.WriteByte(b)
 			if err != nil {
+				i2c.signalStop()
 				return err
 			}
 		}
 
-		err = i2c.signalStop()
-		if err != nil {
-			return err
+		if len(r) == 0 {
+			err = i2c.signalStop()
+			if err != nil {
+				return err
+			}
 		}
 	}
 	if len(r) != 0 {
@@ -1315,6 +1321,7 @@ func (i2c *I2C) Tx(addr uint16, w, r []byte) error {
 
 		// ACK received (0: ACK, 1: NACK)
 		if i2c.Bus.STATUS.HasBits(sam.SERCOM_I2CM_STATUS_RXNACK) {
+			i2c.signalStop()
 			return errI2CAckExpected
 		}
 
