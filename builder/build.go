@@ -263,6 +263,7 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 		CodeModel:       config.CodeModel(),
 		RelocationModel: config.RelocationModel(),
 		SizeLevel:       sizeLevel,
+		Optimized:       config.Optimized(),
 		TinyGoVersion:   goenv.Version(),
 		TrimPath:        config.TrimPath(),
 
@@ -726,7 +727,7 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 			defer irbuilder.Dispose()
 			irbuilder.SetInsertPointAtEnd(block)
 			if debugInitAll {
-				addInitAllDebugInfo(mod, llvmInitFn, irbuilder, initAllPos, config.TrimPath())
+				addInitAllDebugInfo(mod, llvmInitFn, irbuilder, initAllPos, config)
 			}
 			ptrType := llvm.PointerType(mod.Context().Int8Type(), 0)
 			for _, name := range initFuncs {
@@ -1356,7 +1357,9 @@ func createEmbedObjectFile(data, hexSum, sourceFile, sourceDir, tmpdir string, c
 	// correctly counted when compiling with the -size= flag.
 	dibuilder := llvm.NewDIBuilder(mod)
 	dibuilder.CreateCompileUnit(llvm.DICompileUnit{
-		Language:  0xb, // DW_LANG_C99 (0xc, off-by-one?)
+		// LLVMDWARFSourceLanguage in llvm-c/DebugInfo.h starts at DW_LANG_C89 = 0, so 0xb is DW_LANG_C99.
+		// Not DW_LANG_Go, because lldb has no Go plugin and then shows no variables.
+		Language:  0xb,
 		File:      sourceFile,
 		Dir:       sourceDir,
 		Producer:  "TinyGo",
@@ -1513,20 +1516,22 @@ func optimizeProgram(mod llvm.Module, config *compileopts.Config) error {
 
 // addInitAllDebugInfo gives runtime.initAll a subprogram so that code emitted
 // into it by interp or the inliner keeps its line information.
-func addInitAllDebugInfo(mod llvm.Module, fn llvm.Value, irbuilder llvm.Builder, pos token.Position, trimPath bool) {
+func addInitAllDebugInfo(mod llvm.Module, fn llvm.Value, irbuilder llvm.Builder, pos token.Position, config *compileopts.Config) {
 	dir, file := filepath.Split(pos.Filename)
 	compileDir, compileFile := filepath.Clean(dir), file
-	if trimPath {
+	if config.TrimPath() {
 		compileDir, compileFile = "", pos.Filename
 	}
 	dibuilder := llvm.NewDIBuilder(mod)
 	defer dibuilder.Destroy()
 	dibuilder.CreateCompileUnit(llvm.DICompileUnit{
-		Language:  0xb, // DW_LANG_C99 (0xc, off-by-one?)
+		// LLVMDWARFSourceLanguage in llvm-c/DebugInfo.h starts at DW_LANG_C89 = 0, so 0xb is DW_LANG_C99.
+		// Not DW_LANG_Go, because lldb has no Go plugin and then shows no variables.
+		Language:  0xb,
 		File:      compileFile,
 		Dir:       compileDir,
 		Producer:  "TinyGo",
-		Optimized: true,
+		Optimized: config.Optimized(),
 	})
 	difile := dibuilder.CreateFile(file, filepath.Clean(dir))
 	subprogram := dibuilder.CreateFunction(difile, llvm.DIFunction{
@@ -1538,7 +1543,7 @@ func addInitAllDebugInfo(mod llvm.Module, fn llvm.Value, irbuilder llvm.Builder,
 		LocalToUnit:  true,
 		IsDefinition: true,
 		Flags:        llvm.FlagPrototyped,
-		Optimized:    true,
+		Optimized:    config.Optimized(),
 	})
 	fn.SetSubprogram(subprogram)
 	irbuilder.SetCurrentDebugLocation(uint(pos.Line), 0, subprogram, llvm.Metadata{})
