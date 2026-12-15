@@ -1,4 +1,4 @@
-//go:build scheduler.cores && (gc.conservative || gc.precise || gc.boehm)
+//go:build scheduler.cores && (gc.conservative || gc.precise)
 
 package runtime
 
@@ -86,9 +86,9 @@ func scanstack(sp uintptr) {
 	// Mark the current stack.
 	// This function is called by scanCurrentStack, after pushing all registers
 	// onto the stack.
+	// Goroutine stacks are heap objects, so an sp outside the heap is a core stack.
+	// Only Thread mode can use PSP, see RP2040 datasheet 2.4.3.5, RP2350 3.7.4.5.
 	if task.OnSystemStack() || !isOnHeap(sp) {
-		// Cortex-M takes interrupts in Handler mode, and only Thread mode can use PSP. See
-		// RP2350 datasheet 3.7.4.5 table 121 and 3.7.4.6, RP2040 datasheet 2.4.3.5 table 84.
 		markRoots(sp, coreStackTop(currentCPU()))
 	} else {
 		// This is a goroutine stack.
