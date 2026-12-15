@@ -964,8 +964,10 @@ func Debug(debugger, pkgName string, ocdOutput bool, options *compileopts.Option
 	// By default: gdb -ex run <binary>
 	// Exit the debugger with Ctrl-D.
 	params := []string{result.Executable}
+	runtimeDir := filepath.Join(goenv.Get("TINYGOROOT"), "src", "runtime")
 	switch debugger {
 	case "gdb":
+		params = append(params, "-ex", "source "+filepath.Join(runtimeDir, "runtime-gdb.py"))
 		if port != "" {
 			params = append(params, "-ex", "target extended-remote "+port)
 		}
@@ -973,11 +975,13 @@ func Debug(debugger, pkgName string, ocdOutput bool, options *compileopts.Option
 			params = append(params, "-ex", cmd)
 		}
 	case "lldb":
+		lldbScript := []string{"-O", "command script import " + filepath.Join(runtimeDir, "runtime_lldb.py")}
 		if gdbInterface == "wasmtime" {
 			// LLDB gets the module from wasmtime, a local copy would duplicate every symbol.
-			params = []string{"-o", "process connect --plugin wasm connect://" + port}
+			params = append(lldbScript, "-o", "process connect --plugin wasm connect://"+port)
 			break
 		}
+		params = append(params, lldbScript...)
 		params = append(params, "--arch", config.Triple())
 		if port != "" {
 			if strings.HasPrefix(port, ":") {
