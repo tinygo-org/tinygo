@@ -983,7 +983,7 @@ func (i2s *I2S) Configure(config I2SConfig) error {
 		clkctrl |= 1 << sam.I2S_CLKCTRL_NBSLOTS_Pos
 	}
 
-	if config.ClockSource == I2SClockSourceInternal {
+	if config.ClockSource == I2SClockSourceExternal {
 		clkctrl |= sam.I2S_CLKCTRL_SCKSEL | sam.I2S_CLKCTRL_FSSEL
 	}
 	if config.Standard == I2StandardPhilips {
