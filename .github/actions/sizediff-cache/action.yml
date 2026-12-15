@@ -26,7 +26,7 @@ runs:
           exit 0
         fi
         drivers_sha="$(git -C drivers rev-parse HEAD)"
-        espradio_sha="$(git -C espradio rev-parse HEAD)"
+        espradio_sha="$(git -C espradio rev-parse HEAD 2>/dev/null || echo none)"
         go_version="$(go env GOVERSION)"
         echo "drivers_sha=$drivers_sha" >> "$GITHUB_OUTPUT"
         echo "espradio_sha=$espradio_sha" >> "$GITHUB_OUTPUT"
