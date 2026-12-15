@@ -937,10 +937,18 @@ type I2S struct {
 	Bus        *sam.I2S_Type
 	Frequency  uint32
 	DataFormat I2SDataFormat
+	ser        uint8
 	extClock   bool
 }
 
 var I2S0 = I2S{Bus: sam.I2S}
+
+func i2sSerializer(pin Pin) uint8 {
+	if pin == PA07 || pin == PA19 {
+		return 0
+	}
+	return 1
+}
 
 // Configure is used to configure the I2S interface. You must call this
 // before you can use the I2S bus.
@@ -966,6 +974,13 @@ func (i2s *I2S) Configure(config I2SConfig) error {
 	}
 	i2s.DataFormat = config.DataFormat
 	i2s.extClock = config.ClockSource == I2SClockSourceExternal
+	if config.Mode == I2SModeReceiver && config.SDI != NoPin {
+		i2s.ser = i2sSerializer(config.SDI)
+	} else if config.SDO != NoPin {
+		i2s.ser = i2sSerializer(config.SDO)
+	} else {
+		i2s.ser = 1
+	}
 
 	// Turn on clock for I2S
 	sam.PM.APBCMASK.SetBits(sam.PM_APBCMASK_I2S_)
@@ -1046,7 +1061,11 @@ func (i2s *I2S) Configure(config I2SConfig) error {
 		serctrl |= sam.I2S_SERCTRL_SERMODE_RX
 	}
 
-	i2s.Bus.SERCTRL1.Set(serctrl)
+	if i2s.ser == 0 {
+		i2s.Bus.SERCTRL0.Set(serctrl)
+	} else {
+		i2s.Bus.SERCTRL1.Set(serctrl)
+	}
 
 	if config.SDO != NoPin {
 		config.SDO.Configure(PinConfig{Mode: PinCom})
@@ -1072,22 +1091,24 @@ func (i2s *I2S) ReadStereo(p []uint32) (n int, err error) {
 }
 
 func i2sRead[T uint16 | uint32](i2s *I2S, p []T) (int, error) {
-	i := 0
-	for i = 0; i < len(p); i++ {
-		// Wait until ready
-		for !i2s.Bus.INTFLAG.HasBits(sam.I2S_INTFLAG_RXRDY1) {
-		}
-
-		for i2s.Bus.SYNCBUSY.HasBits(sam.I2S_SYNCBUSY_DATA1) {
-		}
-
-		// read data
-		p[i] = T(i2s.Bus.DATA1.Get())
-
-		// indicate read complete
-		i2s.Bus.INTFLAG.Set(sam.I2S_INTFLAG_RXRDY1)
+	rdy := uint16(sam.I2S_INTFLAG_RXRDY1)
+	sync := uint16(sam.I2S_SYNCBUSY_DATA1)
+	data := &i2s.Bus.DATA1
+	if i2s.ser == 0 {
+		rdy = sam.I2S_INTFLAG_RXRDY0
+		sync = sam.I2S_SYNCBUSY_DATA0
+		data = &i2s.Bus.DATA0
 	}
 
+	i := 0
+	for i = 0; i < len(p); i++ {
+		for !i2s.Bus.INTFLAG.HasBits(rdy) {
+		}
+		for i2s.Bus.SYNCBUSY.HasBits(sync) {
+		}
+		p[i] = T(data.Get())
+		i2s.Bus.INTFLAG.Set(rdy)
+	}
 	return i, nil
 }
 
@@ -1104,22 +1125,24 @@ func (i2s *I2S) WriteStereo(p []uint32) (n int, err error) {
 }
 
 func i2sWrite[T uint16 | uint32](i2s *I2S, p []T) (int, error) {
-	i := 0
-	for i = 0; i < len(p); i++ {
-		// Wait until ready
-		for !i2s.Bus.INTFLAG.HasBits(sam.I2S_INTFLAG_TXRDY1) {
-		}
-
-		for i2s.Bus.SYNCBUSY.HasBits(sam.I2S_SYNCBUSY_DATA1) {
-		}
-
-		// write data
-		i2s.Bus.DATA1.Set(uint32(p[i]))
-
-		// indicate write complete
-		i2s.Bus.INTFLAG.Set(sam.I2S_INTFLAG_TXRDY1)
+	rdy := uint16(sam.I2S_INTFLAG_TXRDY1)
+	sync := uint16(sam.I2S_SYNCBUSY_DATA1)
+	data := &i2s.Bus.DATA1
+	if i2s.ser == 0 {
+		rdy = sam.I2S_INTFLAG_TXRDY0
+		sync = sam.I2S_SYNCBUSY_DATA0
+		data = &i2s.Bus.DATA0
 	}
 
+	i := 0
+	for i = 0; i < len(p); i++ {
+		for !i2s.Bus.INTFLAG.HasBits(rdy) {
+		}
+		for i2s.Bus.SYNCBUSY.HasBits(sync) {
+		}
+		data.Set(uint32(p[i]))
+		i2s.Bus.INTFLAG.Set(rdy)
+	}
 	return i, nil
 }
 
@@ -1170,6 +1193,13 @@ func (i2s *I2S) SetSampleFrequency(freq uint32) error {
 
 // Enable is used to enable or disable the I2S bus.
 func (i2s *I2S) Enable(enabled bool) {
+	seren := uint8(sam.I2S_CTRLA_SEREN1)
+	serSync := uint16(sam.I2S_SYNCBUSY_SEREN1)
+	if i2s.ser == 0 {
+		seren = sam.I2S_CTRLA_SEREN0
+		serSync = sam.I2S_SYNCBUSY_SEREN0
+	}
+
 	if enabled {
 		i2s.Bus.CTRLA.SetBits(sam.I2S_CTRLA_ENABLE)
 		for i2s.Bus.SYNCBUSY.HasBits(sam.I2S_SYNCBUSY_ENABLE) {
@@ -1179,9 +1209,9 @@ func (i2s *I2S) Enable(enabled bool) {
 			for i2s.Bus.SYNCBUSY.HasBits(sam.I2S_SYNCBUSY_CKEN0) {
 			}
 		}
-		i2s.Bus.CTRLA.SetBits(sam.I2S_CTRLA_SEREN1)
+		i2s.Bus.CTRLA.SetBits(seren)
 		if !i2s.extClock {
-			for i2s.Bus.SYNCBUSY.HasBits(sam.I2S_SYNCBUSY_SEREN1) {
+			for i2s.Bus.SYNCBUSY.HasBits(serSync) {
 			}
 		}
 		return
@@ -1189,7 +1219,7 @@ func (i2s *I2S) Enable(enabled bool) {
 
 	for i2s.Bus.SYNCBUSY.HasBits(sam.I2S_SYNCBUSY_ENABLE) {
 	}
-	i2s.Bus.CTRLA.ClearBits(sam.I2S_CTRLA_ENABLE | sam.I2S_CTRLA_CKEN0 | sam.I2S_CTRLA_SEREN1)
+	i2s.Bus.CTRLA.ClearBits(sam.I2S_CTRLA_ENABLE | sam.I2S_CTRLA_CKEN0 | seren)
 	for i2s.Bus.SYNCBUSY.HasBits(sam.I2S_SYNCBUSY_ENABLE) {
 	}
 }
