@@ -1016,17 +1016,23 @@ func (i2s *I2S) Configure(config I2SConfig) error {
 	case I2SDataFormat8bit:
 		serctrl |= sam.I2S_SERCTRL_DATASIZE_8 << sam.I2S_SERCTRL_DATASIZE_Pos
 	case I2SDataFormat16bit:
-		serctrl |= sam.I2S_SERCTRL_DATASIZE_16 << sam.I2S_SERCTRL_DATASIZE_Pos
+		if config.Stereo || config.Mode == I2SModeReceiver {
+			serctrl |= sam.I2S_SERCTRL_DATASIZE_16C << sam.I2S_SERCTRL_DATASIZE_Pos
+		} else {
+			serctrl |= sam.I2S_SERCTRL_DATASIZE_16 << sam.I2S_SERCTRL_DATASIZE_Pos
+		}
 	case I2SDataFormat24bit:
 		serctrl |= sam.I2S_SERCTRL_DATASIZE_24 << sam.I2S_SERCTRL_DATASIZE_Pos
 	case I2SDataFormat32bit, I2SDataFormatDefault:
 		serctrl |= sam.I2S_SERCTRL_DATASIZE_32 << sam.I2S_SERCTRL_DATASIZE_Pos
 	}
 
-	if config.Standard == I2SStandardLSB {
-		serctrl |= sam.I2S_SERCTRL_BITREV
-	} else {
+	// Compact 16-bit stereo fills the 16-bit slot and requires SLOTADJ=1 on SAMD21.
+	if config.Standard != I2SStandardLSB || (config.DataFormat == I2SDataFormat16bit && (config.Stereo || config.Mode == I2SModeReceiver)) {
 		serctrl |= sam.I2S_SERCTRL_SLOTADJ
+	}
+	if !config.Stereo && config.Mode != I2SModeReceiver {
+		serctrl |= sam.I2S_SERCTRL_MONO
 	}
 
 	switch config.Mode {
