@@ -58,8 +58,8 @@ const (
 func initMPU() {
 	// Disable MPU before reconfiguring regions.
 	arm.MPU.CTRL.Set(0)
-	arm.Asm("dsb 0xF")
-	arm.Asm("isb 0xF")
+	arm.DSB()
+	arm.ISB()
 
 	// Region 0: Flash — Normal, Write-Through, read-only, executable.
 	arm.MPU.RNR.Set(0)
@@ -82,8 +82,8 @@ func initMPU() {
 
 	// Enable MPU with privileged default background map.
 	arm.MPU.CTRL.Set(arm.MPU_CTRL_ENABLE | arm.MPU_CTRL_PRIVDEFENA)
-	arm.Asm("dsb 0xF")
-	arm.Asm("isb 0xF")
+	arm.DSB()
+	arm.ISB()
 
 	// Enable L1 caches now that the MPU defines cacheability for each region.
 	initICache()
@@ -92,14 +92,14 @@ func initMPU() {
 
 // initICache invalidates then enables the L1 instruction cache.
 func initICache() {
-	arm.Asm("dsb 0xF")
-	arm.Asm("isb 0xF")
+	arm.DSB()
+	arm.ISB()
 	scbICIALLU.Set(0) // Invalidate all I-cache lines.
-	arm.Asm("dsb 0xF")
-	arm.Asm("isb 0xF")
+	arm.DSB()
+	arm.ISB()
 	arm.SCB.CCR.SetBits(arm.SCB_CCR_IC)
-	arm.Asm("dsb 0xF")
-	arm.Asm("isb 0xF")
+	arm.DSB()
+	arm.ISB()
 }
 
 // initDCache invalidates all D-cache lines by set/way then enables the cache.
@@ -107,7 +107,7 @@ func initICache() {
 // size (8–64 KB, always 4-way, 32-byte lines on STM32H743).
 func initDCache() {
 	scbCSELR.Set(0) // Select L1 D-cache.
-	arm.Asm("dsb 0xF")
+	arm.DSB()
 
 	ccsidr := scbCCSIDR.Get()
 	numSets := (ccsidr >> 13) & 0x7FFF // NUMSETS field (value = sets-1)
@@ -120,9 +120,9 @@ func initDCache() {
 			scbDCISW.Set((way << 30) | (set << 5))
 		}
 	}
-	arm.Asm("dsb 0xF")
+	arm.DSB()
 
 	arm.SCB.CCR.SetBits(arm.SCB_CCR_DC)
-	arm.Asm("dsb 0xF")
-	arm.Asm("isb 0xF")
+	arm.DSB()
+	arm.ISB()
 }

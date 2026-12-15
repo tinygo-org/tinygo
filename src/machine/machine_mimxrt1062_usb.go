@@ -327,7 +327,7 @@ func usbPrime(ep uint32, in bool, addr uintptr, size int) {
 	q.token.Set(0)
 
 	// Descriptor writes must reach memory before the prime register write.
-	arm.Asm("dsb 0xF")
+	arm.DSB()
 
 	mask := uint32(1) << ep
 	if in {
@@ -454,7 +454,7 @@ func ReceiveUSBControlPacket() (b [cdcLineInfoSize]byte, err error) {
 		}
 	}
 	nxp.USB1.ENDPTCOMPLETE.Set(1)
-	arm.Asm("dsb 0xF")
+	arm.DSB()
 
 	n := 64 - int((dtd(0, false).token.Get()>>16)&0x7FFF)
 	if n > len(b) {

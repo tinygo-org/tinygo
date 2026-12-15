@@ -190,6 +190,21 @@ func DisableInterrupts() uintptr
 //export EnableInterrupts
 func EnableInterrupts(mask uintptr)
 
+// DSB is a data synchronization barrier.
+//
+//export tinygo_arm_dsb
+func DSB()
+
+// ISB is an instruction synchronization barrier.
+//
+//export tinygo_arm_isb
+func ISB()
+
+// DMB is a data memory barrier.
+//
+//export tinygo_arm_dmb
+func DMB()
+
 // Set up the system timer to generate periodic tick events.
 // This will cause SysTick_Handler to fire once per tick.
 // The cyclecount parameter is a counter value which can range from 0 to

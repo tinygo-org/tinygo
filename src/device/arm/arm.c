@@ -20,3 +20,17 @@ uintptr_t DisableInterrupts() {
     );
 	return mask;
 }
+
+// The memory clobber makes each barrier a compiler barrier too, as __DSB,
+// __ISB and __DMB in CMSIS cmsis_gcc.h.
+void tinygo_arm_dsb() {
+    asm volatile("dsb 0xF" ::: "memory");
+}
+
+void tinygo_arm_isb() {
+    asm volatile("isb 0xF" ::: "memory");
+}
+
+void tinygo_arm_dmb() {
+    asm volatile("dmb 0xF" ::: "memory");
+}
