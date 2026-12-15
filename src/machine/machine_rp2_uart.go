@@ -57,6 +57,11 @@ func (uart *UART) Configure(config UARTConfig) error {
 	// default to 8-1-N
 	uart.SetFormat(8, 1, ParityNone)
 
+	// Enable the FIFOs while the UART is still disabled, and interrupt at 1/8 full.
+	// See RP2040 datasheet section 4.2 and RP2350 datasheet section 12.1.
+	uart.Bus.UARTLCR_H.SetBits(rp.UART0_UARTLCR_H_FEN)
+	uart.Bus.SetUARTIFLS_RXIFLSEL(0)
+
 	// Enable the UART, both TX and RX
 	settings := uint32(rp.UART0_UARTCR_UARTEN |
 		rp.UART0_UARTCR_RXE |
@@ -99,8 +104,8 @@ func (uart *UART) Configure(config UARTConfig) error {
 	uart.Interrupt.SetPriority(0x80)
 	uart.Interrupt.Enable()
 
-	// Setup interrupt on receive.
-	uart.Bus.UARTIMSC.Set(rp.UART0_UARTIMSC_RXIM)
+	// Setup interrupt on receive. The timeout delivers bytes below the FIFO level.
+	uart.Bus.UARTIMSC.Set(rp.UART0_UARTIMSC_RXIM | rp.UART0_UARTIMSC_RTIM)
 
 	return nil
 }
