@@ -104,106 +104,27 @@ blocks:
 				continue
 			}
 			if inst.branch {
-				switch len(operands) {
-				case 1:
-					// Unconditional branch: [nextBB]
-					lastBB = currentBB
-					currentBB = int(operands[0].(literalValue).value.(uint32))
-					if r.debug {
-						r.debugf("br %v -> %v", operands, currentBB)
-					}
-				case 3:
-					// Conditional branch: [cond, thenBB, elseBB]
-					cond, err := operands[0].Uint(r)
-					if err != nil {
-						return nil, mem, r.errorAt(inst, err)
-					}
-					lastBB = currentBB
-					switch cond {
-					case 1: // true -> thenBB
-						currentBB = int(operands[1].(literalValue).value.(uint32))
-					case 0: // false -> elseBB
-						currentBB = int(operands[2].(literalValue).value.(uint32))
-					default:
-						panic("bool should be 0 or 1")
-					}
-					if r.debug {
-						r.debugf("br %v -> %v", operands, currentBB)
-					}
-				default:
-					panic("unknown operands length")
+				nextBB, err := r.evaluateBranch(inst, operands)
+				if err != nil {
+					return nil, mem, err
 				}
+				lastBB, currentBB = currentBB, nextBB
 				continue blocks
 			}
 			switch inst.opcode {
 			case llvm.Ret:
-				if !fn.deferFrame.IsNil() && len(mem.instructions) != 0 {
-					return nil, mem, r.rollbackAt(inst, "cannot partially evaluate a function with defer")
-				}
-				if fn.noruntime && len(mem.instructions) != 0 {
-					return nil, mem, r.rollbackAt(inst, "cannot partially evaluate a //go:noruntime function")
-				}
-				if time.Since(r.start) > r.timeout {
-					// Running for more than the allowed timeout; This shouldn't happen, but it does.
-					// See github.com/tinygo-org/tinygo/issues/2124
-					return nil, mem, r.errorAt(fn.blocks[0].instructions[0], fmt.Errorf("interp: running for more than %s, timing out (executed calls: %d)", r.timeout, r.callsExecuted))
-				}
-
-				if len(operands) != 0 {
-					if r.debug {
-						r.debugf("ret %v", operands[0])
-					}
-					// Return instruction has a value to return.
-					return operands[0], mem, nil
-				}
-				if r.debug {
-					r.debugf("ret")
-				}
-				// Return instruction doesn't return anything, it's just 'ret void'.
-				return nil, mem, nil
+				result, err := r.evaluateReturn(fn, inst, operands, &mem)
+				return result, mem, err
 			case llvm.Switch:
-				// Switch statement: [value, defaultLabel, case0, label0, case1, label1, ...]
-				value, err := operands[0].Uint(r)
+				nextBB, err := r.evaluateSwitch(inst, operands)
 				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
+					return nil, mem, err
 				}
-				targetLabel := operands[1].(literalValue).value.(uint32) // default label
-				// Do a lazy switch by iterating over all cases.
-				for i := 2; i < len(operands); i += 2 {
-					caseValue, err := operands[i].Uint(r)
-					if err != nil {
-						return nil, mem, r.errorAt(inst, err)
-					}
-					if value == caseValue {
-						targetLabel = operands[i+1].(literalValue).value.(uint32)
-						break
-					}
-				}
-				lastBB = currentBB
-				currentBB = int(targetLabel)
-				if r.debug {
-					r.debugf("switch %v -> %v", operands, currentBB)
-				}
+				lastBB, currentBB = currentBB, nextBB
 				continue blocks
 			case llvm.Select:
-				// Select is much like a ternary operator: it picks a result from
-				// the second and third operand based on the boolean first operand.
-				cond, err := operands[0].Uint(r)
-				if err != nil {
-					return nil, mem, r.errorAt(inst, err)
-				}
-				var result value
-				switch cond {
-				case 1:
-					result = operands[1]
-				case 0:
-					result = operands[2]
-				default:
-					panic("boolean must be 0 or 1")
-				}
-				locals[inst.localIndex] = result
-				if r.debug {
-					r.debugf("select %v -> %v", operands, result)
+				if err := r.evaluateSelect(inst, operands, locals); err != nil {
+					return nil, mem, err
 				}
 			case llvm.Call:
 				if err := r.evaluateCall(fn, inst, operands, locals, &mem, frames); err != nil {
@@ -232,27 +153,9 @@ blocks:
 					return nil, mem, err
 				}
 			case llvm.ExtractValue:
-				agg := operands[0].asRawValue(r)
-				offset := operands[1].(literalValue).value.(uint64)
-				size := operands[2].(literalValue).value.(uint64)
-				elt := rawValue{
-					buf: agg.buf[offset : offset+size],
-				}
-				if r.debug {
-					r.debugf("extractvalue: %v -> %v", operands, elt)
-				}
-				locals[inst.localIndex] = elt
+				r.evaluateExtractValue(inst, operands, locals)
 			case llvm.InsertValue:
-				agg := operands[0].asRawValue(r)
-				elt := operands[1].asRawValue(r)
-				offset := int(operands[2].(literalValue).value.(uint64))
-				newagg := newRawValue(uint32(len(agg.buf)))
-				copy(newagg.buf, agg.buf)
-				copy(newagg.buf[offset:], elt.buf)
-				if r.debug {
-					r.debugf("insertvalue: %v -> %v", operands, newagg)
-				}
-				locals[inst.localIndex] = newagg
+				r.evaluateInsertValue(inst, operands, locals)
 			case llvm.ICmp:
 				if err := r.evaluateICmp(inst, operands, locals); err != nil {
 					return nil, mem, err
@@ -383,6 +286,87 @@ func evaluateDeferCheckpoint(fn *function, inst instruction, locals []value) boo
 		}
 	}
 	return false
+}
+
+func (r *runner) evaluateBranch(inst instruction, operands []value) (int, *Error) {
+	var nextBB int
+	switch len(operands) {
+	case 1:
+		// Unconditional branch: [nextBB]
+		nextBB = int(operands[0].(literalValue).value.(uint32))
+	case 3:
+		// Conditional branch: [cond, thenBB, elseBB]
+		cond, err := operands[0].Uint(r)
+		if err != nil {
+			return 0, r.errorAt(inst, err)
+		}
+		switch cond {
+		case 1: // true -> thenBB
+			nextBB = int(operands[1].(literalValue).value.(uint32))
+		case 0: // false -> elseBB
+			nextBB = int(operands[2].(literalValue).value.(uint32))
+		default:
+			return 0, r.errorAt(inst, errors.New("bool should be 0 or 1"))
+		}
+	default:
+		return 0, r.errorAt(inst, errors.New("unknown operands length"))
+	}
+	if r.debug {
+		r.debugf("br %v -> %v", operands, nextBB)
+	}
+	return nextBB, nil
+}
+
+func (r *runner) evaluateSwitch(inst instruction, operands []value) (int, *Error) {
+	// Switch statement: [value, defaultLabel, case0, label0, case1, label1, ...]
+	value, err := operands[0].Uint(r)
+	if err != nil {
+		return 0, r.errorAt(inst, err)
+	}
+	targetLabel := operands[1].(literalValue).value.(uint32) // default label
+	// Do a lazy switch by iterating over all cases.
+	for i := 2; i < len(operands); i += 2 {
+		caseValue, err := operands[i].Uint(r)
+		if err != nil {
+			return 0, r.errorAt(inst, err)
+		}
+		if value == caseValue {
+			targetLabel = operands[i+1].(literalValue).value.(uint32)
+			break
+		}
+	}
+	nextBB := int(targetLabel)
+	if r.debug {
+		r.debugf("switch %v -> %v", operands, nextBB)
+	}
+	return nextBB, nil
+}
+
+func (r *runner) evaluateReturn(fn *function, inst instruction, operands []value, mem *memoryView) (value, *Error) {
+	if !fn.deferFrame.IsNil() && len(mem.instructions) != 0 {
+		return nil, r.rollbackAt(inst, "cannot partially evaluate a function with defer")
+	}
+	if fn.noruntime && len(mem.instructions) != 0 {
+		return nil, r.rollbackAt(inst, "cannot partially evaluate a //go:noruntime function")
+	}
+	if time.Since(r.start) > r.timeout {
+		// Running for more than the allowed timeout; This shouldn't happen, but it does.
+		// See github.com/tinygo-org/tinygo/issues/2124
+		return nil, r.errorAt(fn.blocks[0].instructions[0], fmt.Errorf("interp: running for more than %s, timing out (executed calls: %d)", r.timeout, r.callsExecuted))
+	}
+
+	if len(operands) != 0 {
+		if r.debug {
+			r.debugf("ret %v", operands[0])
+		}
+		// Return instruction has a value to return.
+		return operands[0], nil
+	}
+	if r.debug {
+		r.debugf("ret")
+	}
+	// Return instruction doesn't return anything, it's just 'ret void'.
+	return nil, nil
 }
 
 func (r *runner) evaluateMemory(fn *function, inst instruction, operands []value, locals []value, mem *memoryView) *Error {
@@ -977,6 +961,55 @@ func (r *runner) evaluateGEP(inst instruction, operands []value, locals []value)
 		r.debugf("gep: %v -> %v", operands, ptr)
 	}
 	return nil
+}
+
+func (r *runner) evaluateSelect(inst instruction, operands []value, locals []value) *Error {
+	// Select is much like a ternary operator: it picks a result from
+	// the second and third operand based on the boolean first operand.
+	cond, err := operands[0].Uint(r)
+	if err != nil {
+		return r.errorAt(inst, err)
+	}
+	var result value
+	switch cond {
+	case 1:
+		result = operands[1]
+	case 0:
+		result = operands[2]
+	default:
+		return r.errorAt(inst, errors.New("boolean must be 0 or 1"))
+	}
+	locals[inst.localIndex] = result
+	if r.debug {
+		r.debugf("select %v -> %v", operands, result)
+	}
+	return nil
+}
+
+func (r *runner) evaluateExtractValue(inst instruction, operands []value, locals []value) {
+	agg := operands[0].asRawValue(r)
+	offset := operands[1].(literalValue).value.(uint64)
+	size := operands[2].(literalValue).value.(uint64)
+	elt := rawValue{
+		buf: agg.buf[offset : offset+size],
+	}
+	if r.debug {
+		r.debugf("extractvalue: %v -> %v", operands, elt)
+	}
+	locals[inst.localIndex] = elt
+}
+
+func (r *runner) evaluateInsertValue(inst instruction, operands []value, locals []value) {
+	agg := operands[0].asRawValue(r)
+	elt := operands[1].asRawValue(r)
+	offset := int(operands[2].(literalValue).value.(uint64))
+	newagg := newRawValue(uint32(len(agg.buf)))
+	copy(newagg.buf, agg.buf)
+	copy(newagg.buf[offset:], elt.buf)
+	if r.debug {
+		r.debugf("insertvalue: %v -> %v", operands, newagg)
+	}
+	locals[inst.localIndex] = newagg
 }
 
 func (r *runner) evaluateCall(fn *function, inst instruction, operands []value, locals []value, mem *memoryView, frames []value) *Error {
