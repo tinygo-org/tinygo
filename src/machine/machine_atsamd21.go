@@ -972,100 +972,71 @@ func (i2s *I2S) Configure(config I2SConfig) error {
 		return err
 	}
 
-	// disable device before continuing
-	i2s.Enable(false)
-
-	// setup clock
-	if config.ClockSource == I2SClockSourceInternal {
-		// TODO: make sure correct for I2S output
-
-		// set serial clock select pin
-		i2s.Bus.CLKCTRL0.SetBits(sam.I2S_CLKCTRL_SCKSEL)
-
-		// set frame select pin
-		i2s.Bus.CLKCTRL0.SetBits(sam.I2S_CLKCTRL_FSSEL)
-	} else {
-		// Configure FS generation from SCK clock.
-		i2s.Bus.CLKCTRL0.ClearBits(sam.I2S_CLKCTRL_FSSEL)
+	// Reset peripheral so prior CLKCTRL/SERCTRL bits are cleared.
+	i2s.Bus.CTRLA.Set(sam.I2S_CTRLA_SWRST)
+	for i2s.Bus.SYNCBUSY.HasBits(sam.I2S_SYNCBUSY_SWRST) {
 	}
 
-	if config.Standard == I2StandardPhilips {
-		// set 1-bit delay
-		i2s.Bus.CLKCTRL0.SetBits(sam.I2S_CLKCTRL_BITDELAY)
-	} else {
-		// set 0-bit delay
-		i2s.Bus.CLKCTRL0.ClearBits(sam.I2S_CLKCTRL_BITDELAY)
-	}
-
-	// set number of slots.
+	// Build CLKCTRL0 (SAMD21 datasheet section 36.8.2).
+	var clkctrl uint32
 	if config.Stereo {
-		i2s.Bus.CLKCTRL0.SetBits(1 << sam.I2S_CLKCTRL_NBSLOTS_Pos)
-	} else {
-		i2s.Bus.CLKCTRL0.ClearBits(1 << sam.I2S_CLKCTRL_NBSLOTS_Pos)
+		clkctrl |= 1 << sam.I2S_CLKCTRL_NBSLOTS_Pos
 	}
 
-	// set slot size
+	if config.ClockSource == I2SClockSourceInternal {
+		clkctrl |= sam.I2S_CLKCTRL_SCKSEL | sam.I2S_CLKCTRL_FSSEL
+	}
+	if config.Standard == I2StandardPhilips {
+		clkctrl |= sam.I2S_CLKCTRL_BITDELAY
+	}
+
 	switch config.DataFormat {
 	case I2SDataFormat8bit:
-		i2s.Bus.CLKCTRL0.SetBits(sam.I2S_CLKCTRL_SLOTSIZE_8)
-
+		clkctrl |= sam.I2S_CLKCTRL_SLOTSIZE_8 << sam.I2S_CLKCTRL_SLOTSIZE_Pos
 	case I2SDataFormat16bit:
-		i2s.Bus.CLKCTRL0.SetBits(sam.I2S_CLKCTRL_SLOTSIZE_16)
-
+		clkctrl |= sam.I2S_CLKCTRL_SLOTSIZE_16 << sam.I2S_CLKCTRL_SLOTSIZE_Pos
 	case I2SDataFormat24bit:
-		i2s.Bus.CLKCTRL0.SetBits(sam.I2S_CLKCTRL_SLOTSIZE_24)
-
+		clkctrl |= sam.I2S_CLKCTRL_SLOTSIZE_24 << sam.I2S_CLKCTRL_SLOTSIZE_Pos
 	case I2SDataFormat32bit:
-		i2s.Bus.CLKCTRL0.SetBits(sam.I2S_CLKCTRL_SLOTSIZE_32)
+		clkctrl |= sam.I2S_CLKCTRL_SLOTSIZE_32 << sam.I2S_CLKCTRL_SLOTSIZE_Pos
 	}
+	i2s.Bus.CLKCTRL0.Set(clkctrl)
 
-	// configure pin for clock
 	config.SCK.Configure(PinConfig{Mode: PinCom})
-
-	// configure pin for WS, if needed
 	if config.WS != NoPin {
 		config.WS.Configure(PinConfig{Mode: PinCom})
 	}
 
-	// now set serializer data size.
+	// Build SERCTRL (SAMD21 datasheet section 36.8.8).
+	var serctrl uint32
 	switch config.DataFormat {
 	case I2SDataFormat8bit:
-		i2s.Bus.SERCTRL1.SetBits(sam.I2S_SERCTRL_DATASIZE_8 << sam.I2S_SERCTRL_DATASIZE_Pos)
-
+		serctrl |= sam.I2S_SERCTRL_DATASIZE_8 << sam.I2S_SERCTRL_DATASIZE_Pos
 	case I2SDataFormat16bit:
-		i2s.Bus.SERCTRL1.SetBits(sam.I2S_SERCTRL_DATASIZE_16 << sam.I2S_SERCTRL_DATASIZE_Pos)
-
+		serctrl |= sam.I2S_SERCTRL_DATASIZE_16 << sam.I2S_SERCTRL_DATASIZE_Pos
 	case I2SDataFormat24bit:
-		i2s.Bus.SERCTRL1.SetBits(sam.I2S_SERCTRL_DATASIZE_24 << sam.I2S_SERCTRL_DATASIZE_Pos)
-
-	case I2SDataFormat32bit:
-	case I2SDataFormatDefault:
-		i2s.Bus.SERCTRL1.SetBits(sam.I2S_SERCTRL_DATASIZE_32 << sam.I2S_SERCTRL_DATASIZE_Pos)
+		serctrl |= sam.I2S_SERCTRL_DATASIZE_24 << sam.I2S_SERCTRL_DATASIZE_Pos
+	case I2SDataFormat32bit, I2SDataFormatDefault:
+		serctrl |= sam.I2S_SERCTRL_DATASIZE_32 << sam.I2S_SERCTRL_DATASIZE_Pos
 	}
 
-	// set serializer slot adjustment
 	if config.Standard == I2SStandardLSB {
-		// adjust right
-		i2s.Bus.SERCTRL1.ClearBits(sam.I2S_SERCTRL_SLOTADJ)
-
-		// transfer LSB first
-		i2s.Bus.SERCTRL1.SetBits(sam.I2S_SERCTRL_BITREV)
+		serctrl |= sam.I2S_SERCTRL_BITREV
 	} else {
-		// adjust left
-		i2s.Bus.SERCTRL1.SetBits(sam.I2S_SERCTRL_SLOTADJ)
+		serctrl |= sam.I2S_SERCTRL_SLOTADJ
 	}
 
-	// set serializer mode.
 	switch config.Mode {
 	case I2SModePDM:
-		i2s.Bus.SERCTRL1.SetBits(sam.I2S_SERCTRL_SERMODE_PDM2)
+		serctrl |= sam.I2S_SERCTRL_SERMODE_PDM2
 	case I2SModeSource:
-		i2s.Bus.SERCTRL1.SetBits(sam.I2S_SERCTRL_SERMODE_TX)
+		serctrl |= sam.I2S_SERCTRL_SERMODE_TX
 	case I2SModeReceiver:
-		i2s.Bus.SERCTRL1.SetBits(sam.I2S_SERCTRL_SERMODE_RX)
+		serctrl |= sam.I2S_SERCTRL_SERMODE_RX
 	}
 
-	// configure data pins
+	i2s.Bus.SERCTRL1.Set(serctrl)
+
 	if config.SDO != NoPin {
 		config.SDO.Configure(PinConfig{Mode: PinCom})
 	}
@@ -1073,7 +1044,6 @@ func (i2s *I2S) Configure(config I2SConfig) error {
 		config.SDI.Configure(PinConfig{Mode: PinCom})
 	}
 
-	// re-enable
 	i2s.Enable(true)
 
 	// enable i2s clock
@@ -1184,11 +1154,6 @@ func (i2s *I2S) SetSampleFrequency(freq uint32) error {
 		(sam.GCLK_CLKCTRL_GEN_GCLK3 << sam.GCLK_CLKCTRL_GEN_Pos) |
 		sam.GCLK_CLKCTRL_CLKEN)
 	waitForSync()
-
-	// reset the device
-	i2s.Bus.CTRLA.SetBits(sam.I2S_CTRLA_SWRST)
-	for i2s.Bus.SYNCBUSY.HasBits(sam.I2S_SYNCBUSY_SWRST) {
-	}
 
 	return nil
 }
