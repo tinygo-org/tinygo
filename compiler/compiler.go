@@ -220,6 +220,8 @@ type builder struct {
 	asyncifyCatchIndex int
 	difunc             llvm.Metadata
 	dilocals           map[*types.Var]llvm.Metadata
+	allocVars          map[*ssa.Alloc]*types.Var // locals that live in memory, for debug info
+	memoryVars         map[*types.Var]bool
 	initInlinedAt      llvm.Metadata            // fake inlinedAt position
 	initPseudoFuncs    map[string]llvm.Metadata // fake "inlined" functions for proper init debug locations
 	allDeferFuncs      []any
@@ -812,8 +814,9 @@ func (b *builder) setDebugLocation(pos token.Pos) {
 
 // getLocalVariable returns a debug info entry for a local variable, which may
 // either be a parameter or a regular variable. It will create a new metadata
-// entry if there isn't one for the variable yet.
-func (b *builder) getLocalVariable(variable *types.Var) llvm.Metadata {
+// entry if there isn't one for the variable yet. typ is the variable type as
+// used in this function, with type parameters replaced.
+func (b *builder) getLocalVariable(variable *types.Var, typ types.Type) llvm.Metadata {
 	if dilocal, ok := b.dilocals[variable]; ok {
 		// DILocalVariable was already created, return it directly.
 		return dilocal
@@ -829,7 +832,7 @@ func (b *builder) getLocalVariable(variable *types.Var) llvm.Metadata {
 				Name:           param.Name(),
 				File:           b.getDIFile(pos.Filename),
 				Line:           pos.Line,
-				Type:           b.getDIType(param.Type()),
+				Type:           b.getDIType(typ),
 				AlwaysPreserve: true,
 				ArgNo:          i + 1,
 			})
@@ -843,7 +846,7 @@ func (b *builder) getLocalVariable(variable *types.Var) llvm.Metadata {
 		Name:           variable.Name(),
 		File:           b.getDIFile(pos.Filename),
 		Line:           pos.Line,
-		Type:           b.getDIType(b.substTypeArgs(variable.Type())),
+		Type:           b.getDIType(typ),
 		AlwaysPreserve: true,
 	})
 	b.dilocals[variable] = dilocal
@@ -866,8 +869,46 @@ func (b *builder) substTypeArgs(t types.Type) types.Type {
 		return t
 	}
 	var subst func(t types.Type) types.Type
+	substTuple := func(t *types.Tuple) *types.Tuple {
+		if t == nil {
+			return nil
+		}
+		vars := make([]*types.Var, t.Len())
+		for i := range vars {
+			v := t.At(i)
+			vars[i] = types.NewParam(v.Pos(), v.Pkg(), v.Name(), subst(v.Type()))
+		}
+		return types.NewTuple(vars...)
+	}
+	substSignature := func(t *types.Signature) *types.Signature {
+		return types.NewSignatureType(nil, nil, nil, substTuple(t.Params()), substTuple(t.Results()), t.Variadic())
+	}
 	subst = func(t types.Type) types.Type {
 		switch t := t.(type) {
+		case *types.Alias:
+			return subst(types.Unalias(t))
+		case *types.Struct:
+			fields := make([]*types.Var, t.NumFields())
+			tags := make([]string, t.NumFields())
+			for i := range fields {
+				f := t.Field(i)
+				fields[i] = types.NewField(f.Pos(), f.Pkg(), f.Name(), subst(f.Type()), f.Embedded())
+				tags[i] = t.Tag(i)
+			}
+			return types.NewStruct(fields, tags)
+		case *types.Signature:
+			return substSignature(t)
+		case *types.Interface:
+			methods := make([]*types.Func, t.NumExplicitMethods())
+			for i := range methods {
+				m := t.ExplicitMethod(i)
+				methods[i] = types.NewFunc(m.Pos(), m.Pkg(), m.Name(), substSignature(m.Type().(*types.Signature)))
+			}
+			embeddeds := make([]types.Type, t.NumEmbeddeds())
+			for i := range embeddeds {
+				embeddeds[i] = subst(t.EmbeddedType(i))
+			}
+			return types.NewInterfaceType(methods, embeddeds).Complete()
 		case *types.TypeParam:
 			for i := range params.Len() {
 				if params.At(i) == t {
@@ -901,6 +942,108 @@ func (b *builder) substTypeArgs(t types.Type) types.Type {
 	return subst(t)
 }
 
+// createDebugRef emits debug info for a local variable at an ssa.DebugRef.
+func (b *builder) createDebugRef(instr *ssa.DebugRef) {
+	variable, ok := instr.Object().(*types.Var)
+	if !ok || variable.IsField() {
+		return
+	}
+	if variable.Pkg() != nil && variable.Parent() == variable.Pkg().Scope() {
+		// Package-level variable, described by its global.
+		return
+	}
+	if b.memoryVars[variable] {
+		// Described by its memory, see createAllocDebugValue.
+		return
+	}
+	if instr.IsAddr {
+		b.createAddrDebugRef(instr, variable)
+		return
+	}
+	x := instr.X
+	varType := b.substTypeArgs(variable.Type())
+	if !types.Identical(x.Type(), varType) {
+		// The value may be the variable after an implicit conversion.
+		mi, ok := x.(*ssa.MakeInterface)
+		if !ok || !types.Identical(mi.X.Type(), varType) {
+			return
+		}
+		x = mi.X
+	}
+	dbgVar := b.getLocalVariable(variable, x.Type())
+	loc := b.debugRefLoc(instr)
+	ptr, indirect := b.indirectValues[x]
+	if unop, ok := x.(*ssa.UnOp); indirect && ok && b.canUseDereferencePointer(unop) {
+		// ptr is the source of the dereference, which can change later.
+		indirect = false
+	}
+	if indirect {
+		expr := b.dibuilder.CreateExpression([]uint64{0x06}) // DW_OP_deref, DWARF 5 section 2.5.1.3.
+		b.dibuilder.InsertValueAtEnd(ptr, dbgVar, expr, loc, b.GetInsertBlock())
+		return
+	}
+	b.insertDebugValue(b.getValue(x, getPos(instr)), dbgVar, loc, b.GetInsertBlock())
+}
+
+// findAllocVars finds the locals that go/ssa keeps in memory. Their Alloc has
+// the name and position of the variable, see emitLocalVar in go/ssa.
+func (b *builder) findAllocVars() {
+	type varKey struct {
+		name string
+		pos  token.Pos
+	}
+	allocs := make(map[varKey]*ssa.Alloc)
+	for _, block := range b.fn.Blocks {
+		for _, instr := range block.Instrs {
+			if alloc, ok := instr.(*ssa.Alloc); ok && alloc.Comment != "" {
+				allocs[varKey{alloc.Comment, alloc.Pos()}] = alloc
+			}
+		}
+	}
+	b.allocVars = make(map[*ssa.Alloc]*types.Var)
+	b.memoryVars = make(map[*types.Var]bool)
+	add := func(variable *types.Var) {
+		alloc := allocs[varKey{variable.Name(), variable.Pos()}]
+		if alloc == nil {
+			return
+		}
+		elem := alloc.Type().Underlying().(*types.Pointer).Elem()
+		if types.Identical(elem, b.substTypeArgs(variable.Type())) {
+			b.allocVars[alloc] = variable
+			b.memoryVars[variable] = true
+		}
+	}
+	// Captured parameters are spilled to an Alloc, see addSpilledParam in go/ssa.
+	for _, param := range b.fn.Params {
+		if variable, ok := param.Object().(*types.Var); ok {
+			add(variable)
+		}
+	}
+	for _, block := range b.fn.Blocks {
+		for _, instr := range block.Instrs {
+			if ref, ok := instr.(*ssa.DebugRef); ok {
+				if variable, ok := ref.Object().(*types.Var); ok && !variable.IsField() {
+					add(variable)
+				}
+			}
+		}
+	}
+}
+
+// createAllocDebugValue describes a local by the memory that holds it. The
+// memory stays valid for the whole scope, unlike values loaded from it.
+func (b *builder) createAllocDebugValue(alloc *ssa.Alloc, ptr llvm.Value) {
+	variable := b.allocVars[alloc]
+	if variable == nil {
+		return
+	}
+	elem := alloc.Type().Underlying().(*types.Pointer).Elem()
+	pos := b.program.Fset.Position(alloc.Pos())
+	loc := llvm.DebugLoc{Line: uint(pos.Line), Col: uint(pos.Column), Scope: b.difunc}
+	expr := b.dibuilder.CreateExpression([]uint64{0x06}) // DW_OP_deref, DWARF 5 section 2.5.1.3.
+	b.dibuilder.InsertValueAtEnd(ptr, b.getLocalVariable(variable, elem), expr, loc, b.GetInsertBlock())
+}
+
 func (b *builder) debugRefLoc(instr *ssa.DebugRef) llvm.DebugLoc {
 	pos := b.program.Fset.Position(instr.Pos())
 	return llvm.DebugLoc{
@@ -913,68 +1056,98 @@ func (b *builder) debugRefLoc(instr *ssa.DebugRef) llvm.DebugLoc {
 // createAddrDebugRef describes a variable through the memory that holds it,
 // which stays valid while the variable lives in an alloca or on the heap.
 func (b *builder) createAddrDebugRef(instr *ssa.DebugRef, variable *types.Var) {
-	if variable.IsField() {
-		return
-	}
 	switch instr.X.(type) {
 	case *ssa.Alloc, *ssa.FreeVar:
 	default:
 		return
 	}
-	if _, ok := instr.X.Type().Underlying().(*types.Pointer); !ok {
+	ptrType, ok := instr.X.Type().Underlying().(*types.Pointer)
+	if !ok || !types.Identical(ptrType.Elem(), b.substTypeArgs(variable.Type())) {
 		return
 	}
 	value := b.getValue(instr.X, getPos(instr))
 	expr := b.dibuilder.CreateExpression([]uint64{0x06}) // DW_OP_deref, DWARF 5 section 2.5.1.3.
-	b.dibuilder.InsertValueAtEnd(value, b.getLocalVariable(variable), expr, b.debugRefLoc(instr), b.GetInsertBlock())
+	b.dibuilder.InsertValueAtEnd(value, b.getLocalVariable(variable, ptrType.Elem()), expr, b.debugRefLoc(instr), b.GetInsertBlock())
 }
 
-// insertAggregateDebugValue describes a struct value one field at a time.
-// Codegen only records the first register of a whole aggregate.
-func (b *builder) insertAggregateDebugValue(value llvm.Value, dbgVar llvm.Metadata, loc llvm.DebugLoc) {
-	fields, ok := b.debugAggregateFields(value)
-	if !ok {
-		// Field values would need extractvalue instructions, which nothing
-		// else uses, so they would be removed together with their debug values.
-		fields = []llvm.Value{value}
+// maxDebugFields limits how many pieces describe one aggregate value.
+const maxDebugFields = 64
+
+type debugField struct {
+	value  llvm.Value
+	offset uint64
+}
+
+// insertDebugValue describes a value one field at a time, because codegen only
+// records the first register of a whole aggregate.
+func (b *builder) insertDebugValue(value llvm.Value, dbgVar llvm.Metadata, loc llvm.DebugLoc, block llvm.BasicBlock) {
+	size := b.targetData.TypeAllocSize(value.Type())
+	b.insertDebugValuePiece(value, 0, size, dbgVar, loc, block)
+}
+
+// insertDebugValuePiece describes value, stored at offset in a variable of
+// varSize bytes.
+func (b *builder) insertDebugValuePiece(value llvm.Value, offset, varSize uint64, dbgVar llvm.Metadata, loc llvm.DebugLoc, block llvm.BasicBlock) {
+	var fields []debugField
+	if !b.debugAggregateFields(value, offset, &fields) || len(fields) > maxDebugFields {
+		// Field values would need extractvalue instructions that only debug
+		// info uses, and those get removed. A single scalar fits one register,
+		// so codegen describes it correctly. Otherwise mark it unavailable.
+		fields = []debugField{{value, offset}}
+		if count, exceeded := aggregateValueCountLimit(value.Type(), 0, 1); exceeded || count != 1 {
+			fields[0].value = llvm.Undef(value.Type())
+		}
 	}
-	if len(fields) == 1 {
-		b.dibuilder.InsertValueAtEnd(fields[0], dbgVar, b.dibuilder.CreateExpression(nil), loc, b.GetInsertBlock())
-		return
-	}
-	offsets := b.flattenAggregateTypeOffsets(value.Type())
-	for i, field := range fields {
-		expr := b.dibuilder.CreateExpression([]uint64{
-			0x1000, // DW_OP_LLVM_fragment
-			offsets[i] * 8,
-			b.targetData.TypeAllocSize(field.Type()) * 8,
-		})
-		b.dibuilder.InsertValueAtEnd(field, dbgVar, expr, loc, b.GetInsertBlock())
+	for _, field := range fields {
+		fieldSize := b.targetData.TypeAllocSize(field.value.Type())
+		expr := b.dibuilder.CreateExpression(nil)
+		if fieldSize != varSize {
+			expr = b.dibuilder.CreateExpression([]uint64{
+				0x1000, // DW_OP_LLVM_fragment
+				field.offset * 8,
+				fieldSize * 8,
+			})
+		}
+		b.dibuilder.InsertValueAtEnd(field.value, dbgVar, expr, loc, block)
 	}
 }
 
 // debugAggregateFields is like flattenAggregate but only uses constants and
 // insertvalue operands. It reports false if any field is not available.
-func (b *builder) debugAggregateFields(v llvm.Value) ([]llvm.Value, bool) {
-	if v.Type().TypeKind() != llvm.StructTypeKind {
-		return []llvm.Value{v}, true
+func (b *builder) debugAggregateFields(v llvm.Value, offset uint64, fields *[]debugField) bool {
+	t := v.Type()
+	var n int
+	switch t.TypeKind() {
+	case llvm.StructTypeKind:
+		n = t.StructElementTypesCount()
+	case llvm.ArrayTypeKind:
+		n = t.ArrayLength()
+	default:
+		*fields = append(*fields, debugField{v, offset})
+		return true
 	}
-	var fields []llvm.Value
-	for i, field := range v.Type().StructElementTypes() {
-		if b.targetData.TypeAllocSize(field) == 0 {
+	for i := range n {
+		var fieldType llvm.Type
+		var fieldOffset uint64
+		if t.TypeKind() == llvm.StructTypeKind {
+			fieldType = t.StructElementTypes()[i]
+			fieldOffset = b.targetData.ElementOffset(t, i)
+		} else {
+			fieldType = t.ElementType()
+			fieldOffset = uint64(i) * b.targetData.TypeAllocSize(fieldType)
+		}
+		if b.targetData.TypeAllocSize(fieldType) == 0 {
 			continue
 		}
+		if len(*fields) > maxDebugFields {
+			return false
+		}
 		fieldValue, ok := b.debugExtractValue(v, i)
-		if !ok {
-			return nil, false
+		if !ok || !b.debugAggregateFields(fieldValue, offset+fieldOffset, fields) {
+			return false
 		}
-		subfields, ok := b.debugAggregateFields(fieldValue)
-		if !ok {
-			return nil, false
-		}
-		fields = append(fields, subfields...)
 	}
-	return fields, true
+	return true
 }
 
 func (b *builder) debugExtractValue(v llvm.Value, index int) (llvm.Value, bool) {
@@ -1553,21 +1726,11 @@ func (b *builder) createFunctionStart(intrinsic bool) {
 
 		// Add debug information to this parameter (if available)
 		if b.Debug && b.fn.Syntax() != nil {
-			dbgParam := b.getLocalVariable(param.Object().(*types.Var))
+			dbgParam := b.getLocalVariable(param.Object().(*types.Var), param.Type())
 			loc := b.GetCurrentDebugLocation()
-			if len(fields) == 1 {
-				expr := b.dibuilder.CreateExpression(nil)
-				b.dibuilder.InsertValueAtEnd(fields[0], dbgParam, expr, loc, entryBlock)
-			} else {
-				fieldOffsets := b.expandFormalParamOffsets(llvmType)
-				for i, field := range fields {
-					expr := b.dibuilder.CreateExpression([]uint64{
-						0x1000,              // DW_OP_LLVM_fragment
-						fieldOffsets[i] * 8, // offset in bits
-						b.targetData.TypeAllocSize(field.Type()) * 8, // size in bits
-					})
-					b.dibuilder.InsertValueAtEnd(field, dbgParam, expr, loc, entryBlock)
-				}
+			fieldOffsets := b.expandFormalParamOffsets(llvmType)
+			for i, field := range fields {
+				b.insertDebugValuePiece(field, fieldOffsets[i], b.targetData.TypeAllocSize(llvmType), dbgParam, loc, entryBlock)
 			}
 		}
 	}
@@ -1629,6 +1792,10 @@ func (b *builder) createFunction() {
 		initCalls = b.initFuncCalls()
 	}
 
+	if b.Debug {
+		b.findAllocVars()
+	}
+
 	// Fill blocks with instructions.
 	b.loweringBody = true
 	for _, block := range b.fn.DomPreorder() {
@@ -1650,40 +1817,9 @@ func (b *builder) createFunction() {
 		}
 		for _, instr := range instrs {
 			if instr, ok := instr.(*ssa.DebugRef); ok {
-				if !b.Debug {
-					continue
+				if b.Debug {
+					b.createDebugRef(instr)
 				}
-				object := instr.Object()
-				variable, ok := object.(*types.Var)
-				if !ok {
-					// Not a local variable.
-					continue
-				}
-				if instr.IsAddr {
-					b.createAddrDebugRef(instr, variable)
-					continue
-				}
-				dbgVar := b.getLocalVariable(variable)
-				expr := b.dibuilder.CreateExpression(nil)
-				var value llvm.Value
-				ptr, indirect := b.indirectValues[instr.X]
-				if unop, ok := instr.X.(*ssa.UnOp); indirect && ok && b.canUseDereferencePointer(unop) {
-					// ptr is the source of the dereference, which can change later.
-					indirect = false
-				}
-				if indirect {
-					value = ptr
-					expr = b.dibuilder.CreateExpression([]uint64{0x06}) // DW_OP_deref, DWARF 5 section 2.5.1.3.
-				} else {
-					value = b.getValue(instr.X, getPos(instr))
-				}
-				loc := b.debugRefLoc(instr)
-				if !indirect && value.Type().TypeKind() == llvm.StructTypeKind &&
-					b.targetData.TypeAllocSize(value.Type()) == b.targetData.TypeAllocSize(b.getLLVMType(b.substTypeArgs(variable.Type()))) {
-					b.insertAggregateDebugValue(value, dbgVar, loc)
-					continue
-				}
-				b.dibuilder.InsertValueAtEnd(value, dbgVar, expr, loc, b.GetInsertBlock())
 				continue
 			}
 			if b.dumpSSA {
@@ -1910,6 +2046,9 @@ func (b *builder) createInstruction(instr ssa.Instruction) {
 			b.locals[instr] = llvm.Undef(b.getLLVMType(instr.Type()))
 		} else {
 			b.setValue(instr, value)
+			if alloc, ok := instr.(*ssa.Alloc); ok && b.Debug {
+				b.createAllocDebugValue(alloc, value)
+			}
 		}
 	case *ssa.DebugRef:
 		// ignore

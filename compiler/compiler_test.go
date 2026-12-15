@@ -1232,6 +1232,27 @@ func TestAggregateLocalDebugValue(t *testing.T) {
 	if !strings.Contains(ir, "!DIExpression(DW_OP_deref)") {
 		t.Errorf("address-taken local has no memory location:\n%s", ir)
 	}
+	ir = mod.NamedFunction("main.copyBig").String()
+	all := mod.String()
+	sp := regexp.MustCompile(`(?m)^(![0-9]+) = distinct !DISubprogram\(name: "main.copyBig"`).FindStringSubmatch(all)
+	id := regexp.MustCompile(`(?m)^(![0-9]+) = !DILocalVariable\(name: "c", scope: ` + regexp.QuoteMeta(sp[1]) + `,`).FindStringSubmatch(all)
+	if id == nil {
+		t.Error("missing debug info for local c")
+	} else {
+		for _, line := range regexp.MustCompile(`#dbg_value\(ptr %[^,]+, `+regexp.QuoteMeta(id[1])+`,`).FindAllString(ir, -1) {
+			if !strings.HasPrefix(line, "#dbg_value(ptr %c,") {
+				t.Errorf("local c is described by other memory, which may die first: %s", line)
+			}
+		}
+	}
+	ir = mod.NamedFunction("main.captured").String()
+	if !strings.Contains(ir, "!DIExpression(DW_OP_deref)") {
+		t.Errorf("captured local has no memory location:\n%s", ir)
+	}
+	ir = mod.NamedFunction("main.singleField").String()
+	if !strings.Contains(ir, "#dbg_value(%main.one %") {
+		t.Errorf("single field struct local has no value:\n%s", ir)
+	}
 }
 
 func TestDebugFunctionTypes(t *testing.T) {
@@ -1288,5 +1309,61 @@ func TestDebugFunctionTypes(t *testing.T) {
 	}
 	if typ := node(m[1]); !strings.Contains(typ, `name: "int"`) {
 		t.Errorf("generic local s has type %s, want int", typ)
+	}
+	if n := strings.Count(ir, `DW_TAG_typedef, name: "main.node[int]"`); n != 1 {
+		t.Errorf("found %d typedefs for main.node[int], want 1", n)
+	}
+	for _, name := range []string{"gs", "gf", "gi"} {
+		if !strings.Contains(ir, `DILocalVariable(name: "`+name+`"`) {
+			t.Errorf("missing debug info for generic local %s", name)
+		}
+	}
+	m = regexp.MustCompile(`DILocalVariable\(name: "gs", scope: ![0-9]+, file: ![0-9]+, line: [0-9]+, type: (![0-9]+)`).FindStringSubmatch(ir)
+	if m != nil {
+		elems := node(ref(node(m[1]), "elements"))
+		if field := regexp.MustCompile(`![0-9]+`).FindString(elems); field == "" || !strings.Contains(node(field), `name: "value"`) {
+			t.Errorf("generic local gs has elements %s, want field value", elems)
+		}
+	}
+}
+
+// TestDebugValueInvariants checks that debug info never describes a variable
+// with a whole aggregate value of more than one scalar, which codegen turns
+// into wrong locations.
+func TestDebugValueInvariants(t *testing.T) {
+	mod, errs := testCompilePackageWithDebug(t, &compileopts.Options{Target: "wasm"}, "debug-locals.go", true)
+	defer mod.Dispose()
+	if len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	if err := llvm.VerifyModule(mod, llvm.ReturnStatusAction); err != nil {
+		t.Fatal(err)
+	}
+	ir := mod.String()
+	singleScalar := regexp.MustCompile(`^(\{ [^{}\[\], ]+ \}|\[1 x [^{}\[\], ]+\]) `)
+	if strings.Contains(ir, `DILocalVariable(name: "global"`) {
+		t.Error("package-level variable has a local debug variable")
+	}
+	for line := range strings.Lines(ir) {
+		_, rest, ok := strings.Cut(line, "#dbg_value(")
+		if !ok || !(strings.HasPrefix(rest, "{") || strings.HasPrefix(rest, "[") || strings.HasPrefix(rest, "%")) {
+			continue
+		}
+		if strings.HasPrefix(rest, "%") && !strings.HasPrefix(rest, "%main.") && !strings.HasPrefix(rest, "%runtime.") {
+			continue
+		}
+		if singleScalar.MatchString(rest) {
+			continue
+		}
+		if name, _, _ := strings.Cut(rest, " "); strings.HasPrefix(name, "%") {
+			if typ := mod.GetTypeByName(strings.Trim(name[1:], `"`)); !typ.IsNil() {
+				if count, exceeded := aggregateValueCountLimit(typ, 0, 1); !exceeded && count == 1 {
+					continue
+				}
+			}
+		}
+		if !strings.Contains(rest, " undef, ") && !strings.Contains(rest, " poison, ") {
+			t.Errorf("debug value describes a whole aggregate: %s", strings.TrimSpace(line))
+		}
 	}
 }
