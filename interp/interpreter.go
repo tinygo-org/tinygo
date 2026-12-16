@@ -23,7 +23,11 @@ const DefaultMaxInterpBlockEntries = 1000
 
 func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames []value) (value, *memoryView, *Error) {
 	r.depth++
-	defer func() { r.depth-- }()
+	blockBase := len(r.blockCounts)
+	defer func() {
+		r.depth--
+		r.blockCounts = r.blockCounts[:blockBase]
+	}()
 	mem := &memoryView{r: r, parent: parentMem}
 	mem.attributes = mem.attributes.Merge(fn.attributes)
 	frames = slices.Grow(frames, len(fn.locals))[:len(fn.locals)] // make room for this call's slots; a reallocation copies nothing
@@ -42,7 +46,7 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 
 	// Track how many times each basic block has been entered, to detect
 	// loops that are too expensive to evaluate at compile time.
-	blockCounts := make([]uint32, len(fn.blocks))
+	r.blockCounts = append(r.blockCounts, make([]uint32, len(fn.blocks))...)
 
 	// Start with the first basic block. Branch instructions set currentBB.
 	currentBB := 0
@@ -56,8 +60,8 @@ blocks:
 		// Check whether this block has been entered too many times,
 		// which indicates an expensive loop that should be deferred
 		// to runtime.
-		blockCounts[currentBB]++
-		if r.maxLoopIterations > 0 && int(blockCounts[currentBB]) > r.maxLoopIterations {
+		r.blockCounts[blockBase+currentBB]++
+		if r.maxLoopIterations > 0 && int(r.blockCounts[blockBase+currentBB]) > r.maxLoopIterations {
 			return nil, mem, r.rollbackAt(bb.instructions[0], "loop ran too many iterations")
 		}
 
@@ -234,8 +238,8 @@ func (r *runner) resolvePHIs(fn *function, bb *basicBlock, lastBB int, locals []
 	// load the value from the previous iteration. The correct behavior
 	// is that these two values swap each others place on each
 	// iteration.
-	var phiValues []value
-	var phiIndices []int
+	phiValues := r.phiValues[:0]
+	phiIndices := r.phiIndices[:0]
 	for _, inst := range bb.phiNodes {
 		if isUnsupportedInt(inst.llvmInst.Type()) {
 			return r.rollbackAt(inst, "integer wider than 64 bits")
@@ -264,6 +268,7 @@ func (r *runner) resolvePHIs(fn *function, bb *basicBlock, lastBB int, locals []
 	for i, value := range phiValues {
 		locals[phiIndices[i]] = value
 	}
+	r.phiValues, r.phiIndices = phiValues, phiIndices
 	return nil
 }
 
