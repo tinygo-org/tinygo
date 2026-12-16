@@ -3,7 +3,6 @@
 package machine
 
 import (
-	"device"
 	"device/esp"
 )
 
@@ -92,13 +91,9 @@ func GetRNG() (uint32, error) {
 
 func readRNG(cycles uint32) uint32 {
 	v := esp.RNG.DATA.Get()
-	start := cpuCycles()
-	for cpuCycles()-start < cycles {
+	start := esp.CycleCount()
+	for esp.CycleCount()-start < cycles {
 		v ^= esp.RNG.DATA.Get()
 	}
 	return v
-}
-
-func cpuCycles() uint32 {
-	return uint32(device.AsmFull("rsr {}, CCOUNT", nil))
 }
