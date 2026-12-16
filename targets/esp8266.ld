@@ -5,8 +5,8 @@ MEMORY
     /* Data RAM. Allows byte access. */
     DRAM  (rw) : ORIGIN = 0x3FFE8000, LENGTH = 80K
     /* Instruction RAM. */
-    IRAM  (x)  : ORIGIN = 0x40100000, LENGTH = 32K
-    /* First MB of flash, mapped by Cache_Read_Enable(0, 0, 1). The image puts
+    IRAM  (x)  : ORIGIN = 0x40100000, LENGTH = 48K
+    /* First MB of flash, mapped by Cache_Read_Enable(0, 0, 0). The image puts
      * this at flash offset 0x10000, like the eagle.irom0text.bin of the SDK. */
     IROM  (rx) : ORIGIN = 0x40210000, LENGTH = 1M - 64K
 }
@@ -35,6 +35,7 @@ SECTIONS
     {
         *(.rodata)
         *(.rodata.*)
+        *(.rodata2 .rodata2.*)
     } >DRAM
 
     /* Global variables that are mutable and zero-initialized.
@@ -59,6 +60,10 @@ SECTIONS
         KEEP(*(.iram.vectors))
         *(.iram.literal .iram.text)
         *(.iram.literal.* .iram.text.*)
+        *(.iram1 .iram1.* .wifi0iram .wifi0iram.*)
+        /* The PHY changes clocks and turns the cache off while it runs, so
+         * ESP8266_RTOS_SDK keeps libphy in IRAM, see linker.lf of the SDK. */
+        *libphy.a:*(.literal .text .literal.* .text.* .literal2 .text2 .literal2.* .text2.*)
     } >IRAM
 
     /* All other code runs from flash.
@@ -67,6 +72,7 @@ SECTIONS
     {
         *(.literal .text)
         *(.literal.* .text.*)
+        *(.literal2 .text2 .literal2.* .text2.*)
     } >IROM
 }
 
@@ -118,3 +124,12 @@ __umulsidi3   = 0x4000dcf0;
 /* Proprietary ROM function needed for proper clock configuration.
  */
 rom_i2c_writeReg = 0x400072d8;
+
+/* ROM functions the WiFi libraries of ESP8266_RTOS_SDK call.
+ * Source: esp8266.rom.ld of ESP8266_RTOS_SDK and eagle.rom.addr.v6.ld of
+ * ESP8266_NONOS_SDK.
+ */
+Cache_Read_Disable       = 0x400047f0;
+ets_printf               = 0x400024cc;
+ets_update_cpu_frequency = 0x40002f04;
+lldesc_build_chain       = 0x40004f40;

@@ -1,4 +1,5 @@
 // Attach the SPI flash, which the ROM skips in UART boot, then map the first MB at 0x40200000.
+// A 16KB cache leaves 48KB of IRAM, the SOC_IRAM_SIZE default of ESP8266_RTOS_SDK.
 // No SPIReadModeCnfig, it writes the flash status register (W25Q32 datasheet, tW). See eagle.rom.addr.v6.ld.
 .section .iram.text.call_start,"ax",@progbits
 .literal_position
@@ -19,7 +20,7 @@ call_start:
     callx0 a5
     movi.n a2, 0
     movi.n a3, 0
-    movi.n a4, 1
+    movi.n a4, 0
     l32r   a5, .LCache_Read_Enable
     callx0 a5
     l32r   a5, .Lmain
