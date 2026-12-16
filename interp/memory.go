@@ -1372,7 +1372,7 @@ func (r *runner) getValue(llvmValue llvm.Value) value {
 			r.objects = append(r.objects, obj)
 			if !llvmValue.IsAGlobalVariable().IsNil() {
 				obj.size = uint32(r.targetData.TypeAllocSize(llvmValue.GlobalValueType()))
-				if initializer := llvmValue.Initializer(); !initializer.IsNil() && !isPSRAMGlobal(llvmValue) {
+				if initializer := llvmValue.Initializer(); !initializer.IsNil() && !isRuntimeInitGlobal(llvmValue) {
 					// Treat the global as external if its initializer is only known at runtime.
 					buf := r.getValue(initializer)
 					if _, ok := buf.(localValue); !ok {
@@ -1548,9 +1548,19 @@ func reverseBytes(buf []byte) {
 	}
 }
 
-// isPSRAMGlobal reports whether a global is in the .psram section. PSRAM is off
-// when the program is loaded, so these globals get their values at runtime.
-func isPSRAMGlobal(global llvm.Value) bool {
+// isRuntimeInitGlobal reports whether a global gets its value at runtime
+// because it is in a //go:section outside the standard data sections. Such
+// sections hold special memory like .psram, .retained or .d2_bss, which is not
+// loaded with the program, so a value set by interp would be lost.
+func isRuntimeInitGlobal(global llvm.Value) bool {
 	section := global.Section()
-	return section == ".psram" || strings.HasPrefix(section, ".psram.")
+	if section == "" {
+		return false
+	}
+	for _, prefix := range []string{".data", ".bss", ".rodata", ".sdata", ".sbss", ".tdata", ".tbss"} {
+		if section == prefix || strings.HasPrefix(section, prefix+".") {
+			return false
+		}
+	}
+	return true
 }

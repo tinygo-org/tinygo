@@ -30,6 +30,7 @@ const (
 	mpuRASRSize2MB   = 20 << arm.MPU_RASR_SIZE_Pos // 2MB  = 2^21, field=20
 	mpuRASRSize512KB = 18 << arm.MPU_RASR_SIZE_Pos // 512KB = 2^19, field=18
 	mpuRASRSize512MB = 28 << arm.MPU_RASR_SIZE_Pos // 512MB = 2^29, field=28
+	mpuRASRSize64KB  = 15 << arm.MPU_RASR_SIZE_Pos // 64KB = 2^16, field=15
 
 	// AP field bits[26:24].
 	mpuRASRAPReadOnly   = 0x6 << arm.MPU_RASR_AP_Pos // Privileged and unprivileged read-only
@@ -40,6 +41,8 @@ const (
 	mpuRASRNormalWT = arm.MPU_RASR_C
 	// Normal, Write-Back, Write-Allocate (TEX=001, C=1, B=1, S=0).
 	mpuRASRNormalWBWA = (1 << arm.MPU_RASR_TEX_Pos) | arm.MPU_RASR_C | arm.MPU_RASR_B
+	// Normal, non-cacheable (TEX=001, C=0, B=0, S=0).
+	mpuRASRNormalNC = 1 << arm.MPU_RASR_TEX_Pos
 	// Shared Device memory (TEX=000, C=0, B=1, S=1).
 	mpuRASRDevice = arm.MPU_RASR_S | arm.MPU_RASR_B
 )
@@ -52,6 +55,7 @@ const (
 //	Region 0: Flash     0x08000000  2MB    Normal WT,   RO, executable
 //	Region 1: AXI SRAM  0x24000000  512KB  Normal WBWA, RW, no-execute
 //	Region 2: Peripherals 0x40000000 512MB  Shared Device, RW, no-execute
+//	Region 3: D3 SRAM   0x38000000  64KB   Normal non-cacheable, RW, no-execute
 //
 // Unmapped regions fall back to the ARMv7-M default privileged map via
 // PRIVDEFENA, keeping NVIC/SCB and other PPB accesses strongly-ordered.
@@ -75,6 +79,12 @@ func initMPU() {
 	arm.MPU.RNR.Set(2)
 	arm.MPU.RBAR.Set(0x40000000)
 	arm.MPU.RASR.Set(arm.MPU_RASR_XN | mpuRASRDevice | mpuRASRAPFullAccess | mpuRASRSize512MB | arm.MPU_RASR_ENABLE)
+
+	// Region 3: D3 SRAM, a heap region for BDMA buffers. Not cached, so DMA
+	// needs no cache maintenance there. See heap_regions_stm32h7.go.
+	arm.MPU.RNR.Set(3)
+	arm.MPU.RBAR.Set(0x38000000)
+	arm.MPU.RASR.Set(arm.MPU_RASR_XN | mpuRASRNormalNC | mpuRASRAPFullAccess | mpuRASRSize64KB | arm.MPU_RASR_ENABLE)
 
 	// Enable MemManage fault so MPU violations raise a MemFault rather than
 	// hard-faulting directly.
