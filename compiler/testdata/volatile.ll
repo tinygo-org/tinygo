@@ -512,7 +512,7 @@ unwind.target:                                    ; preds = %entry
   %7 = load i8, ptr %6, align 1
   %8 = and i8 %7, 4
   %unwind.target1.not = icmp eq i8 %8, 0
-  br i1 %unwind.target1.not, label %return, label %unwind.stop
+  br i1 %unwind.target1.not, label %unwind.pass, label %unwind.stop
 
 unwind.stop:                                      ; preds = %unwind.target
   call void @runtime.asyncifyStopUnwindImport()
@@ -520,13 +520,19 @@ unwind.stop:                                      ; preds = %unwind.target
   call void @tinygo_set_panic_rewind_stack_pointer(ptr %9, ptr undef)
   br label %return
 
-return:                                           ; preds = %unwind.stop, %unwind.target, %entry
+unwind.pass:                                      ; preds = %unwind.target
+  call void @runtime.resetPanicUnwind(ptr undef)
+  br label %return
+
+return:                                           ; preds = %unwind.stop, %unwind.pass, %entry
   ret void
 }
 
 declare i32 @tinygo_getCurrentStackPointer() #6
 
 declare i1 @runtime.unwindPending(ptr) #0
+
+declare void @runtime.resetPanicUnwind(ptr) #2
 
 declare void @runtime.asyncifyStopUnwindImport() #7
 
@@ -553,7 +559,7 @@ unwind.target:                                    ; preds = %entry
   %8 = load i8, ptr %7, align 1
   %9 = and i8 %8, 4
   %unwind.target1.not = icmp eq i8 %9, 0
-  br i1 %unwind.target1.not, label %return, label %unwind.stop
+  br i1 %unwind.target1.not, label %unwind.pass, label %unwind.stop
 
 unwind.stop:                                      ; preds = %unwind.target
   call void @runtime.asyncifyStopUnwindImport()
@@ -561,7 +567,11 @@ unwind.stop:                                      ; preds = %unwind.target
   call void @tinygo_set_panic_rewind_stack_pointer(ptr %10, ptr undef)
   br label %return
 
-return:                                           ; preds = %unwind.stop, %unwind.target, %entry
+unwind.pass:                                      ; preds = %unwind.target
+  call void @runtime.resetPanicUnwind(ptr undef)
+  br label %return
+
+return:                                           ; preds = %unwind.stop, %unwind.pass, %entry
   ret void
 }
 
