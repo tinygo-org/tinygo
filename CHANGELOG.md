@@ -1,3 +1,10 @@
+0.45.1
+---
+* **general**
+  - go.mod: upgrade x/tools to 0.51 to fix a generic method signature bug in go/ssa (#6904)
+* **build/test**
+  - examples: end repl output with \n, not \r (#7075)
+
 0.45.0
 ---
 * **general**
