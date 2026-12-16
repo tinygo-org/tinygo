@@ -56,6 +56,7 @@ func main() {
 	initSystem()
 	arm.Asm("CPSIE i")
 	initInternal()
+	initStdio()
 
 	run()
 	exit(0)
