@@ -4,8 +4,9 @@ package runtime
 
 import "device/py32"
 
-// The official L090/T09x headers provide HSI_FS_OP position and mask helpers,
-// but no value definitions. Encoding 4 selects the runtime's 24 MHz clock.
-func configureHSI() {
-	py32.RCC.SetICSCR_HSI_FS_OP(4)
-}
+const (
+	py32HSIFactoryAddress = 0x1fff1e10
+	py32HSITrimMask       = py32.RCC_ICSCR_HSI_TRIMCR_Msk
+	py32HSIFrequencyMask  = py32.RCC_ICSCR_HSI_FS_OP_Msk
+	py32HSIFrequencyValue = 4 << py32.RCC_ICSCR_HSI_FS_OP_Pos
+)
