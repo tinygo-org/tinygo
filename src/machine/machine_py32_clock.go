@@ -2,7 +2,8 @@
 
 package machine
 
-var cpuFrequencyHz uint32 = defaultCPUFrequencyHz
+// A target can set cpuFrequencyHz in the int-globals field of its target JSON.
+var cpuFrequencyHz uint32 = 24_000_000
 
 func CPUFrequency() uint32 {
 	return cpuFrequencyHz

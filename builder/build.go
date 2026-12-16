@@ -171,11 +171,13 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 		maps.Copy(globalValues[pkgPath], vals)
 	}
 
-	// Integer runtime variables from the target "runtime-sizes" field.
-	intGlobals := map[string]map[string]uint64{"runtime": config.Target.RuntimeSizes}
-	for name := range config.Target.RuntimeSizes {
-		if _, ok := globalValues["runtime"][name]; ok {
-			return nil, fmt.Errorf("runtime.%s is set by both -X and runtime-sizes", name)
+	// Integer variables from the target "int-globals" field.
+	intGlobals := config.Target.IntGlobals
+	for pkgPath, vals := range intGlobals {
+		for name := range vals {
+			if _, ok := globalValues[pkgPath][name]; ok {
+				return nil, fmt.Errorf("%s.%s is set by both -X and int-globals", pkgPath, name)
+			}
 		}
 	}
 
@@ -573,7 +575,7 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 
 				// Erase all globals that are part of the undefinedGlobals list.
 				// This list comes from the -ldflags="-X pkg.foo=val" option and
-				// from the runtime-sizes field of the target.
+				// from the int-globals field of the target.
 				// Instead of setting the value directly in the AST (which would
 				// mean the value, which may be a secret, is stored in the build
 				// cache), the global itself is left external (undefined) and is
@@ -701,7 +703,7 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 				}
 			}
 
-			// Insert values from -ldflags="-X ..." and runtime-sizes into the IR.
+			// Insert values from -ldflags="-X ..." and int-globals into the IR.
 			// This is a separate module, so that the "runtime._string" type
 			// doesn't need to match precisely. LLVM tends to rename that type
 			// sometimes, leading to errors. But linking in a separate module

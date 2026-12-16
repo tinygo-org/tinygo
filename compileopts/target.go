@@ -79,9 +79,9 @@ type TargetSpec struct {
 	WITPackage       string   `json:"wit-package,omitempty"`
 	WITWorld         string   `json:"wit-world,omitempty"`
 
-	// RuntimeSizes sets int variables in package runtime. A child target
-	// overrides the keys it sets and inherits the others.
-	RuntimeSizes map[string]uint64 `json:"runtime-sizes,omitempty"`
+	// IntGlobals sets package level int variables, by package path and then
+	// name. A child target overrides the keys it sets and inherits the others.
+	IntGlobals map[string]map[string]uint64 `json:"int-globals,omitempty"`
 }
 
 // overrideProperties overrides all properties that are set in child into itself using reflection.
@@ -110,13 +110,7 @@ func (spec *TargetSpec) overrideProperties(child *TargetSpec) error {
 			}
 		case reflect.Map: // for maps, merge keys and let the child win
 			if src.Len() > 0 {
-				if dst.IsNil() {
-					dst.Set(reflect.MakeMap(field.Type))
-				}
-				iter := src.MapRange()
-				for iter.Next() {
-					dst.SetMapIndex(iter.Key(), iter.Value())
-				}
+				dst.Set(mergeMaps(dst, src))
 			}
 		case reflect.Pointer: // for pointers, copy if not nil
 			if !src.IsNil() {
@@ -138,6 +132,25 @@ func (spec *TargetSpec) overrideProperties(child *TargetSpec) error {
 		}
 	}
 	return nil
+}
+
+// mergeMaps returns a new map with the entries of dst and src. Entries of src
+// win, except that nested maps are merged.
+func mergeMaps(dst, src reflect.Value) reflect.Value {
+	merged := reflect.MakeMap(src.Type())
+	iter := dst.MapRange()
+	for iter.Next() {
+		merged.SetMapIndex(iter.Key(), iter.Value())
+	}
+	iter = src.MapRange()
+	for iter.Next() {
+		v := iter.Value()
+		if old := merged.MapIndex(iter.Key()); v.Kind() == reflect.Map && old.IsValid() {
+			v = mergeMaps(old, v)
+		}
+		merged.SetMapIndex(iter.Key(), v)
+	}
+	return merged
 }
 
 // load reads a target specification from the JSON in the given io.Reader. It

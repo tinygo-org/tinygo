@@ -10,7 +10,7 @@ var (
 )
 
 // timerNodeCacheMax is the maximum number of nodes in timerNodeFree. A target
-// can set it in the runtime-sizes field of its target JSON.
+// can set it in the int-globals field of its target JSON.
 var timerNodeCacheMax = 256
 
 // ageTimerNodes drops the free list if a collection ran since the last call.
