@@ -252,13 +252,20 @@ func (b *builder) emitAsyncifyCatchReturn(builder llvm.Builder, fnType llvm.Type
 	wrapper := entry.Parent()
 	targetBlock := b.ctx.AddBasicBlock(wrapper, "unwind.target")
 	stopBlock := b.ctx.AddBasicBlock(wrapper, "unwind.stop")
+	passBlock := b.ctx.AddBasicBlock(wrapper, "unwind.pass")
 	returnBlock := b.ctx.AddBasicBlock(wrapper, "return")
 	builder.CreateCondBr(unwinding, targetBlock, returnBlock)
 
 	// An unwind to an outer frame passes through this catcher.
 	builder.SetInsertPointAtEnd(targetBlock)
 	isTarget := b.createUnwindIsTarget(builder, frame)
-	builder.CreateCondBr(isTarget, stopBlock, returnBlock)
+	builder.CreateCondBr(isTarget, stopBlock, passBlock)
+
+	// A panic unwind is never rewound, so the frames it passed need no space.
+	builder.SetInsertPointAtEnd(passBlock)
+	resetType, resetFn := b.getRuntimeFunction("resetPanicUnwind")
+	builder.CreateCall(resetType, resetFn, []llvm.Value{b.dataPtrUndef}, "")
+	builder.CreateBr(returnBlock)
 
 	builder.SetInsertPointAtEnd(stopBlock)
 	stopType, stopFn := b.getRuntimeFunction("asyncifyStopUnwindImport")
@@ -275,7 +282,7 @@ func (b *builder) emitAsyncifyCatchReturn(builder llvm.Builder, fnType llvm.Type
 		return
 	}
 	phi := builder.CreatePHI(fnType.ReturnType(), "")
-	phi.AddIncoming([]llvm.Value{result, result, result}, []llvm.BasicBlock{entry, targetBlock, stopBlock})
+	phi.AddIncoming([]llvm.Value{result, result, result}, []llvm.BasicBlock{entry, passBlock, stopBlock})
 	builder.CreateRet(phi)
 }
 

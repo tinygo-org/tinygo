@@ -150,6 +150,14 @@ func PanicUnwind() {
 	panicStackState.unwind()
 }
 
+// ResetPanicUnwind discards the saved state of the frames a panic unwind has
+// passed, since they are never rewound.
+//
+//go:noheap
+func ResetPanicUnwind() {
+	panicStackState.asyncifysp = currentTask.state.asyncifysp
+}
+
 //export tinygo_unwind
 func (*stackState) unwind()
 
