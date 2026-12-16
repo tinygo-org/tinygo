@@ -189,9 +189,9 @@ jobs:
           brew install binaryen
       - name: Checkout
         uses: actions/checkout@v6
-      - name: Pull wasi-libc, macos-minimal-sdk, bdwgc
-        run: |
-          git submodule update --init lib/wasi-libc lib/macos-minimal-sdk lib/bdwgc
+      - uses: ./.github/actions/submodules
+        with:
+          paths: lib/wasi-libc lib/macos-minimal-sdk lib/bdwgc
       - name: Restore LLVM source cache
         uses: actions/cache/restore@v5
         id: cache-llvm-source
