@@ -2,7 +2,10 @@
 
 package os
 
-import "unsafe"
+import (
+	"syscall"
+	"unsafe"
+)
 
 // spawnFileActions has the layout of posix_spawn_file_actions_t in the macOS SDK, which is void *.
 type spawnFileActions struct {
@@ -14,26 +17,13 @@ type spawnAttr struct {
 	attr unsafe.Pointer
 }
 
-// init sets POSIX_SPAWN_CLOEXEC_DEFAULT, so the child inherits only the fds that have a file action.
+// POSIX_SPAWN_CLOEXEC_DEFAULT makes the child inherit only the fds that have a file action.
 // See posix_spawnattr_setflags(3) and sys/spawn.h in the macOS SDK.
-func (sa *spawnAttr) init() int32 {
-	if errno := libc_posix_spawnattr_init(sa); errno != 0 {
-		return errno
-	}
-	const _POSIX_SPAWN_CLOEXEC_DEFAULT = 0x4000
-	if errno := libc_posix_spawnattr_setflags(sa, _POSIX_SPAWN_CLOEXEC_DEFAULT); errno != 0 {
-		libc_posix_spawnattr_destroy(sa)
-		return errno
-	}
-	return 0
-}
+const spawnDefaultFlags = 0x4000
 
-func (sa *spawnAttr) destroy() {
-	libc_posix_spawnattr_destroy(sa)
-}
-
-func (sa *spawnAttr) ptr() unsafe.Pointer {
-	return unsafe.Pointer(sa)
+// spawnSupportsSys reports whether sys sets no field other than Setpgid and Pgid.
+func spawnSupportsSys(sys *syscall.SysProcAttr) bool {
+	return *sys == syscall.SysProcAttr{Setpgid: sys.Setpgid, Pgid: sys.Pgid}
 }
 
 // spawnKeepFd keeps fd open in the child. On macOS adddup2 with the same fd keeps FD_CLOEXEC,
@@ -50,12 +40,3 @@ func spawnClose(fa *spawnFileActions, fd int32) int32 {
 
 //export posix_spawn_file_actions_addinherit_np
 func libc_posix_spawn_file_actions_addinherit_np(fa *spawnFileActions, fd int32) int32
-
-//export posix_spawnattr_init
-func libc_posix_spawnattr_init(sa *spawnAttr) int32
-
-//export posix_spawnattr_setflags
-func libc_posix_spawnattr_setflags(sa *spawnAttr, flags int16) int32
-
-//export posix_spawnattr_destroy
-func libc_posix_spawnattr_destroy(sa *spawnAttr) int32

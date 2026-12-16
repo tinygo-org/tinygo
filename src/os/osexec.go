@@ -6,7 +6,6 @@ import (
 	"internal/syscall/unix"
 	"runtime"
 	"syscall"
-	"unsafe"
 )
 
 // spawn starts path with argv and the attributes in attr and returns the pid of the new process.
@@ -19,10 +18,10 @@ func spawn(path string, argv []string, attr *ProcAttr) (int, error) {
 	defer libc_posix_spawn_file_actions_destroy(&fa)
 
 	var sa spawnAttr
-	if errno := sa.init(); errno != 0 {
+	if errno := sa.init(attr.Sys); errno != 0 {
 		return 0, syscall.Errno(errno)
 	}
-	defer sa.destroy()
+	defer libc_posix_spawnattr_destroy(&sa)
 
 	if attr.Dir != "" {
 		dirp := cstring(attr.Dir)
@@ -63,13 +62,35 @@ func spawn(path string, argv []string, attr *ProcAttr) (int, error) {
 	envp := cstrings(attr.Env)
 	var pid int32
 	syscall.ForkLock.Lock()
-	errno := libc_posix_spawn(&pid, &pathp[0], &fa, sa.ptr(), &argvp[0], &envp[0])
+	errno := libc_posix_spawn(&pid, &pathp[0], &fa, &sa, &argvp[0], &envp[0])
 	syscall.ForkLock.Unlock()
 	runtime.KeepAlive(files)
 	if errno != 0 {
 		return 0, syscall.Errno(errno)
 	}
 	return int(pid), nil
+}
+
+// init sets the default flags and the process group that sys asks for.
+func (sa *spawnAttr) init(sys *syscall.SysProcAttr) int32 {
+	if errno := libc_posix_spawnattr_init(sa); errno != 0 {
+		return errno
+	}
+	flags := int16(spawnDefaultFlags)
+	var errno int32
+	if sys != nil && sys.Setpgid {
+		// POSIX_SPAWN_SETPGROUP is 2 in spawn.h of musl, glibc and the macOS SDK.
+		const _POSIX_SPAWN_SETPGROUP = 2
+		flags |= _POSIX_SPAWN_SETPGROUP
+		errno = libc_posix_spawnattr_setpgroup(sa, int32(sys.Pgid))
+	}
+	if errno == 0 {
+		errno = libc_posix_spawnattr_setflags(sa, flags)
+	}
+	if errno != 0 {
+		libc_posix_spawnattr_destroy(sa)
+	}
+	return errno
 }
 
 // dupCloexec returns a close-on-exec copy of fd at the lowest free fd that is not below min.
@@ -97,7 +118,22 @@ func cstrings(ss []string) []*byte {
 // https://pubs.opengroup.org/onlinepubs/9799919799/functions/posix_spawn.html
 //
 //export posix_spawn
-func libc_posix_spawn(pid *int32, path *byte, fileActions *spawnFileActions, attrp unsafe.Pointer, argv, envp **byte) int32
+func libc_posix_spawn(pid *int32, path *byte, fileActions *spawnFileActions, attrp *spawnAttr, argv, envp **byte) int32
+
+//export posix_spawnattr_init
+func libc_posix_spawnattr_init(sa *spawnAttr) int32
+
+//export posix_spawnattr_destroy
+func libc_posix_spawnattr_destroy(sa *spawnAttr) int32
+
+//export posix_spawnattr_setflags
+func libc_posix_spawnattr_setflags(sa *spawnAttr, flags int16) int32
+
+// A pgroup of 0 makes the child the leader of a new group, see
+// https://pubs.opengroup.org/onlinepubs/9799919799/functions/posix_spawnattr_setpgroup.html
+//
+//export posix_spawnattr_setpgroup
+func libc_posix_spawnattr_setpgroup(sa *spawnAttr, pgroup int32) int32
 
 //export posix_spawn_file_actions_init
 func libc_posix_spawn_file_actions_init(fa *spawnFileActions) int32

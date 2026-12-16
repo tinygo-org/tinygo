@@ -81,13 +81,45 @@ func TestForkExecProcDirNotExist(t *testing.T) {
 }
 
 func TestForkExecProcSys(t *testing.T) {
-	proc, err := StartProcess("/bin/echo", []string{"hello", "world"}, &ProcAttr{Sys: &syscall.SysProcAttr{}})
+	proc, err := StartProcess("/bin/echo", []string{"hello", "world"}, &ProcAttr{Sys: &syscall.SysProcAttr{Setsid: true}})
 	if !errors.Is(err, ErrNotImplementedSys) {
 		t.Fatalf("wanted ErrNotImplementedSys, got %v\n", err)
 	}
 
 	if proc != nil {
 		t.Fatalf("wanted nil, got %v\n", proc)
+	}
+}
+
+func TestForkExecSetpgid(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		sys  *syscall.SysProcAttr
+		own  bool
+	}{
+		{"none", nil, false},
+		{"empty", &syscall.SysProcAttr{}, false},
+		{"setpgid", &syscall.SysProcAttr{Setpgid: true}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			proc, err := StartProcess("/bin/sleep", []string{"sleep", "60"}, &ProcAttr{Sys: tc.sys})
+			if err != nil {
+				t.Fatal(err)
+			}
+			pgid, err := syscall.Getpgid(proc.Pid)
+			proc.Kill()
+			proc.Wait()
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := syscall.Getpgrp()
+			if tc.own {
+				want = proc.Pid
+			}
+			if pgid != want {
+				t.Errorf("child process group is %d, want %d", pgid, want)
+			}
+		})
 	}
 }
 
