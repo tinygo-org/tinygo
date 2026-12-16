@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
-	"time"
 
 	"github.com/tinygo-org/tinygo/builder"
 	"github.com/tinygo-org/tinygo/compileopts"
@@ -22,12 +21,11 @@ func TestTraceback(t *testing.T) {
 	// Build a small binary that only panics.
 	tmpdir := t.TempDir()
 	config, err := builder.NewConfig(&compileopts.Options{
-		GOOS:          runtime.GOOS,
-		GOARCH:        runtime.GOARCH,
-		Opt:           "z",
-		Semaphore:     sema,
-		InterpTimeout: time.Minute,
-		Debug:         true,
+		GOOS:      runtime.GOOS,
+		GOARCH:    runtime.GOARCH,
+		Opt:       "z",
+		Semaphore: sema,
+		Debug:     true,
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"tinygo.org/x/go-llvm"
 )
@@ -33,7 +32,7 @@ func BenchmarkRecoverableErrors(b *testing.B) {
 					b.Fatal(err)
 				}
 				b.StartTimer()
-				err = Run(mod, time.Minute, 10, false)
+				err = Run(mod, 10, false)
 				b.StopTimer()
 				if err != nil {
 					b.Fatal(err)

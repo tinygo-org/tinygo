@@ -2016,7 +2016,6 @@ func main() {
 	scheduler := flag.String("scheduler", "", "which scheduler to use (none, tasks, cores, threads, asyncify)")
 	serial := flag.String("serial", "", "which serial output to use (none, uart, usb, rtt)")
 	work := flag.Bool("work", false, "print the name of the temporary build directory and do not delete this directory on exit")
-	interpTimeout := flag.Duration("interp-timeout", 180*time.Second, "interp optimization pass timeout")
 	interpLoopLimit := flag.Int("interp-loop-limit", interp.DefaultMaxInterpBlockEntries, "maximum loop iterations during interp (0 to disable)")
 	var tags buildutil.TagsFlag
 	flag.Var(&tags, "tags", "a space-separated list of extra build tags")
@@ -2184,7 +2183,6 @@ func main() {
 		Scheduler:               *scheduler,
 		Serial:                  *serial,
 		Work:                    *work,
-		InterpTimeout:           *interpTimeout,
 		InterpMaxLoopIterations: *interpLoopLimit,
 		PrintIR:                 *printIR,
 		DumpSSA:                 *dumpSSA,

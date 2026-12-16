@@ -76,10 +76,10 @@ func TestInterpFunctionUsageAttributes(t *testing.T) {
 				builder.CreateCall(typ, other, nil, "")
 				builder.CreateRetVoid()
 				resultName = initAll.Name()
-				if err := Run(mod, time.Second, DefaultMaxInterpBlockEntries, false); err != nil {
+				if err := Run(mod, DefaultMaxInterpBlockEntries, false); err != nil {
 					t.Fatal(err)
 				}
-			} else if err := RunFunc(init, time.Second, DefaultMaxInterpBlockEntries, false); err != nil {
+			} else if err := RunFunc(init, DefaultMaxInterpBlockEntries, false); err != nil {
 				t.Fatal(err)
 			}
 			result := mod.NamedFunction(resultName)
@@ -125,7 +125,7 @@ func runTest(t *testing.T, pathPrefix string) {
 	defer mod.Dispose()
 
 	// Perform the transform.
-	err = Run(mod, 10*time.Minute, DefaultMaxInterpBlockEntries, false)
+	err = Run(mod, DefaultMaxInterpBlockEntries, false)
 	if err != nil {
 		if err, match := err.(*Error); match {
 			println(err.Error())
@@ -193,7 +193,7 @@ func TestInterpLargeArray(t *testing.T) {
 	defer mod.Dispose()
 
 	start := time.Now()
-	if err := Run(mod, 10*time.Minute, DefaultMaxInterpBlockEntries, false); err != nil {
+	if err := Run(mod, DefaultMaxInterpBlockEntries, false); err != nil {
 		t.Fatal(err)
 	}
 	if d := time.Since(start); d > 30*time.Second {
@@ -230,7 +230,7 @@ func TestInterpPartialPointer(t *testing.T) {
 	}
 	defer mod.Dispose()
 
-	if err := Run(mod, 10*time.Minute, DefaultMaxInterpBlockEntries, false); err != errUnsupportedInst {
+	if err := Run(mod, DefaultMaxInterpBlockEntries, false); err != errUnsupportedInst {
 		t.Errorf("expected %v, got %v", errUnsupportedInst, err)
 	}
 }
@@ -270,7 +270,7 @@ exit:
 	}
 	defer mod.Dispose()
 
-	r := newRunner(mod, time.Minute, 10, false)
+	r := newRunner(mod, 10, false)
 	defer r.dispose()
 	_, _, runErr := r.run(r.getFunction(mod.NamedFunction("fill")), []value{literalValue{uint64(100)}}, nil, nil)
 	if runErr == nil {

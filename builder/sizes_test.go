@@ -10,7 +10,6 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/tinygo-org/tinygo/compileopts"
 	"github.com/tinygo-org/tinygo/goenv"
@@ -195,7 +194,6 @@ func buildBinaryInDir(targetString, pkgName, opt, tmpdir string, trimPath bool) 
 		Target:                  targetString,
 		Opt:                     opt,
 		Semaphore:               sema,
-		InterpTimeout:           60 * time.Second,
 		InterpMaxLoopIterations: interp.DefaultMaxInterpBlockEntries,
 		Debug:                   true,
 		VerifyIR:                true,

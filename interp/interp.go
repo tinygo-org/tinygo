@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/tinygo-org/tinygo/internal/llvmutil"
 	"tinygo.org/x/go-llvm"
@@ -32,10 +31,7 @@ type runner struct {
 	functionCache     map[llvm.Value]*function // cache of compiled functions
 	objects           []object                 // slice of objects in memory
 	globals           map[llvm.Value]int       // map from global to index in objects slice
-	start             time.Time
-	timeout           time.Duration
 	maxLoopIterations int
-	callsExecuted     uint64
 	depth             int    // call depth of run, for debug output
 	xorshift32State   uint32 // state for runtime.fastrand
 	xorshift64State   uint64 // state for runtime.fastrand64
@@ -44,7 +40,7 @@ type runner struct {
 // localsBufferSize is the initial capacity of the locals passed to run.
 const localsBufferSize = 1 << 12
 
-func newRunner(mod llvm.Module, timeout time.Duration, maxLoopIterations int, debug bool) *runner {
+func newRunner(mod llvm.Module, maxLoopIterations int, debug bool) *runner {
 	r := runner{
 		mod:               mod,
 		targetData:        llvm.NewTargetData(mod.DataLayout()),
@@ -53,8 +49,6 @@ func newRunner(mod llvm.Module, timeout time.Duration, maxLoopIterations int, de
 		functionCache:     make(map[llvm.Value]*function),
 		objects:           []object{{}},
 		globals:           make(map[llvm.Value]int),
-		start:             time.Now(),
-		timeout:           timeout,
 		maxLoopIterations: maxLoopIterations,
 		xorshift32State:   1,
 		xorshift64State:   1,
@@ -74,8 +68,8 @@ func (r *runner) dispose() {
 
 // Run evaluates runtime.initAll function as much as possible at compile time.
 // Set debug to true if it should print output while running.
-func Run(mod llvm.Module, timeout time.Duration, maxLoopIterations int, debug bool) error {
-	r := newRunner(mod, timeout, maxLoopIterations, debug)
+func Run(mod llvm.Module, maxLoopIterations int, debug bool) error {
+	r := newRunner(mod, maxLoopIterations, debug)
 	defer r.dispose()
 	locals := make([]value, 0, localsBufferSize)
 
@@ -219,10 +213,10 @@ func Run(mod llvm.Module, timeout time.Duration, maxLoopIterations int, debug bo
 
 // RunFunc evaluates a single package initializer at compile time.
 // Set debug to true if it should print output while running.
-func RunFunc(fn llvm.Value, timeout time.Duration, maxLoopIterations int, debug bool) error {
+func RunFunc(fn llvm.Value, maxLoopIterations int, debug bool) error {
 	// Create and initialize *runner object.
 	mod := fn.GlobalParent()
-	r := newRunner(mod, timeout, maxLoopIterations, debug)
+	r := newRunner(mod, maxLoopIterations, debug)
 	defer r.dispose()
 	locals := make([]value, 0, localsBufferSize)
 	initName := fn.Name()

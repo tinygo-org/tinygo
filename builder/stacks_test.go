@@ -2,7 +2,6 @@ package builder
 
 import (
 	"testing"
-	"time"
 
 	"github.com/tinygo-org/tinygo/compileopts"
 	"github.com/tinygo-org/tinygo/interp"
@@ -15,7 +14,6 @@ func TestPrintStacksWithoutAutomaticStackSize(t *testing.T) {
 		Target:                  "wasip1",
 		Opt:                     "z",
 		Semaphore:               sema,
-		InterpTimeout:           60 * time.Second,
 		InterpMaxLoopIterations: interp.DefaultMaxInterpBlockEntries,
 		PrintStacks:             true,
 	}

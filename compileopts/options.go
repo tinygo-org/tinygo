@@ -43,7 +43,6 @@ type Options struct {
 	StackSize               uint64 // goroutine stack size (if none could be automatically determined)
 	Serial                  string
 	Work                    bool // -work flag to print temporary build directory
-	InterpTimeout           time.Duration
 	InterpMaxLoopIterations int
 	PrintIR                 bool
 	DumpSSA                 bool

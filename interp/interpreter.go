@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/tinygo-org/tinygo/internal/llvmutil"
 	"tinygo.org/x/go-llvm"
@@ -29,7 +28,6 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 	frames = slices.Grow(frames, len(fn.locals))[:len(fn.locals)] // make room for this call's slots; a reallocation copies nothing
 	locals, frames := frames, frames[len(fn.locals):]             // take this call's slots from the head, keep the free space after them for children
 	clear(locals)                                                 // these slots may hold values from an earlier sibling
-	r.callsExecuted++
 
 	// Parameters are considered a kind of local values.
 	for i, param := range params {
@@ -142,11 +140,6 @@ blocks:
 				}
 				if fn.noruntime && len(mem.instructions) != 0 {
 					return nil, mem, r.rollbackAt(inst, "cannot partially evaluate a //go:noruntime function")
-				}
-				if time.Since(r.start) > r.timeout {
-					// Running for more than the allowed timeout; This shouldn't happen, but it does.
-					// See github.com/tinygo-org/tinygo/issues/2124
-					return nil, mem, r.errorAt(fn.blocks[0].instructions[0], fmt.Errorf("interp: running for more than %s, timing out (executed calls: %d)", r.timeout, r.callsExecuted))
 				}
 
 				if len(operands) != 0 {
