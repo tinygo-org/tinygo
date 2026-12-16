@@ -119,12 +119,10 @@ func (b *builder) createInvokeWithAnalysis(fnType llvm.Type, fn llvm.Value, args
 	}
 	if b.usesReturnUnwind() {
 		var result llvm.Value
-		if b.usesAsyncifyUnwind() && b.hasDeferFrame() {
-			if maySuspend {
-				result = b.createAsyncifySuspendInvoke(fnType, fn, args, name)
-			} else {
-				result = b.createAsyncifyNoSuspendInvoke(fnType, fn, args, name)
-			}
+		if b.usesAsyncifyUnwind() && b.catchesPanic() {
+			// A panic runs the deferred calls of every frame below this call,
+			// and any of them may suspend, so all catchers allow a suspend.
+			result = b.createAsyncifySuspendInvoke(fnType, fn, args, name)
 		} else {
 			result = b.createCall(fnType, fn, args, name)
 		}
@@ -134,60 +132,15 @@ func (b *builder) createInvokeWithAnalysis(fnType llvm.Type, fn llvm.Value, args
 
 		return result
 	}
-	if b.hasDeferFrame() {
-		b.createInvokeCheckpoint()
+	if !b.catchesPanic() {
+		return b.createCall(fnType, fn, args, name)
 	}
-	return b.createCall(fnType, fn, args, name)
-}
-
-func (b *builder) createAsyncifyNoSuspendInvoke(fnType llvm.Type, fn llvm.Value, args []llvm.Value, name string) llvm.Value {
-	expanded := b.expandFormalParams(args)
-	paramTypes := append([]llvm.Type(nil), fnType.ParamTypes()...)
-	direct := !fn.IsAFunction().IsNil()
-	if !direct {
-		paramTypes = append([]llvm.Type{fn.Type()}, paramTypes...)
-	}
-	wrapperType := llvm.FunctionType(fnType.ReturnType(), paramTypes, false)
-	if direct {
-		if wrapper, ok := b.directCatchers[fn]; ok {
-			return b.CreateCall(wrapperType, wrapper, expanded, name)
-		}
-	} else if wrapper, ok := b.indirectCatchers[wrapperType]; ok {
-		return b.CreateCall(wrapperType, wrapper, append([]llvm.Value{fn}, expanded...), name)
-	}
-	wrapperName := b.llvmFn.Name() + ".asyncifycatch." + strconv.Itoa(b.asyncifyCatchIndex)
-	b.asyncifyCatchIndex++
-	wrapper := llvm.AddFunction(b.mod, wrapperName, wrapperType)
-	wrapper.SetLinkage(llvm.InternalLinkage)
-	wrapper.AddFunctionAttr(b.ctx.CreateEnumAttribute(llvm.AttributeKindID("noinline"), 0))
-
-	builder := b.mod.NewBuilder()
-	entry := b.ctx.AddBasicBlock(wrapper, "entry")
-	builder.SetInsertPointAtEnd(entry)
-	wrapperParams := wrapper.Params()
-	target := fn
-	if !direct {
-		target = wrapperParams[0]
-		wrapperParams = wrapperParams[1:]
-	}
-	stackType, stackFn := b.getRuntimeFunction("getCurrentStackPointer")
-	stackPointer := builder.CreateCall(stackType, stackFn, nil, "")
-	result := builder.CreateCall(fnType, target, wrapperParams, "")
-	result.AddCallSiteAttribute(-1, b.ctx.CreateEnumAttribute(llvm.AttributeKindID("noinline"), 0))
-	unwindType, unwindLLVMFn := b.getRuntimeFunction("unwindPending")
-	unwinding := builder.CreateCall(unwindType, unwindLLVMFn, []llvm.Value{b.dataPtrUndef}, "")
-	replay := b.createAsyncifyPanicReplay(wrapperType)
-	b.emitAsyncifyCatchReturn(builder, fnType, result, entry, unwinding, replay, wrapper, stackPointer)
-	builder.Dispose()
-
-	wrapperArgs := expanded
-	if !direct {
-		wrapperArgs = append([]llvm.Value{fn}, expanded...)
-		b.indirectCatchers[wrapperType] = wrapper
-	} else {
-		b.directCatchers[fn] = wrapper
-	}
-	return b.CreateCall(wrapperType, wrapper, wrapperArgs, name)
+	b.createInvokeCheckpoint()
+	call := b.createCall(fnType, fn, args, name)
+	// An inlined callee could change a local after this checkpoint, and the
+	// landing pad would then see the value from before the call.
+	call.AddCallSiteAttribute(-1, b.ctx.CreateEnumAttribute(llvm.AttributeKindID("noinline"), 0))
+	return call
 }
 
 func (b *builder) createAsyncifySuspendInvoke(fnType llvm.Type, fn llvm.Value, args []llvm.Value, name string) llvm.Value {
@@ -209,10 +162,12 @@ func (b *builder) createAsyncifySuspendInvoke(fnType llvm.Type, fn llvm.Value, a
 	//
 	// A scheduler unwind crosses both wrappers. A panic unwind stops in the
 	// catcher, then the caller branches to its defer landing pad.
+	// The catcher takes the defer frame, to stop only an unwind to this frame.
 	expanded := b.expandFormalParams(args)
-	paramTypes := append([]llvm.Type{fn.Type()}, fnType.ParamTypes()...)
+	targetParamTypes := append([]llvm.Type{fn.Type()}, fnType.ParamTypes()...)
+	paramTypes := append([]llvm.Type{b.dataPtrType}, targetParamTypes...)
 	wrapperType := llvm.FunctionType(fnType.ReturnType(), paramTypes, false)
-	wrapperArgs := append([]llvm.Value{fn}, expanded...)
+	wrapperArgs := append([]llvm.Value{b.deferFrame, fn}, expanded...)
 	if catchGlobal, ok := b.asyncifyCatchers[wrapperType]; ok {
 		catchPointer := b.CreateLoad(catchGlobal.GlobalValueType(), catchGlobal, "")
 		catchPointer.SetVolatile(true)
@@ -221,10 +176,10 @@ func (b *builder) createAsyncifySuspendInvoke(fnType llvm.Type, fn llvm.Value, a
 	wrapperName := b.llvmFn.Name() + ".asyncifysuspendcatch." + strconv.Itoa(b.asyncifyCatchIndex)
 	b.asyncifyCatchIndex++
 
-	targetType := wrapperType
+	targetType := llvm.FunctionType(fnType.ReturnType(), targetParamTypes, false)
 	var resultGlobal llvm.Value
 	if fnType.ReturnType() != b.void {
-		targetType = llvm.FunctionType(b.void, paramTypes, false)
+		targetType = llvm.FunctionType(b.void, targetParamTypes, false)
 		resultGlobal = llvm.AddGlobal(b.mod, fnType.ReturnType(), wrapperName+".result")
 		resultGlobal.SetLinkage(llvm.InternalLinkage)
 		resultGlobal.SetInitializer(llvm.ConstNull(fnType.ReturnType()))
@@ -252,9 +207,9 @@ func (b *builder) createAsyncifySuspendInvoke(fnType llvm.Type, fn llvm.Value, a
 	builder = b.mod.NewBuilder()
 	entry = b.ctx.AddBasicBlock(catchWrapper, "entry")
 	builder.SetInsertPointAtEnd(entry)
-	catchArgs := make([]llvm.Value, len(paramTypes))
+	catchArgs := make([]llvm.Value, len(targetParamTypes))
 	for i := range catchArgs {
-		catchArgs[i] = catchWrapper.Param(i)
+		catchArgs[i] = catchWrapper.Param(i + 1)
 	}
 	stackType, stackFn := b.getRuntimeFunction("getCurrentStackPointer")
 	stackPointer := builder.CreateCall(stackType, stackFn, nil, "")
@@ -279,8 +234,7 @@ func (b *builder) createAsyncifySuspendInvoke(fnType llvm.Type, fn llvm.Value, a
 	unwindPointer := builder.CreateLoad(unwindLLVMFn.Type(), unwindGlobal, "")
 	unwindPointer.SetVolatile(true)
 	unwinding := builder.CreateCall(unwindType, unwindPointer, []llvm.Value{b.dataPtrUndef}, "")
-	replay := b.createAsyncifyPanicReplay(wrapperType)
-	b.emitAsyncifyCatchReturn(builder, fnType, result, entry, unwinding, replay, catchWrapper, stackPointer)
+	b.emitAsyncifyCatchReturn(builder, fnType, result, entry, unwinding, catchWrapper.Param(0), stackPointer)
 	builder.Dispose()
 
 	// Keep the caller-to-catcher edge opaque so Binaryen instruments the
@@ -294,68 +248,22 @@ func (b *builder) createAsyncifySuspendInvoke(fnType llvm.Type, fn llvm.Value, a
 	return b.CreateCall(wrapperType, catchPointer, wrapperArgs, name)
 }
 
-func (b *builder) createAsyncifyPanicReplay(catcherType llvm.Type) llvm.Value {
-	if replay, ok := b.asyncifyReplays[catcherType]; ok {
-		return replay
-	}
-
-	replayType := llvm.FunctionType(b.void, []llvm.Type{b.uintptrType}, false)
-	replay := llvm.AddFunction(b.mod, "tinygo.asyncify.panicreplay."+strconv.Itoa(len(b.asyncifyReplays)), replayType)
-	replay.SetLinkage(llvm.InternalLinkage)
-	replay.AddFunctionAttr(b.ctx.CreateEnumAttribute(llvm.AttributeKindID("noinline"), 0))
-	b.asyncifyReplays[catcherType] = replay
-
-	builder := b.mod.NewBuilder()
-	defer builder.Dispose()
-	entry := b.ctx.AddBasicBlock(replay, "entry")
-	builder.SetInsertPointAtEnd(entry)
-
-	dataType, dataFn := b.getRuntimeFunction("panicRewindData")
-	data := builder.CreateCall(dataType, dataFn, []llvm.Value{b.dataPtrUndef}, "")
-	stackType, stackFn := b.getRuntimeFunction("panicRewindStackPointer")
-	stackPointer := builder.CreateCall(stackType, stackFn, []llvm.Value{b.dataPtrUndef}, "")
-	targetPointer := builder.CreateIntToPtr(replay.Param(0), b.dataPtrType, "")
-	setStackType, setStackFn := b.getRuntimeFunction("setPanicRewindStackPointer")
-	builder.CreateCall(setStackType, setStackFn, []llvm.Value{stackPointer, b.dataPtrUndef}, "")
-
-	rewinding := b.mod.NamedGlobal("tinygo_rewinding")
-	if rewinding.IsNil() {
-		rewinding = llvm.AddGlobal(b.mod, b.i8, "tinygo_rewinding")
-		rewinding.SetLinkage(llvm.ExternalLinkage)
-	}
-	builder.CreateStore(llvm.ConstInt(b.i8, 1, false), rewinding)
-	panicRewinding := b.mod.NamedGlobal("tinygo_panic_rewinding")
-	if panicRewinding.IsNil() {
-		panicRewinding = llvm.AddGlobal(b.mod, b.i8, "tinygo_panic_rewinding")
-		panicRewinding.SetLinkage(llvm.ExternalLinkage)
-	}
-	builder.CreateStore(llvm.ConstInt(b.i8, 1, false), panicRewinding)
-
-	startType, startFn := b.getRuntimeFunction("asyncifyStartRewindImport")
-	builder.CreateCall(startType, startFn, []llvm.Value{data}, "")
-	paramTypes := catcherType.ParamTypes()
-	args := make([]llvm.Value, len(paramTypes))
-	for i, typ := range paramTypes {
-		args[i] = llvm.Undef(typ)
-	}
-	builder.CreateCall(catcherType, targetPointer, args, "")
-	builder.CreateUnreachable()
-	return replay
-}
-
-func (b *builder) emitAsyncifyCatchReturn(builder llvm.Builder, fnType llvm.Type, result llvm.Value, entry llvm.BasicBlock, unwinding, replay, replayTarget, stackPointer llvm.Value) {
+func (b *builder) emitAsyncifyCatchReturn(builder llvm.Builder, fnType llvm.Type, result llvm.Value, entry llvm.BasicBlock, unwinding, frame, stackPointer llvm.Value) {
 	wrapper := entry.Parent()
+	targetBlock := b.ctx.AddBasicBlock(wrapper, "unwind.target")
 	stopBlock := b.ctx.AddBasicBlock(wrapper, "unwind.stop")
 	returnBlock := b.ctx.AddBasicBlock(wrapper, "return")
-	builder.CreateCondBr(unwinding, stopBlock, returnBlock)
+	builder.CreateCondBr(unwinding, targetBlock, returnBlock)
+
+	// An unwind to an outer frame passes through this catcher.
+	builder.SetInsertPointAtEnd(targetBlock)
+	isTarget := b.createUnwindIsTarget(builder, frame)
+	builder.CreateCondBr(isTarget, stopBlock, returnBlock)
 
 	builder.SetInsertPointAtEnd(stopBlock)
 	stopType, stopFn := b.getRuntimeFunction("asyncifyStopUnwindImport")
 	builder.CreateCall(stopType, stopFn, nil, "")
-	saveType, saveFn := b.getRuntimeFunction("savePanicReplay")
-	replayPointer := builder.CreatePtrToInt(replay, b.uintptrType, "")
-	targetPointer := builder.CreatePtrToInt(replayTarget, b.uintptrType, "")
-	builder.CreateCall(saveType, saveFn, []llvm.Value{replayPointer, targetPointer, b.dataPtrUndef}, "")
+	// The unwind skipped the code that restores the stack pointer.
 	setStackType, setStackFn := b.getRuntimeFunction("setPanicRewindStackPointer")
 	stackPointer = builder.CreateIntToPtr(stackPointer, b.dataPtrType, "")
 	builder.CreateCall(setStackType, setStackFn, []llvm.Value{stackPointer, b.dataPtrUndef}, "")
@@ -367,7 +275,7 @@ func (b *builder) emitAsyncifyCatchReturn(builder llvm.Builder, fnType llvm.Type
 		return
 	}
 	phi := builder.CreatePHI(fnType.ReturnType(), "")
-	phi.AddIncoming([]llvm.Value{result, result}, []llvm.BasicBlock{entry, stopBlock})
+	phi.AddIncoming([]llvm.Value{result, result, result}, []llvm.BasicBlock{entry, targetBlock, stopBlock})
 	builder.CreateRet(phi)
 }
 
@@ -547,13 +455,12 @@ func (b *builder) inFunctionBody() bool {
 }
 
 func (b *builder) needsPostCallUnwindCheck() bool {
-	if !b.inFunctionBody() || b.runningDefers || b.isUnwindRuntime() {
+	if !b.inFunctionBody() || b.isUnwindRuntime() {
 		return false
 	}
-	// Explicit unwinding propagates through every caller. Asyncify already
-	// unwinds ordinary callers itself; only a defer frame stops it and needs a
-	// check that branches to the landing pad.
-	return !b.usesAsyncifyUnwind() || b.hasDeferFrame()
+	// Explicit unwinding returns through every caller. Asyncify unwinds callers
+	// itself, so only a frame that catches the panic needs the check.
+	return !b.usesAsyncifyUnwind() || b.catchesPanic()
 }
 
 func (b *builder) isUnwindRuntime() bool {
@@ -568,9 +475,7 @@ func (b *builder) isUnwindRuntime() bool {
 	}
 	switch b.fn.Name() {
 	case "startUnwind", "currentDeferFrame", "unwindPending", "clearUnwind",
-		"getUnwindSignal", "setUnwindSignal", "savePanicReplay",
-		"panicRewindData", "panicRewindStackPointer",
-		"setPanicRewindStackPointer", "rewindPanic":
+		"getUnwindSignal", "setUnwindSignal", "setPanicRewindStackPointer":
 		return true
 	default:
 		return false
@@ -581,8 +486,16 @@ func (b *builder) isUnwindRuntime() bool {
 func (b *builder) createUnwindCheck(catch bool) {
 	unwind := b.createRuntimeCall("unwindPending", nil, "unwind")
 	continueBB := b.insertBasicBlock("unwind.continue")
-	if catch && b.hasDeferFrame() {
+	if catch && b.catchesPanic() && b.usesAsyncifyUnwind() {
+		// The catcher only stops an unwind to this frame.
 		b.CreateCondBr(unwind, b.landingpad, continueBB)
+	} else if catch && b.catchesPanic() {
+		// An unwind to an outer frame returns through this function.
+		targetBB := b.insertBasicBlock("unwind.target")
+		b.CreateCondBr(unwind, targetBB, continueBB)
+		b.SetInsertPointAtEnd(targetBB)
+		isTarget := b.createUnwindIsTarget(b.Builder, b.deferFrame)
+		b.CreateCondBr(isTarget, b.landingpad, b.unwindReturnBlock())
 	} else {
 		b.CreateCondBr(unwind, b.unwindReturnBlock(), continueBB)
 	}
@@ -591,6 +504,18 @@ func (b *builder) createUnwindCheck(catch bool) {
 	if !b.inFaultBlock {
 		b.currentBlockInfo.exit = continueBB
 	}
+}
+
+// createUnwindIsTarget reports whether the pending unwind stops at this frame.
+// It is a plain load, so that Asyncify does not instrument the catcher.
+func (b *builder) createUnwindIsTarget(builder llvm.Builder, frame llvm.Value) llvm.Value {
+	gep := builder.CreateInBoundsGEP(b.getLLVMRuntimeType("deferFrame"), frame, []llvm.Value{
+		llvm.ConstInt(b.i32, 0, false),
+		llvm.ConstInt(b.i32, deferFramePanicState, false),
+	}, "")
+	state := builder.CreateLoad(b.ctx.Int8Type(), gep, "")
+	unwinding := builder.CreateAnd(state, llvm.ConstInt(b.ctx.Int8Type(), panicStateUnwinding, false), "")
+	return builder.CreateICmp(llvm.IntNE, unwinding, llvm.ConstInt(b.ctx.Int8Type(), 0, false), "unwind.target")
 }
 
 func (b *builder) unwindReturnBlock() llvm.BasicBlock {
