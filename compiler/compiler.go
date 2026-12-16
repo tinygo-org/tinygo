@@ -2025,8 +2025,7 @@ func (b *builder) initFuncCalls() []*ssa.Call {
 }
 
 // splitInitVars replaces <pkg>.init with a function that calls <pkg>.init$vars,
-// the go/ssa package initializer without its init#N calls, then each init#N.
-// With explicit unwind, <pkg>.init calls the init#N through <pkg>.init$funcs.
+// the go/ssa package initializer without its init#N calls, then <pkg>.init$funcs.
 func (b *builder) splitInitVars(calls []*ssa.Call) {
 	vars := b.llvmFn
 	name := vars.Name()
@@ -2045,44 +2044,35 @@ func (b *builder) splitInitVars(calls []*ssa.Call) {
 		vars.AddFunctionAttr(b.ctx.CreateStringAttribute("tinygo-noruntime", ""))
 	}
 
+	// The last call in each function needs no unwind check, as both of its
+	// branches return.
 	args := []llvm.Value{b.dataPtrUndef}
-	var funcs llvm.Value
-	if b.usesExplicitUnwind() && len(calls) != 0 {
-		// Interp reverts a function that checks for unwind after an emitted
-		// init#N. That revert must not include the call to <pkg>.init$vars.
-		funcs = llvm.AddFunction(b.mod, name+"$funcs", b.llvmFnType)
-		funcs.SetLinkage(llvm.InternalLinkage)
-		funcs.SetUnnamedAddr(true)
-		b.addStandardAttributes(funcs)
-		b.lowerInitFunc(funcs, "$funcs", func() {
-			b.createInitCalls(calls)
-		})
-	}
-	b.lowerInitFunc(fn, "", func() {
-		if len(calls) == 0 {
+	if len(calls) == 0 {
+		b.lowerInitFunc(fn, "", func() {
 			b.createCall(b.llvmFnType, vars, args, "")
-			return
-		}
-		b.createInvokeWithAnalysis(b.llvmFnType, vars, args, "", b.functionMayUnwind(b.fn), b.functionMaySuspend(b.fn))
-		if funcs.IsNil() {
-			b.createInitCalls(calls)
-		} else {
-			b.createCall(b.llvmFnType, funcs, args, "")
+		})
+		return
+	}
+	// Interp reverts a function that checks for unwind after an emitted
+	// init#N. That revert must not include the call to <pkg>.init$vars.
+	funcs := llvm.AddFunction(b.mod, name+"$funcs", b.llvmFnType)
+	funcs.SetLinkage(llvm.InternalLinkage)
+	funcs.SetUnnamedAddr(true)
+	b.addStandardAttributes(funcs)
+	b.lowerInitFunc(funcs, "$funcs", func() {
+		for i, call := range calls {
+			fnType, callee := b.getFunction(call.Call.StaticCallee())
+			if i == len(calls)-1 {
+				b.createCall(fnType, callee, args, "")
+			} else {
+				b.createInvoke(fnType, callee, args, "", &call.Call)
+			}
 		}
 	})
-}
-
-// createInitCalls calls each init#N. The last call needs no unwind check, as
-// both of its branches return.
-func (b *builder) createInitCalls(calls []*ssa.Call) {
-	for i, call := range calls {
-		fnType, callee := b.getFunction(call.Call.StaticCallee())
-		if i == len(calls)-1 {
-			b.createCall(fnType, callee, []llvm.Value{b.dataPtrUndef}, "")
-		} else {
-			b.createInvoke(fnType, callee, []llvm.Value{b.dataPtrUndef}, "", &call.Call)
-		}
-	}
+	b.lowerInitFunc(fn, "", func() {
+		b.createInvokeWithAnalysis(b.llvmFnType, vars, args, "", b.functionMayUnwind(b.fn), b.functionMaySuspend(b.fn))
+		b.createCall(b.llvmFnType, funcs, args, "")
+	})
 }
 
 // lowerInitFunc fills fn with the calls of body and a return. createFunction
