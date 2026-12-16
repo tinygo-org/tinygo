@@ -39,15 +39,15 @@ func panicStrategy() uint8
 // The compiler knows about the JumpPC struct offset, the field indices and the
 // panicUnwinding bit, so update compiler/defer.go when changing them.
 type deferFrame struct {
-	JumpSP     unsafe.Pointer                 // stack pointer to return to
-	JumpPC     unsafe.Pointer                 // pc to return to
-	ExtraRegs  [deferExtraRegs]unsafe.Pointer // extra registers (depending on the architecture)
-	Previous   *deferFrame                    // previous recover buffer pointer
-	PanicState panicState                     // panic/Goexit and unwind state
-	PanicValue interface{}                    // panic value, might be nil for panic(nil) for example
-	DeferPtr   unsafe.Pointer                 // head of the stack-allocated defer list
-	RunDefers  func(*deferFrame)              // runs the remaining deferred calls, set by the compiler
-	CanRecover bool                           // a deferred call of this frame may call recover
+	JumpSP         unsafe.Pointer                 // stack pointer to return to
+	JumpPC         unsafe.Pointer                 // pc to return to
+	ExtraRegs      [deferExtraRegs]unsafe.Pointer // extra registers (depending on the architecture)
+	Previous       *deferFrame                    // previous recover buffer pointer
+	PanicState     panicState                     // panic/Goexit and unwind state
+	PanicValue     interface{}                    // panic value, might be nil for panic(nil) for example
+	DeferPtr       unsafe.Pointer                 // head of the stack-allocated defer list
+	RunDefers      func(*deferFrame)              // runs the remaining deferred calls, set by the compiler
+	CallMayRecover bool                           // the deferred call being started may recover, set by the compiler
 }
 
 type panicState uint8
@@ -176,7 +176,7 @@ func currentDeferFrame() *deferFrame {
 // It gets passed in the stack-allocated defer frame and configures it.
 // Note that the frame is not zeroed yet, so we need to initialize all values
 // that will be used.
-func setupDeferFrame(frame *deferFrame, jumpSP unsafe.Pointer, canRecover bool) {
+func setupDeferFrame(frame *deferFrame, jumpSP unsafe.Pointer) {
 	if interrupt.In() {
 		// Defer is not currently allowed in interrupts.
 		// We could add support for this, but since defer might also allocate
@@ -188,7 +188,7 @@ func setupDeferFrame(frame *deferFrame, jumpSP unsafe.Pointer, canRecover bool) 
 	frame.JumpSP = jumpSP
 	frame.PanicState = 0
 	frame.DeferPtr = nil
-	frame.CanRecover = canRecover
+	frame.CallMayRecover = false
 	currentTask.DeferFrame = unsafe.Pointer(frame)
 }
 
@@ -204,25 +204,34 @@ func destroyDeferFrame(frame *deferFrame) {
 	}
 }
 
+// isDeferredCall is called at the start of a function that calls recover. It
+// reports whether the function is run as a deferred call of the current frame.
+// The flag is cleared so that the functions it calls cannot recover.
+func isDeferredCall(useParentFrame bool) bool {
+	if !supportsRecover() || interrupt.In() {
+		return false
+	}
+	frame := currentDeferFrame()
+	if useParentFrame && frame != nil {
+		frame = frame.Previous
+	}
+	if frame == nil || !frame.CallMayRecover {
+		return false
+	}
+	frame.CallMayRecover = false
+	return true
+}
+
 // _recover is the built-in recover() function. It tries to recover a currently
 // panicking goroutine.
 // useParentFrame is set when the caller of runtime._recover has a defer frame
 // itself. In that case, recover() shouldn't check that frame but one frame up.
-//
-// TODO: Go only allows recover() to succeed when called directly from a
-// deferred function, not from a sub-call (e.g. defer func() { sub() }() where
-// sub() calls recover()). The Go compiler enforces this by walking the stack
-// to count frames between gorecover and gopanic. TinyGo currently does not
-// have a stack unwinder, so this restriction is not enforced at runtime.
-// Functions calling recover() are marked noinline to prevent the most common
-// case (inlined sub-call), but non-inlined sub-calls can still incorrectly
-// recover. Fixing this properly requires either frame pointer support or a
-// lightweight stack unwinder.
-func _recover(useParentFrame bool) interface{} {
-	if !supportsRecover() || interrupt.In() {
-		// Either we're compiling without stack unwinding support, or we're
-		// inside an interrupt where panic/recover is not supported. Either way,
-		// panic() won't unwind to a deferred function.
+// mayRecover is the result of isDeferredCall at the start of the caller.
+func _recover(useParentFrame, mayRecover bool) interface{} {
+	if !mayRecover || !supportsRecover() || interrupt.In() {
+		// The caller is not a deferred call, or we're compiling without
+		// stack unwinding support, or we're inside an interrupt where
+		// panic/recover is not supported.
 		return nil
 	}
 	frame := (*deferFrame)(task.Current().DeferFrame)
@@ -231,7 +240,7 @@ func _recover(useParentFrame bool) interface{} {
 		// already), but instead from the previous frame.
 		frame = frame.Previous
 	}
-	if frame != nil && frame.CanRecover && frame.PanicState&(panicTrue|panicGoexit) != 0 {
+	if frame != nil && frame.PanicState&(panicTrue|panicGoexit) != 0 {
 		if frame.PanicState&panicTrue == 0 {
 			// Special value that indicates we're exiting the goroutine using
 			// Goexit(). Therefore, make this recover call a no-op.

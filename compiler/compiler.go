@@ -229,6 +229,7 @@ type builder struct {
 	deferMayRecover    bool
 	deferProperties    callProperties
 	inDeferThunk       bool
+	mayRecover         llvm.Value // result of runtime.isDeferredCall at the function entry
 	loweringBody       bool
 	inFaultBlock       bool
 	runDefersBlock     []llvm.BasicBlock
@@ -1767,6 +1768,21 @@ func (b *builder) createFunctionStart(intrinsic bool) {
 		// because runtime.trackPointer is replaced by an alloca store.
 		b.stackChainAlloca = b.CreateAlloca(b.i8, "stackalloc")
 	}
+
+	if hasRecover(b.fn) {
+		// Only a function run as a deferred call of a frame may recover.
+		// This call can be inlined, so it comes after the allocas.
+		b.mayRecover = b.createRuntimeCall("isDeferredCall", []llvm.Value{b.useParentFrame()}, "mayRecover")
+	}
+}
+
+// useParentFrame returns whether the frame of the caller is below the top
+// frame, which is the case when this function has a defer frame.
+func (b *builder) useParentFrame() llvm.Value {
+	if b.hasDeferFrame() {
+		return b.i1True
+	}
+	return b.i1False
 }
 
 // createFunction builds the LLVM IR implementation for this function. The
@@ -2905,19 +2921,21 @@ func (b *builder) createBuiltin(argTypes []types.Type, argValues []llvm.Value, c
 		cplx := argValues[0]
 		return b.CreateExtractValue(cplx, 0, "real"), nil
 	case "recover":
-		useParentFrame := b.i1False
-		if b.hasDeferFrame() {
-			// recover() should return the panic value of the parent function,
-			// not of the current function.
-			useParentFrame = b.i1True
-		}
+		// recover() should return the panic value of the parent function,
+		// not of the current function.
+		useParentFrame := b.useParentFrame()
 		// Prevent inlining of functions that call recover(), matching the
 		// Go compiler's behavior. If this function were inlined into a
 		// deferred function, recover() would incorrectly succeed because
 		// the inlined code runs in the deferred function's context.
 		noinline := b.ctx.CreateEnumAttribute(llvm.AttributeKindID("noinline"), 0)
 		b.llvmFn.AddFunctionAttr(noinline)
-		return b.createRuntimeCall("_recover", []llvm.Value{useParentFrame}, ""), nil
+		mayRecover := b.mayRecover
+		if mayRecover.IsNil() || b.inDeferThunk {
+			// A deferred or started recover() is not called by a deferred function.
+			mayRecover = b.i1False
+		}
+		return b.createRuntimeCall("_recover", []llvm.Value{useParentFrame, mayRecover}, ""), nil
 	case "ssa:wrapnilchk":
 		// TODO: do an actual nil check?
 		return argValues[0], nil

@@ -387,7 +387,7 @@ entry:
   %defer.alloca = alloca { i32, ptr, ptr, i32 }, align 8
   %deferframe.buf = alloca %runtime.deferFrame, align 8
   %0 = call ptr @llvm.stacksave.p0()
-  call void @runtime.setupDeferFrame(ptr nonnull %deferframe.buf, ptr %0, i1 true, ptr undef) #8
+  call void @runtime.setupDeferFrame(ptr nonnull %deferframe.buf, ptr %0, ptr undef) #8
   %1 = getelementptr inbounds nuw i8, ptr %deferframe.buf, i32 28
   store ptr null, ptr %1, align 4
   %2 = getelementptr inbounds nuw i8, ptr %deferframe.buf, i32 32
@@ -441,7 +441,7 @@ unwind.return:                                    ; preds = %unwind.continue
 ; Function Attrs: nocallback nofree nosync nounwind willreturn
 declare ptr @llvm.stacksave.p0() #3
 
-declare void @runtime.setupDeferFrame(ptr dereferenceable_or_null(40), ptr, i1, ptr) #0
+declare void @runtime.setupDeferFrame(ptr dereferenceable_or_null(40), ptr, ptr) #0
 
 ; Function Attrs: nounwind
 define internal void @"main.deferRegSet$rundefers"(ptr %0, ptr %1) unnamed_addr #4 {
@@ -450,6 +450,8 @@ entry:
   br label %rundefers.loophead
 
 rundefers.loophead:                               ; preds = %deref.next, %entry
+  %callMayRecover = getelementptr inbounds nuw i8, ptr %0, i32 36
+  store i1 false, ptr %callMayRecover, align 1
   %2 = load ptr, ptr %deferPtr, align 4
   %stackIsNil = icmp eq ptr %2, null
   br i1 %stackIsNil, label %rundefers.end, label %rundefers.loop
@@ -574,7 +576,7 @@ entry:
   %deferframe.buf = alloca %runtime.deferFrame, align 8
   %deferPtr = getelementptr inbounds nuw i8, ptr %deferframe.buf, i32 24
   %0 = call ptr @llvm.stacksave.p0()
-  call void @runtime.setupDeferFrame(ptr nonnull %deferframe.buf, ptr %0, i1 true, ptr undef) #8
+  call void @runtime.setupDeferFrame(ptr nonnull %deferframe.buf, ptr %0, ptr undef) #8
   %1 = getelementptr inbounds nuw i8, ptr %deferframe.buf, i32 28
   store ptr null, ptr %1, align 4
   %2 = getelementptr inbounds nuw i8, ptr %deferframe.buf, i32 32
@@ -615,6 +617,8 @@ entry:
   br label %rundefers.loophead
 
 rundefers.loophead:                               ; preds = %deref.next, %entry
+  %callMayRecover = getelementptr inbounds nuw i8, ptr %0, i32 36
+  store i1 false, ptr %callMayRecover, align 1
   %2 = load ptr, ptr %deferPtr, align 4
   %stackIsNil = icmp eq ptr %2, null
   br i1 %stackIsNil, label %rundefers.end, label %rundefers.loop
@@ -663,7 +667,7 @@ entry:
   %deferframe.buf = alloca %runtime.deferFrame, align 8
   %deferPtr = getelementptr inbounds nuw i8, ptr %deferframe.buf, i32 24
   %0 = call ptr @llvm.stacksave.p0()
-  call void @runtime.setupDeferFrame(ptr nonnull %deferframe.buf, ptr %0, i1 true, ptr undef) #8
+  call void @runtime.setupDeferFrame(ptr nonnull %deferframe.buf, ptr %0, ptr undef) #8
   %1 = getelementptr inbounds nuw i8, ptr %deferframe.buf, i32 28
   store ptr null, ptr %1, align 4
   %2 = getelementptr inbounds nuw i8, ptr %deferframe.buf, i32 32
@@ -704,6 +708,8 @@ entry:
   br label %rundefers.loophead
 
 rundefers.loophead:                               ; preds = %deref.next, %entry
+  %callMayRecover = getelementptr inbounds nuw i8, ptr %0, i32 36
+  store i1 false, ptr %callMayRecover, align 1
   %2 = load ptr, ptr %deferPtr, align 4
   %stackIsNil = icmp eq ptr %2, null
   br i1 %stackIsNil, label %rundefers.end, label %rundefers.loop
