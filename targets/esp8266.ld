@@ -6,12 +6,15 @@ MEMORY
     DRAM  (rw) : ORIGIN = 0x3FFE8000, LENGTH = 80K
     /* Instruction RAM. */
     IRAM  (x)  : ORIGIN = 0x40100000, LENGTH = 32K
+    /* First MB of flash, mapped by Cache_Read_Enable(0, 0, 1). The image puts
+     * this at flash offset 0x10000, like the eagle.irom0text.bin of the SDK. */
+    IROM  (rx) : ORIGIN = 0x40210000, LENGTH = 1M - 64K
 }
 
 /* The entry point. It is set in the image flashed to the chip, so must be
  * defined.
  */
-ENTRY(main)
+ENTRY(call_start)
 
 SECTIONS
 {
@@ -46,15 +49,22 @@ SECTIONS
         _ebss = ABSOLUTE(.);
     } >DRAM
 
-    /* Constant literals and code. Loaded into IRAM for now. Eventually, most
-     * code should be executed directly from flash.
-     * Note that literals must be before code for the l32r instruction to work.
+    /* Code that must run before the flash cache is on, or while it is off.
+     * Literals stay next to their code so l32r can reach them.
+     */
+    .iram.text : ALIGN(4)
+    {
+        *(.iram.literal .iram.text)
+        *(.iram.literal.* .iram.text.*)
+    } >IRAM
+
+    /* All other code runs from flash.
      */
     .text : ALIGN(4)
     {
         *(.literal .text)
         *(.literal.* .text.*)
-    } >IRAM
+    } >IROM
 }
 
 _heap_start = _ebss;
