@@ -958,9 +958,10 @@ func scanConservative(addr, len uintptr) {
 	}
 }
 
+// markCurrentGoroutineStack marks the stack object of the current goroutine,
+// which keeps it and its task alive. With the precise GC this does not scan the
+// stack: markLiveStack scans its live part.
 func markCurrentGoroutineStack(sp uintptr) {
-	// This could be optimized by only marking the stack area that's currently
-	// in use.
 	markRoot(0, sp)
 }
 
@@ -977,8 +978,9 @@ func markLiveStack(sp uintptr) {
 	if isOnHeap(sp) {
 		last := blockFromAddr(sp).findHead()
 		end := last.address() + bytesPerBlock - unsafe.Sizeof(objHeader{})
-		if end > sp {
-			scanConservative(sp, end-sp)
+		start := sp - stackSpillBelowSP
+		if end > start {
+			scanConservative(start, end-start)
 		}
 	}
 }

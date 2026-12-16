@@ -7,6 +7,11 @@ import "runtime/interrupt"
 // currentTask is the current running task, or nil if currently in the scheduler.
 var currentTask *Task
 
+// The GC only runs on the stack of the current task, and scans its live part
+// from the real stack pointer (see markLiveStack). So the stack of a running
+// task needs no further scanning.
+const runningStackScanned = true
+
 // Current returns the current active task.
 func Current() *Task {
 	return currentTask
@@ -30,9 +35,11 @@ func Pause() {
 // This may only be called from the scheduler.
 func (t *Task) Resume() {
 	currentTask = t
+	t.state.running = true
 	t.gcData.swap()
 	t.state.resume()
 	t.gcData.swap()
+	t.state.running = false
 	currentTask = nil
 	t.releaseStack()
 }
