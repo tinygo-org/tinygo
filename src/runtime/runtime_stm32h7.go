@@ -9,6 +9,8 @@ import (
 )
 
 func init() {
+	// Already done in initHeap when the GC uses heap regions.
+	initExtraRAM()
 	initCLK()
 	initMPU()
 
