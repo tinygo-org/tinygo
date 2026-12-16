@@ -232,9 +232,16 @@ func deferPanic() {
 	println("defer panic")
 }
 
-// TODO: Go only allows recover() to succeed when called directly from a
-// deferred function. Update this test once runtime recover can distinguish it.
+// Go only allows recover() to succeed when called directly from a deferred function.
+// TODO: it still succeeds here if another deferred call of the frame calls recover.
 func indirectRecover() {
+	defer func() {
+		printitf("recovered in the caller:", recover())
+	}()
+	indirectRecoverPanic()
+}
+
+func indirectRecoverPanic() {
 	defer func() {
 		if r := indirectRecoverHelper(); r == nil {
 			println("indirect recover returned nil")

@@ -438,3 +438,7 @@ const WritesConsoleOnlyAttrName = "tinygo-writes-console-only"
 // NoHeapAttrName is a string function attribute set by the compiler on
 // functions with the //go:noheap pragma. LLVM ignores it.
 const NoHeapAttrName = "tinygo-noheap"
+
+// DeferRecoversAttrName is a string function attribute set by the compiler on
+// the defer thunk of a function that can recover a panic. LLVM ignores it.
+const DeferRecoversAttrName = "tinygo-defer-recovers"

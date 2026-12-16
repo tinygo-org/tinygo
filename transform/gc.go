@@ -93,6 +93,28 @@ func MakeGCStackSlots(mod llvm.Module) bool {
 		}
 	}
 
+	// A panic runs the deferred calls of a frame while its function is still
+	// active, so a function needs stack objects when its defer thunk does.
+	// catchers are the functions that can continue after such a panic.
+	catchers := map[llvm.Value]struct{}{}
+	for fn := range llvmutil.Functions(mod) {
+		if _, ok := trackFuncs[fn]; !ok || !strings.HasSuffix(fn.Name(), "$rundefers") {
+			continue
+		}
+		recovers := !fn.GetStringAttributeAtIndex(-1, llvmutil.DeferRecoversAttrName).IsNil()
+		for use := range llvmutil.Uses(fn) {
+			if use.IsAInstruction().IsNil() || !use.IsACallInst().IsNil() {
+				continue
+			}
+			parent := use.InstructionParent().Parent()
+			trackFuncs[parent] = struct{}{}
+			markParentFunctions(trackFuncs, parent)
+			if recovers {
+				catchers[parent] = struct{}{}
+			}
+		}
+	}
+
 	// Collect some variables used below in the loop.
 	stackObjects := mod.NamedGlobal("runtime.gcStackObjects")
 	if stackObjects.IsNil() {
@@ -136,16 +158,19 @@ func MakeGCStackSlots(mod llvm.Module) bool {
 		if callee == alloc {
 			return true
 		}
+		// A panic in a callee runs the deferred calls of a catcher before the
+		// catcher continues, so every call that can panic is a safe point there.
+		_, catches := catchers[call.InstructionParent().Parent()]
 		if unwindOnlyPanics[callee.Name()] {
-			return false
+			return catches
 		}
 		if _, ok := trackFuncs[callee]; ok {
 			return true
 		}
-		if callee.FirstBasicBlock().IsNil() && callee != trackPointer {
-			return !readMemoryEffects(callee).onlyAccessesArgMem() || isWasmImport(callee)
+		if callee.FirstBasicBlock().IsNil() {
+			return callee != trackPointer && (!readMemoryEffects(callee).onlyAccessesArgMem() || isWasmImport(callee))
 		}
-		return false
+		return catches
 	}
 
 	// Iterate until runtime.trackPointer has no uses left.
@@ -601,7 +626,7 @@ func appendGCGlobalRootOffsets(offsets []uint64, typ llvm.Type, targetData llvm.
 }
 
 // These panic helpers either do not return or return only during a panic unwind.
-// That path is //go:noheap, so calls to them need no stack slots.
+// Only a function that catches the panic uses its pointers after that.
 var unwindOnlyPanics = map[string]bool{
 	"runtime.chanMakePanic":            true,
 	"runtime.divideByZeroPanic":        true,
