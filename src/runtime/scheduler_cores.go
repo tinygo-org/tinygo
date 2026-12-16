@@ -120,19 +120,6 @@ func unlockFutex(state interrupt.State) {
 	interrupt.Restore(state)
 }
 
-// Use a single spinlock for atomics. This works fine, since atomics are very
-// short sequences of instructions.
-func lockAtomics() interrupt.State {
-	mask := interrupt.Disable()
-	atomicsLock.Lock()
-	return mask
-}
-
-func unlockAtomics(mask interrupt.State) {
-	atomicsLock.Unlock()
-	interrupt.Restore(mask)
-}
-
 var systemStack [numCPU]uintptr
 
 // Implementation detail of the internal/task package.
