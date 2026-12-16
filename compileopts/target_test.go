@@ -4,7 +4,6 @@ import (
 	"encoding/csv"
 	"errors"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -402,15 +401,25 @@ func TestGlibcLinkLibraries(t *testing.T) {
 	}
 }
 
-func TestOverridePropertiesRuntimeSizes(t *testing.T) {
-	base := &TargetSpec{RuntimeSizes: map[string]uint64{"a": 16, "b": 32}}
-	child := &TargetSpec{RuntimeSizes: map[string]uint64{"b": 4, "c": 8}}
+func TestOverridePropertiesIntGlobals(t *testing.T) {
+	parent := map[string]map[string]uint64{"runtime": {"a": 16, "b": 32}}
+	base := &TargetSpec{IntGlobals: parent}
+	child := &TargetSpec{IntGlobals: map[string]map[string]uint64{
+		"runtime": {"b": 4},
+		"machine": {"c": 8},
+	}}
 
 	if err := base.overrideProperties(child); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]uint64{"a": 16, "b": 4, "c": 8}
-	if !maps.Equal(base.RuntimeSizes, want) {
-		t.Errorf("runtime sizes = %v, want %v", base.RuntimeSizes, want)
+	want := map[string]map[string]uint64{
+		"runtime": {"a": 16, "b": 4},
+		"machine": {"c": 8},
+	}
+	if !reflect.DeepEqual(base.IntGlobals, want) {
+		t.Errorf("int globals = %v, want %v", base.IntGlobals, want)
+	}
+	if parent["runtime"]["b"] != 32 {
+		t.Errorf("parent int globals changed to %v", parent)
 	}
 }

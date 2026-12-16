@@ -27,13 +27,23 @@ type device struct {
 }
 
 type target struct {
-	Inherits        []string `json:"inherits"`
-	InheritableOnly bool     `json:"inheritable-only,omitempty"`
-	Serial          string   `json:"serial,omitempty"`
-	BuildTags       []string `json:"build-tags,omitempty"`
-	LinkerScript    string   `json:"linkerscript,omitempty"`
-	ExtraFiles      []string `json:"extra-files,omitempty"`
-	FlashCommand    string   `json:"flash-command,omitempty"`
+	Inherits        []string                     `json:"inherits"`
+	InheritableOnly bool                         `json:"inheritable-only,omitempty"`
+	Serial          string                       `json:"serial,omitempty"`
+	BuildTags       []string                     `json:"build-tags,omitempty"`
+	LinkerScript    string                       `json:"linkerscript,omitempty"`
+	ExtraFiles      []string                     `json:"extra-files,omitempty"`
+	FlashCommand    string                       `json:"flash-command,omitempty"`
+	IntGlobals      map[string]map[string]uint64 `json:"int-globals,omitempty"`
+}
+
+// familyCPUFrequency lists the families whose reset HSI clock is not the
+// 24 MHz that machine.cpuFrequencyHz defaults to.
+var familyCPUFrequency = map[string]uint64{
+	"py32e407xx": 16_000_000,
+	"py32f032xx": 8_000_000,
+	"py32f403xx": 8_000_000,
+	"py32f410xx": 8_000_000,
 }
 
 var noGPIOAFRH = map[string]bool{
@@ -214,6 +224,9 @@ func generate(out string, devices []device) error {
 			Serial:          "uart",
 			BuildTags:       familyBuildTags(family),
 			ExtraFiles:      []string{"src/device/py32/" + family + ".s"},
+		}
+		if hz, ok := familyCPUFrequency[family]; ok {
+			spec.IntGlobals = map[string]map[string]uint64{"machine": {"cpuFrequencyHz": hz}}
 		}
 		if err := writeJSON(filepath.Join(out, family+".json"), spec); err != nil {
 			return err
