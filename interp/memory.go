@@ -80,7 +80,7 @@ type memoryView struct {
 // view. This happens when a function is successfully interpreted and returns to
 // the parent, in which case all changed objects should be included in this
 // memory view.
-func (mv *memoryView) extend(sub memoryView) {
+func (mv *memoryView) extend(sub *memoryView) {
 	if mv.objects == nil && len(sub.objects) != 0 {
 		mv.objects = make(map[uint32]object)
 	}
