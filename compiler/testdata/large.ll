@@ -173,7 +173,7 @@ entry:
   %deferframe.buf = alloca %runtime.deferFrame, align 8
   %deferPtr = getelementptr inbounds nuw i8, ptr %deferframe.buf, i32 24
   %0 = call ptr @llvm.stacksave.p0()
-  call void @runtime.setupDeferFrame(ptr nonnull %deferframe.buf, ptr %0, i1 false, ptr undef) #11
+  call void @runtime.setupDeferFrame(ptr nonnull %deferframe.buf, ptr %0, ptr undef) #11
   %1 = getelementptr inbounds nuw i8, ptr %deferframe.buf, i32 28
   store ptr null, ptr %1, align 4
   %2 = getelementptr inbounds nuw i8, ptr %deferframe.buf, i32 32
@@ -197,7 +197,7 @@ recover:                                          ; No predecessors!
 ; Function Attrs: nocallback nofree nosync nounwind willreturn
 declare ptr @llvm.stacksave.p0() #8
 
-declare void @runtime.setupDeferFrame(ptr dereferenceable_or_null(40), ptr, i1, ptr) #0
+declare void @runtime.setupDeferFrame(ptr dereferenceable_or_null(40), ptr, ptr) #0
 
 ; Function Attrs: nounwind
 define internal void @"main.deferLargeValue$rundefers"(ptr %0, ptr %1) unnamed_addr #1 {
