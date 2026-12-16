@@ -125,6 +125,9 @@ var currentTask *Task
 // without switching tasks. A single transient header is therefore sufficient.
 var panicStackState stackState
 
+// panicStackStart is where the panic unwind started writing Asyncify data.
+var panicStackStart unsafe.Pointer
+
 // Current returns the current active task.
 func Current() *Task {
 	return currentTask
@@ -145,9 +148,19 @@ func Pause() {
 //
 //go:noheap
 func PanicUnwind() {
-	panicStackState.asyncifysp = currentTask.state.asyncifysp
+	panicStackStart = currentTask.state.asyncifysp
+	panicStackState.asyncifysp = panicStackStart
 	panicStackState.csp = currentTask.state.csp
 	panicStackState.unwind()
+}
+
+// ResetPanicUnwind discards the saved state of the frames a panic unwind has
+// passed, since they are never rewound. It runs during the unwind, so it must
+// not make calls that would let Asyncify instrument it.
+//
+//go:noheap
+func ResetPanicUnwind() {
+	panicStackState.asyncifysp = panicStackStart
 }
 
 //export tinygo_unwind

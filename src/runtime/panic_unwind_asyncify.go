@@ -18,5 +18,10 @@ func startUnwind(frame *deferFrame) bool {
 	return true
 }
 
+//go:noheap
+func resetPanicUnwind() {
+	task.ResetPanicUnwind()
+}
+
 //go:linkname setPanicRewindStackPointer tinygo_set_panic_rewind_stack_pointer
 func setPanicRewindStackPointer(stackPointer unsafe.Pointer)
