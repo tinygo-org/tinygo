@@ -11,7 +11,8 @@ import (
 	"unsafe"
 )
 
-var currentTime timeUnit = 0
+// frc1Periods counts FRC1 rollovers, one per 2^22 ticks.
+var frc1Periods timeUnit
 
 // Write to the internal control bus (using I2C?).
 // Signature found here:
@@ -69,9 +70,12 @@ func preinit() {
 //go:extern _vector_table
 var _vector_table [0]uintptr
 
-// CCOMPARE0 raises CPU interrupt 6, see ETS_MAX_INUM in rom/ets_sys.h of
-// ESP8266_RTOS_SDK. No WiFi blob writes CCOMPARE0, so sleep can use it.
-const ccompareInterrupt = 6
+// CPU interrupt numbers, see ETS_*_INUM in rom/ets_sys.h of ESP8266_RTOS_SDK.
+// No WiFi blob writes CCOMPARE0 or FRC1.
+const (
+	ccompareInterrupt = 6
+	frc1Interrupt     = 9
+)
 
 var interruptPending volatile.Register8
 
@@ -90,6 +94,12 @@ func interruptInit() {
 		// Writing CCOMPARE0 clears the interrupt.
 		writeCCOMPARE0(readCCOUNT() - 1)
 	}).Enable()
+
+	interrupt.New(frc1Interrupt, func(interrupt.Interrupt) {
+		esp.TIMER.FRC1_INT.Set(1)
+		frc1Periods++
+	}).Enable()
+	esp.DPORT.EDGE_INT_ENABLE.SetBits(esp.DPORT_EDGE_INT_ENABLE_TIMER1_EDGE_INT_ENABLE)
 }
 
 func readCCOUNT() uint32 {
@@ -100,7 +110,7 @@ func writeCCOMPARE0(v uint32) {
 	device.AsmFull("wsr {v}, CCOMPARE0", map[string]interface{}{"v": v})
 }
 
-// maxWakeTicks is 10s, shorter than the 13.4s FRC1 rollover that ticks must see.
+// maxWakeTicks is 10s, well within the 53s range of CCOMPARE0 at 80MHz.
 const maxWakeTicks = 10_000_000_000 / tickNanos
 
 // wakeAfter makes CCOMPARE0 fire after at most d ticks. An early wakeup is
@@ -114,23 +124,21 @@ func wakeAfter(d timeUnit) {
 }
 
 func ticks() timeUnit {
-	// Get the counter value of the timer. It is 22 bits and starts with all
-	// ones (0x3fffff). To make it easier to work with, let it count upwards.
-	count := 0x3fffff - esp.TIMER.FRC1_COUNT.Get()
+	// No defer: the scheduler calls ticks outside any goroutine.
+	mask := interrupt.Disable()
 
-	// Replace the lowest 22 bits of the current time with the counter.
-	newTime := (currentTime &^ 0x3fffff) | timeUnit(count)
+	// FRC1 counts down from 0x3fffff and reloads. Count up instead.
+	count := timeUnit(0x3fffff - esp.TIMER.FRC1_COUNT.Get())
+	periods := frc1Periods
 
-	// If there was an overflow, the new time will be lower than the current
-	// time, so will need to add (1<<22).
-	if newTime < currentTime {
-		newTime += 0x400000
+	// The rollover interrupt may be pending. A low count means the reload
+	// already happened, so this period is not counted yet.
+	if xtensa.ReadINTERRUPT()&(1<<frc1Interrupt) != 0 && count < 0x200000 {
+		periods++
 	}
 
-	// Update the timestamp for the next call to ticks().
-	currentTime = newTime
-
-	return currentTime
+	interrupt.Restore(mask)
+	return periods<<22 | count
 }
 
 const tickNanos = 3200 // time.Second / (80MHz / 256)
