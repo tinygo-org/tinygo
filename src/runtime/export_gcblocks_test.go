@@ -90,6 +90,29 @@ func GCHeapRegions() int {
 	return numHeapRegions
 }
 
+// GCRegionCaps returns the caps of heap region i.
+func GCRegionCaps(i int) uint32 {
+	return heapRegions[i].caps
+}
+
+// GCRegionGeneral reports whether heap region i serves ordinary allocations.
+func GCRegionGeneral(i int) bool {
+	return heapRegionEligible(i, 0)
+}
+
+// GCLargestFree returns the size in bytes of the longest free range in heap
+// region i.
+func GCLargestFree(i int) uintptr {
+	gcLock.Lock()
+	defer gcLock.Unlock()
+	finishSweep()
+	var largest uintptr
+	for r := freeRanges[i]; r != nil; r = r.nextLen {
+		largest = r.len
+	}
+	return largest * bytesPerBlock
+}
+
 // GCRegionOf returns the heap region that holds p, or -1 if p is not on the heap.
 func GCRegionOf(p unsafe.Pointer) int {
 	gcLock.Lock()
