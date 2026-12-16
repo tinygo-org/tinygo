@@ -29,7 +29,10 @@ jobs:
         run: |
           pr="$(cat pr-number.txt)"
           [[ "$pr" =~ ^[0-9]+$ ]]
-          if [ "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" -q .head.sha)" != "$HEAD_SHA" ]; then
+          [ -s comment.txt ]
+          head="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" -q .head.sha)"
+          [[ "$head" =~ ^[0-9a-f]{40}$ ]]
+          if [ "$head" != "$HEAD_SHA" ]; then
             echo "::notice::Pull request #$pr has newer commits, not commenting"
             exit 0
           fi
