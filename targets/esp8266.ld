@@ -54,6 +54,8 @@ SECTIONS
      */
     .iram.text : ALIGN(4)
     {
+        /* VECBASE points here, the start of IRAM is suitably aligned. */
+        KEEP(*(.iram.vectors))
         *(.iram.literal .iram.text)
         *(.iram.literal.* .iram.text.*)
     } >IRAM

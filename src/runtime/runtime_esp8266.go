@@ -3,7 +3,11 @@
 package runtime
 
 import (
+	"device"
 	"device/esp"
+	"device/xtensa"
+	"runtime/interrupt"
+	"runtime/volatile"
 	"unsafe"
 )
 
@@ -39,6 +43,8 @@ func main() {
 	esp.TIMER.FRC1_LOAD.Set(0x3fffff)  // set all 22 bits to 1
 	esp.TIMER.FRC1_COUNT.Set(0x3fffff) // set all 22 bits to 1
 
+	interruptInit()
+
 	run()
 
 	// Fallback: if main ever returns, hang the CPU.
@@ -58,6 +64,53 @@ func preinit() {
 		*(*uint32)(ptr) = 0
 		ptr = unsafe.Add(ptr, 4)
 	}
+}
+
+//go:extern _vector_table
+var _vector_table [0]uintptr
+
+// CCOMPARE0 raises CPU interrupt 6, see ETS_MAX_INUM in rom/ets_sys.h of
+// ESP8266_RTOS_SDK. No WiFi blob writes CCOMPARE0, so sleep can use it.
+const ccompareInterrupt = 6
+
+var interruptPending volatile.Register8
+
+func interruptInit() {
+	xtensa.WriteINTENABLE(0)
+	xtensa.WriteVECBASE(uintptr(unsafe.Pointer(&_vector_table)))
+
+	// The ROM leaves PS.EXCM set. PS.UM sends level 1 interrupts to the user
+	// vector.
+	ps := xtensa.ReadPS()
+	ps &^= 0x1f
+	ps |= 0x20
+	xtensa.EnableInterrupts(ps)
+
+	interrupt.New(ccompareInterrupt, func(interrupt.Interrupt) {
+		// Writing CCOMPARE0 clears the interrupt.
+		writeCCOMPARE0(readCCOUNT() - 1)
+	}).Enable()
+}
+
+func readCCOUNT() uint32 {
+	return uint32(device.AsmFull("rsr {}, CCOUNT", nil))
+}
+
+func writeCCOMPARE0(v uint32) {
+	device.AsmFull("wsr {v}, CCOMPARE0", map[string]interface{}{"v": v})
+}
+
+// maxWakeTicks is 10s, shorter than the 13.4s FRC1 rollover that ticks must see.
+const maxWakeTicks = 10_000_000_000 / tickNanos
+
+// wakeAfter makes CCOMPARE0 fire after at most d ticks. An early wakeup is
+// harmless.
+func wakeAfter(d timeUnit) {
+	if d > maxWakeTicks {
+		d = maxWakeTicks
+	}
+	// One tick is 256 CPU cycles at 80MHz.
+	writeCCOMPARE0(readCCOUNT() + uint32(d)*256)
 }
 
 func ticks() timeUnit {
@@ -90,13 +143,37 @@ func nanosecondsToTicks(ns int64) timeUnit {
 	return timeUnit(ns / tickNanos)
 }
 
-// sleepTicks busy-waits until the given number of ticks have passed.
+// sleepTicks waits for the given number of ticks, or until an interrupt.
 func sleepTicks(d timeUnit) {
-	sleepUntil := ticks() + d
-	for ticks() < sleepUntil {
+	target := ticks() + d
+	for {
+		mask := interrupt.Disable()
+		now := ticks()
+		if now >= target || interruptPending.Get() != 0 {
+			interruptPending.Set(0)
+			interrupt.Restore(mask)
+			return
+		}
+		wakeAfter(target - now)
+		// waiti lowers PS.INTLEVEL to 0, so an interrupt that is already
+		// pending ends it at once.
+		device.Asm("waiti 0")
+		interrupt.Restore(mask)
 	}
 }
 
-// sleepTicks busy-waits, so the ESP8266 needs no interrupt signal.
 func signalInterrupt() {
+	interruptPending.Set(1)
+}
+
+// waitForEvents waits for an interrupt when no goroutine can run.
+func waitForEvents() {
+	mask := interrupt.Disable()
+	if interruptPending.Get() == 0 {
+		wakeAfter(maxWakeTicks)
+		device.Asm("waiti 0")
+	}
+	interruptPending.Set(0)
+	interrupt.Restore(mask)
+	ticks()
 }
