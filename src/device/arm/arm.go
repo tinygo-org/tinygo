@@ -205,6 +205,13 @@ func ISB()
 //export tinygo_arm_dmb
 func DMB()
 
+// SetBASEPRI sets the BASEPRI register. The processor does not execute
+// exceptions with a priority value equal to or greater than BASEPRI.
+// BASEPRI exists on ARMv7-M and ARMv8-M Mainline only, ARMv7-M ARM section B1.4.3.
+//
+//export tinygo_arm_set_basepri
+func SetBASEPRI(value uintptr)
+
 // Set up the system timer to generate periodic tick events.
 // This will cause SysTick_Handler to fire once per tick.
 // The cyclecount parameter is a counter value which can range from 0 to
