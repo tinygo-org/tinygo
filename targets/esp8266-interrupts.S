@@ -34,7 +34,7 @@ _user_vector:
     .org _vector_table + 0x70
 _double_vector:
     wsr     a0, EXCSAVE1
-    j       _handle_exception
+    j       _handle_double
 
     .section .iram.text.esp8266_interrupts,"ax",@progbits
     .literal_position
@@ -47,6 +47,14 @@ _double_vector:
     .long   0x400024cc
 .Lexc_fmt:
     .long   esp8266_exc_fmt
+.Ldouble_fmt:
+    .long   esp8266_double_fmt
+.Lregs_fmt:
+    .long   esp8266_regs_fmt
+.Lregs4_fmt:
+    .long   esp8266_regs4_fmt
+.Lexc_regs:
+    .long   esp8266_exc_regs
 .Lnmi_depth:
     .long   esp8266_nmi_depth
 .Llse_area:
@@ -378,14 +386,53 @@ _nmi_rfi:
 
 // Print the cause and stop, like the default ROM handler did.
     .align 4
+_handle_double:
+    l32r    a2, .Ldouble_fmt
+    j       1f
 _handle_exception:
     l32r    a2, .Lexc_fmt
+1:
+    // Keep the registers of the faulting code for the dump below.
+    l32r    a0, .Lexc_regs
+    s32i    a1, a0, 4
+    s32i    a3, a0, 12
+    s32i    a4, a0, 16
+    s32i    a5, a0, 20
+    s32i    a6, a0, 24
+    s32i    a7, a0, 28
+    s32i    a8, a0, 32
+    s32i    a9, a0, 36
+    s32i    a10, a0, 40
+    s32i    a11, a0, 44
+    s32i    a12, a0, 48
+    s32i    a13, a0, 52
+    s32i    a14, a0, 56
+    s32i    a15, a0, 60
     rsr     a3, EXCCAUSE
     rsr     a4, EPC1
     rsr     a5, EXCVADDR
     rsr     a6, DEPC
-    l32r    a7, .Lets_printf
-    callx0  a7
+    l32r    a12, .Lets_printf
+    callx0  a12
+    l32r    a2, .Lregs_fmt
+    rsr     a3, EXCSAVE1
+    mov     a4, a1
+    rsr     a5, PS
+    callx0  a12
+    // a2 is lost, a3 to a15 print four per line.
+    l32r    a13, .Lexc_regs
+    movi    a14, 3
+2:
+    l32r    a2, .Lregs4_fmt
+    mov     a3, a14
+    addx4   a15, a14, a13
+    l32i    a4, a15, 0
+    l32i    a5, a15, 4
+    l32i    a6, a15, 8
+    l32i    a7, a15, 12
+    callx0  a12
+    addi    a14, a14, 4
+    blti    a14, 16, 2b
 1:
     j       1b
 
@@ -401,6 +448,12 @@ tinygo_nmi_handler:
     .section .rodata.esp8266_exc_fmt,"a",@progbits
 esp8266_exc_fmt:
     .asciz  "\r\nfatal exception %d: epc1=0x%08x excvaddr=0x%08x depc=0x%08x\r\n"
+esp8266_double_fmt:
+    .asciz  "\r\nfatal double exception %d: epc1=0x%08x excvaddr=0x%08x depc=0x%08x\r\n"
+esp8266_regs_fmt:
+    .asciz  "a0=0x%08x sp=0x%08x ps=0x%08x\r\n"
+esp8266_regs4_fmt:
+    .asciz  "a%d: %08x %08x %08x %08x\r\n"
 
     .section .bss.esp8266_interrupts,"aw",@nobits
     .align 16
@@ -412,3 +465,5 @@ esp8266_nmi_depth:
     .space  4
 esp8266_lse_area:
     .space  68 * 2
+esp8266_exc_regs:
+    .space  4 * 20
