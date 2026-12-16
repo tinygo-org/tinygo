@@ -21,10 +21,10 @@ import (
 // the init function to runtime.
 const DefaultMaxInterpBlockEntries = 1000
 
-func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames []value) (value, memoryView, *Error) {
+func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames []value) (value, *memoryView, *Error) {
 	r.depth++
 	defer func() { r.depth-- }()
-	mem := memoryView{r: r, parent: parentMem}
+	mem := &memoryView{r: r, parent: parentMem}
 	mem.attributes = mem.attributes.Merge(fn.attributes)
 	frames = slices.Grow(frames, len(fn.locals))[:len(fn.locals)] // make room for this call's slots; a reallocation copies nothing
 	locals, frames := frames, frames[len(fn.locals):]             // take this call's slots from the head, keep the free space after them for children
@@ -98,7 +98,7 @@ blocks:
 				return nil, mem, err
 			}
 			if !ok {
-				if err := r.runAtRuntime(fn, inst, locals, &mem); err != nil {
+				if err := r.runAtRuntime(fn, inst, locals, mem); err != nil {
 					return nil, mem, err
 				}
 				continue
@@ -113,7 +113,7 @@ blocks:
 			}
 			switch inst.opcode {
 			case llvm.Ret:
-				result, err := r.evaluateReturn(fn, inst, operands, &mem)
+				result, err := r.evaluateReturn(fn, inst, operands, mem)
 				return result, mem, err
 			case llvm.Switch:
 				nextBB, err := r.evaluateSwitch(inst, operands)
@@ -127,11 +127,11 @@ blocks:
 					return nil, mem, err
 				}
 			case llvm.Call:
-				if err := r.evaluateCall(fn, inst, operands, locals, &mem, frames); err != nil {
+				if err := r.evaluateCall(fn, inst, operands, locals, mem, frames); err != nil {
 					return nil, mem, err
 				}
 			case llvm.Load, llvm.Store, llvm.AtomicRMW, llvm.AtomicCmpXchg:
-				if err := r.evaluateMemory(fn, inst, operands, locals, &mem); err != nil {
+				if err := r.evaluateMemory(fn, inst, operands, locals, mem); err != nil {
 					return nil, mem, err
 				}
 			case llvm.Alloca:
@@ -141,7 +141,7 @@ blocks:
 					return nil, mem, err
 				}
 			case llvm.BitCast, llvm.IntToPtr, llvm.PtrToInt:
-				if err := r.evaluateBitCast(fn, inst, operands, locals, &mem); err != nil {
+				if err := r.evaluateBitCast(fn, inst, operands, locals, mem); err != nil {
 					return nil, mem, err
 				}
 			case llvm.SExt, llvm.ZExt, llvm.Trunc:
@@ -165,7 +165,7 @@ blocks:
 					return nil, mem, err
 				}
 			case llvm.Add, llvm.Sub, llvm.Mul, llvm.UDiv, llvm.SDiv, llvm.URem, llvm.SRem, llvm.Shl, llvm.LShr, llvm.AShr, llvm.And, llvm.Or, llvm.Xor:
-				if err := r.evaluateBinOp(fn, inst, operands, locals, &mem); err != nil {
+				if err := r.evaluateBinOp(fn, inst, operands, locals, mem); err != nil {
 					return nil, mem, err
 				}
 			default:
