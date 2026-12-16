@@ -25,12 +25,10 @@ type state struct {
 	// If the stack overflowed, the word will likely no longer equal stackCanary.
 	canaryPtr *uintptr
 
-	// stackEnd is the address after the last byte of the stack buffer. The
-	// last word of the buffer holds the owner, see setStackOwner.
+	// stackEnd is the end of the stack buffer. Its last word holds the owner.
 	stackEnd uintptr
 
-	// running is set while Resume runs this task. Then sp is stale and the
-	// live part of the stack is not known here.
+	// running is set during Resume, when sp is stale.
 	running bool
 }
 
@@ -53,11 +51,12 @@ func taskExit() {
 }
 
 // initialize the state and prepare to call the specified function with the specified argument bundle.
-func (s *state) initialize(fn uintptr, args unsafe.Pointer, stackSize uintptr) {
-	// Create a stack. The last word holds the owner, see setStackOwner.
+func (s *state) initialize(t *Task, fn uintptr, args unsafe.Pointer, stackSize uintptr) {
+	// Create a stack and set its owner before args is stored on it.
 	stackSize = stackBodySize(stackSize)
 	stack := runtime_alloc(stackSize, stackLayout())
 	s.stackEnd = uintptr(stack) + stackSize
+	setStackOwner(t)
 
 	// Set up the stack canary, a random number that should be checked when
 	// switching from the task back to the scheduler. The stack canary pointer
@@ -69,8 +68,8 @@ func (s *state) initialize(fn uintptr, args unsafe.Pointer, stackSize uintptr) {
 	// Get a pointer to the top of the stack, where the initial register values
 	// are stored. They will be popped off the stack on the first stack switch
 	// to the goroutine, and will start running tinygo_startTask (this setup
-	// happens in archInit). They sit below the owner word, at an address
-	// aligned for any stack pointer.
+	// happens in archInit).
+	// They sit below the owner word, aligned for any stack pointer.
 	top := (s.stackEnd - ownerSize) &^ 15
 	r := (*calleeSavedRegs)(unsafe.Add(stack, top-uintptr(stack)-unsafe.Sizeof(calleeSavedRegs{})))
 
@@ -94,7 +93,6 @@ func start(fn uintptr, args unsafe.Pointer, stackSize uintptr) {
 	t := &Task{}
 	inheritSynctest(t)
 	addLiveTask(t)
-	t.state.initialize(fn, args, stackSize)
-	setStackOwner(t)
+	t.state.initialize(t, fn, args, stackSize)
 	scheduleTask(t)
 }

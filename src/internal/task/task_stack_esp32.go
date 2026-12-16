@@ -36,11 +36,6 @@ type calleeSavedRegs struct {
 	locals [4]uintptr
 }
 
-// The windowed ABI spills the a0-a3 registers of the caller of a function into
-// the 16 bytes below the stack pointer of that function. So the live part of a
-// paused stack starts 16 bytes below the saved stack pointer.
-const spillBelowSP = 16
-
 // archInit runs architecture-specific setup for the goroutine startup.
 func (s *state) archInit(r *calleeSavedRegs, fn uintptr, args unsafe.Pointer) {
 	// Store the stack pointer for the tinygo_swapTask function (implemented in

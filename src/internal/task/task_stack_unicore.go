@@ -7,9 +7,8 @@ import "runtime/interrupt"
 // currentTask is the current running task, or nil if currently in the scheduler.
 var currentTask *Task
 
-// The GC only runs on the stack of the current task, and scans its live part
-// from the real stack pointer (see markLiveStack). So the stack of a running
-// task needs no further scanning.
+// The GC runs on the current task's stack and markLiveStack scans its live
+// part from the real sp.
 const runningStackScanned = true
 
 // Current returns the current active task.

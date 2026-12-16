@@ -4,9 +4,8 @@ package task
 
 import "runtime/interrupt"
 
-// A core paused by the GC may scan only its own system stack, for example when
-// the pause interrupt runs on a separate interrupt stack. So the whole stack of
-// a running task must be scanned.
+// A paused core may scan only its system stack (for example an interrupt
+// stack), so a running task's stack is scanned whole.
 const runningStackScanned = false
 
 // Current returns the current active task.
@@ -50,6 +49,8 @@ func (t *Task) Resume() {
 	t.gcData.swap()
 	t.state.resume()
 	t.gcData.swap()
+	// Safe because PauseLocked still holds the scheduler lock, so no other
+	// core can resume t yet.
 	t.state.running = false
 	t.releaseStack()
 }

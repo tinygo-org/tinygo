@@ -23,14 +23,8 @@ func stackBodySize(size uintptr) uintptr
 //go:linkname isOnHeap runtime.isOnHeap
 func isOnHeap(addr uintptr) bool
 
-// stackOwner returns the task of the stack that ends before the object header
-// at header, or nil if there is none.
-//
-// The owner word may hold anything other than a task pointer: with the cores
-// scheduler the GC can reach a stack that another core has just allocated and
-// is still clearing, so the word still holds whatever was in that memory
-// before. Check that it is a heap pointer before following it. A task that
-// does not own this stack has a different stackEnd.
+// stackOwner returns the task of the stack that ends at header, or nil. The
+// owner word may be stale while another core still clears a new stack.
 func stackOwner(header uintptr) *Task {
 	owner := *(*uintptr)(unsafe.Pointer(header - ownerSize))
 	if owner%unsafe.Alignof(owner) != 0 || !isOnHeap(owner) {
