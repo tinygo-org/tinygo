@@ -2,7 +2,10 @@
 
 package interrupt
 
-import "device/xtensa"
+import (
+	"device/esp"
+	"device/xtensa"
+)
 
 // State represents the previous global interrupt state.
 type State uintptr
@@ -57,6 +60,13 @@ const maxCores = 2 // the maximum number of cores supported
 // inInterrupt is set while we're inside the interrupt handler so that
 // interrupt.In() returns the correct value.
 var inInterrupt [maxCores]bool
+
+func currentCPU() uint32 {
+	if scheduler == "cores" {
+		return esp.CurrentCPU() % maxCores
+	}
+	return 0
+}
 
 // enableLine enables CPU interrupt line num on the calling core.
 func enableLine(num uintptr) {

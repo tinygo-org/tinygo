@@ -11,19 +11,12 @@ import (
 // interruptDepth counts nested interrupt handlers per core. In() uses it
 // instead of reading mcause, because on the CLIC mcause must retain the
 // pre-interrupt priority so that `mret` can restore the CPU threshold.
-var interruptDepth [2]uint32
+var interruptDepth [numCores]uint32
 
 // In returns whether the system is currently in an interrupt. The CLIC needs
 // mcause to stay valid for mret, so use the software nesting count instead.
 func In() bool {
-	return interruptDepth[currentCPU()&1] != 0
-}
-
-func currentCPU() uint32 {
-	if numCores > 1 {
-		return uint32(riscv.MHARTID.Get() % numCores)
-	}
-	return 0
+	return interruptDepth[currentCPU()] != 0
 }
 
 // clicExtIntrNumOffset mirrors the CLIC_EXT_INTR_NUM_OFFSET in ESP-IDF: the
@@ -306,7 +299,7 @@ func handleInterrupt() {
 		riscv.MSTATUS.SetBits(riscv.MSTATUS_MIE)
 
 		// Call registered interrupt handler(s).
-		core := currentCPU() & 1
+		core := currentCPU()
 		interruptDepth[core]++
 		callHandler(int(interruptNumber))
 		interruptDepth[core]--
