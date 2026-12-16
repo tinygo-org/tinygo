@@ -470,6 +470,10 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	r.stackSizeMB("encoding/xml", 16)
 	r.stackSizeMB("fmt", 1)
 	r.stackSizeMB("go/build/constraint", 1)
+	if wasip1 || wasip2 {
+		// Nested panics exceed the default wasmtime max-wasm-stack.
+		r.skipTests("go/build/constraint", "TestSizeLimits")
+	}
 	r.stackSizeMB("go/parser", 256)
 	r.stackSizeMB("go/printer", 1)
 	if linux || darwin {
