@@ -36,16 +36,18 @@ func panicStrategy() uint8
 // DeferFrame is a stack allocated object that stores information for the
 // current "defer frame", which is used in functions that use the `defer`
 // keyword.
-// The compiler knows about the JumpPC struct offset and the DeferPtr field
-// index, so they should not be moved without also updating compiler/defer.go.
+// The compiler knows about the JumpPC struct offset, the field indices and the
+// panicUnwinding bit, so update compiler/defer.go when changing them.
 type deferFrame struct {
-	JumpSP     unsafe.Pointer                 // stack pointer to return to
-	JumpPC     unsafe.Pointer                 // pc to return to
-	ExtraRegs  [deferExtraRegs]unsafe.Pointer // extra registers (depending on the architecture)
-	Previous   *deferFrame                    // previous recover buffer pointer
-	PanicState panicState                     // panic/Goexit and unwind state
-	PanicValue interface{}                    // panic value, might be nil for panic(nil) for example
-	DeferPtr   unsafe.Pointer                 // head of the stack-allocated defer list
+	JumpSP         unsafe.Pointer                 // stack pointer to return to
+	JumpPC         unsafe.Pointer                 // pc to return to
+	ExtraRegs      [deferExtraRegs]unsafe.Pointer // extra registers (depending on the architecture)
+	Previous       *deferFrame                    // previous recover buffer pointer
+	PanicState     panicState                     // panic/Goexit and unwind state
+	PanicValue     interface{}                    // panic value, might be nil for panic(nil) for example
+	DeferPtr       unsafe.Pointer                 // head of the stack-allocated defer list
+	RunDefers      func(*deferFrame)              // runs the remaining deferred calls, set by the compiler
+	CallMayRecover bool                           // the deferred call being started may recover, set by the compiler
 }
 
 type panicState uint8
@@ -58,12 +60,14 @@ const (
 
 // Builtin function panic(msg), used as a compiler intrinsic.
 func _panic(message interface{}) {
-	clearPanicReplay()
 	panicOrGoexit(message, panicTrue)
 }
 
+// runPanicDefers runs the deferred calls of the goroutine for a panic or Goexit.
+// It returns true if a recover started an unwind, and false if no frame is left.
+//
 //go:noheap
-func startPanicUnwind(message interface{}, state panicState) bool {
+func runPanicDefers(message interface{}, state panicState) bool {
 	// Note: recover is not supported inside interrupts.
 	// (This could be supported, like defer, but we currently don't).
 	if !supportsRecover() || interrupt.In() {
@@ -73,14 +77,7 @@ func startPanicUnwind(message interface{}, state panicState) bool {
 	if frame == nil {
 		return false
 	}
-	if state&panicTrue != 0 {
-		// Preserve a suspended Goexit so it can resume if this panic is
-		// recovered.
-		state |= frame.PanicState & panicGoexit
-	}
-	frame.PanicValue = message
-	frame.PanicState = state
-	return startUnwind(frame)
+	return runFrameDefers(frame, message, state)
 }
 
 func panicOrGoexit(message interface{}, panicking panicState) {
@@ -88,7 +85,7 @@ func panicOrGoexit(message interface{}, panicking panicState) {
 	if panicking != panicGoexit && panicStrategy() == tinygo.PanicStrategyTrap {
 		trap()
 	}
-	if startPanicUnwind(message, panicking) {
+	if runPanicDefers(message, panicking) {
 		return
 	}
 	if panicking == panicGoexit {
@@ -107,11 +104,6 @@ func printPanic(message interface{}) {
 	printstring("panic: ")
 	printitf(message)
 	printnl()
-	// Reconstruct the original Wasm frames before trapping so the host can
-	// report the panic site instead of only the final defer frame.
-	if rewindPanic() {
-		return
-	}
 	abort()
 }
 
@@ -141,13 +133,12 @@ func runtimeFatal(msg string) {
 
 //go:noheap
 func runtimePanicAt(addr unsafe.Pointer, err Error) {
-	clearPanicReplay()
 	if panicStrategy() == tinygo.PanicStrategyTrap {
 		trap()
 	}
 	// Use the normal panic mechanism so that this runtime error
 	// can be recovered with recover().
-	if startPanicUnwind(err, panicTrue) {
+	if runPanicDefers(err, panicTrue) {
 		return
 	}
 	printRuntimePanic(addr, err)
@@ -197,19 +188,15 @@ func setupDeferFrame(frame *deferFrame, jumpSP unsafe.Pointer) {
 	frame.JumpSP = jumpSP
 	frame.PanicState = 0
 	frame.DeferPtr = nil
+	frame.CallMayRecover = false
 	currentTask.DeferFrame = unsafe.Pointer(frame)
 }
 
 // Called right before the return instruction. It pops the defer frame from the
-// linked list of defer frames. It also re-raises a panic if the goroutine is
-// still panicking.
+// linked list of defer frames.
 func destroyDeferFrame(frame *deferFrame) {
 	task.Current().DeferFrame = unsafe.Pointer(frame.Previous)
-	if frame.PanicState&panicTrue != 0 {
-		// We're still panicking!
-		// Re-raise the panic now.
-		panicOrGoexit(frame.PanicValue, panicTrue)
-	}
+	continueUnwind(frame)
 	if frame.PanicState&panicGoexit != 0 {
 		// A deferred function panicked during Goexit, and that panic was
 		// recovered. Continue the original Goexit instead of returning.
@@ -217,25 +204,34 @@ func destroyDeferFrame(frame *deferFrame) {
 	}
 }
 
+// isDeferredCall is called at the start of a function that calls recover. It
+// reports whether the function is run as a deferred call of the current frame.
+// The flag is cleared so that the functions it calls cannot recover.
+func isDeferredCall(useParentFrame bool) bool {
+	if !supportsRecover() || interrupt.In() {
+		return false
+	}
+	frame := currentDeferFrame()
+	if useParentFrame && frame != nil {
+		frame = frame.Previous
+	}
+	if frame == nil || !frame.CallMayRecover {
+		return false
+	}
+	frame.CallMayRecover = false
+	return true
+}
+
 // _recover is the built-in recover() function. It tries to recover a currently
 // panicking goroutine.
 // useParentFrame is set when the caller of runtime._recover has a defer frame
 // itself. In that case, recover() shouldn't check that frame but one frame up.
-//
-// TODO: Go only allows recover() to succeed when called directly from a
-// deferred function, not from a sub-call (e.g. defer func() { sub() }() where
-// sub() calls recover()). The Go compiler enforces this by walking the stack
-// to count frames between gorecover and gopanic. TinyGo currently does not
-// have a stack unwinder, so this restriction is not enforced at runtime.
-// Functions calling recover() are marked noinline to prevent the most common
-// case (inlined sub-call), but non-inlined sub-calls can still incorrectly
-// recover. Fixing this properly requires either frame pointer support or a
-// lightweight stack unwinder.
-func _recover(useParentFrame bool) interface{} {
-	if !supportsRecover() || interrupt.In() {
-		// Either we're compiling without stack unwinding support, or we're
-		// inside an interrupt where panic/recover is not supported. Either way,
-		// panic() won't unwind to a deferred function.
+// mayRecover is the result of isDeferredCall at the start of the caller.
+func _recover(useParentFrame, mayRecover bool) interface{} {
+	if !mayRecover || !supportsRecover() || interrupt.In() {
+		// The caller is not a deferred call, or we're compiling without
+		// stack unwinding support, or we're inside an interrupt where
+		// panic/recover is not supported.
 		return nil
 	}
 	frame := (*deferFrame)(task.Current().DeferFrame)
@@ -253,7 +249,6 @@ func _recover(useParentFrame bool) interface{} {
 		// Only the first call to recover returns the panic value. It also stops
 		// the panicking sequence, hence setting panicking to false.
 		frame.PanicState &^= panicTrue
-		clearPanicReplay()
 		return frame.PanicValue
 	}
 	// Not panicking, so return a nil interface.

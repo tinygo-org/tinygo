@@ -3,14 +3,9 @@
 package runtime
 
 //go:noheap
-func startUnwind(frame *deferFrame) bool {
+func runFrameDefers(frame *deferFrame, message interface{}, state panicState) bool {
 	return false
 }
 
-//go:noheap
-func clearPanicReplay() {
-}
-
-func rewindPanic() bool {
-	return false
+func continueUnwind(frame *deferFrame) {
 }

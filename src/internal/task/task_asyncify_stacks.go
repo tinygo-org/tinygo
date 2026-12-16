@@ -37,9 +37,6 @@ func scanStack(t *Task, mark func(start, end uintptr)) {
 	base := uintptr(unsafe.Pointer(s.canaryPtr))
 	top := uintptr(s.top)
 	saved := uintptr(s.asyncifysp)
-	if s.panicReplay != 0 && uintptr(s.panicOrigin.asyncifysp) > saved {
-		saved = uintptr(s.panicOrigin.asyncifysp)
-	}
 	sp := uintptr(s.csp)
 	if t == currentTask {
 		sp = getCurrentStackPointer()
