@@ -40,10 +40,99 @@ func (b *builder) usesReturnUnwind() bool {
 	return b.usesExplicitUnwind() || b.usesAsyncifyUnwind()
 }
 
-// hasDeferFrame returns whether the current function needs to catch panics and
-// run defers.
+// hasDeferFrame returns whether the current function registers a defer frame,
+// so that a panic can run its deferred calls.
 func (b *builder) hasDeferFrame() bool {
 	return b.fn.Recover != nil && b.supportsRecover()
+}
+
+// catchesPanic returns whether an unwind can stop in the function being
+// built. Only a frame with a deferred call that may recover is a target.
+func (b *builder) catchesPanic() bool {
+	return b.hasDeferFrame() && b.deferMayRecover && !b.inDeferThunk
+}
+
+// hasLandingPad returns whether the function being built has a landing pad.
+// With setjmp unwinding every defer frame has one, to run its deferred calls.
+func (b *builder) hasLandingPad() bool {
+	if b.usesReturnUnwind() {
+		return b.catchesPanic()
+	}
+	return b.hasDeferFrame() && !b.inDeferThunk
+}
+
+// entryCheckpointIndex returns the index in the entry block of the first
+// instruction after the values that the recover block uses.
+func (b *builder) entryCheckpointIndex() int {
+	used := map[ssa.Value]bool{}
+	for _, instr := range b.fn.Recover.Instrs {
+		for _, operand := range instr.Operands(nil) {
+			used[*operand] = true
+		}
+	}
+	index := 0
+	for i, instr := range b.fn.Blocks[0].Instrs {
+		if value, ok := instr.(ssa.Value); ok && used[value] {
+			index = i + 1
+		}
+	}
+	return index
+}
+
+// analyzeDefers reports whether a deferred call of this function may call
+// recover, and the combined call properties of all its deferred calls.
+func (b *builder) analyzeDefers() (mayRecover bool, properties callProperties) {
+	for _, block := range b.fn.Blocks {
+		for _, instr := range block.Instrs {
+			instr, ok := instr.(*ssa.Defer)
+			if !ok {
+				continue
+			}
+			var callee *ssa.Function
+			switch value := instr.Call.Value.(type) {
+			case *ssa.Function:
+				callee = value
+			case *ssa.MakeClosure:
+				callee = value.Fn.(*ssa.Function)
+			case *ssa.Builtin:
+				// A deferred recover() is not called by a deferred function.
+				properties |= callMayUnwind
+				continue
+			}
+			if callee == nil || instr.Call.IsInvoke() {
+				return true, callMaySuspend | callMayUnwind
+			}
+			properties |= b.functionCallProperties(callee)
+			mayRecover = mayRecover || b.functionCallsRecover(callee)
+		}
+	}
+	return
+}
+
+// functionCallsRecover reports whether fn may call recover directly.
+func (b *builder) functionCallsRecover(fn *ssa.Function) bool {
+	if fn.Blocks == nil {
+		// A go:linkname declaration may refer to a Go function that recovers.
+		// A C function or a host import cannot.
+		info := b.getFunctionInfo(fn)
+		return !info.isExported() && info.wasmModule == ""
+	}
+	if fn.Synthetic != "" {
+		// Wrappers and bound methods forward to a function that is not known here.
+		return true
+	}
+	for _, block := range fn.Blocks {
+		for _, instr := range block.Instrs {
+			call, ok := instr.(ssa.CallInstruction)
+			if !ok {
+				continue
+			}
+			if builtin, ok := call.Common().Value.(*ssa.Builtin); ok && builtin.Name() == "recover" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // deferInitFunc sets up this function for future deferred calls. It must be
@@ -58,6 +147,8 @@ func (b *builder) deferInitFunc() {
 	b.deferBuiltinFuncs = make(map[ssa.Value]deferBuiltin)
 
 	if b.hasDeferFrame() {
+		b.deferMayRecover, b.deferProperties = b.analyzeDefers()
+
 		// Set up the defer frame with the current stack pointer.
 		// This assumes that the stack pointer doesn't move outside of the
 		// function prologue/epilogue (an invariant maintained by TinyGo but
@@ -70,14 +161,43 @@ func (b *builder) deferInitFunc() {
 		// defined in src/runtime/panic.go.
 		b.deferPtr = b.CreateInBoundsGEP(deferFrameType, b.deferFrame, []llvm.Value{
 			llvm.ConstInt(b.i32, 0, false),
-			llvm.ConstInt(b.i32, 6, false), // DeferPtr field
+			llvm.ConstInt(b.i32, deferFrameDeferPtr, false),
 		}, "deferPtr")
 		stackPointer := b.readStackPointer()
-		b.createRuntimeCall("setupDeferFrame", []llvm.Value{b.deferFrame, stackPointer}, "")
+		canRecover := llvm.ConstInt(b.ctx.Int1Type(), 0, false)
+		if b.deferMayRecover {
+			canRecover = llvm.ConstInt(b.ctx.Int1Type(), 1, false)
+		}
+		b.createRuntimeCall("setupDeferFrame", []llvm.Value{b.deferFrame, stackPointer, canRecover}, "")
 
-		// Create the landing pad block, which is where control transfers after
-		// a panic.
-		b.landingpad = b.ctx.AddBasicBlock(b.llvmFn, "lpad")
+		// The runtime calls this function to run the deferred calls of this
+		// frame at the site of a panic.
+		thunkType := llvm.FunctionType(b.void, []llvm.Type{b.dataPtrType, b.dataPtrType}, false)
+		b.deferThunk = llvm.AddFunction(b.mod, b.llvmFn.Name()+"$rundefers", thunkType)
+		b.deferThunk.SetLinkage(llvm.InternalLinkage)
+		b.deferThunk.SetUnnamedAddr(true)
+		b.addStandardAttributes(b.deferThunk)
+		if b.deferMayRecover {
+			// MakeGCStackSlots uses this to find the functions that catch a panic.
+			b.deferThunk.AddFunctionAttr(b.ctx.CreateStringAttribute(llvmutil.DeferRecoversAttrName, ""))
+		}
+		if b.usesReturnUnwind() {
+			// The runtime calls the thunk through the frame at the panic site.
+			for i, value := range []llvm.Value{b.dataPtrNull, b.deferThunk} {
+				gep := b.CreateInBoundsGEP(deferFrameType, b.deferFrame, []llvm.Value{
+					llvm.ConstInt(b.i32, 0, false),
+					llvm.ConstInt(b.i32, deferFrameRunDefers, false),
+					llvm.ConstInt(b.i32, uint64(i), false),
+				}, "")
+				b.CreateStore(value, gep)
+			}
+		}
+
+		if b.hasLandingPad() {
+			// Create the landing pad block, which is where control transfers
+			// after an unwind to this frame.
+			b.landingpad = b.ctx.AddBasicBlock(b.llvmFn, "lpad")
+		}
 	} else {
 		// Create defer list pointer.
 		b.deferPtr = b.CreateAlloca(b.dataPtrType, "deferPtr")
@@ -85,15 +205,65 @@ func (b *builder) deferInitFunc() {
 	}
 }
 
-// createLandingPad fills in the landing pad block. This block runs the deferred
-// functions and returns (by jumping to the recover block). If the function is
-// still panicking after the defers are run, the panic will be re-raised in
-// destroyDeferFrame.
+// Field indices of runtime.deferFrame, defined in src/runtime/panic.go.
+const (
+	deferFramePanicState = 4
+	deferFrameDeferPtr   = 6
+	deferFrameRunDefers  = 7
+)
+
+// The panicUnwinding bit of runtime.panicState.
+const panicStateUnwinding = 1 << 2
+
+// createDeferThunk defines the function that runs the deferred calls of a
+// frame. It takes the defer frame and an unused context.
+func (b *builder) createDeferThunk() {
+	llvmFn, unwindReturn, info := b.llvmFn, b.unwindReturn, b.currentBlockInfo
+	deferPtr, difunc := b.deferPtr, b.difunc
+	assertBlocks, interfaceAssertBlock := b.runtimeAssertBlocks, b.interfaceAssertBlock
+	stackChainAlloca := b.stackChainAlloca
+
+	b.llvmFn, b.unwindReturn, b.currentBlockInfo = b.deferThunk, llvm.BasicBlock{}, &blockInfo{}
+	b.runtimeAssertBlocks, b.interfaceAssertBlock = nil, llvm.BasicBlock{}
+	b.SetInsertPointAtEnd(b.ctx.AddBasicBlock(b.deferThunk, "entry"))
+	if b.Debug {
+		pos := b.program.Fset.Position(b.fn.Pos())
+		b.difunc = b.attachDebugInfoRaw(b.fn, b.deferThunk, "$rundefers", pos.Filename, pos.Line)
+		b.SetCurrentDebugLocation(uint(pos.Line), 0, b.difunc, llvm.Metadata{})
+	}
+	if b.NeedsStackObjects {
+		b.stackChainAlloca = b.CreateAlloca(b.i8, "stackalloc")
+	}
+	b.deferPtr = b.CreateInBoundsGEP(b.getLLVMRuntimeType("deferFrame"), b.deferThunk.Param(0), []llvm.Value{
+		llvm.ConstInt(b.i32, 0, false),
+		llvm.ConstInt(b.i32, deferFrameDeferPtr, false),
+	}, "deferPtr")
+	b.inDeferThunk = true
+	b.loweringBody = true
+	b.createRunDefers()
+	b.CreateRetVoid()
+	b.loweringBody = false
+	b.inDeferThunk = false
+
+	b.llvmFn, b.unwindReturn, b.currentBlockInfo = llvmFn, unwindReturn, info
+	b.deferPtr, b.difunc = deferPtr, difunc
+	b.runtimeAssertBlocks, b.interfaceAssertBlock = assertBlocks, interfaceAssertBlock
+	b.stackChainAlloca = stackChainAlloca
+}
+
+// createDeferThunkCall runs the deferred calls of this frame on a normal return.
+func (b *builder) createDeferThunkCall() {
+	thunkType := b.deferThunk.GlobalValueType()
+	args := []llvm.Value{b.deferFrame, b.dataPtrUndef}
+	mayUnwind := b.deferProperties&callMayUnwind != 0
+	maySuspend := b.deferProperties&callMaySuspend != 0
+	b.createInvokeWithAnalysis(thunkType, b.deferThunk, args, "", mayUnwind, maySuspend)
+}
+
+// createLandingPad fills in the landing pad block, where control arrives after
+// an unwind to this frame.
 func (b *builder) createLandingPad() {
 	b.SetInsertPointAtEnd(b.landingpad)
-	if b.usesReturnUnwind() {
-		b.createRuntimeCall("clearUnwind", nil, "")
-	}
 
 	// Add debug info, if needed.
 	// The location used is the closing bracket of the function.
@@ -101,8 +271,14 @@ func (b *builder) createLandingPad() {
 		pos := b.program.Fset.Position(b.fn.Syntax().End())
 		b.SetCurrentDebugLocation(uint(pos.Line), uint(pos.Column), b.difunc, llvm.Metadata{})
 	}
-
-	b.createRunDefers()
+	if b.usesReturnUnwind() {
+		// The deferred calls have already run at the panic site.
+		b.createRuntimeCall("clearUnwind", nil, "")
+	} else {
+		// The unwind dropped the frames above this one. Run the deferred calls
+		// here, so that they use the stack of this function.
+		b.createCall(b.deferThunk.GlobalValueType(), b.deferThunk, []llvm.Value{b.deferFrame, b.dataPtrUndef}, "")
+	}
 
 	// Continue at the 'recover' block, which returns to the parent in an
 	// appropriate way.
@@ -270,7 +446,7 @@ func (b *builder) createInvokeCheckpoint() {
 // not update currentBlockInfo.exit because the fault block is a dead-end that
 // does not participate in phi node resolution.
 func (b *builder) createFaultCheckpoint() {
-	if b.usesReturnUnwind() {
+	if b.usesReturnUnwind() || !b.catchesPanic() {
 		return
 	}
 	isZero := b.createCheckpoint(b.deferFrame)
@@ -561,7 +737,6 @@ func (b *builder) createDefer(instr *ssa.Defer) {
 // createRunDefers emits code to run all deferred functions.
 func (b *builder) createRunDefers() {
 	deferType := b.getLLVMRuntimeType("_defer")
-	b.runningDefers = true
 
 	// Add a loop like the following:
 	//     for stack != nil {
@@ -746,13 +921,6 @@ func (b *builder) createRunDefers() {
 			panic("unknown deferred function type")
 		}
 
-		if b.usesReturnUnwind() {
-			// A panic in a deferred call has reached its target frame. Keep
-			// running the remaining defers; destroyDeferFrame will propagate
-			// the panic afterwards if it was not recovered.
-			b.createRuntimeCall("clearUnwind", nil, "")
-		}
-
 		// Branch back to the start of the loop.
 		b.CreateBr(loophead)
 	}
@@ -766,5 +934,4 @@ func (b *builder) createRunDefers() {
 
 	// End of loop.
 	b.SetInsertPointAtEnd(end)
-	b.runningDefers = false
 }

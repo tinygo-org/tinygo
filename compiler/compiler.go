@@ -105,9 +105,6 @@ type context struct {
 	pragmaErrors                map[*ast.Comment]bool
 	callProperties              map[*ssa.Function]functionCallProperties
 	asyncifyCatchers            map[llvm.Type]llvm.Value
-	directCatchers              map[llvm.Value]llvm.Value
-	indirectCatchers            map[llvm.Type]llvm.Value
-	asyncifyReplays             map[llvm.Type]llvm.Value
 	functionABIs                map[functionABIKey]functionABI
 	astComments                 map[string]astGlobalInfo
 	cgoImportDynamic            map[string]string // //go:cgo_import_dynamic local name -> remote symbol
@@ -136,9 +133,6 @@ func newContext(moduleName string, machine llvm.TargetMachine, config *Config, d
 		pragmaErrors:     map[*ast.Comment]bool{},
 		callProperties:   map[*ssa.Function]functionCallProperties{},
 		asyncifyCatchers: map[llvm.Type]llvm.Value{},
-		directCatchers:   map[llvm.Value]llvm.Value{},
-		indirectCatchers: map[llvm.Type]llvm.Value{},
-		asyncifyReplays:  map[llvm.Type]llvm.Value{},
 		functionABIs:     map[functionABIKey]functionABI{},
 		astComments:      map[string]astGlobalInfo{},
 		cgoImportDynamic: map[string]string{},
@@ -231,7 +225,10 @@ type builder struct {
 	deferExprFuncs     map[ssa.Value]int
 	selectRecvBuf      map[*ssa.Select]llvm.Value
 	deferBuiltinFuncs  map[ssa.Value]deferBuiltin
-	runningDefers      bool
+	deferThunk         llvm.Value
+	deferMayRecover    bool
+	deferProperties    callProperties
+	inDeferThunk       bool
 	loweringBody       bool
 	inFaultBlock       bool
 	runDefersBlock     []llvm.BasicBlock
@@ -1805,6 +1802,12 @@ func (b *builder) createFunction() {
 		b.currentBlock = block
 		b.currentBlockInfo = &b.blockInfo[block.Index]
 		b.SetInsertPointAtEnd(b.currentBlockInfo.entry)
+		// A function that does not continue after a panic needs one checkpoint,
+		// after the results that the recover block loads are allocated.
+		entryCheckpoint := -1
+		if block.Index == 0 && b.hasLandingPad() && !b.catchesPanic() {
+			entryCheckpoint = b.entryCheckpointIndex()
+		}
 		if loop := clearLoops[block]; loop != nil {
 			b.createClearLoop(loop, block)
 			continue
@@ -1815,7 +1818,10 @@ func (b *builder) createFunction() {
 			n := len(instrs) - 1 - len(initCalls)
 			instrs = append(instrs[:n:n], instrs[len(instrs)-1])
 		}
-		for _, instr := range instrs {
+		for i, instr := range instrs {
+			if i == entryCheckpoint {
+				b.createInvokeCheckpoint()
+			}
 			if instr, ok := instr.(*ssa.DebugRef); ok {
 				if b.Debug {
 					b.createDebugRef(instr)
@@ -1847,8 +1853,11 @@ func (b *builder) createFunction() {
 	}
 
 	if b.hasDeferFrame() {
-		// Create the landing pad block, where execution continues after a
-		// panic.
+		b.createDeferThunk()
+	}
+	if b.hasLandingPad() {
+		// Create the landing pad block, where execution continues after an
+		// unwind to this frame.
 		b.createLandingPad()
 	}
 
@@ -2079,12 +2088,17 @@ func (b *builder) createInstruction(instr ssa.Instruction) {
 	case *ssa.Return:
 		if b.hasDeferFrame() {
 			b.createRuntimeCall("destroyDeferFrame", []llvm.Value{b.deferFrame}, "")
-			if b.usesReturnUnwind() {
+			if b.usesExplicitUnwind() {
+				// A Goexit continued here can unwind to an outer frame.
 				b.createUnwindCheck(false)
 			}
 		}
 		b.createReturn(instr.Results, getPos(instr))
 	case *ssa.RunDefers:
+		if b.hasDeferFrame() {
+			b.createDeferThunkCall()
+			break
+		}
 		// Note where we're going to put the rundefers block
 		run := b.insertBasicBlock("rundefers.block")
 		b.CreateBr(run)
@@ -2469,9 +2483,9 @@ func (b *builder) createIndirectStorage(typ llvm.Type, name string) llvm.Value {
 	return ptr
 }
 
-func (b *builder) copyIndirectAggregate(dst, src llvm.Value, typ llvm.Type) {
+func (b *builder) copyIndirectAggregate(dst, src llvm.Value, typ llvm.Type) llvm.Value {
 	size := llvm.ConstInt(b.uintptrType, b.targetData.TypeAllocSize(typ), false)
-	b.createMemCopy("memcpy", dst, src, size)
+	return b.createMemCopy("memcpy", dst, src, size)
 }
 
 func (b *builder) storeValue(dst llvm.Value, value ssa.Value) {
@@ -2489,6 +2503,21 @@ func (b *builder) copyToIndirectStorage(src llvm.Value, typ llvm.Type, name stri
 	dst := b.createIndirectStorage(typ, name)
 	b.copyIndirectAggregate(dst, src, typ)
 	return dst
+}
+
+// loadResultAfterUnwind loads a result in the recover block with a volatile
+// read. LLVM cannot see what a callee stored after the last checkpoint.
+func (b *builder) loadResultAfterUnwind(ptr llvm.Value, typ types.Type) llvm.Value {
+	llvmType := b.getLLVMType(typ)
+	if b.isIndirectAggregate(llvmType) {
+		dst := b.createIndirectStorage(llvmType, "")
+		copy := b.copyIndirectAggregate(dst, ptr, llvmType)
+		copy.SetOperand(3, llvm.ConstInt(b.ctx.Int1Type(), 1, false))
+		return dst
+	}
+	load := b.CreateLoad(llvmType, ptr, "")
+	load.SetVolatile(true)
+	return load
 }
 
 func (b *builder) loadFromStorage(ptr llvm.Value, typ types.Type, name string) llvm.Value {
@@ -4774,6 +4803,9 @@ func (b *builder) createUnOp(unop *ssa.UnOp) (llvm.Value, error) {
 			return llvm.ConstNull(valueType), nil
 		} else {
 			b.createNilCheck(unop.X, x, "deref")
+			if unop.Block() == b.fn.Recover && !b.usesReturnUnwind() {
+				return b.loadResultAfterUnwind(x, unop.Type()), nil
+			}
 			if b.canUseDereferencePointer(unop) {
 				return x, nil
 			}

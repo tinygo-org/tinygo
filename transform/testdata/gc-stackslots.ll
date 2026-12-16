@@ -804,4 +804,46 @@ define ptr @hostImportSafePoint() {
   ret ptr %ptr
 }
 
+; The defer thunk of a function that can recover a panic.
+define void @"catchesPanic$rundefers"(ptr %frame, ptr %context) #3 {
+  %unused = call ptr @runtime.alloc(i32 4, ptr null)
+  ret void
+}
+
+; A panic helper runs the thunk, and this function continues after it.
+define ptr @catchesPanic(i1 %fail, ptr %frame) {
+  %ptr = call ptr @getPointer()
+  call void @runtime.trackPointer(ptr %ptr)
+  store ptr @"catchesPanic$rundefers", ptr %frame
+  br i1 %fail, label %throw, label %done
+
+throw:
+  call void @runtime.lookupPanic()
+  ret ptr %ptr
+
+done:
+  ret ptr null
+}
+
+; The same thunk without recover. This function does not continue.
+define void @"runsDefers$rundefers"(ptr %frame, ptr %context) {
+  %unused = call ptr @runtime.alloc(i32 4, ptr null)
+  ret void
+}
+
+define ptr @runsDefers(i1 %fail, ptr %frame) {
+  %ptr = call ptr @getPointer()
+  call void @runtime.trackPointer(ptr %ptr)
+  store ptr @"runsDefers$rundefers", ptr %frame
+  br i1 %fail, label %throw, label %done
+
+throw:
+  call void @runtime.lookupPanic()
+  ret ptr %ptr
+
+done:
+  ret ptr null
+}
+
 attributes #0 = { memory(argmem: readwrite) "wasm-import-module"="env" "wasm-import-name"="hostCall" }
+attributes #3 = { "tinygo-defer-recovers" }

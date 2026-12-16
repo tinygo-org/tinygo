@@ -280,7 +280,7 @@ func (b *builder) getRuntimeAssertBlock(blockPrefix, assertFunc string) llvm.Bas
 	b.runtimeAssertBlocks[assertFunc] = block
 	b.SetInsertPointAtEnd(block)
 	b.inFaultBlock = true
-	if b.hasDeferFrame() {
+	if b.catchesPanic() {
 		b.createFaultCheckpoint()
 	}
 	b.createRuntimeInvoke(assertFunc, nil, "")
