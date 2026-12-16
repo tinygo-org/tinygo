@@ -252,7 +252,7 @@ func (r *runner) resolvePHIs(fn *function, bb *basicBlock, lastBB int, locals []
 			r.debugf("phi %v -> %v", inst.operands, result)
 		}
 		if result == nil {
-			panic("could not find PHI input")
+			panic("interp: could not find PHI input")
 		}
 		phiValues = append(phiValues, result)
 		phiIndices = append(phiIndices, inst.localIndex)
@@ -306,10 +306,10 @@ func (r *runner) evaluateBranch(inst instruction, operands []value) (int, *Error
 		case 0: // false -> elseBB
 			nextBB = int(operands[2].(literalValue).value.(uint32))
 		default:
-			return 0, r.errorAt(inst, errors.New("bool should be 0 or 1"))
+			return 0, r.errorAt(inst, errors.New("interp: br condition must be 0 or 1"))
 		}
 	default:
-		return 0, r.errorAt(inst, errors.New("unknown operands length"))
+		return 0, r.errorAt(inst, errors.New("interp: br must have 1 or 3 operands"))
 	}
 	if r.debug {
 		r.debugf("br %v -> %v", operands, nextBB)
@@ -554,7 +554,7 @@ func (r *runner) evaluateBinOp(fn *function, inst instruction, operands []value,
 	case llvm.Xor:
 		result = lhsUint ^ rhsUint
 	default:
-		panic("unreachable")
+		panic("interp: unreachable")
 	}
 	locals[inst.localIndex] = makeLiteralInt(result, int(lhs.len(r)*8))
 	if r.debug {
@@ -802,7 +802,7 @@ func (r *runner) evaluateIntToFloat(inst instruction, operands []value, locals [
 	case 32:
 		locals[inst.localIndex] = literalValue{math.Float32bits(float32(value))}
 	default:
-		panic("unknown integer size in sitofp/uitofp")
+		panic("interp: unknown integer size in sitofp/uitofp")
 	}
 	return nil
 }
@@ -842,7 +842,7 @@ func (r *runner) evaluateFCmp(inst instruction, operands []value, locals []value
 		lhs = float64(math.Float32frombits(uint32(lhsBits)))
 		rhs = float64(math.Float32frombits(uint32(rhsBits)))
 	default:
-		panic("unknown float type")
+		panic("interp: unknown float type")
 	}
 	// Ordered predicates are false and unordered predicates are true if
 	// either operand is NaN. See https://llvm.org/docs/LangRef.html#fcmp-instruction
@@ -977,7 +977,7 @@ func (r *runner) evaluateSelect(inst instruction, operands []value, locals []val
 	case 0:
 		result = operands[2]
 	default:
-		return r.errorAt(inst, errors.New("boolean must be 0 or 1"))
+		return r.errorAt(inst, errors.New("interp: select condition must be 0 or 1"))
 	}
 	locals[inst.localIndex] = result
 	if r.debug {
@@ -1317,7 +1317,7 @@ func (r *runner) evaluateCall(fn *function, inst instruction, operands []value, 
 	case callFn.name == "__tinygo_interp_raise_test_error":
 		// Special function that will trigger an error.
 		// This is used to test error reporting.
-		return r.errorAt(inst, errors.New("test error"))
+		return r.errorAt(inst, errors.New("interp: test error"))
 	case strings.HasSuffix(callFn.name, "$invoke"):
 		// This thunk is the interface method dispatcher: it is called
 		// with all regular parameters and a type code. It will then
@@ -1360,7 +1360,7 @@ func (r *runner) evaluateCall(fn *function, inst instruction, operands []value, 
 			}
 		}
 		if method.IsNil() {
-			return r.errorAt(inst, errors.New("could not find method: "+invokeName))
+			return r.errorAt(inst, errors.New("interp: could not find method: "+invokeName))
 		}
 
 		// Change the to-be-called function to the underlying method to
