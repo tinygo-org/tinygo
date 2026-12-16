@@ -33,6 +33,8 @@ func ResetReason() ResetCause {
 		return ResetExternal
 	case flags&(1<<25) != 0:
 		return ResetOther
+	case stm32StandbyWake():
+		return ResetDeepSleep
 	default:
 		return ResetUnknown
 	}
