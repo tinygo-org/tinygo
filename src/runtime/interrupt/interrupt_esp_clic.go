@@ -121,9 +121,6 @@ func callHandlers(num int)
 //go:linkname signalInterrupt runtime.signalInterrupt
 func signalInterrupt()
 
-//go:linkname enableOnCore0 runtime.enableInterruptOnCore0
-func enableOnCore0(num uintptr)
-
 const (
 	IRQNUM_1 = 1 + iota
 	IRQNUM_2
