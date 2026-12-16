@@ -528,7 +528,7 @@ func TestWASIPanicTraceback(t *testing.T) {
 		frame string
 	}{
 		{mode: "indirect", frame: "main.panicHere"},
-		{mode: "direct", frame: "main.inlinePanic"},
+		{mode: "direct", frame: "panic-traceback.go:25:"},
 	} {
 		t.Run(test.mode, func(t *testing.T) {
 			options := optionsFromTarget("wasip1", sema)
