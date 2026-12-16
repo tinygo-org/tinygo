@@ -729,6 +729,10 @@ func (i2c *I2C) Configure(config I2CConfig) error {
 		return ErrInvalidDataPin
 	}
 
+	if err := i2cReleaseStuckBus(config.SDA, config.SCL); err != nil {
+		return err
+	}
+
 	// reset SERCOM
 	i2c.Bus.CTRLA.SetBits(sam.SERCOM_I2CM_CTRLA_SWRST)
 	for i2c.Bus.CTRLA.HasBits(sam.SERCOM_I2CM_CTRLA_SWRST) ||
@@ -771,12 +775,17 @@ func (i2c *I2C) SetBaudRate(br uint32) error {
 // Tx does a single I2C transaction at the specified address.
 // It clocks out the given address, writes the bytes in w, reads back len(r)
 // bytes and stores them in r, and generates a stop condition on the bus. When
-// both w and r are non-empty, the read is started with a repeated start.
+// both w and r are non-empty, the read is started with a repeated start. When
+// both are empty, only the address is sent, so the error reports whether a
+// target acknowledged it.
 func (i2c *I2C) Tx(addr uint16, w, r []byte) error {
 	var err error
-	if len(w) != 0 {
+	if len(w) != 0 || len(r) == 0 {
 		// send start/address for write
-		i2c.sendAddress(addr, true)
+		err = i2c.sendAddress(addr, true)
+		if err != nil {
+			return err
+		}
 
 		// wait until transmission complete
 		timeout := i2cTimeout
@@ -812,15 +821,24 @@ func (i2c *I2C) Tx(addr uint16, w, r []byte) error {
 	}
 	if len(r) != 0 {
 		// send start/address for read
-		i2c.sendAddress(addr, false)
+		err = i2c.sendAddress(addr, false)
+		if err != nil {
+			return err
+		}
 
 		// wait transmission complete
+		timeout := i2cTimeout
 		for !i2c.Bus.INTFLAG.HasBits(sam.SERCOM_I2CM_INTFLAG_SB) {
 			// If the peripheral NACKS the address, the MB bit will be set.
 			// In that case, send a stop condition and return error.
 			if i2c.Bus.INTFLAG.HasBits(sam.SERCOM_I2CM_INTFLAG_MB) {
 				i2c.Bus.CTRLB.SetBits(wireCmdStop << sam.SERCOM_I2CM_CTRLB_CMD_Pos) // Stop condition
 				return errI2CAckExpected
+			}
+			timeout--
+			if timeout == 0 {
+				i2c.signalStop()
+				return errI2CReadTimeout
 			}
 		}
 
@@ -863,7 +881,7 @@ func (i2c *I2C) WriteByte(data byte) error {
 	timeout := i2cTimeout
 	for !i2c.Bus.INTFLAG.HasBits(sam.SERCOM_I2CM_INTFLAG_MB) {
 		// check for bus error
-		if sam.SERCOM3_I2CM.STATUS.HasBits(sam.SERCOM_I2CM_STATUS_BUSERR) {
+		if i2c.Bus.STATUS.HasBits(sam.SERCOM_I2CM_STATUS_BUSERR) {
 			return errI2CBusError
 		}
 		timeout--
@@ -886,10 +904,9 @@ func (i2c *I2C) sendAddress(address uint16, write bool) error {
 		data |= 1 // set read flag
 	}
 
-	// wait until bus ready
+	// wait until the bus is idle or already owned by us
 	timeout := i2cTimeout
-	for !i2c.Bus.STATUS.HasBits(wireIdleState<<sam.SERCOM_I2CM_STATUS_BUSSTATE_Pos) &&
-		!i2c.Bus.STATUS.HasBits(wireOwnerState<<sam.SERCOM_I2CM_STATUS_BUSSTATE_Pos) {
+	for state := i2c.busState(); state != wireIdleState && state != wireOwnerState; state = i2c.busState() {
 		timeout--
 		if timeout == 0 {
 			return errI2CBusReadyTimeout
@@ -898,6 +915,11 @@ func (i2c *I2C) sendAddress(address uint16, write bool) error {
 	i2c.Bus.ADDR.Set(uint32(data))
 
 	return nil
+}
+
+// busState returns the BUSSTATE field of the STATUS register.
+func (i2c *I2C) busState() uint16 {
+	return (i2c.Bus.STATUS.Get() & sam.SERCOM_I2CM_STATUS_BUSSTATE_Msk) >> sam.SERCOM_I2CM_STATUS_BUSSTATE_Pos
 }
 
 func (i2c *I2C) signalStop() error {
