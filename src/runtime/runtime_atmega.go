@@ -14,13 +14,13 @@ import (
 // TODO: disable more peripherals etc. to reduce sleep current.
 func sleepWDT(period uint8) {
 	// Configure WDT
-	avr.Asm("cli")
+	avr.CLI()
 	avr.Asm("wdr")
 	// Start timed sequence.
 	avr.WDTCSR.SetBits(avr.WDTCSR_WDCE | avr.WDTCSR_WDE)
 	// Enable WDT and set new timeout
 	avr.WDTCSR.SetBits(avr.WDTCSR_WDIE | period)
-	avr.Asm("sei")
+	avr.SEI()
 
 	// Set sleep mode to idle and enable sleep mode.
 	// Note: when using something other than idle, the UART won't work
@@ -28,7 +28,7 @@ func sleepWDT(period uint8) {
 	avr.SMCR.Set((0 << 1) | avr.SMCR_SE)
 
 	// go to sleep
-	avr.Asm("sleep")
+	avr.Sleep()
 
 	// disable sleep
 	avr.SMCR.Set(0)
