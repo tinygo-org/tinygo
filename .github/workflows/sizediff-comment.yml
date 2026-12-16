@@ -35,16 +35,15 @@ jobs:
           fi
           echo "number=$pr" >> "$GITHUB_OUTPUT"
           if [ "$(wc -l < comment.txt)" -gt 1 ]; then
-            echo "create_if_not_exists=true" >> "$GITHUB_OUTPUT"
+            echo "only_update=false" >> "$GITHUB_OUTPUT"
           else
-            echo "create_if_not_exists=false" >> "$GITHUB_OUTPUT"
+            echo "only_update=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Add comment
         if: steps.pr.outputs.number != ''
-        uses: thollander/actions-comment-pull-request@v2.3.1
+        uses: marocchino/sticky-pull-request-comment@v3.0.5
         with:
-          GITHUB_TOKEN: ${{ github.token }}
-          pr_number: ${{ steps.pr.outputs.number }}
-          filePath: comment.txt
-          comment_tag: sizediff
-          create_if_not_exists: ${{ steps.pr.outputs.create_if_not_exists }}
+          number_force: ${{ steps.pr.outputs.number }}
+          path: comment.txt
+          header: sizediff
+          only_update: ${{ steps.pr.outputs.only_update }}
