@@ -1,4 +1,4 @@
-//go:build (gc.conservative || gc.precise) && !heapregions && !gc.regionstest
+//go:build (gc.conservative || gc.precise || gc.leaking) && !heapregions && !gc.regionstest
 
 package runtime
 
@@ -7,4 +7,6 @@ const numHeapRegions = 1
 
 const primaryHeapCaps = 0
 
-func initExtraHeapRegions() {}
+func extraHeapRegions() (r [numHeapRegions - 1]heapRegionSpec) {
+	return
+}

@@ -2,9 +2,6 @@
 
 package runtime
 
-// heapCapGeneral marks a region that serves ordinary allocations such as new.
-const heapCapGeneral = 1 << 31
-
 // heapRegion is a range of memory managed by the GC. All regions share one
 // block numbering, so one metadata array covers them. Region i has the blocks
 // base..base+n.
@@ -17,24 +14,24 @@ type heapRegion struct {
 }
 
 // heapRegions holds the extra regions, then the primary region at
-// primaryHeapRegion. The primary region is heapStart..heapEnd. It comes last so
+// primaryHeapRegion. Allocation tries the primary region first. The primary region is heapStart..heapEnd. It comes last so
 // it can grow, and it holds the metadata. Only base and caps are used for it.
 var heapRegions [numHeapRegions]heapRegion
-
-const primaryHeapRegion = numHeapRegions - 1
 
 // layoutHeapRegions rounds the extra regions to whole blocks and numbers their
 // blocks. Each base is a multiple of blocksPerStateWord, so the state word and
 // byte shortcuts of the sweep never reach below a region.
 func layoutHeapRegions() {
+	specs := extraHeapRegions()
 	var base gcBlock
 	for i := 0; i < primaryHeapRegion; i++ {
 		r := &heapRegions[i]
-		start := (r.start + bytesPerBlock - 1) &^ (bytesPerBlock - 1)
+		start := (specs[i].start + bytesPerBlock - 1) &^ (bytesPerBlock - 1)
 		var n gcBlock
-		if r.end > start {
-			n = gcBlock((r.end - start) / bytesPerBlock)
+		if specs[i].end > start {
+			n = gcBlock((specs[i].end - start) / bytesPerBlock)
 		}
+		r.caps = specs[i].caps
 		r.start = start
 		r.end = start + uintptr(n)*bytesPerBlock
 		r.n = n
@@ -74,11 +71,35 @@ func regionOfBlock(b gcBlock) int {
 // heapRegionEligible reports whether region i may serve an allocation with
 // the given caps. Caps 0 asks for ordinary memory.
 func heapRegionEligible(i int, caps uint32) bool {
-	c := heapRegions[i].caps
-	if caps == 0 {
-		return c&heapCapGeneral != 0
+	if numHeapRegions == 1 {
+		return heapCapsMatch(heapCapGeneral|primaryHeapCaps, caps)
 	}
-	return c&caps == caps
+	return heapCapsMatch(heapRegions[i].caps, caps)
+}
+
+// heapCapsAvailable reports whether any heap region may serve an allocation
+// with the given caps.
+func heapCapsAvailable(caps uint32) bool {
+	for i := 0; i < numHeapRegions; i++ {
+		if heapRegionEligible(i, caps) {
+			return true
+		}
+	}
+	return false
+}
+
+// heapCapsOf returns the caps of the heap region that holds ptr, or 0 if ptr
+// is not in a heap region.
+func heapCapsOf(ptr uintptr) uint32 {
+	for i := 0; i < primaryHeapRegion; i++ {
+		if ptr >= heapRegions[i].start && ptr < heapRegions[i].end {
+			return heapRegions[i].caps
+		}
+	}
+	if ptr >= heapStart && ptr < uintptr(metadataStart) {
+		return heapRegions[primaryHeapRegion].caps
+	}
+	return 0
 }
 
 // heapUsableSize returns the number of bytes available for heap objects.

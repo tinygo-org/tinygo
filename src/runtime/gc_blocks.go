@@ -484,13 +484,16 @@ func popFreeRange(region int, len uintptr) unsafe.Pointer {
 	return ptr
 }
 
-// popEligibleFreeRange removes a range of len blocks from the first heap
-// region that has the caps and a long enough range.
+// popEligibleFreeRange removes a range of len blocks from a heap region that
+// has the caps. It tries the primary region first, then the extra regions in
+// table order.
 func popEligibleFreeRange(len uintptr, caps uint32) unsafe.Pointer {
-	if numHeapRegions == 1 {
-		return popFreeRange(0, len)
+	if heapRegionEligible(primaryHeapRegion, caps) {
+		if ptr := popFreeRange(primaryHeapRegion, len); ptr != nil {
+			return ptr
+		}
 	}
-	for i := 0; i < numHeapRegions; i++ {
+	for i := 0; i < primaryHeapRegion; i++ {
 		if heapRegionEligible(i, caps) {
 			if ptr := popFreeRange(i, len); ptr != nil {
 				return ptr
@@ -524,7 +527,6 @@ func isBlockStart(addr uintptr) bool {
 // any packages the runtime depends upon may not allocate memory during package
 // initialization.
 func initHeap() {
-	initExtraHeapRegions()
 	layoutHeapRegions()
 	calculateHeapAddresses()
 
@@ -634,8 +636,35 @@ func calculateHeapAddresses() {
 //
 //go:noinline
 func alloc(size uintptr, layout unsafe.Pointer) unsafe.Pointer {
+	pointer, sampled := allocBlocks(size, layout, 0)
+	if sampled {
+		// The stack walk in memProfileAlloc relies on this direct call.
+		memProfileAlloc(pointer, size)
+	}
+	return pointer
+}
+
+// allocCaps is alloc for the heap regions that have the given caps. The
+// compiler calls it for runtime/memory.New and runtime/memory.MakeSlice.
+//
+//go:noinline
+func allocCaps(size uintptr, layout unsafe.Pointer, caps uint32) unsafe.Pointer {
+	pointer, sampled := allocBlocks(size, layout, caps)
+	if sampled {
+		// The stack walk in memProfileAlloc relies on this direct call.
+		memProfileAlloc(pointer, size)
+	}
+	return pointer
+}
+
+// allocBlocks allocates size bytes in a heap region with the caps. It also
+// reports whether the memory profiler samples this allocation.
+func allocBlocks(size uintptr, layout unsafe.Pointer, caps uint32) (unsafe.Pointer, bool) {
 	if size == 0 {
-		return alloc_zero(size, layout)
+		return alloc_zero(size, layout), false
+	}
+	if caps != 0 && !heapCapsAvailable(caps) {
+		runtimeFatal("out of memory: no heap region with the requested caps")
 	}
 
 	if interrupt.In() {
@@ -667,12 +696,12 @@ func alloc(size uintptr, layout unsafe.Pointer) unsafe.Pointer {
 	var grewHeap bool
 	var pointer unsafe.Pointer
 	for {
-		pointer = popEligibleFreeRange(neededBlocks, 0)
+		pointer = popEligibleFreeRange(neededBlocks, caps)
 		if pointer != nil {
 			break
 		}
 		if lazySweep && sweepActive {
-			if numHeapRegions == 1 || heapRegionEligible(sweepRegion, 0) {
+			if heapRegionEligible(sweepRegion, caps) {
 				pointer = allocPendingRun(neededBlocks)
 				if pointer != nil {
 					break
@@ -713,7 +742,7 @@ func alloc(size uintptr, layout unsafe.Pointer) unsafe.Pointer {
 		if gcDebugVerbose && !grewHeap {
 			freeRangeStats(true)
 		}
-		if growHeap() {
+		if heapRegionEligible(primaryHeapRegion, caps) && growHeap() {
 			grewHeap = true
 			if gcStats || gcDebug {
 				print("gc: grew heap=", uint(heapEnd-heapStart), "\n")
@@ -757,13 +786,7 @@ func alloc(size uintptr, layout unsafe.Pointer) unsafe.Pointer {
 	// Clear the allocation body.
 	memzero(pointer, size)
 
-	if sampled {
-		// The stack walk in memProfileAlloc relies on this direct call.
-		memProfileAlloc(pointer, rawSize)
-	}
-
-	// Return a pointer to this allocation.
-	return pointer
+	return pointer, sampled
 }
 
 // allocManual allocates pointer-free memory that remains live until freeManual.
