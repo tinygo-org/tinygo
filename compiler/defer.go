@@ -121,18 +121,45 @@ func (b *builder) functionCallsRecover(fn *ssa.Function) bool {
 		// Wrappers and bound methods forward to a function that is not known here.
 		return true
 	}
+	return hasRecover(fn)
+}
+
+// hasRecover reports whether the body of fn calls recover. A deferred or
+// started recover() does not count.
+func hasRecover(fn *ssa.Function) bool {
 	for _, block := range fn.Blocks {
 		for _, instr := range block.Instrs {
-			call, ok := instr.(ssa.CallInstruction)
+			call, ok := instr.(*ssa.Call)
 			if !ok {
 				continue
 			}
-			if builtin, ok := call.Common().Value.(*ssa.Builtin); ok && builtin.Name() == "recover" {
+			if builtin, ok := call.Call.Value.(*ssa.Builtin); ok && builtin.Name() == "recover" {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+// setCallMayRecover lets the next deferred call recover. fn is nil when the
+// called function is not known.
+func (b *builder) setCallMayRecover(fn *ssa.Function) {
+	if !b.inDeferThunk {
+		// Without a defer frame there is nothing to recover.
+		return
+	}
+	if fn == nil || b.functionCallsRecover(fn) {
+		b.CreateStore(b.i1True, b.callMayRecoverPtr())
+	}
+}
+
+// callMayRecoverPtr returns the address of the CallMayRecover field of the
+// frame that the defer thunk runs.
+func (b *builder) callMayRecoverPtr() llvm.Value {
+	return b.CreateInBoundsGEP(b.getLLVMRuntimeType("deferFrame"), b.deferThunk.Param(0), []llvm.Value{
+		llvm.ConstInt(b.i32, 0, false),
+		llvm.ConstInt(b.i32, deferFrameCallMayRecover, false),
+	}, "callMayRecover")
 }
 
 // deferInitFunc sets up this function for future deferred calls. It must be
@@ -164,11 +191,7 @@ func (b *builder) deferInitFunc() {
 			llvm.ConstInt(b.i32, deferFrameDeferPtr, false),
 		}, "deferPtr")
 		stackPointer := b.readStackPointer()
-		canRecover := llvm.ConstInt(b.ctx.Int1Type(), 0, false)
-		if b.deferMayRecover {
-			canRecover = llvm.ConstInt(b.ctx.Int1Type(), 1, false)
-		}
-		b.createRuntimeCall("setupDeferFrame", []llvm.Value{b.deferFrame, stackPointer, canRecover}, "")
+		b.createRuntimeCall("setupDeferFrame", []llvm.Value{b.deferFrame, stackPointer}, "")
 
 		// The runtime calls this function to run the deferred calls of this
 		// frame at the site of a panic.
@@ -207,9 +230,10 @@ func (b *builder) deferInitFunc() {
 
 // Field indices of runtime.deferFrame, defined in src/runtime/panic.go.
 const (
-	deferFramePanicState = 4
-	deferFrameDeferPtr   = 6
-	deferFrameRunDefers  = 7
+	deferFramePanicState     = 4
+	deferFrameDeferPtr       = 6
+	deferFrameRunDefers      = 7
+	deferFrameCallMayRecover = 8
 )
 
 // The panicUnwinding bit of runtime.panicState.
@@ -763,6 +787,9 @@ func (b *builder) createRunDefers() {
 	// Create loop head:
 	//     for stack != nil {
 	b.SetInsertPointAtEnd(loophead)
+	if b.inDeferThunk && b.deferMayRecover {
+		b.CreateStore(b.i1False, b.callMayRecoverPtr())
+	}
 	deferData := b.CreateLoad(b.dataPtrType, b.deferPtr, "")
 	stackIsNil := b.CreateICmp(llvm.IntEQ, deferData, b.dataPtrNull, "stackIsNil")
 	b.CreateCondBr(stackIsNil, end, loop)
@@ -848,6 +875,7 @@ func (b *builder) createRunDefers() {
 			}
 			forwardParams = b.prependIndirectResult(callback.Signature(), false, forwardParams, "defer.result")
 
+			b.setCallMayRecover(nil)
 			b.createInvokeWithAnalysis(fnType, fnPtr, forwardParams, "", true, true)
 
 		case *ssa.Function:
@@ -877,6 +905,7 @@ func (b *builder) createRunDefers() {
 			forwardParams = b.prependIndirectResult(callback.Signature, exported, forwardParams, "defer.result")
 
 			// Call real function.
+			b.setCallMayRecover(callback)
 			fnType, fn := b.getFunction(callback)
 			b.createInvokeWithAnalysis(fnType, fn, forwardParams, "", b.functionMayUnwind(callback), b.functionMaySuspend(callback))
 
@@ -895,6 +924,7 @@ func (b *builder) createRunDefers() {
 			// Call deferred function.
 			fnType, llvmFn := b.getFunction(fn)
 			forwardParams = b.prependIndirectResult(fn.Signature, false, forwardParams, "defer.result")
+			b.setCallMayRecover(fn)
 			b.createInvokeWithAnalysis(fnType, llvmFn, forwardParams, "", b.functionMayUnwind(fn), b.functionMaySuspend(fn))
 		case *ssa.Builtin:
 			db := b.deferBuiltinFuncs[callback]
