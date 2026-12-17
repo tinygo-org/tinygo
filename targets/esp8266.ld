@@ -27,14 +27,12 @@ SECTIONS
         *(.data.*)
     } >DRAM
 
-    /* Constant global variables.
-     * Note that they still need to be loaded in RAM because the ESP8266 doesn't
-     * allow byte access to flash.
+    /* Constant global variables of C code. They stay in RAM because the WiFi
+     * libraries read them while the flash cache is off.
      */
     .rodata : ALIGN(4)
     {
-        *(.rodata)
-        *(.rodata.*)
+        *(EXCLUDE_FILE(*main.o) .rodata EXCLUDE_FILE(*main.o) .rodata.*)
         *(.rodata2 .rodata2.*)
     } >DRAM
 
@@ -73,6 +71,14 @@ SECTIONS
         *(.literal .text)
         *(.literal.* .text.*)
         *(.literal2 .text2 .literal2.* .text2.*)
+    } >IROM
+
+    /* Constant global variables of Go code, compiled into main.o. The exception
+     * handler emulates the 8 and 16 bit loads that flash does not allow.
+     */
+    .irom.rodata : ALIGN(4)
+    {
+        *main.o(.rodata .rodata.*)
     } >IROM
 }
 
