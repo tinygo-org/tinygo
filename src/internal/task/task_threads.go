@@ -81,6 +81,11 @@ func Current() *Task {
 	return t
 }
 
+// ID returns the goroutine ID.
+func (t *Task) ID() uintptr {
+	return t.state.id
+}
+
 func NumGoroutine() int {
 	activeTaskLock.Lock()
 	count := activeTaskCount

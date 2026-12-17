@@ -5,11 +5,10 @@ import (
 	_ "unsafe"
 )
 
-// Pool is a very simple implementation of sync.Pool. Like the standard
+// poolLocal is a list of pooled items with its own lock. Like the standard
 // runtime it drops items after two collections, so a burst is not kept forever.
-type Pool struct {
+type poolLocal struct {
 	lock   task.PMutex
-	New    func() interface{}
 	items  []interface{}
 	victim []interface{}
 	gcSeen uint32
@@ -20,7 +19,7 @@ func runtime_poolGCCount() uint32
 
 // age moves the items to the victim list after a collection and drops both
 // after two. The caller holds p.lock.
-func (p *Pool) age() {
+func (p *poolLocal) age() {
 	n := runtime_poolGCCount()
 	if n == p.gcSeen {
 		return
@@ -34,33 +33,29 @@ func (p *Pool) age() {
 	p.gcSeen = n
 }
 
-// Get returns an item in the pool, or the value of calling Pool.New() if there are no items.
-func (p *Pool) Get() interface{} {
-	p.lock.Lock()
+// get removes an item. The caller holds p.lock.
+func (p *poolLocal) get() (interface{}, bool) {
 	p.age()
 	x, ok := pop(&p.items)
 	if !ok {
 		x, ok = pop(&p.victim)
 	}
-	p.lock.Unlock()
-	if ok {
-		return x
-	}
-	if p.New == nil {
-		return nil
-	}
-	return p.New()
+	return x, ok
 }
 
-// Put adds a value back into the pool.
-func (p *Pool) Put(x interface{}) {
-	if x == nil {
-		return
-	}
+func (p *poolLocal) put(x interface{}) {
 	p.lock.Lock()
-	p.age()
-	p.items = append(p.items, x)
+	p.push(x)
 	p.lock.Unlock()
+}
+
+// push adds an item. The caller holds p.lock.
+func (p *poolLocal) push(x interface{}) {
+	p.age()
+	if p.items == nil && poolFirstCap > 0 {
+		p.items = make([]interface{}, 0, poolFirstCap)
+	}
+	p.items = append(p.items, x)
 }
 
 func pop(l *[]interface{}) (interface{}, bool) {
