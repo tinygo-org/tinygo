@@ -7,6 +7,7 @@
 	"build-tags": [
 		"qemu"
 	],
+	"serial": "uart",
 	"scheduler": "cores",
 	"default-stack-size": 16384,
 	"cflags": [

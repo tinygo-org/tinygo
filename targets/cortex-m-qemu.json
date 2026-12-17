@@ -1,6 +1,7 @@
 {
 	"inherits": ["cortex-m3"],
 	"build-tags": ["qemu"],
+	"serial": "uart",
 	"linkerscript": "targets/mps2-an385.ld",
         "default-stack-size": 4096,
 	"extra-files": [
