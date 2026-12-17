@@ -64,6 +64,8 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: golang:1.27-alpine
+      env:
+        GOTOOLCHAIN: go1.28rc1
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -187,7 +189,7 @@ jobs:
       - name: Install Go
         uses: actions/setup-go@v6
         with:
-          go-version: '1.27.1'
+          go-version: '1.28.0-rc.1'
           cache: true
       - name: Install wasmtime
         uses: bytecodealliance/actions/wasmtime/setup@v1
@@ -242,7 +244,7 @@ jobs:
       - name: Install Go
         uses: actions/setup-go@v6
         with:
-          go-version: '1.27.1'
+          go-version: '1.28.0-rc.1'
           cache: true
       - name: Download release artifact
         uses: actions/download-artifact@v8
@@ -286,7 +288,7 @@ jobs:
       - name: Install Go
         uses: actions/setup-go@v6
         with:
-          go-version: '1.27.1'
+          go-version: '1.28.0-rc.1'
           cache: true
       - name: Install Node.js
         uses: actions/setup-node@v6
@@ -362,7 +364,7 @@ jobs:
       - name: Install Go
         uses: actions/setup-go@v6
         with:
-          go-version: '1.27.1'
+          go-version: '1.28.0-rc.1'
           cache: true
       - uses: ./.github/actions/setup-llvm
         with:
@@ -406,7 +408,7 @@ jobs:
       - name: Install Go
         uses: actions/setup-go@v6
         with:
-          go-version: '1.27.1'
+          go-version: '1.28.0-rc.1'
           cache: true
       - name: Download TinyGo build
         uses: actions/download-artifact@v8
@@ -466,7 +468,7 @@ jobs:
       - name: Install Go
         uses: actions/setup-go@v6
         with:
-          go-version: '1.27.1'
+          go-version: '1.28.0-rc.1'
           cache: true
       - name: Install Node.js
         uses: actions/setup-node@v6
@@ -535,7 +537,7 @@ jobs:
       - name: Install Go
         uses: actions/setup-go@v6
         with:
-          go-version: '1.27.1'
+          go-version: '1.28.0-rc.1'
           cache: true
       - name: Restore LLVM source cache
         uses: actions/cache/restore@v5
