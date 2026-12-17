@@ -23,10 +23,6 @@ jobs:
         uses: actions/checkout@v6
         with:
           fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
-      # go mod tidy needs src/net/http/response.go for golang.org/x/net.
-      # The other submodules do not affect go.mod or go.sum.
-      - name: Checkout net submodule
-        run: git submodule update --init --depth 1 src/net
       - name: Install Go
         uses: actions/setup-go@v6
         with:
