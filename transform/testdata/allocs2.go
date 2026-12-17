@@ -439,3 +439,30 @@ func nonEscapingSlotSwapIndex(i, j int) int {
 	s[i&1], s[j&1] = s[j&1], s[i&1]
 	return s[0].x[0] + s[1].x[1]
 }
+
+func alignedPtrs(x, y *byte) bool {
+	return (uintptr(unsafe.Pointer(x))|uintptr(unsafe.Pointer(y)))&7 == 0
+}
+
+func nonEscapingAlignCheck(i int) bool {
+	x := make([]byte, 8)
+	y := make([]byte, 8)
+	return alignedPtrs(&x[i&7], &y[i&7])
+}
+
+func nonEscapingPrintPointer() {
+	n := 5
+	println(&n)
+}
+
+var escapedAddr uintptr
+
+func escapingStoredAddress() {
+	n := 5 // OUT: escapes at allocs2.go:462
+	escapedAddr = uintptr(unsafe.Pointer(&n)) + 1
+}
+
+func escapingAddressToPointer() *int {
+	n := 5 // OUT: escapes at allocs2.go:467
+	return (*int)(unsafe.Pointer(uintptr(unsafe.Pointer(&n)) + 0))
+}
