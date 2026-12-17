@@ -189,8 +189,9 @@ func (pwm *LEDCPWM) Set(channel uint8, value uint32) {
 		return
 	}
 	top := uint32(1<<pwm.dutyRes) - 1
-	if value > top {
-		value = top
+	if value >= top {
+		// A period is 2^dutyRes ticks, so only a duty of 2^dutyRes stays high.
+		value = top + 1
 	}
 	dutyVal := value << ledcDutyFracBits
 	pwm.chanOp(channel, ledcChanOpSetDuty, dutyVal)
