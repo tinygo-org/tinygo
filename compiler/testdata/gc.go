@@ -81,3 +81,26 @@ func makeSlice() {
 func makeInterface(v complex128) interface{} {
 	return v // always stored in an allocation
 }
+
+func mapLookup(m map[int]*int) *int {
+	return m[0]
+}
+
+func mapLookupCommaOk(m map[int]*int) (*int, bool) {
+	p, ok := m[0]
+	return p, ok
+}
+
+type pointerPair struct {
+	p *int
+	n int
+}
+
+func typeAssert(v interface{}) *int {
+	return v.(pointerPair).p
+}
+
+func typeAssertCommaOk(v interface{}) (pointerPair, bool) {
+	x, ok := v.(pointerPair)
+	return x, ok
+}
