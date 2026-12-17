@@ -39,7 +39,7 @@ func readKey() {
 		return
 	}
 	for {
-		var key uefi.InputKey
+		var key uefi.EFI_INPUT_KEY
 		if conIn.ReadKeyStroke(&key) != uefi.EFI_SUCCESS {
 			return
 		}
