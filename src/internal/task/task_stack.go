@@ -53,7 +53,11 @@ func taskExit() {
 // initialize the state and prepare to call the specified function with the specified argument bundle.
 func (s *state) initialize(t *Task, fn uintptr, args unsafe.Pointer, stackSize uintptr) {
 	// Create a stack and set its owner before args is stored on it.
-	stackSize = stackBodySize(stackSize)
+	// The owner word and the alignment of top below take at most
+	// stackTopReserve bytes, so the full requested size stays below top. The
+	// automatically computed sizes are exact and rely on this.
+	stackSize = (stackSize + ownerSize - 1) &^ (ownerSize - 1)
+	stackSize = stackBodySize(stackSize + stackTopReserve)
 	stack := runtime_alloc(stackSize, stackLayout())
 	s.stackEnd = uintptr(stack) + stackSize
 	setStackOwner(t)
@@ -76,6 +80,11 @@ func (s *state) initialize(t *Task, fn uintptr, args unsafe.Pointer, stackSize u
 	// Invoke architecture-specific initialization.
 	s.archInit(r, fn, args)
 }
+
+// stackTopReserve is the most that the owner word and the 16-byte alignment of
+// top take from the end of a stack. stackEnd is word-aligned, so that is
+// ownerSize plus at most 16-ownerSize bytes of padding.
+const stackTopReserve = 16
 
 //export tinygo_swapTask
 func swapTask(oldStack uintptr, newStack *uintptr)
