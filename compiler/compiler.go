@@ -3267,7 +3267,7 @@ func (b *builder) createFunctionCall(instr *ssa.CallCommon) (llvm.Value, error) 
 				indirectArgs[i]++
 			}
 			call := b.createInvoke(calleeType, callee, params, "", instr)
-			b.finishCall(callee, call, params, append(indirectArgs, 0), temporaries)
+			b.finishCall(callee, call, params, indirectArgs, result, temporaries)
 			return result, nil
 		}
 		// This function takes a context parameter.
@@ -3282,14 +3282,17 @@ func (b *builder) createFunctionCall(instr *ssa.CallCommon) (llvm.Value, error) 
 	}
 
 	call := b.createInvoke(calleeType, callee, params, "", instr)
-	b.finishCall(callee, call, params, indirectArgs, temporaries)
+	b.finishCall(callee, call, params, indirectArgs, llvm.Value{}, temporaries)
 	return call, nil
 }
 
-// finishCall marks the params at the indirect indexes as not captured by a
-// function value call, and ends the argument temporaries of the call.
-func (b *builder) finishCall(callee, call llvm.Value, params []llvm.Value, indirect []int, temporaries []valueStorage) {
-	if len(indirect) != 0 && callee.IsAFunction().IsNil() {
+// finishCall marks the params at the indirect indexes of a function value call
+// as nocapture and readonly, as their definitions are (see paramIsReadonly).
+// The result pointer is written, so it only gets nocapture. It then ends the
+// argument temporaries of the call.
+func (b *builder) finishCall(callee, call llvm.Value, params []llvm.Value, indirect []int, result llvm.Value, temporaries []valueStorage) {
+	if (len(indirect) != 0 || !result.IsNil()) && callee.IsAFunction().IsNil() {
+		readonly := b.ctx.CreateEnumAttribute(llvm.AttributeKindID("readonly"), 0)
 		// An unwind wrapper may take extra leading arguments, so count from the end.
 		counts := make([]int, len(params))
 		operand := call.OperandsCount() - 1
@@ -3297,9 +3300,12 @@ func (b *builder) finishCall(callee, call llvm.Value, params []llvm.Value, indir
 			counts[i] = len(b.expandFormalParamOffsets(param.Type()))
 			operand -= counts[i]
 		}
-		for i := range params {
-			if slices.Contains(indirect, i) {
+		for i, param := range params {
+			if param == result {
 				call.AddCallSiteAttribute(operand+1, b.nocapture)
+			} else if slices.Contains(indirect, i) {
+				call.AddCallSiteAttribute(operand+1, b.nocapture)
+				call.AddCallSiteAttribute(operand+1, readonly)
 			}
 			operand += counts[i]
 		}
@@ -3309,20 +3315,25 @@ func (b *builder) finishCall(callee, call llvm.Value, params []llvm.Value, indir
 	}
 }
 
-// fitsStackSlot reports whether a temporary of type t may go on the stack.
-// Larger ones use runtime.alloc, which keeps them on the heap.
+// fitsStackSlot reports whether a temporary of type t may go on the stack. It
+// matches createIndirectStorage, whose storage OptimizeAllocs keeps on the
+// stack up to maxStackCapAggregateValues values even above MaxStackAlloc.
 func (b *builder) fitsStackSlot(t llvm.Type) bool {
-	return b.targetData.TypeAllocSize(t) <= b.MaxStackAlloc
+	return b.targetData.TypeAllocSize(t) <= b.MaxStackAlloc || !aggregateValueCountExceeds(t, maxStackCapAggregateValues)
 }
 
 // temporaryUser returns the only instruction that uses value, if it is in the
 // same block and keeps no pointer to value, so value only needs a stack slot
-// until that instruction is done.
+// until that instruction is done. A named variable bound to value would outlive
+// the slot in the debug info, so then it returns nil.
 func temporaryUser(value ssa.Value) ssa.Instruction {
 	var user ssa.Instruction
 	for _, referrer := range *value.Referrers() {
-		switch referrer.(type) {
+		switch referrer := referrer.(type) {
 		case *ssa.DebugRef:
+			if _, ok := referrer.Object().(*types.Var); ok && !referrer.IsAddr {
+				return nil
+			}
 			continue
 		case *ssa.Call, *ssa.Lookup, *ssa.MapUpdate, *ssa.Send, *ssa.Store:
 		default:
