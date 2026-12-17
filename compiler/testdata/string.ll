@@ -746,31 +746,32 @@ entry:
   call void @runtime.trackPointer(ptr nonnull %complit, ptr nonnull %stackalloc, ptr undef) #5
   call void @runtime.trackPointer(ptr %a.data, ptr nonnull %stackalloc, ptr undef) #5
   %0 = call i1 @runtime.stringEqual(ptr %a.data, i32 %a.len, ptr %s.data, i32 %s.len, ptr undef) #5
+  store i1 %0, ptr %complit, align 1
   %1 = getelementptr inbounds nuw i8, ptr %complit, i32 1
   call void @runtime.trackPointer(ptr %a.data, ptr nonnull %stackalloc, ptr undef) #5
   %2 = call i1 @runtime.stringEqual(ptr %a.data, i32 %a.len, ptr %s.data, i32 %s.len, ptr undef) #5
   %3 = xor i1 %2, true
+  store i1 %3, ptr %1, align 1
   %4 = getelementptr inbounds nuw i8, ptr %complit, i32 2
   call void @runtime.trackPointer(ptr %a.data, ptr nonnull %stackalloc, ptr undef) #5
   %5 = call i1 @runtime.stringLess(ptr %a.data, i32 %a.len, ptr %s.data, i32 %s.len, ptr undef) #5
+  store i1 %5, ptr %4, align 1
   %6 = getelementptr inbounds nuw i8, ptr %complit, i32 3
   call void @runtime.trackPointer(ptr %a.data, ptr nonnull %stackalloc, ptr undef) #5
   %7 = call i1 @runtime.stringLess(ptr %s.data, i32 %s.len, ptr %a.data, i32 %a.len, ptr undef) #5
   %8 = xor i1 %7, true
+  store i1 %8, ptr %6, align 1
   %9 = getelementptr inbounds nuw i8, ptr %complit, i32 4
   call void @runtime.trackPointer(ptr %a.data, ptr nonnull %stackalloc, ptr undef) #5
   %10 = call i1 @runtime.stringLess(ptr %s.data, i32 %s.len, ptr %a.data, i32 %a.len, ptr undef) #5
+  store i1 %10, ptr %9, align 1
   %11 = getelementptr inbounds nuw i8, ptr %complit, i32 5
   call void @runtime.trackPointer(ptr %a.data, ptr nonnull %stackalloc, ptr undef) #5
   %12 = call i1 @runtime.stringLess(ptr %a.data, i32 %a.len, ptr %s.data, i32 %s.len, ptr undef) #5
   %13 = xor i1 %12, true
-  store i1 %0, ptr %complit, align 1
-  store i1 %3, ptr %1, align 1
-  store i1 %5, ptr %4, align 1
-  store i1 %8, ptr %6, align 1
-  store i1 %10, ptr %9, align 1
   store i1 %13, ptr %11, align 1
-  %14 = insertvalue [6 x i1] poison, i1 %0, 0
+  %.unpack = load i1, ptr %complit, align 1
+  %14 = insertvalue [6 x i1] poison, i1 %.unpack, 0
   %.elt1 = getelementptr inbounds nuw i8, ptr %complit, i32 1
   %.unpack2 = load i1, ptr %.elt1, align 1
   %15 = insertvalue [6 x i1] %14, i1 %.unpack2, 1
@@ -797,31 +798,32 @@ entry:
   call void @runtime.trackPointer(ptr nonnull %complit, ptr nonnull %stackalloc, ptr undef) #5
   call void @runtime.trackPointer(ptr %a.data, ptr nonnull %stackalloc, ptr undef) #5
   %0 = call i1 @runtime.stringEqual(ptr %s.data, i32 %s.len, ptr %a.data, i32 %a.len, ptr undef) #5
+  store i1 %0, ptr %complit, align 1
   %1 = getelementptr inbounds nuw i8, ptr %complit, i32 1
   call void @runtime.trackPointer(ptr %a.data, ptr nonnull %stackalloc, ptr undef) #5
   %2 = call i1 @runtime.stringEqual(ptr %s.data, i32 %s.len, ptr %a.data, i32 %a.len, ptr undef) #5
   %3 = xor i1 %2, true
+  store i1 %3, ptr %1, align 1
   %4 = getelementptr inbounds nuw i8, ptr %complit, i32 2
   call void @runtime.trackPointer(ptr %a.data, ptr nonnull %stackalloc, ptr undef) #5
   %5 = call i1 @runtime.stringLess(ptr %s.data, i32 %s.len, ptr %a.data, i32 %a.len, ptr undef) #5
+  store i1 %5, ptr %4, align 1
   %6 = getelementptr inbounds nuw i8, ptr %complit, i32 3
   call void @runtime.trackPointer(ptr %a.data, ptr nonnull %stackalloc, ptr undef) #5
   %7 = call i1 @runtime.stringLess(ptr %a.data, i32 %a.len, ptr %s.data, i32 %s.len, ptr undef) #5
   %8 = xor i1 %7, true
+  store i1 %8, ptr %6, align 1
   %9 = getelementptr inbounds nuw i8, ptr %complit, i32 4
   call void @runtime.trackPointer(ptr %a.data, ptr nonnull %stackalloc, ptr undef) #5
   %10 = call i1 @runtime.stringLess(ptr %a.data, i32 %a.len, ptr %s.data, i32 %s.len, ptr undef) #5
+  store i1 %10, ptr %9, align 1
   %11 = getelementptr inbounds nuw i8, ptr %complit, i32 5
   call void @runtime.trackPointer(ptr %a.data, ptr nonnull %stackalloc, ptr undef) #5
   %12 = call i1 @runtime.stringLess(ptr %s.data, i32 %s.len, ptr %a.data, i32 %a.len, ptr undef) #5
   %13 = xor i1 %12, true
-  store i1 %0, ptr %complit, align 1
-  store i1 %3, ptr %1, align 1
-  store i1 %5, ptr %4, align 1
-  store i1 %8, ptr %6, align 1
-  store i1 %10, ptr %9, align 1
   store i1 %13, ptr %11, align 1
-  %14 = insertvalue [6 x i1] poison, i1 %0, 0
+  %.unpack = load i1, ptr %complit, align 1
+  %14 = insertvalue [6 x i1] poison, i1 %.unpack, 0
   %.elt1 = getelementptr inbounds nuw i8, ptr %complit, i32 1
   %.unpack2 = load i1, ptr %.elt1, align 1
   %15 = insertvalue [6 x i1] %14, i1 %.unpack2, 1
@@ -848,31 +850,32 @@ entry:
   call void @runtime.trackPointer(ptr nonnull %complit, ptr nonnull %stackalloc, ptr undef) #5
   call void @runtime.trackPointer(ptr %a.data, ptr nonnull %stackalloc, ptr undef) #5
   %0 = call i1 @runtime.stringEqual(ptr %a.data, i32 %a.len, ptr nonnull @"main$string.3", i32 3, ptr undef) #5
+  store i1 %0, ptr %complit, align 1
   %1 = getelementptr inbounds nuw i8, ptr %complit, i32 1
   call void @runtime.trackPointer(ptr %a.data, ptr nonnull %stackalloc, ptr undef) #5
   %2 = call i1 @runtime.stringEqual(ptr %a.data, i32 %a.len, ptr nonnull @"main$string.4", i32 3, ptr undef) #5
   %3 = xor i1 %2, true
+  store i1 %3, ptr %1, align 1
   %4 = getelementptr inbounds nuw i8, ptr %complit, i32 2
   call void @runtime.trackPointer(ptr %a.data, ptr nonnull %stackalloc, ptr undef) #5
   %5 = call i1 @runtime.stringLess(ptr %a.data, i32 %a.len, ptr nonnull @"main$string.5", i32 3, ptr undef) #5
+  store i1 %5, ptr %4, align 1
   %6 = getelementptr inbounds nuw i8, ptr %complit, i32 3
   call void @runtime.trackPointer(ptr %a.data, ptr nonnull %stackalloc, ptr undef) #5
   %7 = call i1 @runtime.stringLess(ptr nonnull @"main$string.6", i32 3, ptr %a.data, i32 %a.len, ptr undef) #5
   %8 = xor i1 %7, true
+  store i1 %8, ptr %6, align 1
   %9 = getelementptr inbounds nuw i8, ptr %complit, i32 4
   call void @runtime.trackPointer(ptr %a.data, ptr nonnull %stackalloc, ptr undef) #5
   %10 = call i1 @runtime.stringLess(ptr nonnull @"main$string.7", i32 3, ptr %a.data, i32 %a.len, ptr undef) #5
+  store i1 %10, ptr %9, align 1
   %11 = getelementptr inbounds nuw i8, ptr %complit, i32 5
   call void @runtime.trackPointer(ptr %a.data, ptr nonnull %stackalloc, ptr undef) #5
   %12 = call i1 @runtime.stringLess(ptr %a.data, i32 %a.len, ptr nonnull @"main$string.8", i32 3, ptr undef) #5
   %13 = xor i1 %12, true
-  store i1 %0, ptr %complit, align 1
-  store i1 %3, ptr %1, align 1
-  store i1 %5, ptr %4, align 1
-  store i1 %8, ptr %6, align 1
-  store i1 %10, ptr %9, align 1
   store i1 %13, ptr %11, align 1
-  %14 = insertvalue [6 x i1] poison, i1 %0, 0
+  %.unpack = load i1, ptr %complit, align 1
+  %14 = insertvalue [6 x i1] poison, i1 %.unpack, 0
   %.elt1 = getelementptr inbounds nuw i8, ptr %complit, i32 1
   %.unpack2 = load i1, ptr %.elt1, align 1
   %15 = insertvalue [6 x i1] %14, i1 %.unpack2, 1
@@ -899,31 +902,32 @@ entry:
   call void @runtime.trackPointer(ptr nonnull %complit, ptr nonnull %stackalloc, ptr undef) #5
   call void @runtime.trackPointer(ptr %a.data, ptr nonnull %stackalloc, ptr undef) #5
   %0 = call i1 @runtime.stringEqual(ptr nonnull @"main$string.9", i32 3, ptr %a.data, i32 %a.len, ptr undef) #5
+  store i1 %0, ptr %complit, align 1
   %1 = getelementptr inbounds nuw i8, ptr %complit, i32 1
   call void @runtime.trackPointer(ptr %a.data, ptr nonnull %stackalloc, ptr undef) #5
   %2 = call i1 @runtime.stringEqual(ptr nonnull @"main$string.10", i32 3, ptr %a.data, i32 %a.len, ptr undef) #5
   %3 = xor i1 %2, true
+  store i1 %3, ptr %1, align 1
   %4 = getelementptr inbounds nuw i8, ptr %complit, i32 2
   call void @runtime.trackPointer(ptr %a.data, ptr nonnull %stackalloc, ptr undef) #5
   %5 = call i1 @runtime.stringLess(ptr nonnull @"main$string.11", i32 3, ptr %a.data, i32 %a.len, ptr undef) #5
+  store i1 %5, ptr %4, align 1
   %6 = getelementptr inbounds nuw i8, ptr %complit, i32 3
   call void @runtime.trackPointer(ptr %a.data, ptr nonnull %stackalloc, ptr undef) #5
   %7 = call i1 @runtime.stringLess(ptr %a.data, i32 %a.len, ptr nonnull @"main$string.12", i32 3, ptr undef) #5
   %8 = xor i1 %7, true
+  store i1 %8, ptr %6, align 1
   %9 = getelementptr inbounds nuw i8, ptr %complit, i32 4
   call void @runtime.trackPointer(ptr %a.data, ptr nonnull %stackalloc, ptr undef) #5
   %10 = call i1 @runtime.stringLess(ptr %a.data, i32 %a.len, ptr nonnull @"main$string.13", i32 3, ptr undef) #5
+  store i1 %10, ptr %9, align 1
   %11 = getelementptr inbounds nuw i8, ptr %complit, i32 5
   call void @runtime.trackPointer(ptr %a.data, ptr nonnull %stackalloc, ptr undef) #5
   %12 = call i1 @runtime.stringLess(ptr nonnull @"main$string.14", i32 3, ptr %a.data, i32 %a.len, ptr undef) #5
   %13 = xor i1 %12, true
-  store i1 %0, ptr %complit, align 1
-  store i1 %3, ptr %1, align 1
-  store i1 %5, ptr %4, align 1
-  store i1 %8, ptr %6, align 1
-  store i1 %10, ptr %9, align 1
   store i1 %13, ptr %11, align 1
-  %14 = insertvalue [6 x i1] poison, i1 %0, 0
+  %.unpack = load i1, ptr %complit, align 1
+  %14 = insertvalue [6 x i1] poison, i1 %.unpack, 0
   %.elt1 = getelementptr inbounds nuw i8, ptr %complit, i32 1
   %.unpack2 = load i1, ptr %.elt1, align 1
   %15 = insertvalue [6 x i1] %14, i1 %.unpack2, 1
@@ -950,31 +954,32 @@ entry:
   call void @runtime.trackPointer(ptr nonnull %complit, ptr nonnull %stackalloc, ptr undef) #5
   call void @runtime.trackPointer(ptr %a.data, ptr nonnull %stackalloc, ptr undef) #5
   %0 = call i1 @runtime.stringEqual(ptr %a.data, i32 %a.len, ptr %s.data, i32 %s.len, ptr undef) #5
+  store i1 %0, ptr %complit, align 1
   %1 = getelementptr inbounds nuw i8, ptr %complit, i32 1
   call void @runtime.trackPointer(ptr %a.data, ptr nonnull %stackalloc, ptr undef) #5
   %2 = call i1 @runtime.stringEqual(ptr %a.data, i32 %a.len, ptr %s.data, i32 %s.len, ptr undef) #5
   %3 = xor i1 %2, true
+  store i1 %3, ptr %1, align 1
   %4 = getelementptr inbounds nuw i8, ptr %complit, i32 2
   call void @runtime.trackPointer(ptr %a.data, ptr nonnull %stackalloc, ptr undef) #5
   %5 = call i1 @runtime.stringLess(ptr %a.data, i32 %a.len, ptr %s.data, i32 %s.len, ptr undef) #5
+  store i1 %5, ptr %4, align 1
   %6 = getelementptr inbounds nuw i8, ptr %complit, i32 3
   call void @runtime.trackPointer(ptr %a.data, ptr nonnull %stackalloc, ptr undef) #5
   %7 = call i1 @runtime.stringLess(ptr %s.data, i32 %s.len, ptr %a.data, i32 %a.len, ptr undef) #5
   %8 = xor i1 %7, true
+  store i1 %8, ptr %6, align 1
   %9 = getelementptr inbounds nuw i8, ptr %complit, i32 4
   call void @runtime.trackPointer(ptr %a.data, ptr nonnull %stackalloc, ptr undef) #5
   %10 = call i1 @runtime.stringLess(ptr %s.data, i32 %s.len, ptr %a.data, i32 %a.len, ptr undef) #5
+  store i1 %10, ptr %9, align 1
   %11 = getelementptr inbounds nuw i8, ptr %complit, i32 5
   call void @runtime.trackPointer(ptr %a.data, ptr nonnull %stackalloc, ptr undef) #5
   %12 = call i1 @runtime.stringLess(ptr %a.data, i32 %a.len, ptr %s.data, i32 %s.len, ptr undef) #5
   %13 = xor i1 %12, true
-  store i1 %0, ptr %complit, align 1
-  store i1 %3, ptr %1, align 1
-  store i1 %5, ptr %4, align 1
-  store i1 %8, ptr %6, align 1
-  store i1 %10, ptr %9, align 1
   store i1 %13, ptr %11, align 1
-  %14 = insertvalue [6 x i1] poison, i1 %0, 0
+  %.unpack = load i1, ptr %complit, align 1
+  %14 = insertvalue [6 x i1] poison, i1 %.unpack, 0
   %.elt1 = getelementptr inbounds nuw i8, ptr %complit, i32 1
   %.unpack2 = load i1, ptr %.elt1, align 1
   %15 = insertvalue [6 x i1] %14, i1 %.unpack2, 1
@@ -1001,31 +1006,32 @@ entry:
   call void @runtime.trackPointer(ptr nonnull %complit, ptr nonnull %stackalloc, ptr undef) #5
   call void @runtime.trackPointer(ptr %a.data, ptr nonnull %stackalloc, ptr undef) #5
   %0 = call i1 @runtime.stringEqual(ptr %s.data, i32 %s.len, ptr %a.data, i32 %a.len, ptr undef) #5
+  store i1 %0, ptr %complit, align 1
   %1 = getelementptr inbounds nuw i8, ptr %complit, i32 1
   call void @runtime.trackPointer(ptr %a.data, ptr nonnull %stackalloc, ptr undef) #5
   %2 = call i1 @runtime.stringEqual(ptr %s.data, i32 %s.len, ptr %a.data, i32 %a.len, ptr undef) #5
   %3 = xor i1 %2, true
+  store i1 %3, ptr %1, align 1
   %4 = getelementptr inbounds nuw i8, ptr %complit, i32 2
   call void @runtime.trackPointer(ptr %a.data, ptr nonnull %stackalloc, ptr undef) #5
   %5 = call i1 @runtime.stringLess(ptr %s.data, i32 %s.len, ptr %a.data, i32 %a.len, ptr undef) #5
+  store i1 %5, ptr %4, align 1
   %6 = getelementptr inbounds nuw i8, ptr %complit, i32 3
   call void @runtime.trackPointer(ptr %a.data, ptr nonnull %stackalloc, ptr undef) #5
   %7 = call i1 @runtime.stringLess(ptr %a.data, i32 %a.len, ptr %s.data, i32 %s.len, ptr undef) #5
   %8 = xor i1 %7, true
+  store i1 %8, ptr %6, align 1
   %9 = getelementptr inbounds nuw i8, ptr %complit, i32 4
   call void @runtime.trackPointer(ptr %a.data, ptr nonnull %stackalloc, ptr undef) #5
   %10 = call i1 @runtime.stringLess(ptr %a.data, i32 %a.len, ptr %s.data, i32 %s.len, ptr undef) #5
+  store i1 %10, ptr %9, align 1
   %11 = getelementptr inbounds nuw i8, ptr %complit, i32 5
   call void @runtime.trackPointer(ptr %a.data, ptr nonnull %stackalloc, ptr undef) #5
   %12 = call i1 @runtime.stringLess(ptr %s.data, i32 %s.len, ptr %a.data, i32 %a.len, ptr undef) #5
   %13 = xor i1 %12, true
-  store i1 %0, ptr %complit, align 1
-  store i1 %3, ptr %1, align 1
-  store i1 %5, ptr %4, align 1
-  store i1 %8, ptr %6, align 1
-  store i1 %10, ptr %9, align 1
   store i1 %13, ptr %11, align 1
-  %14 = insertvalue [6 x i1] poison, i1 %0, 0
+  %.unpack = load i1, ptr %complit, align 1
+  %14 = insertvalue [6 x i1] poison, i1 %.unpack, 0
   %.elt1 = getelementptr inbounds nuw i8, ptr %complit, i32 1
   %.unpack2 = load i1, ptr %.elt1, align 1
   %15 = insertvalue [6 x i1] %14, i1 %.unpack2, 1
