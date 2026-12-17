@@ -7,6 +7,7 @@ import (
 	"io"
 	. "os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"syscall"
 	"testing"
@@ -81,13 +82,79 @@ func TestForkExecProcDirNotExist(t *testing.T) {
 }
 
 func TestForkExecProcSys(t *testing.T) {
-	proc, err := StartProcess("/bin/echo", []string{"hello", "world"}, &ProcAttr{Sys: &syscall.SysProcAttr{}})
+	proc, err := StartProcess("/bin/echo", []string{"hello", "world"}, &ProcAttr{Sys: &syscall.SysProcAttr{Setsid: true}})
 	if !errors.Is(err, ErrNotImplementedSys) {
 		t.Fatalf("wanted ErrNotImplementedSys, got %v\n", err)
 	}
 
 	if proc != nil {
 		t.Fatalf("wanted nil, got %v\n", proc)
+	}
+}
+
+func TestForkExecSetpgid(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		sys  *syscall.SysProcAttr
+		own  bool
+	}{
+		{"none", nil, false},
+		{"empty", &syscall.SysProcAttr{}, false},
+		{"setpgid", &syscall.SysProcAttr{Setpgid: true}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			proc, err := StartProcess("/bin/sleep", []string{"sleep", "60"}, &ProcAttr{Sys: tc.sys})
+			if err != nil {
+				t.Fatal(err)
+			}
+			pgid, err := syscall.Getpgid(proc.Pid)
+			proc.Kill()
+			proc.Wait()
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := syscall.Getpgrp()
+			if tc.own {
+				want = proc.Pid
+			}
+			if pgid != want {
+				t.Errorf("child process group is %d, want %d", pgid, want)
+			}
+		})
+	}
+}
+
+// TestForkExecSysFields sets each field of SysProcAttr in turn. Only Setpgid and Pgid may start a process.
+func TestForkExecSysFields(t *testing.T) {
+	typ := reflect.TypeOf(syscall.SysProcAttr{})
+	for i := 0; i < typ.NumField(); i++ {
+		f := typ.Field(i)
+		var sys syscall.SysProcAttr
+		v := reflect.ValueOf(&sys).Elem().Field(i)
+		switch v.Kind() {
+		case reflect.Bool:
+			v.SetBool(true)
+		case reflect.Int, reflect.Int32, reflect.Int64:
+			v.SetInt(1)
+		case reflect.Uint32, reflect.Uintptr:
+			v.SetUint(1)
+		case reflect.String:
+			v.SetString("/")
+		case reflect.Pointer:
+			v.Set(reflect.New(f.Type.Elem()))
+		case reflect.Slice:
+			v.Set(reflect.MakeSlice(f.Type, 1, 1))
+		default:
+			t.Fatalf("SysProcAttr.%s has unhandled kind %s", f.Name, v.Kind())
+		}
+		proc, err := StartProcess("/bin/echo", []string{"echo"}, &ProcAttr{Sys: &sys})
+		if proc != nil {
+			proc.Wait()
+		}
+		supported := f.Name == "Setpgid" || f.Name == "Pgid"
+		if (supported && err != nil) || (!supported && !errors.Is(err, ErrNotImplementedSys)) {
+			t.Errorf("SysProcAttr.%s set: StartProcess returned %v", f.Name, err)
+		}
 	}
 }
 
