@@ -61,6 +61,8 @@ _double_vector:
     .long   esp8266_lse_area
 .Llse_area_nmi:
     .long   esp8266_lse_area + 68
+.Llse_area_nmi2:
+    .long   esp8266_lse_area + 136
 .Lop_mask:
     .long   0x00f00f
 .Lop_l16ui:
@@ -73,6 +75,8 @@ _double_vector:
     .long   0x005002
 .Lnmi_frame:
     .long   _nmi_stack_top - 96
+.Lnmi2_frame:
+    .long   _nmi2_stack_top - 96
 .Ltinygo_nmi_handler:
     .long   tinygo_nmi_handler
 .Lnmi_rfi:
@@ -156,11 +160,16 @@ _handle_level1:
 // stores, like LoadStoreErrorHandler in xtensa_vectors.S of ESP8266_RTOS_SDK.
     .align 4
 _handle_load_store:
-    // Registers are saved at their number times 4, the NMI gets its own area.
+    // Registers are saved at their number times 4. Each NMI depth gets its own
+    // area, since a nested NMI can interrupt this code in the outer one.
     l32r    a0, .Lnmi_depth
     l32i    a0, a0, 0
     beqz    a0, 1f
+    bnei    a0, 1, 3f
     l32r    a0, .Llse_area_nmi
+    j       2f
+3:
+    l32r    a0, .Llse_area_nmi2
     j       2f
 1:
     l32r    a0, .Llse_area
@@ -281,7 +290,16 @@ _handle_load_store:
 // the NMI at the end, as _xt_nmi in xtensa_vectors.S of ESP8266_RTOS_SDK does.
     .align 4
 _handle_nmi:
+    // The MAC can raise the NMI again while wDev_ProcessFiq runs, so a nested
+    // NMI gets a second frame and stack, as _xt_nmi in the SDK does.
+    l32r    a0, .Lnmi_depth
+    l32i    a0, a0, 0
+    beqz    a0, 1f
+    l32r    a0, .Lnmi2_frame
+    j       2f
+1:
     l32r    a0, .Lnmi_frame
+2:
     s32i    a1, a0, 4
     rsr     a1, EXCSAVE3
     s32i    a1, a0, 0
@@ -458,12 +476,15 @@ esp8266_regs4_fmt:
     .section .bss.esp8266_interrupts,"aw",@nobits
     .align 16
     .space  1536
+    .global esp8266_nmi_depth
 _isr_stack_top:
     .space  1024
 _nmi_stack_top:
+    .space  768
+_nmi2_stack_top:
 esp8266_nmi_depth:
     .space  4
 esp8266_lse_area:
-    .space  68 * 2
+    .space  68 * 3
 esp8266_exc_regs:
     .space  4 * 20
