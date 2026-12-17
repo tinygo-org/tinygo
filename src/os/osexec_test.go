@@ -7,6 +7,7 @@ import (
 	"io"
 	. "os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"syscall"
 	"testing"
@@ -120,6 +121,40 @@ func TestForkExecSetpgid(t *testing.T) {
 				t.Errorf("child process group is %d, want %d", pgid, want)
 			}
 		})
+	}
+}
+
+// TestForkExecSysFields sets each field of SysProcAttr in turn. Only Setpgid and Pgid may start a process.
+func TestForkExecSysFields(t *testing.T) {
+	typ := reflect.TypeOf(syscall.SysProcAttr{})
+	for i := 0; i < typ.NumField(); i++ {
+		f := typ.Field(i)
+		var sys syscall.SysProcAttr
+		v := reflect.ValueOf(&sys).Elem().Field(i)
+		switch v.Kind() {
+		case reflect.Bool:
+			v.SetBool(true)
+		case reflect.Int, reflect.Int32, reflect.Int64:
+			v.SetInt(1)
+		case reflect.Uint32, reflect.Uintptr:
+			v.SetUint(1)
+		case reflect.String:
+			v.SetString("/")
+		case reflect.Pointer:
+			v.Set(reflect.New(f.Type.Elem()))
+		case reflect.Slice:
+			v.Set(reflect.MakeSlice(f.Type, 1, 1))
+		default:
+			t.Fatalf("SysProcAttr.%s has unhandled kind %s", f.Name, v.Kind())
+		}
+		proc, err := StartProcess("/bin/echo", []string{"echo"}, &ProcAttr{Sys: &sys})
+		if proc != nil {
+			proc.Wait()
+		}
+		supported := f.Name == "Setpgid" || f.Name == "Pgid"
+		if (supported && err != nil) || (!supported && !errors.Is(err, ErrNotImplementedSys)) {
+			t.Errorf("SysProcAttr.%s set: StartProcess returned %v", f.Name, err)
+		}
 	}
 }
 
