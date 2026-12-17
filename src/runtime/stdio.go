@@ -1,4 +1,4 @@
-//go:build baremetal && !attiny && !avrtiny && !gameboyadvance && !uefi
+//go:build baremetal && !attiny && !avrtiny && !gameboyadvance
 
 package runtime
 
