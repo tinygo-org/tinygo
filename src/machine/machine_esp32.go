@@ -667,9 +667,12 @@ func (uart *UART) serveInterrupt(interrupt.Interrupt) {
 }
 
 func (uart *UART) enableReceiver() {
-	// Reset the RX FIFO.
-	uart.Bus.SetCONF0_RXFIFO_RST(1)
-	uart.Bus.SetCONF0_RXFIFO_RST(0)
+	// RXFIFO_RST leaves the read and write pointers apart on the ESP32, so empty
+	// the FIFO by reading it, as ESP-IDF does in uart_ll_rxfifo_rst (esp32 uart_ll.h).
+	for uart.Bus.GetSTATUS_RXFIFO_CNT() != 0 ||
+		uart.Bus.GetMEM_RX_STATUS_MEM_RX_RD_ADDR() != uart.Bus.GetMEM_RX_STATUS_MEM_RX_WR_ADDR() {
+		(*volatile.Register8)(unsafe.Add(unsafe.Pointer(uart.Bus), 0x200C0000)).Get()
+	}
 	// Trigger interrupt when 1 byte is available (low latency).
 	uart.Bus.SetCONF1_RXFIFO_FULL_THRHD(1)
 	// Enable the RX timeout so that a single byte still generates an interrupt
