@@ -570,7 +570,7 @@ func (uart *UART) Configure(config UARTConfig) error {
 		return errPinUsedByPSRAM
 	}
 
-	uart.Bus.CLKDIV.Set(peripheralClock / config.BaudRate)
+	uart.SetBaudRate(config.BaudRate)
 
 	if config.RX != NoPin {
 		config.RX.configure(PinConfig{Mode: PinInputPullup}, uart.txrxSignal)
@@ -602,6 +602,11 @@ func (uart *UART) Configure(config UARTConfig) error {
 	uart.enableReceiver()
 
 	return nil
+}
+
+// SetBaudRate sets the communication speed for the UART.
+func (uart *UART) SetBaudRate(baudRate uint32) {
+	uart.Bus.CLKDIV.Set(peripheralClock / baudRate)
 }
 
 func (uart *UART) configureInterrupt() {
