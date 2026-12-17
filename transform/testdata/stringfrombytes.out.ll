@@ -88,5 +88,35 @@ entry:
   ret i1 %ok
 }
 
+declare void @runtime.printlock() #2
+
+declare void @runtime.printunlock() #2
+
+declare void @runtime.printstring(ptr readonly captures(none), i64) #2
+
+declare void @runtime.printitf(ptr, ptr)
+
+define void @testPrint(ptr %p, i64 %len, i64 %cap) {
+entry:
+  call void @runtime.printlock()
+  call void @runtime.printstring(ptr null, i64 2)
+  call void @runtime.printstring(ptr %p, i64 %len)
+  call void @runtime.printunlock()
+  ret void
+}
+
+define void @testPrintItfBetween(ptr %p, i64 %len, i64 %cap, ptr %t, ptr %v) {
+entry:
+  %s = call { ptr, i64 } @runtime.stringFromBytes(ptr %p, i64 %len, i64 %cap)
+  %s.ptr = extractvalue { ptr, i64 } %s, 0
+  %s.len = extractvalue { ptr, i64 } %s, 1
+  call void @runtime.printlock()
+  call void @runtime.printitf(ptr %t, ptr %v)
+  call void @runtime.printstring(ptr %s.ptr, i64 %s.len)
+  call void @runtime.printunlock()
+  ret void
+}
+
 attributes #0 = { memory(argmem: read) }
 attributes #1 = { "tinygo-writes-args-only" }
+attributes #2 = { "tinygo-writes-console-only" }

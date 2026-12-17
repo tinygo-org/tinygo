@@ -8,6 +8,9 @@ type stringer interface {
 	String() string
 }
 
+// The compiler assumes these print functions do not allocate and write only
+// console state. Add new ones to the print list in compiler/symbol.go.
+
 //go:noinline
 func printstring(s string) {
 	for i := 0; i < len(s); i++ {
@@ -289,6 +292,9 @@ func printnl() {
 
 // printitf prints a value held in an interface. It runs on the panic path, so
 // it must not allocate.
+//
+// It is left out of the compiler/symbol.go print list because it calls Error
+// and String methods.
 //
 //go:noheap
 func printitf(msg interface{}) {
