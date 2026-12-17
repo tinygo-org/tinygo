@@ -66,6 +66,7 @@ func main() {
 	// Enable interrupts, for GC pause and exit requests from other harts.
 	riscv.MSTATUS.SetBits(riscv.MSTATUS_MIE)
 
+	initStdio()
 	run()
 	exit(0)
 }
@@ -286,9 +287,6 @@ func signalHart(hart uint32) {
 	riscv.Fence()
 	aclintMSWI.MSIP[hart].Set(1)
 }
-
-// The virt machine UART0 is an NS16550A, see stdio_qemu.go.
-const qemuCMSDKUART = false
 
 func abort() {
 	exit(1)

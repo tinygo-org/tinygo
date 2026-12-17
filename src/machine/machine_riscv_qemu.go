@@ -187,3 +187,53 @@ func virtioFindDevice(deviceID uint32) *virtioDevice1 {
 //
 //go:align 4096
 var rngQueue virtioQueue
+
+// UART is an NS16550A. QEMU connects UART0 of the virt machine to its stdin
+// and stdout, see hw/char/serial.c.
+type UART struct {
+	Bus *ns16550
+}
+
+type ns16550 struct {
+	RBR_THR volatile.Register8
+	_       [4]byte
+	LSR     volatile.Register8
+}
+
+const ns16550LSRDataReady = 1 << 0
+
+var (
+	DefaultUART = UART0
+	UART0       = &_UART0
+	_UART0      = UART{Bus: (*ns16550)(unsafe.Pointer(uintptr(0x10000000)))}
+)
+
+func (uart *UART) Configure(config UARTConfig) error {
+	return nil
+}
+
+func (uart *UART) WriteByte(c byte) error {
+	uart.Bus.RBR_THR.Set(c)
+	return nil
+}
+
+func (uart *UART) Write(data []byte) (n int, err error) {
+	for _, c := range data {
+		uart.WriteByte(c)
+	}
+	return len(data), nil
+}
+
+func (uart *UART) Buffered() int {
+	if uart.Bus.LSR.Get()&ns16550LSRDataReady != 0 {
+		return 1
+	}
+	return 0
+}
+
+func (uart *UART) ReadByte() (byte, error) {
+	if uart.Buffered() == 0 {
+		return 0, errNoByte
+	}
+	return uart.Bus.RBR_THR.Get(), nil
+}

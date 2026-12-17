@@ -23,9 +23,6 @@ func sysTickFrequency() uint32 {
 	return 25_000_000
 }
 
-// The MPS2 AN385 UART0 is a CMSDK APB UART, see stdio_qemu.go.
-const qemuCMSDKUART = true
-
 func abort() {
 	exit(1)
 }
