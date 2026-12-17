@@ -1062,6 +1062,7 @@ func TestReflectMethodRetentionMarkers(t *testing.T) {
 		{"indexedType", "", true, ""},
 		{"invokedMethod", "", true, "all"},
 		{"promotedMethodByName", "Keep", false, ""},
+		{"invokedMethodByName", "Keep", false, "names"},
 		{"boundValue", "", true, "all"},
 		{"escapedValue", "", true, "all"},
 		{"escapedType", "", true, ""},

@@ -947,7 +947,7 @@ func pruneUnusedReflectMakeFunc(mod llvm.Module) {
 // method values reflect.Value can bind for them. It reads them from the names
 // of the method set signature globals, "reflect/types.signature:<name>:<type>".
 func boundMethodTypes(mod llvm.Module, names map[string]struct{}) map[string]struct{} {
-	types := make(map[string]struct{})
+	sigs := make(map[string]struct{})
 	for global := mod.FirstGlobal(); !global.IsNil(); global = llvm.NextGlobal(global) {
 		rest, ok := strings.CutPrefix(global.Name(), "reflect/types.signature:")
 		if !ok {
@@ -958,10 +958,10 @@ func boundMethodTypes(mod llvm.Module, names map[string]struct{}) map[string]str
 			continue
 		}
 		if _, ok := names[name]; ok {
-			types[sig] = struct{}{}
+			sigs[sig] = struct{}{}
 		}
 	}
-	return types
+	return sigs
 }
 
 func (p *lowerInterfacesPass) createReflectMakeFuncLinks(typeNames []string) {
