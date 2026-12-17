@@ -95,21 +95,9 @@ func initTimerInterrupt() {
 //go:extern _vector_table
 var _vector_table [0]uintptr
 
-// CLIC register access functions.
-//
-// The CLIC is at 0x20800000 with the following layout:
-//   - 0x20800000: CLIC base (interrupt pending/enable/attr/ctl per source)
-//   - 0x20800008: CLIC threshold (mintthresh, memory-mapped on pre-v3)
-//   - 0x20801000: CLIC control
-//
-// Each interrupt source has 4 bytes of control at base + 0x1000 + N*4:
-//
-//	byte 0: clicintip  (pending)
-//	byte 1: clicintie  (enable)
-//	byte 2: clicintattr (trigger type, shv)
-//	byte 3: clicintctl (priority/level)
+// clicBase is the CLIC base address. The SVD does not describe the
+// threshold register at clicBase + 0x8.
 const clicBase = 0x20800000
-const clicIntBase = clicBase + 0x1000
 
 // clicExtIntrNumOffset is the CLIC_EXT_INTR_NUM_OFFSET used by ESP-IDF: the
 // first 16 CLIC sources are internal (local) interrupts, so an externally
@@ -148,12 +136,11 @@ func clicEncodePriority(level uint8) uint8 {
 }
 
 func clicSetPriority(n uint32, level uint8) {
-	reg := (*volatile.Register8)(unsafe.Pointer(uintptr(clicIntBase + clicSource(n)*4 + 3)))
-	reg.Set(clicEncodePriority(level))
+	esp.CLIC.INT[clicSource(n)].CTL.Set(clicEncodePriority(level))
 }
 
 func clicSetEnable(n uint32, enable bool) {
-	reg := (*volatile.Register8)(unsafe.Pointer(uintptr(clicIntBase + clicSource(n)*4 + 1)))
+	reg := &esp.CLIC.INT[clicSource(n)].IE
 	if enable {
 		reg.Set(1)
 	} else {
@@ -162,7 +149,6 @@ func clicSetEnable(n uint32, enable bool) {
 }
 
 func clicSetTrigger(n uint32, edgeTriggered uint8) {
-	reg := (*volatile.Register8)(unsafe.Pointer(uintptr(clicIntBase + clicSource(n)*4 + 2)))
 	// MODE bits [7:6] are read-only and fixed to 0b11.  Set SHV=0 so
 	// dispatch uses the classic MTVEC jump table, and configure TRIG[2:1]:
 	// 00 = level, 01 = rising edge.
@@ -170,12 +156,11 @@ func clicSetTrigger(n uint32, edgeTriggered uint8) {
 	if edgeTriggered != 0 {
 		v |= 0x02
 	}
-	reg.Set(v)
+	esp.CLIC.INT[clicSource(n)].ATTR.Set(v)
 }
 
 func clicClearPending(n uint32) {
-	reg := (*volatile.Register8)(unsafe.Pointer(uintptr(clicIntBase + clicSource(n)*4)))
-	reg.Set(0)
+	esp.CLIC.INT[clicSource(n)].IP.Set(0)
 }
 
 func clicSetThreshold(threshold uint8) {
@@ -187,6 +172,5 @@ func clicSetThreshold(threshold uint8) {
 }
 
 func clicGetPriority(n uint32) uint8 {
-	reg := (*volatile.Register8)(unsafe.Pointer(uintptr(clicIntBase + clicSource(n)*4 + 3)))
-	return reg.Get() >> (8 - clicNLBITS)
+	return esp.CLIC.INT[clicSource(n)].CTL.Get() >> (8 - clicNLBITS)
 }
