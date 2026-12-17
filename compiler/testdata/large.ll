@@ -137,7 +137,7 @@ entry:
   br i1 %0, label %fpcall.throw, label %fpcall.next
 
 fpcall.next:                                      ; preds = %entry
-  %1 = call i8 %fn.funcptr(ptr nonnull captures(none) %call.result, ptr %fn.context) #11
+  %1 = call i8 %fn.funcptr(ptr nonnull readonly captures(none) %call.result, ptr %fn.context) #11
   ret i8 %1
 
 fpcall.throw:                                     ; preds = %entry
