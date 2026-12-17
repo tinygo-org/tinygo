@@ -224,6 +224,12 @@ func (i2c *I2C) transmit(addr uint16, cmd []i2cCommand, timeoutMS int) error {
 	if i2c.Bus.GetSR_BUS_BUSY() == 1 {
 		i2c.resetBus()
 	}
+	// Drop bytes left by an aborted transfer, as ESP-IDF does in
+	// s_i2c_transaction_start (esp_driver_i2c/i2c_master.c).
+	i2c.Bus.SetFIFO_CONF_TX_FIFO_RST(1)
+	i2c.Bus.SetFIFO_CONF_TX_FIFO_RST(0)
+	i2c.Bus.SetFIFO_CONF_RX_FIFO_RST(1)
+	i2c.Bus.SetFIFO_CONF_RX_FIFO_RST(0)
 
 	const intMask = esp.I2C_INT_ST_END_DETECT_Msk | esp.I2C_INT_ST_TRANS_COMPLETE_Msk | esp.I2C_INT_ST_TIME_OUT_Msk | esp.I2C_INT_ST_NACK_Msk | esp.I2C_INT_ST_ARBITRATION_LOST_Msk
 	i2c.Bus.INT_CLR.Set(intMask)
@@ -346,6 +352,7 @@ func (i2c *I2C) transmit(addr uint16, cmd []i2cCommand, timeoutMS int) error {
 			}
 			switch {
 			case mask&esp.I2C_INT_ST_NACK_Msk != 0:
+				i2c.stopAfterNack(end)
 				return errI2CAckExpected
 			case mask&esp.I2C_INT_ST_TIME_OUT_Msk != 0:
 				// timeout leaves the bus in an undefined state, reset
@@ -385,6 +392,20 @@ func (i2c *I2C) Tx(addr uint16, w, r []byte) (err error) {
 	cmd = append(cmd, i2cCommand{cmd: i2cCMD_STOP})
 
 	return i2c.transmit(addr, cmd, timeout)
+}
+
+// stopAfterNack ends a transfer the target NACKed with a lone STOP, as ESP-IDF
+// does in s_i2c_send_commands (esp_driver_i2c/i2c_master.c).
+func (i2c *I2C) stopAfterNack(end int64) {
+	i2c.Bus.INT_CLR.Set(0x3fff)
+	i2c.Bus.COMD0.Set(i2cCMD_STOP)
+	i2c.Bus.SetCTR_TRANS_START(1)
+	for i2c.Bus.GetSR_BUS_BUSY() != 0 {
+		if nanotime() > end {
+			i2c.resetBus()
+			return
+		}
+	}
 }
 
 func (i2c *I2C) SetBaudRate(br uint32) error {
