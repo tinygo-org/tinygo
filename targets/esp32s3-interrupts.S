@@ -317,7 +317,7 @@ _handle_level1:
     //  24: a6  28: a7  32: a8  36: a9  40: a10 44: a11
     //  48: a12 52: a13 56: a14 60: a15
     //  64: SAR 68: EPC1  72: PS  76: WINDOWBASE  80: WINDOWSTART
-    //  84: SCOMPARE1
+    //  84: SCOMPARE1  88: LBEG  92: LEND  96: LCOUNT
     //
     // 128, not the 84 the layout needs: the low 16 bytes are the interruptee's
     // windowed-ABI base save area, as in ESP-IDF's XT_STK_FRMSZ (+0x20).
@@ -355,6 +355,17 @@ _handle_level1:
     // xchal_ncp_store in components/xtensa/esp32s3/include/xtensa/config/tie-asm.h.
     rsr     a2, SCOMPARE1
     s32i    a2, a1, 84
+
+    // A handler with a zero-overhead loop changes the loop registers of the interrupted
+    // code. See XT_STK_LBEG in esp-idf components/xtensa/include/xtensa_context.h.
+    rsr     a2, LBEG
+    s32i    a2, a1, 88
+    rsr     a2, LEND
+    s32i    a2, a1, 92
+    rsr     a2, LCOUNT
+    s32i    a2, a1, 96
+    movi    a2, 0
+    wsr     a2, LCOUNT
 
     // Clear PS.EXCM (bit 4) so window overflow/underflow exceptions work
     // during the Go call. Set PS.INTLEVEL=1 to prevent re-entry of
@@ -446,6 +457,12 @@ _handle_level1:
     wsr     a2, EPC1
     l32i    a2, a1, 84
     wsr     a2, SCOMPARE1
+    l32i    a2, a1, 88
+    wsr     a2, LBEG
+    l32i    a2, a1, 92
+    wsr     a2, LEND
+    l32i    a2, a1, 96
+    wsr     a2, LCOUNT
 
     // Restore general registers a15..a2.
     l32i    a15, a1, 60
