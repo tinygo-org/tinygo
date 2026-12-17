@@ -1,11 +1,14 @@
 package compiler
 
 import (
+	"go/ast"
+	"go/parser"
 	"go/token"
 	"go/types"
 	"testing"
 
 	"golang.org/x/tools/go/ssa"
+	"golang.org/x/tools/go/ssa/ssautil"
 )
 
 func TestBinOpCallProperties(t *testing.T) {
@@ -59,6 +62,76 @@ func TestBinOpCallProperties(t *testing.T) {
 		}
 		if got := (&context{}).instructionCallProperties(instr); got != want {
 			t.Errorf("%s %s %s: got properties %d, want %d", tc.x, tc.op, tc.y, got, want)
+		}
+	}
+}
+
+func TestIndexCallProperties(t *testing.T) {
+	t.Parallel()
+
+	const src = `package p
+
+var global [4]int
+
+func array() [4]int                     { return global }
+
+func arrayConst() int                   { return array()[1] }
+func arrayVar(i int) int                { return array()[i] }
+func globalConst() int                  { return global[1] }
+func globalVar(i int) int               { return global[i] }
+func pointerConst(p *[4]int) int        { return p[1] }
+func sliceIndex(s []int) int            { return s[1] }
+func sliceGlobalConst() []int           { return global[1:3] }
+func sliceGlobalFull() []int            { return global[:] }
+func sliceGlobalVar(n int) []int        { return global[1:n] }
+func slicePointerConst(p *[4]int) []int { return p[1:3] }
+func sliceSlice(s []int) []int          { return s[1:3] }
+`
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "p.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, _, err := ssautil.BuildPackage(&types.Config{}, fset, types.NewPackage("p", ""), []*ast.File{f}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		fn        string
+		mayUnwind bool
+	}{
+		{"arrayConst", false},
+		{"arrayVar", true},
+		{"globalConst", false},
+		{"globalVar", true},
+		{"pointerConst", true},
+		{"sliceIndex", true},
+		{"sliceGlobalConst", false},
+		{"sliceGlobalFull", false},
+		{"sliceGlobalVar", true},
+		{"slicePointerConst", true},
+		{"sliceSlice", true},
+	} {
+		var instrs []ssa.Instruction
+		for _, block := range pkg.Func(tc.fn).Blocks {
+			for _, instr := range block.Instrs {
+				switch instr.(type) {
+				case *ssa.Index, *ssa.IndexAddr, *ssa.Slice:
+					instrs = append(instrs, instr)
+				}
+			}
+		}
+		if len(instrs) != 1 {
+			t.Errorf("%s: got %d index or slice instructions, want 1", tc.fn, len(instrs))
+			continue
+		}
+		want := callProperties(0)
+		if tc.mayUnwind {
+			want = callMayUnwind
+		}
+		if got := (&context{}).instructionCallProperties(instrs[0]); got != want {
+			t.Errorf("%s: %s: got properties %d, want %d", tc.fn, instrs[0], got, want)
 		}
 	}
 }

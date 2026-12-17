@@ -125,3 +125,28 @@ func deferStoreParam(p *int) {
 	}()
 	storeParam(p)
 }
+
+func indexArray(v int) int {
+	var buf [4]int
+	buf[1] = v
+	return copy(buf[:2], buf[1:])
+}
+
+func deferIndexArray(v int) int {
+	defer func() {
+		print(13)
+	}()
+	return indexArray(v)
+}
+
+func sliceArray(n int) int {
+	var buf [4]int
+	return len(buf[:n])
+}
+
+func deferSliceArray(n int) int {
+	defer func() {
+		print(14)
+	}()
+	return sliceArray(n)
+}

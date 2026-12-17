@@ -5,6 +5,7 @@ package compiler
 
 import (
 	"fmt"
+	"go/constant"
 	"go/token"
 	"go/types"
 
@@ -197,6 +198,72 @@ func needsNilCheck(inst ssa.Value) bool {
 	default:
 		return true
 	}
+}
+
+// constIndex returns the value of a constant index, or -1 when the index is
+// not a constant.
+func constIndex(v ssa.Value) int64 {
+	c, ok := v.(*ssa.Const)
+	if !ok || c.Value == nil {
+		return -1
+	}
+	i, exact := constant.Int64Val(constant.ToInt(c.Value))
+	if !exact || i < 0 {
+		return -1
+	}
+	return i
+}
+
+// nonNilArray returns the array type of x when indexing x needs no nil check,
+// or nil otherwise.
+func nonNilArray(x ssa.Value) *types.Array {
+	switch typ := x.Type().Underlying().(type) {
+	case *types.Array:
+		return typ
+	case *types.Pointer:
+		if arr, ok := typ.Elem().Underlying().(*types.Array); ok && !needsNilCheck(x) {
+			return arr
+		}
+	}
+	return nil
+}
+
+// indexMayPanic reports whether an Index or IndexAddr may panic. It does not
+// when the array needs no nil check and the index is a constant within bounds.
+func indexMayPanic(inst ssa.Instruction) bool {
+	var x, index ssa.Value
+	switch inst := inst.(type) {
+	case *ssa.Index:
+		x, index = inst.X, inst.Index
+	case *ssa.IndexAddr:
+		x, index = inst.X, inst.Index
+	}
+	arr := nonNilArray(x)
+	if arr == nil {
+		return true
+	}
+	i := constIndex(index)
+	return i < 0 || i >= arr.Len()
+}
+
+// sliceMayPanic reports whether a Slice may panic. It does not when the array
+// needs no nil check and all indices are constants within bounds.
+func sliceMayPanic(expr *ssa.Slice) bool {
+	arr := nonNilArray(expr.X)
+	if arr == nil {
+		return true
+	}
+	low, high, max := int64(0), arr.Len(), arr.Len()
+	if expr.Low != nil {
+		low = constIndex(expr.Low)
+	}
+	if expr.High != nil {
+		high = constIndex(expr.High)
+	}
+	if expr.Max != nil {
+		max = constIndex(expr.Max)
+	}
+	return low < 0 || high < 0 || max < 0 || low > high || high > max || max > arr.Len()
 }
 
 // createNilCheck checks whether the given pointer is nil, and panics if it is.
