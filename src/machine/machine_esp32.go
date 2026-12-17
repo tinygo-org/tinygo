@@ -706,7 +706,15 @@ func (uart *UART) writeByte(b byte) error {
 	return nil
 }
 
-func (uart *UART) flush() {}
+// flush waits until the TX FIFO is empty and the transmitter is idle, the test
+// ESP-IDF uses in uart_ll_is_tx_idle (esp32 uart_ll.h).
+func (uart *UART) flush() {
+	for uart.Bus.GetSTATUS_TXFIFO_CNT() != 0 || uart.Bus.GetSTATUS_ST_UTX_OUT() != 0 {
+		if !interrupt.In() {
+			gosched()
+		}
+	}
+}
 
 // Serial Peripheral Interface on the ESP32.
 type SPI struct {
