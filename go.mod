@@ -17,7 +17,6 @@ require (
 	github.com/tetratelabs/wazero v1.9.0
 	go.bug.st/serial v1.8.0
 	golang.org/x/mod v0.42.0
-	golang.org/x/net v0.61.0
 	golang.org/x/sys v0.50.0
 	golang.org/x/tools v0.52.0
 	gopkg.in/yaml.v2 v2.4.0
@@ -60,4 +59,9 @@ tool (
 	github.com/mgechev/revive
 	go.bytecodealliance.org/cmd/wit-bindgen-go
 	golang.org/x/tools/cmd/deadcode
+)
+
+ignore (
+	./lib
+	./src
 )
