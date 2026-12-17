@@ -571,6 +571,9 @@ func (uart *UART) Configure(config UARTConfig) error {
 	}
 
 	uart.SetBaudRate(config.BaudRate)
+	// TX_IDLE_NUM resets to 256 bit times of idle after each transfer. ESP-IDF
+	// sets it to 0 in uart_hal_init (esp_hal_uart/uart_hal.c).
+	uart.Bus.SetIDLE_CONF_TX_IDLE_NUM(0)
 
 	if config.RX != NoPin {
 		config.RX.configure(PinConfig{Mode: PinInputPullup}, uart.txrxSignal)
