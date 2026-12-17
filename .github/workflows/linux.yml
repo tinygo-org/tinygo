@@ -22,7 +22,7 @@ jobs:
     # statically linked binary.
     runs-on: ubuntu-latest
     container:
-      image: golang:1.27-alpine
+      image: golang:1.28rc1-alpine
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -146,7 +146,7 @@ jobs:
       - name: Install Go
         uses: actions/setup-go@v6
         with:
-          go-version: '1.27.1'
+          go-version: '1.28.0-rc.1'
           cache: true
       - name: Install wasmtime
         uses: bytecodealliance/actions/wasmtime/setup@v1
@@ -201,7 +201,7 @@ jobs:
       - name: Install Go
         uses: actions/setup-go@v6
         with:
-          go-version: '1.27.1'
+          go-version: '1.28.0-rc.1'
           cache: true
       - name: Download release artifact
         uses: actions/download-artifact@v8
@@ -246,7 +246,7 @@ jobs:
       - name: Install Go
         uses: actions/setup-go@v6
         with:
-          go-version: '1.27.1'
+          go-version: '1.28.0-rc.1'
           cache: true
           # Jobs that need different modules must not share a cache key.
           # The first job to finish saves the cache, and later jobs cannot add to it.
@@ -353,7 +353,7 @@ jobs:
       - name: Install Go
         uses: actions/setup-go@v6
         with:
-          go-version: '1.27.1'
+          go-version: '1.28.0-rc.1'
           cache: true
           cache-dependency-path: go.sum
       - uses: ./.github/actions/setup-llvm
@@ -398,7 +398,7 @@ jobs:
       - name: Install Go
         uses: actions/setup-go@v6
         with:
-          go-version: '1.27.1'
+          go-version: '1.28.0-rc.1'
           cache: true
           cache-dependency-path: go.sum
       - name: Download TinyGo build
@@ -436,7 +436,7 @@ jobs:
       - name: Install Go
         uses: actions/setup-go@v6
         with:
-          go-version: '1.27.1'
+          go-version: '1.28.0-rc.1'
           cache: true
           cache-dependency-path: |
             go.mod
@@ -504,7 +504,7 @@ jobs:
       - name: Install Go
         uses: actions/setup-go@v6
         with:
-          go-version: '1.27.1'
+          go-version: '1.28.0-rc.1'
           cache: true
       - name: Restore LLVM source cache
         uses: actions/cache/restore@v5
