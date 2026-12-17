@@ -1263,6 +1263,8 @@ func (c *context) createPackage(irbuilder llvm.Builder, pkg *ssa.Package) {
 		return iPos < jPos
 	})
 
+	c.createGlobals(pkg, members)
+
 	// Define all functions.
 	for _, name := range members {
 		member := pkg.Members[name]
@@ -1386,6 +1388,80 @@ func (c *context) createPackage(irbuilder llvm.Builder, pkg *ssa.Package) {
 				b.createAlias(alias)
 			}
 		}
+	}
+}
+
+// createGlobals creates the package globals and the globals its functions use,
+// sorted by alignment and link name. Otherwise they would follow the order of
+// first use, which depends on the source file names and changes the layout.
+func (c *context) createGlobals(pkg *ssa.Package, members []string) {
+	seen := make(map[*ssa.Global]bool)
+	var globals []*ssa.Global
+	addGlobal := func(g *ssa.Global) {
+		if !seen[g] {
+			seen[g] = true
+			globals = append(globals, g)
+		}
+	}
+	var addFunction func(fn *ssa.Function)
+	addFunction = func(fn *ssa.Function) {
+		for _, block := range fn.Blocks {
+			for _, instr := range block.Instrs {
+				for _, operand := range instr.Operands(nil) {
+					if g, ok := (*operand).(*ssa.Global); ok {
+						addGlobal(g)
+					}
+				}
+			}
+		}
+		for _, anon := range fn.AnonFuncs {
+			addFunction(anon)
+		}
+	}
+	for _, name := range members {
+		switch member := pkg.Members[name].(type) {
+		case *ssa.Global:
+			addGlobal(member)
+		case *ssa.Function:
+			if member.TypeParams() == nil {
+				addFunction(member)
+			}
+		case *ssa.Type:
+			if types.IsInterface(member.Type()) || member.Type().String() != member.String() {
+				continue
+			}
+			for _, typ := range []types.Type{member.Type(), types.NewPointer(member.Type())} {
+				for method := range pkg.Prog.MethodSets.MethodSet(typ).Methods() {
+					if isGenericMethod(method.Obj().(*types.Func)) {
+						continue
+					}
+					if fn := pkg.Prog.MethodValue(method); fn != nil {
+						addFunction(fn)
+					}
+				}
+			}
+		}
+	}
+	// Put larger alignments first, as that needs less padding between globals.
+	type sortKey struct {
+		align int
+		name  string
+	}
+	keys := make(map[*ssa.Global]sortKey, len(globals))
+	for _, g := range globals {
+		info := c.getGlobalInfo(g)
+		llvmType := c.getLLVMType(g.Type().(*types.Pointer).Elem())
+		keys[g] = sortKey{max(info.align, c.targetData.ABITypeAlignment(llvmType)), info.linkName}
+	}
+	sort.Slice(globals, func(i, j int) bool {
+		ki, kj := keys[globals[i]], keys[globals[j]]
+		if ki.align != kj.align {
+			return ki.align > kj.align
+		}
+		return ki.name < kj.name
+	})
+	for _, g := range globals {
+		c.getGlobal(g)
 	}
 }
 
