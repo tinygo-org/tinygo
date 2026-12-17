@@ -476,9 +476,19 @@ func (c *context) instructionCallProperties(instruction ssa.Instruction) callPro
 			return callMayUnwind
 		}
 		return 0
-	case *ssa.Index, *ssa.IndexAddr, *ssa.Lookup,
+	case *ssa.Index, *ssa.IndexAddr:
+		if indexMayPanic(instruction) {
+			return callMayUnwind
+		}
+		return 0
+	case *ssa.Slice:
+		if sliceMayPanic(instruction) {
+			return callMayUnwind
+		}
+		return 0
+	case *ssa.Lookup,
 		*ssa.MakeChan, *ssa.MakeSlice, *ssa.MapUpdate, *ssa.Panic,
-		*ssa.Slice, *ssa.SliceToArrayPointer, *ssa.TypeAssert:
+		*ssa.SliceToArrayPointer, *ssa.TypeAssert:
 		return callMayUnwind
 	case *ssa.BinOp:
 		if binOpMayUnwind(instruction) {
