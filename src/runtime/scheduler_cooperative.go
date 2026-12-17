@@ -339,11 +339,3 @@ func lockTimers() interrupt.State {
 func unlockTimers(mask interrupt.State) {
 	interrupt.Restore(mask)
 }
-
-func printlock() {
-	// nothing to do
-}
-
-func printunlock() {
-	// nothing to do
-}

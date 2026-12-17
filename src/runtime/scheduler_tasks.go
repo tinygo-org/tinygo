@@ -2,6 +2,11 @@
 
 package runtime
 
+import (
+	"internal/task"
+	"runtime/interrupt"
+)
+
 var systemStack uintptr
 
 // Implementation detail of the internal/task package.
@@ -10,4 +15,25 @@ var systemStack uintptr
 // why this is implemented in the runtime.
 func systemStackPtr() *uintptr {
 	return &systemStack
+}
+
+var printLocked bool
+
+// printlock keeps a print statement whole when a driver yields inside it, for
+// example while it waits for room in a UART FIFO.
+func printlock() {
+	if interrupt.In() || task.OnSystemStack() {
+		return
+	}
+	for printLocked {
+		Gosched()
+	}
+	printLocked = true
+}
+
+func printunlock() {
+	if interrupt.In() || task.OnSystemStack() {
+		return
+	}
+	printLocked = false
 }
