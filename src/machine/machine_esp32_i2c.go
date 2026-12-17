@@ -43,6 +43,13 @@ func (i2c *I2C) Configure(config I2CConfig) error {
 	i2c.config = config
 
 	i2c.initAll()
+	if !i2c.config.SDA.Get() {
+		// A target holds SDA low. Clock it free, and fail if it stays low.
+		i2c.resetBus()
+		if !i2c.config.SDA.Get() {
+			return errI2CBusError
+		}
+	}
 	return nil
 }
 
