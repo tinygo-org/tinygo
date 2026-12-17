@@ -619,8 +619,6 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 					return errors.New("verification error after interpreting " + pkgInit.Name())
 				}
 
-				transform.OptimizePackage(mod, config)
-
 				// Serialize the LLVM module as a bitcode file.
 				// Write to a temporary path that is renamed to the destination
 				// file to avoid race conditions with other TinyGo invocatiosn
@@ -658,9 +656,41 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 	}
 
 	// The link job needs only these names, so go/ssa can be freed before it.
+	// We must initialize runtime packages first.
 	var initFuncs []string
-	for _, pkg := range lprogram.Sorted() {
-		initFuncs = append(initFuncs, pkg.Pkg.Path()+".init")
+	{
+		sorted := lprogram.Sorted()
+		initFuncs = make([]string, 0, len(sorted))
+		curPkg := "runtime"
+		visited := map[string]struct{}{}
+		var stack []string
+	enumerate:
+		for {
+			visited[curPkg] = struct{}{}
+			if pkg := lprogram.Packages[curPkg]; pkg != nil {
+				initFuncs = append(initFuncs, curPkg+".init")
+				stack = append(stack, pkg.Imports...)
+			}
+			for len(stack) > 0 {
+				curPkg = stack[len(stack)-1]
+				stack = stack[:len(stack)-1]
+				if _, ok := visited[curPkg]; !ok {
+					continue enumerate
+				}
+			}
+			break
+		}
+		slices.Reverse(initFuncs)
+		for _, pkg := range sorted {
+			path := pkg.Pkg.Path()
+			if _, ok := visited[path]; ok {
+				continue
+			}
+			initFuncs = append(initFuncs, path+".init")
+		}
+		if len(initFuncs) != len(sorted) {
+			panic("init funcs length mismatch")
+		}
 	}
 	debugInitAll := config.Debug() && !config.Options.SkipDWARF
 	var initAllPos token.Position

@@ -2,6 +2,7 @@ package reflectlite
 
 import (
 	"internal/gclayout"
+	"internal/hashmap"
 	"internal/itoa"
 	"sync/atomic"
 	"unicode"
@@ -297,13 +298,7 @@ type mapType struct {
 	ptrTo     *RawType
 	elem      *RawType
 	key       *RawType
-	typeInfo  unsafe.Pointer
-}
-
-type hashmapTypeInfo struct {
-	keyLayout    unsafe.Pointer
-	valueLayout  unsafe.Pointer
-	bucketLayout unsafe.Pointer
+	layout    *hashmap.Layout
 }
 
 //go:extern internal/reflectlite.mapTypeLinks
@@ -1103,11 +1098,6 @@ func (r *RawType) gcLayout() unsafe.Pointer {
 	default:
 		panic("reflect: invalid GC layout kind")
 	}
-}
-
-func (r *RawType) hashmapTypeInfo() unsafe.Pointer {
-	r = r.underlying()
-	return (*mapType)(unsafe.Pointer(r)).typeInfo
 }
 
 // FieldAlign returns the alignment if this type is used in a struct field. It
@@ -2043,7 +2033,7 @@ func ChanOf(dir ChanDir, t Type) Type {
 	}
 
 	typ := &elemType{
-		RawType:   RawType{meta: uint8(Chan) | flagComparable},
+		RawType:   RawType{meta: uint8(Chan) | flagComparable | flagIsBinary},
 		numMethod: uint16(dir),
 		elem:      elem,
 	}
@@ -2529,18 +2519,37 @@ func MapOf(key, value Type) Type {
 		}
 	}
 
+	keySize := keyType.Size()
+	valueSize := valueType.Size()
+	keySlotSize := keySize
+	if keySize > hashmap.MaxInlineKeySize {
+		keySlotSize = unsafe.Sizeof(unsafe.Pointer(nil))
+	}
+	valueSlotSize := valueSize
+	if valueSize > hashmap.MaxInlineValueSize {
+		valueSlotSize = unsafe.Sizeof(unsafe.Pointer(nil))
+	}
 	typ := &mapType{
 		RawType: RawType{meta: uint8(Map)},
 		elem:    valueType,
 		key:     keyType,
-	}
-	typeInfo := &hashmapTypeInfo{
-		keyLayout:    keyType.gcLayout(),
-		valueLayout:  valueType.gcLayout(),
-		bucketLayout: gclayout.Conservative.AsPtr(),
+		layout: &hashmap.Layout{
+			// TODO: precise bucket layout
+			BucketLayout: gclayout.Conservative.AsPtr(),
+			KeyLayout:    keyType.gcLayout(),
+			ValueLayout:  valueType.gcLayout(),
+			BucketSize: hashmap.BucketHeaderSize +
+				hashmap.BucketSlots*keySlotSize +
+				hashmap.BucketSlots*valueSlotSize,
+			KeySlotSize:   keySlotSize,
+			ValueSlotSize: valueSlotSize,
+			KeySize:       keySize,
+			ValueSize:     valueSize,
+			Hash:          keyType.hashFunc(),
+			Equal:         keyType.equalFunc(),
+		},
 	}
 	typ.ptrTo = (*RawType)(unsafe.Add(unsafe.Pointer(&typ.RawType), 1))
-	typ.typeInfo = unsafe.Pointer(typeInfo)
 	return loadOrStoreCachedType(lookupKey, &typ.RawType)
 }
 
