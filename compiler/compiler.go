@@ -205,6 +205,7 @@ type builder struct {
 	info               *functionInfo
 	locals             map[ssa.Value]llvm.Value // local variables
 	indirectValues     map[ssa.Value]llvm.Value
+	temporaries        map[ssa.Instruction][]valueStorage // stack slots to end after the instruction
 	indirectReturn     llvm.Value
 	blockInfo          []blockInfo
 	currentBlock       *ssa.BasicBlock
@@ -252,6 +253,7 @@ func newBuilder(c *context, irbuilder llvm.Builder, f *ssa.Function) *builder {
 		info:           c.getFunctionInfo(f),
 		locals:         make(map[ssa.Value]llvm.Value),
 		indirectValues: make(map[ssa.Value]llvm.Value),
+		temporaries:    make(map[ssa.Instruction][]valueStorage),
 		dilocals:       make(map[*types.Var]llvm.Metadata),
 	}
 }
@@ -1830,6 +1832,9 @@ func (b *builder) createFunction() {
 				}
 			}
 			b.createInstruction(instr)
+			for _, storage := range b.temporaries[instr] {
+				b.endValueStorage(storage)
+			}
 		}
 		if b.fn.Name() == "init" && len(block.Instrs) == 0 {
 			b.CreateRetVoid()
@@ -3146,10 +3151,31 @@ func (b *builder) createFunctionCall(instr *ssa.CallCommon) (llvm.Value, error) 
 		abi = b.getInterfaceFunctionABI(instr.Signature())
 		paramOffset = 1
 	}
-	params := b.getCallArguments(instr.Args, abi.params[paramOffset:])
+	params := make([]llvm.Value, len(instr.Args))
+	var indirectArgs []int
+	var temporaries []valueStorage
+	for i, value := range instr.Args {
+		param := abi.params[paramOffset+i]
+		if !param.indirect {
+			params[i] = b.getValue(value, getPos(value))
+			continue
+		}
+		indirectArgs = append(indirectArgs, i)
+		if _, ok := b.indirectValues[value]; ok || !b.fitsStackSlot(param.llvmType) {
+			params[i] = b.getValuePointer(value)
+			continue
+		}
+		ptr, size := b.createTemporaryAlloca(param.llvmType, "")
+		b.storeValue(ptr, value)
+		temporaries = append(temporaries, valueStorage{ptr: ptr, size: size, temporary: true})
+		params[i] = ptr
+	}
 	if instr.IsInvoke() {
 		params = append([]llvm.Value{invokeReceiver}, params...)
 		params = append(params, invokeTypecode)
+		for i := range indirectArgs {
+			indirectArgs[i]++
+		}
 	}
 
 	if !exported {
@@ -3157,7 +3183,11 @@ func (b *builder) createFunctionCall(instr *ssa.CallCommon) (llvm.Value, error) 
 			result := b.createIndirectStorage(abi.resultType, "call.result")
 			params = append([]llvm.Value{result}, params...)
 			params = append(params, context)
-			b.createInvoke(calleeType, callee, params, "", instr)
+			for i := range indirectArgs {
+				indirectArgs[i]++
+			}
+			call := b.createInvoke(calleeType, callee, params, "", instr)
+			b.finishCall(callee, call, params, indirectArgs, result, temporaries)
 			return result, nil
 		}
 		// This function takes a context parameter.
@@ -3165,7 +3195,73 @@ func (b *builder) createFunctionCall(instr *ssa.CallCommon) (llvm.Value, error) 
 		params = append(params, context)
 	}
 
-	return b.createInvoke(calleeType, callee, params, "", instr), nil
+	call := b.createInvoke(calleeType, callee, params, "", instr)
+	b.finishCall(callee, call, params, indirectArgs, llvm.Value{}, temporaries)
+	return call, nil
+}
+
+// finishCall marks the params at the indirect indexes of a function value call
+// as nocapture and readonly, as their definitions are (see paramIsReadonly).
+// The result pointer is written, so it only gets nocapture. It then ends the
+// argument temporaries of the call.
+func (b *builder) finishCall(callee, call llvm.Value, params []llvm.Value, indirect []int, result llvm.Value, temporaries []valueStorage) {
+	if (len(indirect) != 0 || !result.IsNil()) && callee.IsAFunction().IsNil() {
+		readonly := b.ctx.CreateEnumAttribute(llvm.AttributeKindID("readonly"), 0)
+		// An unwind wrapper may take extra leading arguments, so count from the end.
+		counts := make([]int, len(params))
+		operand := call.OperandsCount() - 1
+		for i, param := range params {
+			counts[i] = len(b.expandFormalParamOffsets(param.Type()))
+			operand -= counts[i]
+		}
+		for i, param := range params {
+			if param == result {
+				call.AddCallSiteAttribute(operand+1, b.nocapture)
+			} else if slices.Contains(indirect, i) {
+				call.AddCallSiteAttribute(operand+1, b.nocapture)
+				call.AddCallSiteAttribute(operand+1, readonly)
+			}
+			operand += counts[i]
+		}
+	}
+	for _, storage := range temporaries {
+		b.endValueStorage(storage)
+	}
+}
+
+// fitsStackSlot reports whether a temporary of type t may go on the stack. It
+// matches createIndirectStorage, whose storage OptimizeAllocs keeps on the
+// stack up to maxStackCapAggregateValues values even above MaxStackAlloc.
+func (b *builder) fitsStackSlot(t llvm.Type) bool {
+	return b.targetData.TypeAllocSize(t) <= b.MaxStackAlloc || !aggregateValueCountExceeds(t, maxStackCapAggregateValues)
+}
+
+// temporaryUser returns the only instruction that uses value, if it is in the
+// same block and keeps no pointer to value, so value only needs a stack slot
+// until that instruction is done. A named variable bound to value would outlive
+// the slot in the debug info, so then it returns nil.
+func temporaryUser(value ssa.Value) ssa.Instruction {
+	var user ssa.Instruction
+	for _, referrer := range *value.Referrers() {
+		switch referrer := referrer.(type) {
+		case *ssa.DebugRef:
+			if _, ok := referrer.Object().(*types.Var); ok && !referrer.IsAddr {
+				return nil
+			}
+			continue
+		case *ssa.Call, *ssa.Lookup, *ssa.MapUpdate, *ssa.Send, *ssa.Store:
+		default:
+			return nil
+		}
+		if user != nil && user != referrer {
+			return nil
+		}
+		user = referrer
+	}
+	if user == nil || user.Block() != value.(ssa.Instruction).Block() {
+		return nil
+	}
+	return user
 }
 
 // getValue returns the LLVM value of a constant, function value, global, or
@@ -4820,6 +4916,13 @@ func (b *builder) createUnOp(unop *ssa.UnOp) (llvm.Value, error) {
 			b.createNilCheck(unop.X, x, "deref")
 			if b.canUseDereferencePointer(unop) {
 				return x, nil
+			}
+			if user := temporaryUser(unop); user != nil && b.isIndirectAggregate(valueType) && b.fitsStackSlot(valueType) {
+				// Copy now, as *x may change before the user runs.
+				ptr, size := b.createTemporaryAlloca(valueType, "")
+				b.copyIndirectAggregate(ptr, x, valueType)
+				b.temporaries[user] = append(b.temporaries[user], valueStorage{ptr: ptr, size: size, temporary: true})
+				return ptr, nil
 			}
 			return b.loadFromStorage(x, unop.Type(), ""), nil
 		}
