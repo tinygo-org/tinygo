@@ -714,6 +714,33 @@ PROVIDE(lm_nego_cntl = 0x3ffb8342);
 PROVIDE(lm_nego_max_cnt = 0x3ffb8343);
 PROVIDE(lm_nego_pkt_used = 0x3ffb8340);
 
+/* From esp-hal esp-rom-sys/ld/esp32/rom/esp32.rom.ld.
+ * Bluetooth Classic (BR/EDR) controller ROM functions and data.
+ */
+PROVIDE(ld_active_ch_map = 0x3ffb8334);
+PROVIDE(ld_bcst_acl_env = 0x3ffb8274);
+PROVIDE(ld_csb_rx_env = 0x3ffb8278);
+PROVIDE(ld_iscan_env = 0x3ffb82e8);
+PROVIDE(ld_pca_env = 0x3ffb82f4);
+PROVIDE(ld_sched_params = 0x3ffb96c0);
+PROVIDE(ld_sscan_env = 0x3ffb832c);
+PROVIDE(ld_strain_env = 0x3ffb8330);
+PROVIDE(prbs_64bytes = 0x3ff98992);
+PROVIDE(ld_acl_rx_isr = 0x40033aa8);
+PROVIDE(ld_pscan_em_init = 0x4003e5e8);
+PROVIDE(ld_acl_rsw_start = 0x40032e90);
+PROVIDE(ld_acl_sniff_enter = 0x40031244);
+PROVIDE(ld_acl_afh_apply = 0x40030e94);
+PROVIDE(ld_acl_afh_switch_on_cbk = 0x40030fa8);
+PROVIDE(ld_acl_afh_switch_off_cbk = 0x400310c4);
+PROVIDE(lc_pwr_max_ind_handler = 0x40028690);
+PROVIDE(lc_lmp_rsp_to_ind_handler = 0x4002a674);
+PROVIDE(ke_event_env = 0x3ffb81a4);
+PROVIDE(lm_get_total_pkt_type = 0x4004f928);
+PROVIDE(ld_page_em_init = 0x4003cb34);
+PROVIDE(ld_page_frm_cbk = 0x4003d280);
+PROVIDE(ld_sco_resched_cbk = 0x40031a10);
+
 /* The Bluetooth controller startup code in libbtdm_app.a refers to the start of
  * the BSS. TinyGo calls this symbol _sbss.
  */
