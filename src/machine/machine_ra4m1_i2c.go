@@ -7,6 +7,12 @@ import (
 	"unsafe"
 )
 
+// i2cCoreFrequency returns the CPU frequency used to size i2cBitDelay. ICLK
+// is set to 48 MHz in runtime_ra4m1.go.
+func i2cCoreFrequency() uint32 {
+	return 48_000_000
+}
+
 // IIC modules run from PCLKB, set to 24 MHz in runtime_ra4m1.go.
 const i2cClockFrequency = 24_000_000
 

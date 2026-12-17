@@ -701,8 +701,6 @@ const (
 	wireCmdStop        = 3
 )
 
-const i2cTimeout = 1000
-
 // Configure is intended to setup the I2C interface.
 func (i2c *I2C) Configure(config I2CConfig) error {
 	// Default I2C bus speed is 100 kHz.
@@ -742,6 +740,11 @@ func (i2c *I2C) Configure(config I2CConfig) error {
 	// Set i2c controller mode
 	//SERCOM_I2CM_CTRLA_MODE( I2C_MASTER_OPERATION )
 	i2c.Bus.CTRLA.Set(sam.SERCOM_I2CM_CTRLA_MODE_I2C_MASTER << sam.SERCOM_I2CM_CTRLA_MODE_Pos) // |
+
+	// Let the hardware return the bus to IDLE after 20-21 SCL periods without
+	// activity (INACTOUT), so a stale BUSY state does not block every
+	// following transfer until the next Configure.
+	i2c.Bus.CTRLA.SetBits(3 << sam.SERCOM_I2CM_CTRLA_INACTOUT_Pos)
 
 	i2c.SetBaudRate(config.Frequency)
 
@@ -788,10 +791,9 @@ func (i2c *I2C) Tx(addr uint16, w, r []byte) error {
 		}
 
 		// wait until transmission complete
-		timeout := i2cTimeout
+		deadline := nanotime() + i2cTimeout
 		for !i2c.Bus.INTFLAG.HasBits(sam.SERCOM_I2CM_INTFLAG_MB) {
-			timeout--
-			if timeout == 0 {
+			if nanotime() > deadline {
 				i2c.signalStop()
 				return errI2CWriteTimeout
 			}
@@ -827,7 +829,7 @@ func (i2c *I2C) Tx(addr uint16, w, r []byte) error {
 		}
 
 		// wait transmission complete
-		timeout := i2cTimeout
+		deadline := nanotime() + i2cTimeout
 		for !i2c.Bus.INTFLAG.HasBits(sam.SERCOM_I2CM_INTFLAG_SB) {
 			// If the peripheral NACKS the address, the MB bit will be set.
 			// In that case, send a stop condition and return error.
@@ -835,8 +837,7 @@ func (i2c *I2C) Tx(addr uint16, w, r []byte) error {
 				i2c.Bus.CTRLB.SetBits(wireCmdStop << sam.SERCOM_I2CM_CTRLB_CMD_Pos) // Stop condition
 				return errI2CAckExpected
 			}
-			timeout--
-			if timeout == 0 {
+			if nanotime() > deadline {
 				i2c.signalStop()
 				return errI2CReadTimeout
 			}
@@ -849,15 +850,27 @@ func (i2c *I2C) Tx(addr uint16, w, r []byte) error {
 		}
 
 		// read first byte
-		r[0] = i2c.readByte()
+		r[0], err = i2c.readByte()
+		if err != nil {
+			i2c.signalStop()
+			return err
+		}
 		for i := 1; i < len(r); i++ {
 			// Send an ACK
 			i2c.Bus.CTRLB.ClearBits(sam.SERCOM_I2CM_CTRLB_ACKACT)
 
-			i2c.signalRead()
+			err = i2c.signalRead()
+			if err != nil {
+				i2c.signalStop()
+				return err
+			}
 
 			// Read data and send the ACK
-			r[i] = i2c.readByte()
+			r[i], err = i2c.readByte()
+			if err != nil {
+				i2c.signalStop()
+				return err
+			}
 		}
 
 		// Send NACK to end transmission
@@ -878,14 +891,13 @@ func (i2c *I2C) WriteByte(data byte) error {
 	i2c.Bus.DATA.Set(data)
 
 	// wait until transmission successful
-	timeout := i2cTimeout
+	deadline := nanotime() + i2cTimeout
 	for !i2c.Bus.INTFLAG.HasBits(sam.SERCOM_I2CM_INTFLAG_MB) {
 		// check for bus error
 		if i2c.Bus.STATUS.HasBits(sam.SERCOM_I2CM_STATUS_BUSERR) {
 			return errI2CBusError
 		}
-		timeout--
-		if timeout == 0 {
+		if nanotime() > deadline {
 			return errI2CWriteTimeout
 		}
 	}
@@ -904,11 +916,17 @@ func (i2c *I2C) sendAddress(address uint16, write bool) error {
 		data |= 1 // set read flag
 	}
 
+	// Clear error flags left by an earlier transfer. They are cleared by
+	// writing a one.
+	const errorFlags = sam.SERCOM_I2CM_STATUS_BUSERR | sam.SERCOM_I2CM_STATUS_ARBLOST
+	if i2c.Bus.STATUS.HasBits(errorFlags) {
+		i2c.Bus.STATUS.Set(errorFlags)
+	}
+
 	// wait until the bus is idle or already owned by us
-	timeout := i2cTimeout
+	deadline := nanotime() + i2cTimeout
 	for state := i2c.busState(); state != wireIdleState && state != wireOwnerState; state = i2c.busState() {
-		timeout--
-		if timeout == 0 {
+		if nanotime() > deadline {
 			return errI2CBusReadyTimeout
 		}
 	}
@@ -924,10 +942,9 @@ func (i2c *I2C) busState() uint16 {
 
 func (i2c *I2C) signalStop() error {
 	i2c.Bus.CTRLB.SetBits(wireCmdStop << sam.SERCOM_I2CM_CTRLB_CMD_Pos) // Stop command
-	timeout := i2cTimeout
+	deadline := nanotime() + i2cTimeout
 	for i2c.Bus.SYNCBUSY.HasBits(sam.SERCOM_I2CM_SYNCBUSY_SYSOP) {
-		timeout--
-		if timeout == 0 {
+		if nanotime() > deadline {
 			return errI2CSignalStopTimeout
 		}
 	}
@@ -936,20 +953,23 @@ func (i2c *I2C) signalStop() error {
 
 func (i2c *I2C) signalRead() error {
 	i2c.Bus.CTRLB.SetBits(wireCmdRead << sam.SERCOM_I2CM_CTRLB_CMD_Pos) // Read command
-	timeout := i2cTimeout
+	deadline := nanotime() + i2cTimeout
 	for i2c.Bus.SYNCBUSY.HasBits(sam.SERCOM_I2CM_SYNCBUSY_SYSOP) {
-		timeout--
-		if timeout == 0 {
+		if nanotime() > deadline {
 			return errI2CSignalReadTimeout
 		}
 	}
 	return nil
 }
 
-func (i2c *I2C) readByte() byte {
+func (i2c *I2C) readByte() (byte, error) {
+	deadline := nanotime() + i2cTimeout
 	for !i2c.Bus.INTFLAG.HasBits(sam.SERCOM_I2CM_INTFLAG_SB) {
+		if nanotime() > deadline {
+			return 0, errI2CReadTimeout
+		}
 	}
-	return byte(i2c.Bus.DATA.Get())
+	return byte(i2c.Bus.DATA.Get()), nil
 }
 
 // I2S on the SAMD21.

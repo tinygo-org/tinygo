@@ -39,8 +39,12 @@ func i2cReleaseStuckBus(sda, scl Pin) error {
 	return nil
 }
 
+// i2cBitDelay waits at least 5 µs, half of a 100 kHz SCL period. Standard
+// mode needs at least 4.7 µs low and 4 µs high (UM10204 rev 7, table 10).
+// Each loop iteration takes at least one CPU cycle.
 func i2cBitDelay() {
-	for i := 0; i < 100; i++ {
+	n := i2cCoreFrequency() / 200_000
+	for i := uint32(0); i < n; i++ {
 		arm.Asm("nop")
 	}
 }
