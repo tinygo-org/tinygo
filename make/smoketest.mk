@@ -117,7 +117,7 @@ smoketest-examples: | build/smoke
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=pico2-ice           examples/blinky1
 	@$(MD5SUM) $(SMOKE_OUT).hex
-	$(TINYGO) build             -o $(SMOKE_OUT).efi -target=uefi-amd64          examples/test
+	$(TINYGO) build             -o $(SMOKE_OUT).efi -target=uefi-amd64          examples/repl
 	@$(MD5SUM) $(SMOKE_OUT).efi
 
 smoketest-wasm-sim: SMOKE_OUT = build/smoke/wasm-sim
@@ -1026,7 +1026,7 @@ smoketest-quick: smoketest-host | build/smoke
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=maixbit             examples/blinky1
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	# x86-64 with PE/COFF output
-	$(TINYGO) build -size short -o $(SMOKE_OUT).efi -target=uefi-amd64          examples/test
+	$(TINYGO) build -size short -o $(SMOKE_OUT).efi -target=uefi-amd64          examples/repl
 	@$(MD5SUM) $(SMOKE_OUT).efi
 	# aarch64
 	$(TINYGO) build             -o $(SMOKE_OUT).nro -target=nintendoswitch      examples/echo2

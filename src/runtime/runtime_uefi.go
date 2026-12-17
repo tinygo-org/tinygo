@@ -117,6 +117,7 @@ func runMain() {
 func main(imageHandle uintptr, systemTable uintptr) uintptr {
 	uefi.Init(imageHandle, systemTable)
 	preinit()
+	initStdio()
 	stackTop = getCurrentStackPointer()
 	runMain()
 

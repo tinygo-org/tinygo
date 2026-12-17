@@ -12,6 +12,7 @@
   "goarch": "amd64",
   "opt": "z",
   "gc": "leaking",
+  "serial": "uart",
   "scheduler": "tasks",
   "linker": "ld.lld",
   "linker-flavor": "coff",
