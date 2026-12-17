@@ -70,7 +70,34 @@ func (pwm *LEDCPWM) Configure(config PWMConfig) error {
 	// different names on each chip, so this lives in the per-chip file.
 	pwm.enableClock()
 
-	period := config.Period
+	dutyRes, divReg, err := ledcTiming(config.Period, 0)
+	if err != nil {
+		return err
+	}
+
+	// Program the selected timer with the resolution and the divider. How the
+	// new values take effect differs per chip, so setTimerConf does that part.
+	pwm.setTimerConf(dutyRes, divReg)
+
+	pwm.dutyRes = dutyRes
+	pwm.configured = true
+
+	// Free the channels of this timer only. The other timers keep theirs.
+	// Each one must also stop driving its pin, because the table alone does
+	// not stop the hardware.
+	for i := range ledcChannels {
+		if ledcChannels[i].inUse && ledcChannels[i].timer == pwm.timerNum {
+			chanDisable(uint8(i))
+			ledcChannels[i].pin = NoPin
+			ledcChannels[i].inUse = false
+		}
+	}
+	return nil
+}
+
+// ledcTiming returns the duty resolution and divider for a period. It keeps
+// keepRes when that resolution can still reach the period.
+func ledcTiming(period uint64, keepRes uint8) (uint8, uint32, error) {
 	if period == 0 {
 		period = 1_000_000
 	}
@@ -78,11 +105,17 @@ func (pwm *LEDCPWM) Configure(config PWMConfig) error {
 	if freq == 0 {
 		// A period above one second cannot be reached, and it would make the
 		// divider below a division by zero.
-		return ErrPWMPeriodTooLong
+		return 0, 0, ErrPWMPeriodTooLong
 	}
 	// 1 duty bit and a divider of 1 give the highest frequency, 40 MHz.
 	if freq > ledcApbClock/2 {
-		return errPWMPeriodTooShort
+		return 0, 0, errPWMPeriodTooShort
+	}
+	if keepRes != 0 && freq<<keepRes <= ledcApbClock {
+		divReg := uint32((ledcApbClock << ledcDividerFracBits) / (freq << keepRes))
+		if divReg >= 1<<ledcDividerFracBits && divReg <= 0x3ffff {
+			return keepRes, divReg, nil
+		}
 	}
 	dutyRes := uint8(10)
 	switch {
@@ -105,26 +138,23 @@ func (pwm *LEDCPWM) Configure(config PWMConfig) error {
 		divReg = 1 << ledcDividerFracBits
 	}
 	if divReg > 0x3ffff {
-		return ErrPWMPeriodTooLong
+		return 0, 0, ErrPWMPeriodTooLong
 	}
+	return dutyRes, divReg, nil
+}
 
-	// Program the selected timer with the resolution and the divider. How the
-	// new values take effect differs per chip, so setTimerConf does that part.
+// SetPeriod changes the period of this timer and keeps its channels. Top stays
+// the same when possible. If Top changes, call Set again.
+func (pwm *LEDCPWM) SetPeriod(period uint64) error {
+	if !pwm.configured {
+		return pwm.Configure(PWMConfig{Period: period})
+	}
+	dutyRes, divReg, err := ledcTiming(period, pwm.dutyRes)
+	if err != nil {
+		return err
+	}
 	pwm.setTimerConf(dutyRes, divReg)
-
 	pwm.dutyRes = dutyRes
-	pwm.configured = true
-
-	// Free the channels of this timer only. The other timers keep theirs.
-	// Each one must also stop driving its pin, because the table alone does
-	// not stop the hardware.
-	for i := range ledcChannels {
-		if ledcChannels[i].inUse && ledcChannels[i].timer == pwm.timerNum {
-			chanDisable(uint8(i))
-			ledcChannels[i].pin = NoPin
-			ledcChannels[i].inUse = false
-		}
-	}
 	return nil
 }
 
