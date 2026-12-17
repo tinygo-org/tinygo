@@ -29,6 +29,7 @@ func ReadFunctionUsageAttributes(fn llvm.Value) FunctionUsageAttributes {
 		"tinygo-reflect-method",
 		"tinygo-reflect-method-names",
 		"tinygo-reflect-makefunc",
+		"tinygo-reflect-makefunc-names",
 		"tinygo-reflect-structof",
 	} {
 		attr := fn.GetStringAttributeAtIndex(-1, kind)
@@ -51,7 +52,7 @@ func (attrs FunctionUsageAttributes) Merge(other FunctionUsageAttributes) Functi
 		attrs = make(FunctionUsageAttributes, len(other))
 	}
 	for kind, value := range other {
-		if kind == "tinygo-reflect-method-names" {
+		if kind == "tinygo-reflect-method-names" || kind == "tinygo-reflect-makefunc-names" {
 			names := strings.Fields(attrs[kind] + " " + value)
 			slices.Sort(names)
 			value = strings.Join(slices.Compact(names), " ")
