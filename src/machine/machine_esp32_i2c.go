@@ -376,7 +376,7 @@ func (i2c *I2C) Tx(addr uint16, w, r []byte) (err error) {
 
 	cmd := make([]i2cCommand, 0, 8)
 	cmd = append(cmd, i2cCommand{cmd: i2cCMD_RSTART})
-	if len(w) > 0 {
+	if len(w) > 0 || len(r) == 0 {
 		cmd = append(cmd, i2cCommand{cmd: i2cCMD_WRITE, data: w})
 	}
 	if len(r) > 0 {
