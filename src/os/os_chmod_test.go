@@ -137,3 +137,25 @@ func TestChmodRenamed(t *testing.T) {
 	checkMode(t, newPath, 0600)
 	checkMode(t, oldPath, 0644)
 }
+
+func TestChownRenamed(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("cannot rename an open file on windows")
+	}
+	tmpDir := t.TempDir()
+	oldPath := filepath.Join(tmpDir, "old")
+	newPath := filepath.Join(tmpDir, "new")
+
+	f, err := Create(oldPath)
+	if err != nil {
+		t.Fatalf("create %q: %v", oldPath, err)
+	}
+	defer f.Close()
+
+	if err := Rename(oldPath, newPath); err != nil {
+		t.Fatalf("rename: %v", err)
+	}
+	if err := f.Chown(Geteuid(), Getegid()); err != nil {
+		t.Fatalf("chown: %v", err)
+	}
+}

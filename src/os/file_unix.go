@@ -177,8 +177,13 @@ func (f *File) Chown(uid, gid int) error {
 	if f.handle == nil {
 		return ErrClosed
 	}
-
-	return Chown(f.name, uid, gid)
+	e := ignoringEINTR(func() error {
+		return syscall.Fchown(int(f.Fd()), uid, gid)
+	})
+	if e != nil {
+		return &PathError{Op: "chown", Path: f.name, Err: e}
+	}
+	return nil
 }
 
 func (f *File) chmod(mode FileMode) error {
