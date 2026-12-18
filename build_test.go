@@ -419,7 +419,6 @@ func TestBuild(t *testing.T) {
 			"finalizerlarge.go",
 			"finalizerinvariants.go",
 		} {
-			name := name
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 				testOptions := compileopts.Options(options)
@@ -999,7 +998,6 @@ func runPlatTests(options compileopts.Options, tests []string, t *testing.T) {
 				continue
 			}
 		}
-		name := name // redefine to avoid race condition
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			testOptions := compileopts.Options(options)
