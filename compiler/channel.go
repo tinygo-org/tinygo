@@ -25,7 +25,17 @@ func (b *builder) createMakeChan(expr *ssa.MakeChan) llvm.Value {
 	} else if bufSize.Type().IntTypeWidth() > b.ptrBits {
 		bufSize = b.CreateTrunc(bufSize, b.uintptrType, "")
 	}
-	return b.createRuntimeCall("chanMake", []llvm.Value{elementSizeValue, bufSize, elementLayout}, "")
+
+	// Allocate here instead of in the runtime so escape analysis sees the
+	// allocations at the make site.
+	chanType := b.getLLVMRuntimeType("channel")
+	chanSize := llvm.ConstInt(b.uintptrType, b.targetData.TypeAllocSize(chanType), false)
+	chanLayout := b.createObjectLayout(chanType, expr.Pos())
+	ch := b.createAlloc(chanSize, chanLayout, b.targetData.ABITypeAlignment(chanType), "chan")
+	bufBytes := b.CreateMul(elementSizeValue, bufSize, "")
+	buf := b.createAlloc(bufBytes, elementLayout, b.targetData.ABITypeAlignment(elementType), "chan.buf")
+	b.createRuntimeCall("chanInit", []llvm.Value{ch, elementSizeValue, bufSize, buf}, "")
+	return ch
 }
 
 // createChanSend emits a pseudo chan send operation. It is lowered to the

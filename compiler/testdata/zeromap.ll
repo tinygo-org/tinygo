@@ -37,7 +37,7 @@ entry:
   call void @llvm.lifetime.start.p0(ptr nonnull %hashmap.value)
   call void @llvm.lifetime.start.p0(ptr nonnull %hashmap.key)
   store %main.hasPadding %2, ptr %hashmap.key, align 4
-  %3 = call i1 @runtime.hashmapGenericGet(ptr %m, ptr nonnull %hashmap.key, ptr nonnull %hashmap.value, i32 4, ptr undef) #4
+  %3 = call i1 @runtime.hashmapGenericGet(ptr %m, ptr nonnull %hashmap.key, ptr nonnull %hashmap.value, i32 4, ptr undef) #5
   call void @llvm.lifetime.end.p0(ptr nonnull %hashmap.key)
   %4 = load i32, ptr %hashmap.value, align 4
   call void @llvm.lifetime.end.p0(ptr nonnull %hashmap.value)
@@ -64,7 +64,7 @@ entry:
   store i32 5, ptr %hashmap.value, align 4
   call void @llvm.lifetime.start.p0(ptr nonnull %hashmap.key)
   store %main.hasPadding %2, ptr %hashmap.key, align 4
-  call void @runtime.hashmapGenericSet(ptr %m, ptr nonnull %hashmap.key, ptr nonnull %hashmap.value, ptr undef) #4
+  call void @runtime.hashmapGenericSet(ptr %m, ptr nonnull %hashmap.key, ptr nonnull %hashmap.value, ptr undef) #5
   call void @llvm.lifetime.end.p0(ptr nonnull %hashmap.key)
   call void @llvm.lifetime.end.p0(ptr nonnull %hashmap.value)
   ret void
@@ -84,7 +84,7 @@ entry:
   %hashmap.key.repack1 = getelementptr inbounds nuw i8, ptr %hashmap.key, i32 12
   %s.elt2 = extractvalue [2 x %main.hasPadding] %s, 1
   store %main.hasPadding %s.elt2, ptr %hashmap.key.repack1, align 4
-  %0 = call i1 @runtime.hashmapGenericGet(ptr %m, ptr nonnull %hashmap.key, ptr nonnull %hashmap.value, i32 4, ptr undef) #4
+  %0 = call i1 @runtime.hashmapGenericGet(ptr %m, ptr nonnull %hashmap.key, ptr nonnull %hashmap.value, i32 4, ptr undef) #5
   call void @llvm.lifetime.end.p0(ptr nonnull %hashmap.key)
   %1 = load i32, ptr %hashmap.value, align 4
   call void @llvm.lifetime.end.p0(ptr nonnull %hashmap.value)
@@ -104,7 +104,7 @@ entry:
   %hashmap.key.repack1 = getelementptr inbounds nuw i8, ptr %hashmap.key, i32 12
   %s.elt2 = extractvalue [2 x %main.hasPadding] %s, 1
   store %main.hasPadding %s.elt2, ptr %hashmap.key.repack1, align 4
-  call void @runtime.hashmapGenericSet(ptr %m, ptr nonnull %hashmap.key, ptr nonnull %hashmap.value, ptr undef) #4
+  call void @runtime.hashmapGenericSet(ptr %m, ptr nonnull %hashmap.key, ptr nonnull %hashmap.value, ptr undef) #5
   call void @llvm.lifetime.end.p0(ptr nonnull %hashmap.key)
   call void @llvm.lifetime.end.p0(ptr nonnull %hashmap.value)
   ret void
@@ -114,9 +114,10 @@ entry:
 define hidden ptr @main.makeStringStructMap(ptr %context) unnamed_addr #2 {
 entry:
   %stackalloc = alloca i8, align 1
-  %0 = call ptr @runtime.hashmapMakeGeneric(i32 16, i32 4, i32 8, ptr nonnull @"runtime.hashmapType:struct{string; string}:int", ptr null, ptr nonnull @_tinygo_array_hash_str, ptr null, ptr nonnull @_tinygo_array_cmp_str, ptr undef) #4
-  call void @runtime.trackPointer(ptr %0, ptr nonnull %stackalloc, ptr undef) #4
-  ret ptr %0
+  %map = call align 4 dereferenceable(52) ptr @runtime.alloc(i32 52, ptr nonnull inttoptr (i32 491739 to ptr), ptr undef) #5
+  call void @runtime.hashmapInit(ptr nonnull %map, i32 16, i32 4, i32 8, ptr nonnull @"runtime.hashmapType:struct{string; string}:int", ptr null, ptr nonnull @_tinygo_array_hash_str, ptr null, ptr nonnull @_tinygo_array_cmp_str, ptr undef) #5
+  call void @runtime.trackPointer(ptr nonnull %map, ptr nonnull %stackalloc, ptr undef) #5
+  ret ptr %map
 }
 
 ; Function Attrs: nounwind
@@ -129,7 +130,7 @@ loop:                                             ; preds = %loop, %entry
   %hash.prev = phi i32 [ 0, %entry ], [ %hash, %loop ]
   %offset = add nsw i32 %offset.prev, -8
   %elem = getelementptr inbounds i8, ptr %key, i32 %offset
-  %hash.elem = call i32 @runtime.hashmapStringPtrHash(ptr dereferenceable(8) %elem, i32 8, i32 %seed, ptr undef) #4
+  %hash.elem = call i32 @runtime.hashmapStringPtrHash(ptr dereferenceable(8) %elem, i32 8, i32 %seed, ptr undef) #5
   %hash.prev.mul = mul i32 %hash.prev, 31
   %hash = xor i32 %hash.prev.mul, %hash.elem
   %done = icmp eq i32 %offset, 0
@@ -150,7 +151,7 @@ loop:                                             ; preds = %next, %entry
   %offset = phi i32 [ 0, %entry ], [ %offset.next, %next ]
   %x.elem = getelementptr inbounds nuw i8, ptr %x, i32 %offset
   %y.elem = getelementptr inbounds nuw i8, ptr %y, i32 %offset
-  %eq.elem = call i1 @runtime.memCompareString(ptr dereferenceable(8) %x.elem, ptr dereferenceable(8) %y.elem, i32 8, ptr undef) #4
+  %eq.elem = call i1 @runtime.memCompareString(ptr dereferenceable(8) %x.elem, ptr dereferenceable(8) %y.elem, i32 8, ptr undef) #5
   br i1 %eq.elem, label %next, label %ret
 
 next:                                             ; preds = %loop
@@ -164,24 +165,29 @@ ret:                                              ; preds = %next, %loop
 
 declare i1 @runtime.memCompareString(ptr dereferenceable_or_null(8), ptr dereferenceable_or_null(8), i32, ptr) #0
 
-declare ptr @runtime.hashmapMakeGeneric(i32, i32, i32, ptr, ptr, ptr, ptr, ptr, ptr) #0
+; Function Attrs: allockind("alloc,zeroed") allocsize(0)
+declare noalias nonnull ptr @runtime.alloc(i32, ptr, ptr) #4
+
+declare void @runtime.hashmapInit(ptr dereferenceable_or_null(52), i32, i32, i32, ptr, ptr, ptr, ptr, ptr, ptr) #0
 
 ; Function Attrs: noinline nounwind
 define hidden ptr @main.makeShortStringArrayMap(ptr %context) unnamed_addr #2 {
 entry:
   %stackalloc = alloca i8, align 1
-  %0 = call ptr @runtime.hashmapMakeGeneric(i32 16, i32 4, i32 8, ptr nonnull @"runtime.hashmapType:[2]string:int", ptr null, ptr nonnull @_tinygo_array_hash_str, ptr null, ptr nonnull @_tinygo_array_cmp_str, ptr undef) #4
-  call void @runtime.trackPointer(ptr %0, ptr nonnull %stackalloc, ptr undef) #4
-  ret ptr %0
+  %map = call align 4 dereferenceable(52) ptr @runtime.alloc(i32 52, ptr nonnull inttoptr (i32 491739 to ptr), ptr undef) #5
+  call void @runtime.hashmapInit(ptr nonnull %map, i32 16, i32 4, i32 8, ptr nonnull @"runtime.hashmapType:[2]string:int", ptr null, ptr nonnull @_tinygo_array_hash_str, ptr null, ptr nonnull @_tinygo_array_cmp_str, ptr undef) #5
+  call void @runtime.trackPointer(ptr nonnull %map, ptr nonnull %stackalloc, ptr undef) #5
+  ret ptr %map
 }
 
 ; Function Attrs: noinline nounwind
 define hidden ptr @main.makeLongStringArrayMap(ptr %context) unnamed_addr #2 {
 entry:
   %stackalloc = alloca i8, align 1
-  %0 = call ptr @runtime.hashmapMakeGeneric(i32 40, i32 4, i32 8, ptr nonnull @"runtime.hashmapType:[5]string:int", ptr null, ptr nonnull @_tinygo_array_hash_str, ptr null, ptr nonnull @_tinygo_array_cmp_str, ptr undef) #4
-  call void @runtime.trackPointer(ptr %0, ptr nonnull %stackalloc, ptr undef) #4
-  ret ptr %0
+  %map = call align 4 dereferenceable(52) ptr @runtime.alloc(i32 52, ptr nonnull inttoptr (i32 491739 to ptr), ptr undef) #5
+  call void @runtime.hashmapInit(ptr nonnull %map, i32 40, i32 4, i32 8, ptr nonnull @"runtime.hashmapType:[5]string:int", ptr null, ptr nonnull @_tinygo_array_hash_str, ptr null, ptr nonnull @_tinygo_array_cmp_str, ptr undef) #5
+  call void @runtime.trackPointer(ptr nonnull %map, ptr nonnull %stackalloc, ptr undef) #5
+  ret ptr %map
 }
 
 ; Function Attrs: noinline nounwind
@@ -193,7 +199,7 @@ entry:
   store i32 %value, ptr %hashmap.value, align 4
   call void @llvm.lifetime.start.p0(ptr nonnull %hashmap.key)
   store i32 %key, ptr %hashmap.key, align 4
-  call void @runtime.hashmapBinarySet(ptr %m, ptr nonnull %hashmap.key, ptr nonnull %hashmap.value, ptr undef) #4
+  call void @runtime.hashmapBinarySet(ptr %m, ptr nonnull %hashmap.key, ptr nonnull %hashmap.value, ptr undef) #5
   call void @llvm.lifetime.end.p0(ptr nonnull %hashmap.key)
   call void @llvm.lifetime.end.p0(ptr nonnull %hashmap.value)
   ret void
@@ -209,7 +215,7 @@ entry:
   call void @llvm.lifetime.start.p0(ptr nonnull %hashmap.value)
   call void @llvm.lifetime.start.p0(ptr nonnull %hashmap.key)
   store i32 %key, ptr %hashmap.key, align 4
-  %0 = call i1 @runtime.hashmapBinaryGet(ptr %m, ptr nonnull %hashmap.key, ptr nonnull %hashmap.value, i32 4, ptr undef) #4
+  %0 = call i1 @runtime.hashmapBinaryGet(ptr %m, ptr nonnull %hashmap.key, ptr nonnull %hashmap.value, i32 4, ptr undef) #5
   call void @llvm.lifetime.end.p0(ptr nonnull %hashmap.key)
   %1 = load i32, ptr %hashmap.value, align 4
   call void @llvm.lifetime.end.p0(ptr nonnull %hashmap.value)
@@ -224,7 +230,7 @@ entry:
   %hashmap.key = alloca i32, align 4
   call void @llvm.lifetime.start.p0(ptr nonnull %hashmap.key)
   store i32 %key, ptr %hashmap.key, align 4
-  call void @runtime.hashmapBinaryDelete(ptr %m, ptr nonnull %hashmap.key, ptr undef) #4
+  call void @runtime.hashmapBinaryDelete(ptr %m, ptr nonnull %hashmap.key, ptr undef) #5
   call void @llvm.lifetime.end.p0(ptr nonnull %hashmap.key)
   ret void
 }
@@ -237,7 +243,7 @@ entry:
   %hashmap.value = alloca i32, align 4
   call void @llvm.lifetime.start.p0(ptr nonnull %hashmap.value)
   store i32 %value, ptr %hashmap.value, align 4
-  call void @runtime.hashmapStringSet(ptr %m, ptr %key.data, i32 %key.len, ptr nonnull %hashmap.value, ptr undef) #4
+  call void @runtime.hashmapStringSet(ptr %m, ptr %key.data, i32 %key.len, ptr nonnull %hashmap.value, ptr undef) #5
   call void @llvm.lifetime.end.p0(ptr nonnull %hashmap.value)
   ret void
 }
@@ -254,4 +260,5 @@ attributes #0 = { "target-features"="+bulk-memory,+bulk-memory-opt,+call-indirec
 attributes #1 = { nounwind "target-features"="+bulk-memory,+bulk-memory-opt,+call-indirect-overlong,+mutable-globals,+nontrapping-fptoint,+sign-ext,-multivalue,-reference-types" }
 attributes #2 = { noinline nounwind "target-features"="+bulk-memory,+bulk-memory-opt,+call-indirect-overlong,+mutable-globals,+nontrapping-fptoint,+sign-ext,-multivalue,-reference-types" }
 attributes #3 = { nocallback nofree nosync nounwind willreturn memory(argmem: readwrite) }
-attributes #4 = { nounwind }
+attributes #4 = { allockind("alloc,zeroed") allocsize(0) "alloc-family"="runtime.alloc" "target-features"="+bulk-memory,+bulk-memory-opt,+call-indirect-overlong,+mutable-globals,+nontrapping-fptoint,+sign-ext,-multivalue,-reference-types" }
+attributes #5 = { nounwind }

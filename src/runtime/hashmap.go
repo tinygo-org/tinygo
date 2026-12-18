@@ -660,6 +660,17 @@ func hashmapMakeGeneric(keySize, valueSize uintptr, sizeHint uintptr,
 	typeInfo unsafe.Pointer,
 	keyHash func(key unsafe.Pointer, size, seed uintptr) uint32,
 	keyEqual func(x, y unsafe.Pointer, n uintptr) bool) *hashmap {
+	m := &hashmap{}
+	hashmapInit(m, keySize, valueSize, sizeHint, typeInfo, keyHash, keyEqual)
+	return m
+}
+
+// hashmapInit initializes a zeroed hashmap. The compiler allocates m in the
+// caller so that escape analysis can put it on the stack.
+func hashmapInit(m *hashmap, keySize, valueSize uintptr, sizeHint uintptr,
+	typeInfo unsafe.Pointer,
+	keyHash func(key unsafe.Pointer, size, seed uintptr) uint32,
+	keyEqual func(x, y unsafe.Pointer, n uintptr) bool) {
 	bucketBits := uint8(0)
 	for hashmapHasSpaceToGrow(bucketBits) && hashmapOverLoadFactor(sizeHint, bucketBits) {
 		bucketBits++
@@ -680,7 +691,7 @@ func hashmapMakeGeneric(keySize, valueSize uintptr, sizeHint uintptr,
 	bucketBufSize := hashmapBucketHeaderSize + keySlotSize*8 + valueSlotSize*8
 	buckets := alloc(bucketBufSize*(1<<bucketBits), (*hashmapTypeInfo)(typeInfo).bucketLayout)
 
-	return &hashmap{
+	*m = hashmap{
 		buckets:       buckets,
 		typeInfo:      (*hashmapTypeInfo)(typeInfo),
 		seed:          uintptr(fastrand()),
