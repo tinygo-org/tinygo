@@ -33,7 +33,7 @@ func writer(done chan struct{}) {
 //
 //go:noinline
 func uniform(s string) bool {
-	for round := 0; round < 20; round++ {
+	for range 20 {
 		for i := 1; i < len(s); i++ {
 			if s[i] != s[0] {
 				return false
@@ -49,7 +49,7 @@ func main() {
 	done := make(chan struct{})
 	go writer(done)
 	torn := 0
-	for i := 0; i < 20000; i++ {
+	for range 20000 {
 		mu.Lock()
 		s := string(buf)
 		mu.Unlock()

@@ -531,7 +531,7 @@ func (p *lowerInterfacesPass) run() error {
 			numFields := initializer.Type().StructElementTypesCount()
 			changed := false
 			fields := make([]llvm.Value, 0, numFields)
-			for i := 0; i < numFields; i++ {
+			for i := range numFields {
 				field := initializer.AggregateElement(i)
 				filtered := field
 				if !keepInterfaceMethods {
@@ -732,7 +732,7 @@ func analyzeReflection(mod llvm.Module, stage interfaceLoweringStage) reflection
 			if value, ok := attrs["tinygo-reflect-method-names"]; ok {
 				usage.methods = true
 				if usage.methodNames != nil {
-					for _, name := range strings.Fields(value) {
+					for name := range strings.FieldsSeq(value) {
 						usage.methodNames[name] = struct{}{}
 						for _, fn := range pending[name] {
 							enqueue(fn)

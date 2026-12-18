@@ -463,7 +463,7 @@ func hostCPUName() string {
 		if err != nil {
 			return ""
 		}
-		for _, line := range strings.Split(string(data), "\n") {
+		for line := range strings.SplitSeq(string(data), "\n") {
 			key, value, ok := strings.Cut(line, ":")
 			if ok && (strings.TrimSpace(key) == "model name" || strings.TrimSpace(key) == "Model") {
 				return strings.TrimSpace(value)

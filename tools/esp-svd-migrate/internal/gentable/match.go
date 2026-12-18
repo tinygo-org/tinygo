@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -32,10 +33,8 @@ type index map[string][]target
 const elemSep = "\x00"
 
 func (ix index) add(key string, t target) {
-	for _, x := range ix[key] {
-		if x == t {
-			return
-		}
+	if slices.Contains(ix[key], t) {
+		return
 	}
 	ix[key] = append(ix[key], t)
 }
@@ -108,7 +107,7 @@ func firstAddr(d *device, c constant) (uint64, bool) {
 	if len(addrs) == 0 {
 		return 0, false
 	}
-	sort.Slice(addrs, func(i, j int) bool { return addrs[i] < addrs[j] })
+	slices.Sort(addrs)
 	return addrs[0], true
 }
 

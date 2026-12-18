@@ -217,7 +217,7 @@ func TestReflectMethodFunctionDCE(t *testing.T) {
 			if fn := builder.CreateExtractValue(functionArray, 2, ""); !fn.IsNull() {
 				t.Error("unexported reflected function pointer was retained")
 			}
-			for i := 0; i < 4; i++ {
+			for i := range 4 {
 				if got, want := builder.CreateExtractValue(filtered, i, ""), builder.CreateExtractValue(field, i, ""); got.C != want.C {
 					t.Errorf("method metadata field %d changed", i)
 				}
