@@ -344,7 +344,7 @@ func (b *builder) getRuntimeAssertBlock(blockPrefix, assertFunc string) llvm.Bas
 	}
 	// Each //go:nopanic check gets its own block, so that an error can point
 	// to the check.
-	nopanic := assertFunc == "lookupPanic" && b.info.isNoPanicIndex()
+	nopanic := b.isNoPanicCheck(assertFunc)
 	if block := b.runtimeAssertBlocks[assertFunc]; !block.IsNil() && !nopanic {
 		return block
 	}
@@ -368,6 +368,21 @@ func (b *builder) getRuntimeAssertBlock(blockPrefix, assertFunc string) llvm.Bas
 	b.inFaultBlock = false
 	b.SetInsertPointAtEnd(savedBlock)
 	return block
+}
+
+// isNoPanicCheck returns whether a //go:nopanic kind of the current function
+// covers the checks that call assertFunc.
+func (b *builder) isNoPanicCheck(assertFunc string) bool {
+	switch assertFunc {
+	case "lookupPanic":
+		// Index expressions.
+		return b.info.isNoPanicIndex()
+	case "slicePanic":
+		// Slice expressions and the len and cap arguments of make.
+		return b.info.isNoPanicSlice()
+	default:
+		return false
+	}
 }
 
 // getNoPanicMarker returns a declaration that takes the place of the runtime

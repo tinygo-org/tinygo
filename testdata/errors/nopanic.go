@@ -12,7 +12,7 @@ func unknownKind() {}
 //go:nopanic index
 func declaration()
 
-//go:nopanic index
+//go:nopanic index,slice
 func valid(s []int) int {
 	sum := 0
 	for i := 0; i < len(s); i++ {
