@@ -273,15 +273,6 @@ func (c *context) getFunction(fn *ssa.Function) (llvm.Type, llvm.Value) {
 		}
 		llvmFn.AddAttributeAtIndex(4, c.nocapture)
 		llvmFn.AddFunctionAttr(c.ctx.CreateStringAttribute(llvmutil.WritesArgsOnlyAttrName, ""))
-	case "runtime.printlock", "runtime.printunlock", "runtime.printstring",
-		"runtime.printspace", "runtime.printnl", "runtime.printbool",
-		"runtime.printint8", "runtime.printint16", "runtime.printint32", "runtime.printint64",
-		"runtime.printuint8", "runtime.printuint16", "runtime.printuint32", "runtime.printuint64",
-		"runtime.printuintptr", "runtime.printfloat32", "runtime.printfloat64",
-		"runtime.printcomplex64", "runtime.printcomplex128",
-		"runtime.printptr", "runtime.printmap", "runtime.printslice":
-		// Not printitf, which calls Error and String methods.
-		llvmFn.AddFunctionAttr(c.ctx.CreateStringAttribute(llvmutil.WritesConsoleOnlyAttrName, ""))
 	case "runtime.hashmapGet":
 		// The key (param 2) is read-only and never captured.
 		// The value (param 3) is written to (receives the result) but never captured.

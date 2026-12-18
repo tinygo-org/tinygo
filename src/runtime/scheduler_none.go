@@ -104,10 +104,12 @@ func unlockTimers(mask interrupt.State) {
 	interrupt.Restore(mask)
 }
 
+//go:attribute writes-console-only
 func printlock() {
 	// nothing to do
 }
 
+//go:attribute writes-console-only
 func printunlock() {
 	// nothing to do
 }

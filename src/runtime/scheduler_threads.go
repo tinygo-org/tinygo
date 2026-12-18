@@ -199,10 +199,12 @@ func runqueueForGC() *task.Queue {
 // Lock to make sure print calls do not interleave.
 var printLock task.Mutex
 
+//go:attribute writes-console-only
 func printlock() {
 	printLock.Lock()
 }
 
+//go:attribute writes-console-only
 func printunlock() {
 	printLock.Unlock()
 }
