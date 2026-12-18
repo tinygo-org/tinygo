@@ -586,6 +586,10 @@ func (r *runner) interpretICmp(lhs, rhs value, predicate llvm.IntPredicate) (boo
 		} else if lhsErr == nil {
 			// Both must be nil, so both are pointers.
 			// Compare them directly.
+			if lhsPointer.index() != rhsPointer.index() && (r.isAliasObject(lhsPointer) || r.isAliasObject(rhsPointer)) {
+				// An alias can have the address of a different object.
+				return false, errUnsupportedInst
+			}
 			result = lhsPointer.equal(rhsPointer)
 		} else {
 			// Fall back to generic comparison.
@@ -676,10 +680,21 @@ func (r *runner) interpretAtomicRMW(op llvm.AtomicRMWBinOp, old, val value) (val
 	return makeLiteralInt(result, int(val.len(r)*8)), true
 }
 
+// isAliasObject reports whether ptr points to an alias that getValue did not
+// replace with its aliasee.
+func (r *runner) isAliasObject(ptr pointerValue) bool {
+	index := int(ptr.index())
+	return index < len(r.objects) && !r.objects[index].llvmGlobal.IsNil() && !r.objects[index].llvmGlobal.IsAGlobalAlias().IsNil()
+}
+
 // objectAlign returns the alignment of the object that ptr points into.
 func (r *runner) objectAlign(mem *memoryView, ptr pointerValue) int {
 	obj := mem.get(ptr.index())
 	if !obj.llvmGlobal.IsNil() {
+		if !obj.llvmGlobal.IsAGlobalAlias().IsNil() {
+			// An alias has no alignment, and its definition is not known here.
+			return 1
+		}
 		if align := obj.llvmGlobal.Alignment(); align != 0 {
 			return align
 		}
