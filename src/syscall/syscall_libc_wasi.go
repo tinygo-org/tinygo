@@ -411,6 +411,12 @@ func Chmod(path string, mode uint32) (err error) {
 	return Lstat(path, &stat)
 }
 
+// WASI has no chmod either. Match Go's syscall/fs_wasip1.go.
+func Fchmod(fd int, mode uint32) error {
+	var stat Stat_t
+	return Fstat(fd, &stat)
+}
+
 // WASI has no ownership operations. Match Go's syscall/fs_wasip1.go.
 func Chown(path string, uid, gid int) error {
 	return ENOSYS

@@ -186,9 +186,8 @@ func (f *File) chmod(mode FileMode) error {
 		return ErrClosed
 	}
 
-	longName := fixLongPath(f.name)
 	e := ignoringEINTR(func() error {
-		return syscall.Chmod(longName, syscallMode(mode))
+		return syscall.Fchmod(int(f.Fd()), syscallMode(mode))
 	})
 	if e != nil {
 		return &PathError{Op: "chmod", Path: f.name, Err: e}
