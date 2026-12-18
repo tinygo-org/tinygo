@@ -72,7 +72,6 @@ func TestUsesReflectMethods(t *testing.T) {
 		},
 	}
 	for _, tc := range tests {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			ctx := llvm.NewContext()
@@ -275,7 +274,6 @@ func TestUsesReflectMakeFunc(t *testing.T) {
 		},
 	}
 	for _, tc := range tests {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			ctx := llvm.NewContext()
