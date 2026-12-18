@@ -104,3 +104,18 @@ func typeAssertCommaOk(v interface{}) (pointerPair, bool) {
 	x, ok := v.(pointerPair)
 	return x, ok
 }
+
+type hugeBox struct {
+	p   *int
+	pad [64]int
+}
+
+func typeAssertHugeField(v any) *int {
+	return v.(hugeBox).p
+}
+
+type hugeArray [65]*int
+
+func typeAssertHugeIndex(v any, i int) *int {
+	return v.(hugeArray)[i]
+}

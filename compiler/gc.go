@@ -50,6 +50,15 @@ func (b *builder) trackExpr(expr ssa.Value, value llvm.Value) {
 		if !value.IsNil() {
 			b.trackValue(value)
 		}
+	case *ssa.Field:
+		// Fields of indirect aggregates are loaded from memory that may die.
+		if _, ok := b.indirectValues[expr.X]; ok {
+			b.trackValue(value)
+		}
+	case *ssa.Index:
+		if _, ok := b.indirectValues[expr.X]; ok {
+			b.trackValue(value)
+		}
 	case *ssa.Select:
 		if alloca, ok := b.selectRecvBuf[expr]; ok {
 			if alloca.IsAUndefValue().IsNil() {
