@@ -3232,16 +3232,16 @@ const goHeapAddressBits = 48
 
 // maxSliceAllocationSize determines the maximum length of an allocated slice.
 func (c *context) maxSliceAllocationSize(elementType llvm.Type) uint64 {
-	maxSize := c.maxSliceSize(elementType)
-	if c.ptrBits <= goHeapAddressBits {
-		return maxSize
-	}
+	return c.maxAllocationElements(c.maxSliceSize(elementType), c.targetData.TypeAllocSize(elementType))
+}
 
-	elementSize := c.targetData.TypeAllocSize(elementType)
-	if elementSize == 0 {
-		return maxSize
+// maxAllocationElements limits maxElements to the maxAlloc limit of Go on
+// 64-bit targets. Zero-size elements have no limit.
+func (c *context) maxAllocationElements(maxElements, elementSize uint64) uint64 {
+	if c.ptrBits <= goHeapAddressBits || elementSize == 0 {
+		return maxElements
 	}
-	return min(maxSize, (uint64(1)<<goHeapAddressBits)/elementSize)
+	return min(maxElements, (uint64(1)<<goHeapAddressBits)/elementSize)
 }
 
 // makeSliceCheckIsRedundant returns whether the bounds check for a make
