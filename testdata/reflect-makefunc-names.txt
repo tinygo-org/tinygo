@@ -1,0 +1,6 @@
+counter.Add: 42
+counter.Name: counter
+label.Add: xy
+interface lookup: 45
+type lookup: true true
+missing: false
