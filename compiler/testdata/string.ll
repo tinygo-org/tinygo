@@ -303,17 +303,17 @@ entry:
   %4 = call i1 @runtime.stringEqual(ptr %2, i32 %3, ptr %b.data, i32 %b.len, ptr undef) #5
   %5 = call align 4 dereferenceable(8) ptr @runtime.alloc(i32 8, ptr nonnull inttoptr (i32 69 to ptr), ptr undef) #5
   call void @runtime.trackPointer(ptr nonnull %5, ptr nonnull %stackalloc, ptr undef) #5
-  %.elt = extractvalue %runtime._string %0, 0
-  store ptr %.elt, ptr %5, align 4
-  %.repack1 = getelementptr inbounds nuw i8, ptr %5, i32 4
-  %.elt2 = extractvalue %runtime._string %0, 1
-  store i32 %.elt2, ptr %.repack1, align 4
-  %6 = insertvalue %runtime._interface { ptr @"reflect/types.type:basic:string", ptr undef }, ptr %5, 1
+  %6 = extractvalue %runtime._string %0, 0
+  store ptr %6, ptr %5, align 4
+  %7 = getelementptr inbounds nuw i8, ptr %5, i32 4
+  %8 = extractvalue %runtime._string %0, 1
+  store i32 %8, ptr %7, align 4
+  %9 = insertvalue %runtime._interface { ptr @"reflect/types.type:basic:string", ptr undef }, ptr %5, 1
   call void @runtime.trackPointer(ptr nonnull @"reflect/types.type:basic:string", ptr nonnull %stackalloc, ptr undef) #5
   call void @runtime.trackPointer(ptr nonnull %5, ptr nonnull %stackalloc, ptr undef) #5
-  %7 = insertvalue { i1, %runtime._interface } zeroinitializer, i1 %4, 0
-  %8 = insertvalue { i1, %runtime._interface } %7, %runtime._interface %6, 1
-  ret { i1, %runtime._interface } %8
+  %10 = insertvalue { i1, %runtime._interface } zeroinitializer, i1 %4, 0
+  %11 = insertvalue { i1, %runtime._interface } %10, %runtime._interface %9, 1
+  ret { i1, %runtime._interface } %11
 }
 
 ; Function Attrs: allockind("alloc,zeroed") allocsize(0)
@@ -1182,17 +1182,17 @@ entry:
   %4 = call i1 @runtime.stringEqual(ptr %2, i32 %3, ptr %s.data, i32 %s.len, ptr undef) #5
   %5 = call align 4 dereferenceable(8) ptr @runtime.alloc(i32 8, ptr nonnull inttoptr (i32 69 to ptr), ptr undef) #5
   call void @runtime.trackPointer(ptr nonnull %5, ptr nonnull %stackalloc, ptr undef) #5
-  %.elt = extractvalue %runtime._string %0, 0
-  store ptr %.elt, ptr %5, align 4
-  %.repack1 = getelementptr inbounds nuw i8, ptr %5, i32 4
-  %.elt2 = extractvalue %runtime._string %0, 1
-  store i32 %.elt2, ptr %.repack1, align 4
-  %6 = insertvalue %runtime._interface { ptr @"reflect/types.type:basic:string", ptr undef }, ptr %5, 1
+  %6 = extractvalue %runtime._string %0, 0
+  store ptr %6, ptr %5, align 4
+  %7 = getelementptr inbounds nuw i8, ptr %5, i32 4
+  %8 = extractvalue %runtime._string %0, 1
+  store i32 %8, ptr %7, align 4
+  %9 = insertvalue %runtime._interface { ptr @"reflect/types.type:basic:string", ptr undef }, ptr %5, 1
   call void @runtime.trackPointer(ptr nonnull @"reflect/types.type:basic:string", ptr nonnull %stackalloc, ptr undef) #5
   call void @runtime.trackPointer(ptr nonnull %5, ptr nonnull %stackalloc, ptr undef) #5
-  %7 = insertvalue { i1, %runtime._interface } zeroinitializer, i1 %4, 0
-  %8 = insertvalue { i1, %runtime._interface } %7, %runtime._interface %6, 1
-  ret { i1, %runtime._interface } %8
+  %10 = insertvalue { i1, %runtime._interface } zeroinitializer, i1 %4, 0
+  %11 = insertvalue { i1, %runtime._interface } %10, %runtime._interface %9, 1
+  ret { i1, %runtime._interface } %11
 }
 
 ; Function Attrs: nounwind
@@ -1357,15 +1357,15 @@ entry:
   call void @runtime.trackPointer(ptr %1, ptr nonnull %stackalloc, ptr undef) #5
   %2 = call align 4 dereferenceable(8) ptr @runtime.alloc(i32 8, ptr nonnull inttoptr (i32 69 to ptr), ptr undef) #5
   call void @runtime.trackPointer(ptr nonnull %2, ptr nonnull %stackalloc, ptr undef) #5
-  %.elt = extractvalue %runtime._string %0, 0
-  store ptr %.elt, ptr %2, align 4
-  %.repack1 = getelementptr inbounds nuw i8, ptr %2, i32 4
-  %.elt2 = extractvalue %runtime._string %0, 1
-  store i32 %.elt2, ptr %.repack1, align 4
+  %3 = extractvalue %runtime._string %0, 0
+  store ptr %3, ptr %2, align 4
+  %4 = getelementptr inbounds nuw i8, ptr %2, i32 4
+  %5 = extractvalue %runtime._string %0, 1
+  store i32 %5, ptr %4, align 4
   call void @runtime.trackPointer(ptr nonnull @"reflect/types.type:basic:string", ptr nonnull %stackalloc, ptr undef) #5
   call void @runtime.trackPointer(ptr nonnull %2, ptr nonnull %stackalloc, ptr undef) #5
-  %3 = call i1 @runtime.interfaceEqual(ptr nonnull @"reflect/types.type:basic:string", ptr nonnull %2, ptr %s.typecode, ptr %s.value, ptr undef) #5
-  ret i1 %3
+  %6 = call i1 @runtime.interfaceEqual(ptr nonnull @"reflect/types.type:basic:string", ptr nonnull %2, ptr %s.typecode, ptr %s.value, ptr undef) #5
+  ret i1 %6
 }
 
 declare i1 @runtime.interfaceEqual(ptr, ptr, ptr, ptr, ptr) #0

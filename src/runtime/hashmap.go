@@ -717,18 +717,14 @@ func hashmapMakeReflect(keySize, valueSize, sizeHint uintptr, typeInfo, keyType 
 
 // rawToInterface reconstructs an interface{} from raw bytes at ptr.
 func rawToInterface(t *reflectlite.RawType, ptr unsafe.Pointer) interface{} {
-	var val unsafe.Pointer
-	if t.Size() <= unsafe.Sizeof(uintptr(0)) {
-		val = reflectliteLoadInlineValue(ptr, t)
-	} else {
-		val = ptr
+	if size := t.Size(); size <= unsafe.Sizeof(unsafe.Pointer(nil)) {
+		var tmp unsafe.Pointer
+		memcpy(unsafe.Pointer(&tmp), ptr, size)
+		ptr = tmp
 	}
-	i := composeInterface(unsafe.Pointer(t), val)
+	i := composeInterface(unsafe.Pointer(t), ptr)
 	return *(*interface{})(unsafe.Pointer(&i))
 }
-
-//go:linkname reflectliteLoadInlineValue internal/reflectlite.loadInlineValue
-func reflectliteLoadInlineValue(ptr unsafe.Pointer, t *reflectlite.RawType) unsafe.Pointer
 
 // Hashmap with string keys (a common case).
 
