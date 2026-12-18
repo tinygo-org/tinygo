@@ -54,14 +54,10 @@ func globalNewInt() *int {
 	return new(int)
 }
 
+var escapeChan = make(chan *int, 3)
+
 func escape(n *int) {
-	// Do some stuff that will definitely force a heap allocation.
-	// (This might be optimized in the future, in which case we need to change
-	// the function again).
-	n2 := func(n *int) *int {
-		return n
-	}(n)
-	println(n2)
+	escapeChan <- n
 }
 
 // ERROR: noheap.go:10: object allocated on the heap in //go:noheap function
