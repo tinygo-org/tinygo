@@ -739,6 +739,38 @@ func TestNonBlockingSelectLargeSend(t *testing.T) {
 	}
 }
 
+// Only targets with large stacks allocate channel and map headers in the caller.
+func TestMakeHeaderInCaller(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		stackSize uint64
+		inCaller  bool
+	}{
+		{"large stack", 0, true},
+		{"small stack", 8192, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, file := range []struct{ name, makeFunc, initFunc string }{
+				{"channel-large-element.go", "runtime.chanMake", "runtime.chanInit"},
+				{"zeromap.go", "runtime.hashmapMakeGeneric", "runtime.hashmapInit"},
+			} {
+				options := &compileopts.Options{Target: "wasm", StackSize: tc.stackSize}
+				mod, errs := testCompilePackage(t, options, file.name)
+				if len(errs) != 0 {
+					t.Fatal(errs)
+				}
+				if got := !mod.NamedFunction(file.initFunc).IsNil(); got != tc.inCaller {
+					t.Errorf("%s calls %s = %t, want %t", file.name, file.initFunc, got, tc.inCaller)
+				}
+				if got := !mod.NamedFunction(file.makeFunc).IsNil(); got == tc.inCaller {
+					t.Errorf("%s calls %s = %t, want %t", file.name, file.makeFunc, got, !tc.inCaller)
+				}
+				mod.Dispose()
+			}
+		})
+	}
+}
+
 func TestAggregateFunctionABI(t *testing.T) {
 	for _, target := range []string{"wasm", "cortex-m-qemu"} {
 		t.Run(target, func(t *testing.T) {
@@ -1153,6 +1185,7 @@ func testCompileImportedPackage(t *testing.T, options *compileopts.Options, file
 		Scheduler:          config.Scheduler(),
 		AutomaticStackSize: config.AutomaticStackSize(),
 		DefaultStackSize:   config.StackSize(),
+		LargeStack:         config.LargeStack(),
 		NeedsStackObjects:  config.NeedsStackObjects(),
 		PanicUnwind:        config.PanicUnwind(),
 		Debug:              debug,

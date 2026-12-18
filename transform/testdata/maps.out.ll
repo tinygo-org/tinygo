@@ -28,3 +28,17 @@ define ptr @testUsed() {
   %1 = call ptr @runtime.hashmapMake(i8 4, i8 4, i32 0)
   ret ptr %1
 }
+
+declare nonnull ptr @runtime.alloc(i32, ptr)
+
+declare void @runtime.hashmapInit(ptr, i32, i32, i32, ptr, { ptr, ptr }, { ptr, ptr })
+
+define void @testUnusedInit() {
+  ret void
+}
+
+define ptr @testUsedInit() {
+  %map = call ptr @runtime.alloc(i32 40, ptr null)
+  call void @runtime.hashmapInit(ptr %map, i32 8, i32 4, i32 8, ptr null, { ptr, ptr } zeroinitializer, { ptr, ptr } zeroinitializer)
+  ret ptr %map
+}

@@ -50,7 +50,21 @@ func (b *builder) createMakeMap(expr *ssa.MakeMap) (llvm.Value, error) {
 	hashFn = b.ctx.ConstStruct([]llvm.Value{b.dataPtrNull, hashFn}, false)
 	equalFn = b.ctx.ConstStruct([]llvm.Value{b.dataPtrNull, equalFn}, false)
 
-	hashmap := b.createRuntimeCall("hashmapMakeGeneric", []llvm.Value{
+	if !b.LargeStack {
+		return b.createRuntimeCall("hashmapMakeGeneric", []llvm.Value{
+			llvmKeySize, llvmValueSize, sizeHint,
+			mapLayout,
+			hashFn, equalFn,
+		}, ""), nil
+	}
+
+	// Allocate the header here so escape analysis sees it at the make site.
+	hashmapType := b.getLLVMRuntimeType("hashmap")
+	hashmapSize := llvm.ConstInt(b.uintptrType, b.targetData.TypeAllocSize(hashmapType), false)
+	hashmapLayout := b.createObjectLayout(hashmapType, expr.Pos())
+	hashmap := b.createAlloc(hashmapSize, hashmapLayout, b.targetData.ABITypeAlignment(hashmapType), "map")
+	b.createRuntimeCall("hashmapInit", []llvm.Value{
+		hashmap,
 		llvmKeySize, llvmValueSize, sizeHint,
 		mapLayout,
 		hashFn, equalFn,

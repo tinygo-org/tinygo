@@ -142,12 +142,18 @@ type chanSelectState struct {
 }
 
 func chanMake(elementSize uintptr, bufSize uintptr, elementLayout unsafe.Pointer) *channel {
-	return &channel{
-		elementSize: elementSize,
-		bufCap:      bufSize,
-		buf:         alloc(elementSize*bufSize, elementLayout),
-		synctest:    currentTaskSynctestBubble(),
-	}
+	ch := &channel{}
+	chanInit(ch, elementSize, bufSize, alloc(elementSize*bufSize, elementLayout))
+	return ch
+}
+
+// chanInit initializes a zeroed channel. The compiler allocates ch and buf in
+// the caller so that escape analysis can put them on the stack.
+func chanInit(ch *channel, elementSize uintptr, bufSize uintptr, buf unsafe.Pointer) {
+	ch.elementSize = elementSize
+	ch.bufCap = bufSize
+	ch.buf = buf
+	ch.synctest = currentTaskSynctestBubble()
 }
 
 func currentTaskSynctestBubble() unsafe.Pointer {

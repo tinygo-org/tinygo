@@ -60,6 +60,7 @@ type Config struct {
 	AutomaticStackSize bool
 	DefaultStackSize   uint64
 	MaxStackAlloc      uint64
+	LargeStack         bool
 	NeedsStackObjects  bool
 	Debug              bool // Whether to emit debug information in the LLVM module.
 	Optimized          bool // Whether LLVM optimizations run, recorded in debug info.
