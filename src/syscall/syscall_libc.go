@@ -168,6 +168,14 @@ func Truncate(path string, length int64) (err error) {
 	return
 }
 
+func Ftruncate(fd int, length int64) (err error) {
+	fail := int(libc_ftruncate(int32(fd), length))
+	if fail < 0 {
+		err = getErrno()
+	}
+	return
+}
+
 func Faccessat(dirfd int, path string, mode uint32, flags int) (err error)
 
 func Kill(pid int, sig Signal) (err error) {
@@ -368,3 +376,8 @@ func libc_execve(filename *byte, argv **byte, envp **byte) int
 //
 //export truncate
 func libc_truncate(path *byte, length int64) int32
+
+// int ftruncate(int fd, off_t length);
+//
+//export ftruncate
+func libc_ftruncate(fd int32, length int64) int32

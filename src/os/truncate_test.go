@@ -59,3 +59,42 @@ func TestTruncate(t *testing.T) {
 		t.Fatalf("size of %q is %d; want 0x80", file, fi.Size())
 	}
 }
+
+func TestTruncateRenamed(t *testing.T) {
+	tmpDir := t.TempDir()
+	oldPath := filepath.Join(tmpDir, "old")
+	newPath := filepath.Join(tmpDir, "new")
+
+	fd, err := Create(oldPath)
+	if err != nil {
+		t.Fatalf("create %q: got %v, want nil", oldPath, err)
+	}
+	defer fd.Close()
+
+	if err := Rename(oldPath, newPath); err != nil {
+		t.Fatalf("rename: got %v, want nil", err)
+	}
+	if err := WriteFile(oldPath, []byte("keep"), 0644); err != nil {
+		t.Fatalf("write %q: got %v, want nil", oldPath, err)
+	}
+
+	if err := fd.Truncate(0x100); err != nil {
+		t.Fatalf("truncate: got %v, want nil", err)
+	}
+
+	fi, err := Stat(newPath)
+	if err != nil {
+		t.Fatalf("stat %q: got %v, want nil", newPath, err)
+	}
+	if fi.Size() != 0x100 {
+		t.Fatalf("size of %q is %d; want 0x100", newPath, fi.Size())
+	}
+
+	fi, err = Stat(oldPath)
+	if err != nil {
+		t.Fatalf("stat %q: got %v, want nil", oldPath, err)
+	}
+	if fi.Size() != 4 {
+		t.Fatalf("size of %q is %d; want 4", oldPath, fi.Size())
+	}
+}
