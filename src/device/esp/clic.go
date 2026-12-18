@@ -2,11 +2,6 @@
 
 package esp
 
-import (
-	"runtime/volatile"
-	"unsafe"
-)
-
 // CLICExtIntrNumOffset is CLIC_EXT_INTR_NUM_OFFSET in ESP-IDF. CPU interrupt n
 // is CLIC source n+16, the value of mcause and of the interrupt matrix map.
 const CLICExtIntrNumOffset = 16
@@ -25,10 +20,6 @@ const (
 	clicMaxPriority = (1 << clicNLBITS) - 1
 	clicLowBits     = (1 << (8 - clicNLBITS)) - 1
 )
-
-// clicThreshAddr is CLIC_INT_THRESH_REG in ESP-IDF clic_reg.h.
-// TODO: use CLIC.INT_THRESH after https://github.com/esp-rs/esp-pacs/pull/553.
-const clicThreshAddr = 0x20800008
 
 // clicSource returns the CLIC source of CPU interrupt n. Source n+16 accepts
 // writes, source n is reserved.
@@ -74,9 +65,8 @@ func (o *CLIC_Type) ClearPending(n uintptr) {
 	o.INT[clicSource(n)].IP.Set(0)
 }
 
-// SetThreshold sets CLIC_CPU_INT_THRESH in bits [31:24] of
-// CLIC_INT_THRESH_REG. Interrupts with priority <= threshold are masked.
+// SetThreshold sets CPU_INT_THRESH in bits [31:24] of INT_THRESH.
+// Interrupts with priority <= threshold are masked.
 func (o *CLIC_Type) SetThreshold(threshold uint8) {
-	reg := (*volatile.Register32)(unsafe.Pointer(uintptr(clicThreshAddr)))
-	reg.Set(uint32(clicEncodePriority(threshold)) << 24)
+	o.INT_THRESH.Set(uint32(clicEncodePriority(threshold)) << 24)
 }
