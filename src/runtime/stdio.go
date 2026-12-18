@@ -1,4 +1,4 @@
-//go:build baremetal && !attiny && !avrtiny && !gameboyadvance
+//go:build baremetal && !(gameboyadvance && mgbadebug)
 
 package runtime
 
