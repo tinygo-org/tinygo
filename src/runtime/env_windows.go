@@ -10,7 +10,7 @@ package runtime
 //	);
 //
 //export SetEnvironmentVariableA
-func _SetEnvironmentVariableA(key, val *byte) bool
+func _SetEnvironmentVariableA(key, val *byte) int32
 
 func setenv(key, val *byte) {
 	// ignore any errors

@@ -38,7 +38,7 @@ var signals = [...]string{}
 
 func Chown(path string, uid, gid int) (err error) {
 	data := cstring(path)
-	fail := int(libc_chown(&data[0], uid, gid))
+	fail := int(libc_chown(&data[0], uint32(uid), uint32(gid)))
 	if fail < 0 {
 		err = getErrno()
 	}
@@ -47,7 +47,7 @@ func Chown(path string, uid, gid int) (err error) {
 
 func Lchown(path string, uid, gid int) (err error) {
 	data := cstring(path)
-	fail := int(libc_lchown(&data[0], uid, gid))
+	fail := int(libc_lchown(&data[0], uint32(uid), uint32(gid)))
 	if fail < 0 {
 		err = getErrno()
 	}
@@ -55,10 +55,10 @@ func Lchown(path string, uid, gid int) (err error) {
 }
 
 //export chown
-func libc_chown(pathname *byte, owner, group int) int32
+func libc_chown(pathname *byte, owner, group uint32) int32
 
 //export lchown
-func libc_lchown(pathname *byte, owner, group int) int32
+func libc_lchown(pathname *byte, owner, group uint32) int32
 
 const (
 	Stdin  = 0

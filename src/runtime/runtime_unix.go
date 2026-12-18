@@ -15,7 +15,7 @@ import (
 func libc_write(fd int32, buf unsafe.Pointer, count uint) int
 
 //export usleep
-func usleep(usec uint) int
+func usleep(usec uint32) int32
 
 //export pause
 func pause() int32
@@ -26,13 +26,17 @@ func pause() int32
 //   - darwin is practically always 64-bit anyway
 //
 //export mmap
-func mmap(addr unsafe.Pointer, length uintptr, prot, flags, fd int, offset int64) unsafe.Pointer
+func mmap(addr unsafe.Pointer, length uintptr, prot, flags, fd int32, offset int64) unsafe.Pointer
 
 //export abort
 func abort()
 
 //export exit
-func exit(code int)
+func libc_exit(code int32)
+
+func exit(code int) {
+	libc_exit(int32(code))
+}
 
 //export raise
 func raise(sig int32)

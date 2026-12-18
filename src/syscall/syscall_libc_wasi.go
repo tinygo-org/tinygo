@@ -233,8 +233,8 @@ const (
 //
 // https://github.com/WebAssembly/wasi-libc/blob/main/libc-bottom-half/headers/public/__struct_timespec.h
 type Timespec struct {
-	Sec  int32
-	Nsec int64
+	Sec  int64
+	Nsec int32
 }
 
 // Unix returns the time stored in ts as seconds plus nanoseconds.

@@ -25,7 +25,7 @@ func (r *reader) Read(b []byte) (n int, err error) {
 	// See for example: https://github.com/golang/go/issues/33542
 	// For Windows 7 and newer, we might switch to ProcessPrng in the future
 	// (which is a documented function and might be a tiny bit faster).
-	ok := libc_RtlGenRandom(unsafe.Pointer(unsafe.SliceData(b)), len(b))
+	ok := libc_RtlGenRandom(unsafe.Pointer(unsafe.SliceData(b)), uint32(len(b)))
 	if !ok {
 		return 0, errRandom
 	}
@@ -37,4 +37,4 @@ func (r *reader) Read(b []byte) (n int, err error) {
 // See: https://learn.microsoft.com/en-us/windows/win32/api/ntsecapi/nf-ntsecapi-rtlgenrandom
 //
 //export SystemFunction036
-func libc_RtlGenRandom(buf unsafe.Pointer, len int) bool
+func libc_RtlGenRandom(buf unsafe.Pointer, len uint32) bool
