@@ -375,6 +375,12 @@ func TestBuild(t *testing.T) {
 			t.Parallel()
 			runTest("testing-bench.go", hostOptions, t, nil, nil)
 		})
+		if runtime.GOOS == "linux" {
+			t.Run("goroutine-stack-overflow.go", func(t *testing.T) {
+				t.Parallel()
+				runGoroutineStackOverflowTest(t, hostOptions)
+			})
+		}
 
 		// scheduler.threads needs threadID, which exists only on Linux and Darwin.
 		// scheduler.none does not link on Windows.
@@ -836,6 +842,25 @@ func runGCStackSizeTests(t *testing.T, options compileopts.Options) {
 			sized.StackSize = size
 			runTest("gcstacks.go", sized, t, nil, nil)
 		})
+	}
+}
+
+// runGoroutineStackOverflowTest checks that a goroutine that runs into the
+// guard page below its stack stops with a stack overflow error.
+func runGoroutineStackOverflowTest(t *testing.T, options compileopts.Options) {
+	config, err := builder.NewConfig(&options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout := &bytes.Buffer{}
+	_, err = buildAndRun("./testdata/goroutine-stack-overflow.go", config, stdout, nil, nil, 2*time.Minute, func(cmd *exec.Cmd, result *builder.BuildResult) error {
+		return cmd.Run()
+	})
+	if err == nil {
+		t.Error("the stack overflow did not stop the program")
+	}
+	if !strings.Contains(stdout.String(), "fatal error: goroutine stack overflow") {
+		t.Errorf("no stack overflow error in the output:\n%s", stdout.String())
 	}
 }
 
