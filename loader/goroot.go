@@ -402,8 +402,10 @@ func symlink(oldname, newname string) error {
 				if err != nil {
 					return err
 				}
-				defer outf.Close()
 				_, err = io.Copy(outf, inf)
+				if cerr := outf.Close(); err == nil {
+					err = cerr
+				}
 				if err != nil {
 					os.Remove(newname)
 					return err

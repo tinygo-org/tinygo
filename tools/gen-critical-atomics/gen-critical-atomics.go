@@ -16,7 +16,9 @@ var tmpl = template.Must(template.New("go").Funcs(template.FuncMap{
 	"tuple": func(v ...any) []any {
 		return v
 	},
-	"title": strings.Title,
+	"title": func(s string) string {
+		return strings.ToUpper(s[:1]) + s[1:]
+	},
 }).Parse(`//go:build (baremetal || mips || mipsle) && !tinygo.wasm
 
 // Automatically generated file. DO NOT EDIT.

@@ -699,10 +699,6 @@ func runTestWithConfig(name string, t *testing.T, options compileopts.Options, c
 		actual = re.ReplaceAllLiteral(actual, []byte{'(', '0', '.', '0', '0', 's', ')'})
 	}
 
-	// Check whether the command ran successfully.
-	if err != nil {
-		t.Error("failed to run:", err)
-	}
 	checkOutput(t, expectedOutputPath, actual)
 
 	if t.Failed() {

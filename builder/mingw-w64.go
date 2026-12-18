@@ -15,17 +15,21 @@ var libMinGW = Library{
 	makeHeaders: func(target, includeDir string) error {
 		// copy _mingw.h
 		srcDir := filepath.Join(goenv.Get("TINYGOROOT"), "lib", "mingw-w64")
-		outf, err := os.Create(includeDir + "/_mingw.h")
-		if err != nil {
-			return err
-		}
-		defer outf.Close()
 		inf, err := os.Open(srcDir + "/mingw-w64-headers/crt/_mingw.h.in")
 		if err != nil {
 			return err
 		}
+		defer inf.Close()
+		outf, err := os.Create(includeDir + "/_mingw.h")
+		if err != nil {
+			return err
+		}
 		_, err = io.Copy(outf, inf)
-		return err
+		if err != nil {
+			outf.Close()
+			return err
+		}
+		return outf.Close()
 	},
 	sourceDir: func() string { return filepath.Join(goenv.Get("TINYGOROOT"), "lib/mingw-w64") },
 	cflags: func(target, headerPath string) []string {
