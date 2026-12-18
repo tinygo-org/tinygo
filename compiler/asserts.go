@@ -422,7 +422,8 @@ func (b *builder) createLenCapAssume(oldLen, oldCap llvm.Value) {
 	if assume.IsNil() {
 		assume = llvm.AddFunction(b.mod, "llvm.assume", llvm.FunctionType(b.ctx.VoidType(), []llvm.Type{b.ctx.Int1Type()}, false))
 	}
-	b.CreateCall(assume.GlobalValueType(), assume, []llvm.Value{b.CreateICmp(llvm.IntULE, oldLen, oldCap, "")}, "")
+	call := b.CreateCall(assume.GlobalValueType(), assume, []llvm.Value{b.CreateICmp(llvm.IntULE, oldLen, oldCap, "")}, "")
+	call.SetMetadata(b.ctx.MDKindID("tinygo.lencap"), b.ctx.MDNode(nil))
 }
 
 // lenIsUsed returns whether the length of slice v has a use other than
