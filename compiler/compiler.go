@@ -3208,8 +3208,13 @@ func (b *builder) getValue(expr ssa.Value, pos token.Pos) llvm.Value {
 		return value
 	default:
 		// other (local) SSA value
-		if value, ok := b.indirectValues[expr]; ok {
-			return b.CreateLoad(b.getLLVMType(expr.Type()), value, "")
+		if ptr, ok := b.indirectValues[expr]; ok {
+			value := b.CreateLoad(b.getLLVMType(expr.Type()), ptr, "")
+			if b.NeedsStackObjects {
+				// The storage root ends at this load.
+				b.trackValue(value)
+			}
+			return value
 		}
 		if value, ok := b.locals[expr]; ok {
 			return value
