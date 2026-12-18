@@ -172,7 +172,9 @@ func (mv *memoryView) markExternal(llvmValue llvm.Value, mark objectFlags) error
 		// These definitely don't contain (valid) pointers.
 	case llvm.InstructionValueKind, llvm.ArgumentValueKind:
 		// These are considered external by default, there is nothing to mark.
-	case llvm.FunctionValueKind, llvm.GlobalAliasValueKind, llvm.GlobalIFuncValueKind, llvm.GlobalVariableValueKind:
+	case llvm.GlobalAliasValueKind:
+		return mv.markExternal(llvmValue.Operand(0), mark)
+	case llvm.FunctionValueKind, llvm.GlobalIFuncValueKind, llvm.GlobalVariableValueKind:
 		objectIndex := mv.r.getValue(llvmValue).(pointerValue).index()
 		obj := mv.get(objectIndex)
 		if obj.flags&mark != mark {
@@ -1458,6 +1460,10 @@ func (r *runner) getValue(llvmValue llvm.Value) value {
 	}
 	switch kind := llvmValue.ValueKind(); kind {
 	case llvm.FunctionValueKind, llvm.GlobalAliasValueKind, llvm.GlobalIFuncValueKind, llvm.GlobalVariableValueKind:
+		if kind == llvm.GlobalAliasValueKind && !isInterposableAlias(llvmValue) {
+			// cgo declares static C functions as aliases, see cgo/cgo.go.
+			return r.getValue(llvmValue.Operand(0))
+		}
 		index, ok := r.globals[llvmValue]
 		if !ok {
 			obj := object{
@@ -1482,7 +1488,7 @@ func (r *runner) getValue(llvmValue llvm.Value) value {
 						}
 					}
 				}
-			} else if kind == llvm.FunctionValueKind {
+			} else if kind == llvm.FunctionValueKind || kind == llvm.GlobalAliasValueKind {
 				// OK
 			} else {
 				panic("interp: unknown global value")
@@ -1660,6 +1666,13 @@ func isInterposable(linkage llvm.Linkage) bool {
 	default:
 		return false
 	}
+}
+
+// isInterposableAlias reports whether the linker may resolve the alias and its
+// aliasee to different definitions.
+func isInterposableAlias(alias llvm.Value) bool {
+	aliasee := alias.Operand(0)
+	return isInterposable(alias.Linkage()) || aliasee.IsAGlobalValue().IsNil() || isInterposable(aliasee.Linkage())
 }
 
 // dataElementSize returns the size of an element of type t in a

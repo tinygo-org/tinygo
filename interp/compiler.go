@@ -76,6 +76,10 @@ func opcodeName(inst llvm.Value) string {
 // version of the function. As far as possible, all operands are preprocessed so
 // that the interpreter doesn't have to call into LLVM.
 func (r *runner) compileFunction(llvmFn llvm.Value) *function {
+	if !llvmFn.IsAGlobalAlias().IsNil() {
+		// The linker selects the definition, so treat it as a declaration.
+		return &function{llvmFn: llvmFn, name: llvmFn.Name()}
+	}
 	fn := &function{
 		llvmFn:     llvmFn,
 		name:       llvmFn.Name(),
