@@ -1,4 +1,4 @@
-//go:build scheduler.asyncify && (gc.conservative || gc.precise)
+//go:build (scheduler.asyncify || scheduler.tasks || scheduler.cores) && (gc.conservative || gc.precise)
 
 package task
 
@@ -19,6 +19,23 @@ func markRoot(addr, root uintptr)
 
 //go:linkname stackBodySize runtime.stackBodySize
 func stackBodySize(size uintptr) uintptr
+
+//go:linkname isOnHeap runtime.isOnHeap
+func isOnHeap(addr uintptr) bool
+
+// stackOwner returns the task of the stack that ends at header, or nil. The
+// owner word may be stale while another core still clears a new stack.
+func stackOwner(header uintptr) *Task {
+	owner := *(*uintptr)(unsafe.Pointer(header - ownerSize))
+	if owner%unsafe.Alignof(owner) != 0 || !isOnHeap(owner) {
+		return nil
+	}
+	t := (*Task)(unsafe.Pointer(owner))
+	if t.state.stackEnd != header {
+		return nil
+	}
+	return t
+}
 
 // StackReached is called by the GC when it marks the stack that ends at header.
 // It marks the owning task and the live part of the stack.

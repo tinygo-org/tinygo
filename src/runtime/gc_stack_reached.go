@@ -1,4 +1,4 @@
-//go:build scheduler.asyncify
+//go:build scheduler.asyncify || scheduler.tasks || scheduler.cores
 
 package runtime
 
