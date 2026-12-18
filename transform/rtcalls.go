@@ -314,6 +314,11 @@ func writesOnlyLocalMemory(fn llvm.Value, depth int) bool {
 				if strings.HasPrefix(callee.Name(), "llvm.lifetime.") || isReadOnlyFunction(callee) {
 					continue
 				}
+				// The optimizer removes each //go:nopanic marker, or
+				// CheckNoPanic fails the build. A marker call never runs.
+				if isNoPanicMarker(callee) {
+					continue
+				}
 				for i := 0; i < callee.ParamsCount(); i++ {
 					arg := inst.Operand(i)
 					if arg.Type().TypeKind() == llvm.PointerTypeKind && !isLocal(arg) &&

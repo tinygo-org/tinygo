@@ -53,9 +53,14 @@ func LowerNoPanic(mod llvm.Module) {
 func noPanicMarkers(mod llvm.Module) []llvm.Value {
 	var markers []llvm.Value
 	for fn := mod.FirstFunction(); !fn.IsNil(); fn = llvm.NextFunction(fn) {
-		if fn.IsDeclaration() && strings.HasSuffix(fn.Name(), noPanicSuffix) {
+		if isNoPanicMarker(fn) {
 			markers = append(markers, fn)
 		}
 	}
 	return markers
+}
+
+// isNoPanicMarker returns whether fn is a //go:nopanic check marker.
+func isNoPanicMarker(fn llvm.Value) bool {
+	return fn.IsDeclaration() && strings.HasSuffix(fn.Name(), noPanicSuffix)
 }
