@@ -269,6 +269,8 @@ unwind.return:                                    ; preds = %gep.throw
 ; Function Attrs: nounwind
 define linkonce_odr hidden void @"(*runtime/volatile.Register32).Set$bound"(i32 %value, ptr %context) unnamed_addr #1 {
 entry:
+  %stackalloc = alloca i8, align 1
+  call void @runtime.trackPointer(ptr %context, ptr nonnull %stackalloc, ptr undef) #8
   %0 = icmp eq ptr %context, null
   br i1 %0, label %deref.throw, label %deref.next
 
@@ -383,11 +385,11 @@ entry:
 define hidden void @main.deferRegSet(ptr dereferenceable_or_null(8) %p, ptr %context) unnamed_addr #1 {
 entry:
   %defer.alloca = alloca { i32, ptr, ptr, i32 }, align 8
+  %stackalloc = alloca i8, align 1
   %deferframe.buf = alloca %runtime.deferFrame, align 8
   %deferPtr = getelementptr inbounds nuw i8, ptr %deferframe.buf, i32 24
   %0 = call ptr @llvm.stacksave.p0()
   call void @runtime.setupDeferFrame(ptr nonnull %deferframe.buf, ptr %0, ptr undef) #8
-  %stackalloc = alloca i8, align 1
   %1 = icmp eq ptr %p, null
   br i1 %1, label %gep.throw, label %gep.next
 
@@ -567,11 +569,11 @@ declare void @runtime.clearUnwind(ptr) #0
 define hidden void @main.deferRegPointerSetBits(ptr dereferenceable_or_null(4) %r, i32 %v, ptr %context) unnamed_addr #1 {
 entry:
   %defer.alloca = alloca { i32, ptr, ptr, i32 }, align 8
+  %stackalloc = alloca i8, align 1
   %deferframe.buf = alloca %runtime.deferFrame, align 8
   %deferPtr = getelementptr inbounds nuw i8, ptr %deferframe.buf, i32 24
   %0 = call ptr @llvm.stacksave.p0()
   call void @runtime.setupDeferFrame(ptr nonnull %deferframe.buf, ptr %0, ptr undef) #8
-  %stackalloc = alloca i8, align 1
   %defer.next = load ptr, ptr %deferPtr, align 4
   call void @runtime.trackPointer(ptr nonnull %defer.alloca, ptr nonnull %stackalloc, ptr undef) #8
   store i32 0, ptr %defer.alloca, align 4
@@ -671,11 +673,11 @@ deref.throw:                                      ; preds = %rundefers.callback0
 define hidden void @main.deferStore32(ptr dereferenceable_or_null(4) %p, ptr %context) unnamed_addr #1 {
 entry:
   %defer.alloca = alloca { i32, ptr, ptr, i32 }, align 8
+  %stackalloc = alloca i8, align 1
   %deferframe.buf = alloca %runtime.deferFrame, align 8
   %deferPtr = getelementptr inbounds nuw i8, ptr %deferframe.buf, i32 24
   %0 = call ptr @llvm.stacksave.p0()
   call void @runtime.setupDeferFrame(ptr nonnull %deferframe.buf, ptr %0, ptr undef) #8
-  %stackalloc = alloca i8, align 1
   %defer.next = load ptr, ptr %deferPtr, align 4
   call void @runtime.trackPointer(ptr nonnull %defer.alloca, ptr nonnull %stackalloc, ptr undef) #8
   store i32 0, ptr %defer.alloca, align 4
