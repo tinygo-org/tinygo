@@ -119,3 +119,10 @@ type hugeArray [65]*int
 func typeAssertHugeIndex(v any, i int) *int {
 	return v.(hugeArray)[i]
 }
+
+func hugeTuple() (*int, [65]int)
+
+func extractHugeTuple() *int {
+	p, _ := hugeTuple()
+	return p
+}

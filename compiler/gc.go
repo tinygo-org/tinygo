@@ -59,6 +59,10 @@ func (b *builder) trackExpr(expr ssa.Value, value llvm.Value) {
 		if _, ok := b.indirectValues[expr.X]; ok {
 			b.trackValue(value)
 		}
+	case *ssa.Extract:
+		if _, ok := b.indirectValues[expr.Tuple]; ok {
+			b.trackValue(value)
+		}
 	case *ssa.Select:
 		if alloca, ok := b.selectRecvBuf[expr]; ok {
 			if alloca.IsAUndefValue().IsNil() {
