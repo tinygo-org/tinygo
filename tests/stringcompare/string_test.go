@@ -81,7 +81,7 @@ func TestBoundaries(t *testing.T) {
 	for _, n := range []int{0, 1, 2, 3, 7, 8, 15, 16, 31, 32, 33, 63, 64, 65, 127, 128, 129, 255, 256, 257, 4095, 4096} {
 		backing := make([]byte, n+8)
 		other := make([]byte, n+1)
-		for offset := 0; offset < 8; offset++ {
+		for offset := range 8 {
 			a := backing[offset : offset+n]
 			for i := range a {
 				a[i] = byte(i*97 + offset*19)

@@ -510,8 +510,7 @@ func (di *dwarfInfo) frames(pc uint64) []frame {
 			file, line = "", 0
 		}
 	}
-	for k := len(chain) - 1; k >= 0; k-- {
-		s := chain[k]
+	for _, s := range slices.Backward(chain) {
 		prologue := false
 		if line == 0 && len(out) == 0 {
 			prologue = true

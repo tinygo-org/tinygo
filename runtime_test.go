@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -108,7 +109,7 @@ func TestTimerStress(t *testing.T) {
 	for _, c := range configs {
 		cfgPrograms := programs
 		if c.target == "riscv-qemu" {
-			cfgPrograms = append(cfgPrograms[:len(cfgPrograms):len(cfgPrograms)], coresPrograms...)
+			cfgPrograms = append(slices.Clip(cfgPrograms), coresPrograms...)
 		}
 		for _, program := range cfgPrograms {
 			t.Run(c.name+"/"+program, func(t *testing.T) {

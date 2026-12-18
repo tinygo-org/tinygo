@@ -8,6 +8,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"slices"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -273,12 +274,7 @@ func (loop *clearLoop) valid() bool {
 }
 
 func (loop *clearLoop) isHeaderInstr(instr ssa.Instruction) bool {
-	for _, h := range loop.headerInstrs {
-		if h == instr {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(loop.headerInstrs, instr)
 }
 
 // headerShape checks that block has two predecessors and ends in an If with
@@ -532,8 +528,8 @@ func isZeroConst(v ssa.Value) bool {
 func isZeroSize(typ types.Type) bool {
 	switch typ := typ.Underlying().(type) {
 	case *types.Struct:
-		for i := 0; i < typ.NumFields(); i++ {
-			if !isZeroSize(typ.Field(i).Type()) {
+		for field := range typ.Fields() {
+			if !isZeroSize(field.Type()) {
 				return false
 			}
 		}

@@ -274,8 +274,8 @@ func analysisPackageDirs(root string, config *compileopts.Config) ([]string, err
 }
 
 func analysisImportPath(path string) string {
-	if index := strings.Index(path, " ["); index >= 0 {
-		return path[:index]
+	if before, _, ok := strings.Cut(path, " ["); ok {
+		return before
 	}
 	return path
 }
