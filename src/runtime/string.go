@@ -20,12 +20,12 @@ type stringIterator struct {
 
 // Return true iff the strings match.
 //
-//go:nobounds
+//go:nopanic index
 func stringEqual(x, y string) bool {
 	if len(x) != len(y) {
 		return false
 	}
-	for i := 0; i < len(x); i++ {
+	for i := uintptr(0); i < uintptr(len(x)) && i < uintptr(len(y)); i++ {
 		if x[i] != y[i] {
 			return false
 		}
@@ -35,13 +35,9 @@ func stringEqual(x, y string) bool {
 
 // Return true iff x < y.
 //
-//go:nobounds
+//go:nopanic index
 func stringLess(x, y string) bool {
-	l := len(x)
-	if m := len(y); m < l {
-		l = m
-	}
-	for i := 0; i < l; i++ {
+	for i := uintptr(0); i < uintptr(len(x)) && i < uintptr(len(y)); i++ {
 		if x[i] < y[i] {
 			return true
 		}
@@ -143,7 +139,7 @@ func stringFromUnicode(x rune) _string {
 // Iterate over a string.
 // Returns (ok, key, value).
 func stringNext(s string, it *stringIterator) (bool, int, rune) {
-	if len(s) <= int(it.byteindex) {
+	if uintptr(len(s)) <= it.byteindex {
 		return false, 0, 0
 	}
 	i := int(it.byteindex)
@@ -187,18 +183,22 @@ func encodeUTF8(r rune) ([4]byte, uintptr) {
 
 // Decode a single UTF-8 character from a string.
 //
-//go:nobounds
+//go:nopanic index,slice
 func decodeUTF8(s string, index uintptr) (rune, uintptr) {
-	remaining := uintptr(len(s)) - index // must be >= 1 before calling this function
-	x := s[index]
+	if index >= uintptr(len(s)) {
+		return 0xfffd, 1
+	}
+	s = s[index:]
+	remaining := uintptr(len(s))
+	x := s[0]
 	switch {
 	case x&0x80 == 0x00: // 0xxxxxxx
 		return rune(x), 1
 	case x&0xe0 == 0xc0: // 110xxxxx
-		if remaining < 2 || !isContinuation(s[index+1]) {
+		if remaining < 2 || !isContinuation(s[1]) {
 			return 0xfffd, 1
 		}
-		r := (rune(x&0x1f) << 6) | (rune(s[index+1]) & 0x3f)
+		r := (rune(x&0x1f) << 6) | (rune(s[1]) & 0x3f)
 		if r >= 1<<7 {
 			// Check whether the rune really needed to be encoded as a two-byte
 			// sequence. UTF-8 requires every rune to be encoded in the smallest
@@ -206,10 +206,10 @@ func decodeUTF8(s string, index uintptr) (rune, uintptr) {
 			return r, 2
 		}
 	case x&0xf0 == 0xe0: // 1110xxxx
-		if remaining < 3 || !isContinuation(s[index+1]) || !isContinuation(s[index+2]) {
+		if remaining < 3 || !isContinuation(s[1]) || !isContinuation(s[2]) {
 			return 0xfffd, 1
 		}
-		r := (rune(x&0x0f) << 12) | ((rune(s[index+1]) & 0x3f) << 6) | (rune(s[index+2]) & 0x3f)
+		r := (rune(x&0x0f) << 12) | ((rune(s[1]) & 0x3f) << 6) | (rune(s[2]) & 0x3f)
 		if r >= 1<<11 && !(r >= 0xD800 && r <= 0xDFFF) {
 			// Check whether the rune really needed to be encoded as a
 			// three-byte sequence and check that this is not a Unicode
@@ -217,10 +217,10 @@ func decodeUTF8(s string, index uintptr) (rune, uintptr) {
 			return r, 3
 		}
 	case x&0xf8 == 0xf0: // 11110xxx
-		if remaining < 4 || !isContinuation(s[index+1]) || !isContinuation(s[index+2]) || !isContinuation(s[index+3]) {
+		if remaining < 4 || !isContinuation(s[1]) || !isContinuation(s[2]) || !isContinuation(s[3]) {
 			return 0xfffd, 1
 		}
-		r := (rune(x&0x07) << 18) | ((rune(s[index+1]) & 0x3f) << 12) | ((rune(s[index+2]) & 0x3f) << 6) | (rune(s[index+3]) & 0x3f)
+		r := (rune(x&0x07) << 18) | ((rune(s[1]) & 0x3f) << 12) | ((rune(s[2]) & 0x3f) << 6) | (rune(s[3]) & 0x3f)
 		if r >= 1<<16 && r <= '\U0010FFFF' {
 			// Check whether this rune really needed to be encoded as a four
 			// byte sequence and check that the resulting rune is in the valid
