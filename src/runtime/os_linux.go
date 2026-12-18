@@ -41,11 +41,11 @@ const (
 func libc_errno_location() *int32
 
 //export getpagesize
-func libc_getpagesize() int
+func libc_getpagesize() int32
 
 //go:linkname syscall_Getpagesize syscall.Getpagesize
 func syscall_Getpagesize() int {
-	return libc_getpagesize()
+	return int(libc_getpagesize())
 }
 
 func osRand() (n uint64, ok bool) {
@@ -78,15 +78,15 @@ func libc_getauxval(typ uintptr) *[16]byte
 // ssize_t getrandom(void buf[.buflen], size_t buflen, unsigned int flags);
 //
 //export getrandom
-func libc_getrandom(buf unsafe.Pointer, buflen uintptr, flags uint32) uint32
+func libc_getrandom(buf unsafe.Pointer, buflen uintptr, flags uint32) int
 
 // int fcntl(int fd, int cmd, int arg);
 //
 //export fcntl
-func libc_fcntl(fd int, cmd int, arg int) (ret int)
+func libc_fcntl(fd, cmd, arg int32) int32
 
 func fcntl(fd int32, cmd int32, arg int32) (ret int32, errno int32) {
-	ret = int32(libc_fcntl(int(fd), int(cmd), int(arg)))
+	ret = libc_fcntl(fd, cmd, arg)
 	errno = *libc_errno_location()
 	return
 }
