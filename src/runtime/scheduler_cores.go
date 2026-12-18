@@ -147,6 +147,7 @@ func systemStackPtr() *uintptr {
 // This may be helpful for debugging, but should be disabled otherwise.
 const cpuColoredPrint = false
 
+//go:attribute writes-console-only
 func printlock() {
 	// Don't lock the print output inside an interrupt.
 	// Locking the print output inside an interrupt can lead to a deadlock: if
@@ -170,6 +171,7 @@ func printlock() {
 	}
 }
 
+//go:attribute writes-console-only
 func printunlock() {
 	if cpuColoredPrint {
 		if currentCPU() != 0 {

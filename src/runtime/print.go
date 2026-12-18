@@ -8,9 +8,7 @@ type stringer interface {
 	String() string
 }
 
-// The compiler assumes these print functions do not allocate and write only
-// console state. Add new ones to the print list in compiler/symbol.go.
-
+//go:attribute writes-console-only
 //go:noinline
 func printstring(s string) {
 	for i := 0; i < len(s); i++ {
@@ -18,6 +16,7 @@ func printstring(s string) {
 	}
 }
 
+//go:attribute writes-console-only
 func printuint8(n uint8) {
 	if TargetBits >= 32 {
 		printuint32(uint32(n))
@@ -30,6 +29,7 @@ func printuint8(n uint8) {
 	}
 }
 
+//go:attribute writes-console-only
 func printint8(n int8) {
 	if TargetBits >= 32 {
 		printint32(int32(n))
@@ -42,6 +42,7 @@ func printint8(n int8) {
 	}
 }
 
+//go:attribute writes-console-only
 func printuintptr(n uintptr) {
 	switch unsafe.Sizeof(n) {
 	case 2:
@@ -53,18 +54,22 @@ func printuintptr(n uintptr) {
 	}
 }
 
+//go:attribute writes-console-only
 func printuint16(n uint16) {
 	printuint32(uint32(n))
 }
 
+//go:attribute writes-console-only
 func printint16(n int16) {
 	printint32(int32(n))
 }
 
+//go:attribute writes-console-only
 func printuint32(n uint32) {
 	printuint64(uint64(n))
 }
 
+//go:attribute writes-console-only
 func printint32(n int32) {
 	// Print integer in signed big-endian base-10 notation, for humans to
 	// read.
@@ -75,6 +80,7 @@ func printint32(n int32) {
 	printuint32(uint32(n))
 }
 
+//go:attribute writes-console-only
 //go:nobounds
 func printuint64(n uint64) {
 	digits := [20]byte{} // enough to hold (2^64)-1
@@ -94,6 +100,7 @@ func printuint64(n uint64) {
 	}
 }
 
+//go:attribute writes-console-only
 func printint64(n int64) {
 	if n < 0 {
 		putchar('-')
@@ -114,6 +121,8 @@ func printint64(n int64) {
 //
 // Source:
 // https://github.com/golang/go/blob/master/src/runtime/print.go
+//
+//go:attribute writes-console-only
 func printfloat32(v float32) {
 	switch {
 	case v != v:
@@ -194,6 +203,8 @@ func printfloat32(v float32) {
 //
 // Source:
 // https://github.com/golang/go/blob/master/src/runtime/print.go
+//
+//go:attribute writes-console-only
 func printfloat64(v float64) {
 	switch {
 	case v != v:
@@ -268,6 +279,7 @@ func printfloat64(v float64) {
 	}
 }
 
+//go:attribute writes-console-only
 func printcomplex64(c complex64) {
 	putchar('(')
 	printfloat32(real(c))
@@ -275,6 +287,7 @@ func printcomplex64(c complex64) {
 	printstring("i)")
 }
 
+//go:attribute writes-console-only
 func printcomplex128(c complex128) {
 	putchar('(')
 	printfloat64(real(c))
@@ -282,10 +295,12 @@ func printcomplex128(c complex128) {
 	printstring("i)")
 }
 
+//go:attribute writes-console-only
 func printspace() {
 	putchar(' ')
 }
 
+//go:attribute writes-console-only
 func printnl() {
 	putchar('\n')
 }
@@ -293,8 +308,8 @@ func printnl() {
 // printitf prints a value held in an interface. It runs on the panic path, so
 // it must not allocate.
 //
-// It is left out of the compiler/symbol.go print list because it calls Error
-// and String methods.
+// It has no //go:attribute writes-console-only because it calls Error and
+// String methods.
 //
 //go:noheap
 func printitf(msg interface{}) {
@@ -358,6 +373,7 @@ func printitf(msg interface{}) {
 	}
 }
 
+//go:attribute writes-console-only
 func printmap(m *hashmap) {
 	printstring("map[")
 	if m == nil {
@@ -375,6 +391,7 @@ func printmap(m *hashmap) {
 	putchar(']')
 }
 
+//go:attribute writes-console-only
 func printptr(ptr uintptr) {
 	if ptr == 0 {
 		printstring("nil")
@@ -393,6 +410,7 @@ func printptr(ptr uintptr) {
 	}
 }
 
+//go:attribute writes-console-only
 func printbool(b bool) {
 	if b {
 		printstring("true")
@@ -401,6 +419,7 @@ func printbool(b bool) {
 	}
 }
 
+//go:attribute writes-console-only
 func printslice(ptr, len_, cap_ uintptr) {
 	putchar('[')
 	printuintptr(len_)
