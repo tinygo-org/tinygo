@@ -1079,14 +1079,16 @@ func runPlatTests(options compileopts.Options, tests []string, t *testing.T) {
 	}
 }
 
-// runGCLivenessTest runs testdata/gc-liveness-repro.go. Only targets with
-// stack objects can lose a GC root the way it reproduces, so it is registered
-// per wasm target instead of being part of the shared test list.
+// runGCLivenessTest runs the GC root tests. Only targets with stack objects
+// can lose a GC root the way they reproduce, so they are registered per wasm
+// target instead of being part of the shared test list.
 func runGCLivenessTest(options compileopts.Options, t *testing.T) {
-	t.Run("gc-liveness-repro.go", func(t *testing.T) {
-		t.Parallel()
-		runTest("gc-liveness-repro.go", options, t, nil, nil)
-	})
+	for _, name := range []string{"gc-liveness-repro.go", "gc-indirect-roots.go"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			runTest(name, options, t, nil, nil)
+		})
+	}
 }
 
 func TestWASINoSchedulerPoll(t *testing.T) {
