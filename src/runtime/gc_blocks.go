@@ -53,14 +53,14 @@ const (
 )
 
 var (
-	metadataStart unsafe.Pointer // pointer to the start of the heap metadata
-	scanList      *objHeader     // scanList is a singly linked list of heap objects that have been marked but not scanned
-	freeRanges    *freeRange     // freeRanges is a linked list of free block ranges
-	endBlock      gcBlock        // the block just past the end of the available space
-	gcTotalAlloc  uint64         // total number of bytes allocated
-	gcMallocs     uint64         // total number of allocations
-	gcNumGC       uint32         // total number of completed collection cycles
-	gcLock        task.PMutex    // lock to avoid race conditions on multicore systems
+	metadataStart unsafe.Pointer             // pointer to the start of the heap metadata
+	scanList      *objHeader                 // scanList is a singly linked list of heap objects that have been marked but not scanned
+	freeRanges    [numHeapRegions]*freeRange // the free block ranges of each heap region
+	endBlock      gcBlock                    // the block just past the end of the available space
+	gcTotalAlloc  uint64                     // total number of bytes allocated
+	gcMallocs     uint64                     // total number of allocations
+	gcNumGC       uint32                     // total number of completed collection cycles
+	gcLock        task.PMutex                // lock to avoid race conditions on multicore systems
 )
 
 // markedTaskQueue holds the tasks that runGC has already marked while scanning
@@ -133,14 +133,17 @@ func stateWordBelow(b gcBlock) *uintptr {
 
 // freeStatesBelow frees the blocks just below block b if they hold no marked
 // block, a state word or a state byte at a time. It returns how many blocks it
-// freed, or 0 if it could not take a whole word or byte.
-func freeStatesBelow(b gcBlock) gcBlock {
-	if w := stateWordBelow(b); w != nil && !stateWordHasMark(*w) {
-		memProfileFreeBelow(b, blocksPerStateWord)
-		*w = 0
-		return blocksPerStateWord
+// freed, or 0 if it could not take a whole word or byte. It stays at or above
+// block base.
+func freeStatesBelow(b, base gcBlock) gcBlock {
+	if b >= base+blocksPerStateWord {
+		if w := stateWordBelow(b); w != nil && !stateWordHasMark(*w) {
+			memProfileFreeBelow(b, blocksPerStateWord)
+			*w = 0
+			return blocksPerStateWord
+		}
 	}
-	if b%blocksPerStateByte == 0 && b > 0 {
+	if b%blocksPerStateByte == 0 && b >= base+blocksPerStateByte {
 		p := (*uint8)(unsafe.Add(metadataStart, (b-1)/blocksPerStateByte))
 		if !stateByteHasMark(*p) {
 			memProfileFreeBelow(b, blocksPerStateByte)
@@ -186,10 +189,20 @@ type gcBlock uintptr
 // blockFromAddr returns a block given an address somewhere in the heap (which
 // might not be heap-aligned).
 func blockFromAddr(addr uintptr) gcBlock {
+	var base gcBlock
+	if numHeapRegions > 1 {
+		for i := 0; i < primaryHeapRegion; i++ {
+			r := &heapRegions[i]
+			if addr >= r.start && addr < r.end {
+				return r.base + gcBlock((addr-r.start)/bytesPerBlock)
+			}
+		}
+		base = heapRegions[primaryHeapRegion].base
+	}
 	if gcAsserts && (addr < heapStart || addr >= uintptr(metadataStart)) {
 		runtimeFatal("gc: trying to get block from invalid address")
 	}
-	return gcBlock((addr - heapStart) / bytesPerBlock)
+	return base + gcBlock((addr-heapStart)/bytesPerBlock)
 }
 
 // Return a pointer to the start of the allocated object.
@@ -199,6 +212,15 @@ func (b gcBlock) pointer() unsafe.Pointer {
 
 // Return the address of the start of the allocated object.
 func (b gcBlock) address() uintptr {
+	if numHeapRegions > 1 {
+		for i := 0; i < primaryHeapRegion; i++ {
+			r := &heapRegions[i]
+			if b < r.base+r.n {
+				return r.start + uintptr(b-r.base)*bytesPerBlock
+			}
+		}
+		b -= heapRegions[primaryHeapRegion].base
+	}
 	addr := heapStart + uintptr(b)*bytesPerBlock
 	if gcAsserts && addr > uintptr(metadataStart) {
 		runtimeFatal("gc: block pointing inside metadata")
@@ -373,15 +395,16 @@ type freeRangeMore struct {
 	next *freeRangeMore
 }
 
-// insertFreeRange inserts a range of len blocks starting at ptr into the free list.
-func insertFreeRange(ptr unsafe.Pointer, len uintptr) {
+// insertFreeRange inserts a range of len blocks starting at ptr into the free
+// list of the given heap region.
+func insertFreeRange(region int, ptr unsafe.Pointer, len uintptr) {
 	if gcAsserts && len == 0 {
 		runtimeFatal("gc: insert 0-length free range")
 	}
 
 	// Find the insertion point by length.
 	// Skip until the next range is at least the target length.
-	insDst := &freeRanges
+	insDst := &freeRanges[region]
 	for *insDst != nil && (*insDst).len < len {
 		insDst = &(*insDst).nextLen
 	}
@@ -405,16 +428,16 @@ func insertFreeRange(ptr unsafe.Pointer, len uintptr) {
 	}
 }
 
-// popFreeRange removes a range of len blocks from the freeRanges list.
-// It returns nil if there are no sufficiently long ranges.
-func popFreeRange(len uintptr) unsafe.Pointer {
+// popFreeRange removes a range of len blocks from the free list of the given
+// heap region. It returns nil if there are no sufficiently long ranges.
+func popFreeRange(region int, len uintptr) unsafe.Pointer {
 	if gcAsserts && len == 0 {
 		runtimeFatal("gc: pop 0-length free range")
 	}
 
 	// Find the removal point by length.
 	// Skip until the next range is at least the target length.
-	remDst := &freeRanges
+	remDst := &freeRanges[region]
 	for *remDst != nil && (*remDst).len < len {
 		remDst = &(*remDst).nextLen
 	}
@@ -455,14 +478,48 @@ func popFreeRange(len uintptr) unsafe.Pointer {
 			}
 			*remDst = newRange
 		} else {
-			insertFreeRange(leftover, leftoverLen)
+			insertFreeRange(region, leftover, leftoverLen)
 		}
 	}
 	return ptr
 }
 
+// popEligibleFreeRange removes a range of len blocks from a heap region that
+// has the caps. It tries the primary region first, then the extra regions in
+// table order.
+func popEligibleFreeRange(len uintptr, caps uint32) unsafe.Pointer {
+	if heapRegionEligible(primaryHeapRegion, caps) {
+		if ptr := popFreeRange(primaryHeapRegion, len); ptr != nil {
+			return ptr
+		}
+	}
+	for i := 0; i < primaryHeapRegion; i++ {
+		if heapRegionEligible(i, caps) {
+			if ptr := popFreeRange(i, len); ptr != nil {
+				return ptr
+			}
+		}
+	}
+	return nil
+}
+
 func isOnHeap(ptr uintptr) bool {
+	if numHeapRegions > 1 {
+		for i := 0; i < primaryHeapRegion; i++ {
+			if ptr >= heapRegions[i].start && ptr < heapRegions[i].end {
+				return true
+			}
+		}
+	}
 	return ptr >= heapStart && ptr < uintptr(metadataStart)
+}
+
+// isBlockStart reports whether the heap address addr is the start of a block.
+func isBlockStart(addr uintptr) bool {
+	if numHeapRegions == 1 {
+		return (addr-heapStart)%bytesPerBlock == 0
+	}
+	return blockFromAddr(addr).address() == addr
 }
 
 // Initialize the memory allocator.
@@ -470,17 +527,23 @@ func isOnHeap(ptr uintptr) bool {
 // any packages the runtime depends upon may not allocate memory during package
 // initialization.
 func initHeap() {
+	layoutHeapRegions()
 	calculateHeapAddresses()
 
 	// Set all block states to 'free'.
 	metadataSize := heapEnd - uintptr(metadataStart)
 	memzero(unsafe.Pointer(metadataStart), metadataSize)
 
-	// Create the initial free range.
-	if endBlock > 0 {
+	// Create the initial free ranges.
+	for i := 0; i < primaryHeapRegion; i++ {
+		if heapRegions[i].n > 0 {
+			insertFreeRange(i, unsafe.Pointer(heapRegions[i].start), uintptr(heapRegions[i].n))
+		}
+	}
+	if base := regionBase(primaryHeapRegion); endBlock > base {
 		r := (*freeRange)(unsafe.Pointer(heapStart))
-		*r = freeRange{len: uintptr(endBlock)}
-		freeRanges = r
+		*r = freeRange{len: uintptr(endBlock - base)}
+		freeRanges[primaryHeapRegion] = r
 	}
 }
 
@@ -526,7 +589,7 @@ func setHeapEnd(newHeapEnd uintptr) {
 	// memory fragmentation than necessary. We cannot easily remove the old
 	// range and adding a special free-list rebuild function for this edge case
 	// would not be worthwhile in terms of binary size or code maintenance.
-	insertFreeRange(oldEndBlock.pointer(), uintptr(endBlock-oldEndBlock))
+	insertFreeRange(primaryHeapRegion, oldEndBlock.pointer(), uintptr(endBlock-oldEndBlock))
 }
 
 // calculateHeapAddresses initializes variables such as metadataStart and
@@ -535,16 +598,25 @@ func setHeapEnd(newHeapEnd uintptr) {
 // This function can be called again when the heap size increases. The caller is
 // responsible for copying the metadata to the new location.
 func calculateHeapAddresses() {
-	totalSize := heapEnd - heapStart
+	// The metadata also covers the blocks of the extra regions, which come
+	// before the primary region in the block numbering.
+	base := regionBase(primaryHeapRegion)
+	totalSize := heapEnd - heapStart + uintptr(base)*bytesPerBlock
 
 	// Allocate some memory to keep 2 bits of information about every block.
 	metadataSize := (totalSize + blocksPerStateByte*bytesPerBlock) / (1 + blocksPerStateByte*bytesPerBlock)
 	metadataStart = unsafe.Pointer(heapEnd - metadataSize)
+	if numHeapRegions > 1 && uintptr(metadataStart) < heapStart {
+		runtimeFatal("gc: primary heap region too small for the metadata")
+	}
 
 	// Use the rest of the available memory as heap.
 	numBlocks := (uintptr(metadataStart) - heapStart) / bytesPerBlock
-	endBlock = gcBlock(numBlocks)
+	endBlock = base + gcBlock(numBlocks)
 	if gcDebug {
+		for i := 0; i < primaryHeapRegion; i++ {
+			println("region:           ", heapRegions[i].start, heapRegions[i].end, uint(heapRegions[i].n))
+		}
 		println("heapStart:        ", heapStart)
 		println("heapEnd:          ", heapEnd)
 		println("total size:       ", totalSize)
@@ -553,7 +625,7 @@ func calculateHeapAddresses() {
 		println("# of blocks:      ", numBlocks)
 		println("# of block states:", metadataSize*blocksPerStateByte)
 	}
-	if gcAsserts && metadataSize*blocksPerStateByte < numBlocks {
+	if gcAsserts && metadataSize*blocksPerStateByte < uintptr(endBlock) {
 		// sanity check
 		runtimeFatal("gc: metadata array is too small")
 	}
@@ -564,8 +636,35 @@ func calculateHeapAddresses() {
 //
 //go:noinline
 func alloc(size uintptr, layout unsafe.Pointer) unsafe.Pointer {
+	pointer, sampled := allocBlocks(size, layout, 0)
+	if sampled {
+		// The stack walk in memProfileAlloc relies on this direct call.
+		memProfileAlloc(pointer, size)
+	}
+	return pointer
+}
+
+// allocCaps is alloc for the heap regions that have the given caps. The
+// compiler calls it for runtime/memory.New and runtime/memory.MakeSlice.
+//
+//go:noinline
+func allocCaps(size uintptr, layout unsafe.Pointer, caps uint32) unsafe.Pointer {
+	pointer, sampled := allocBlocks(size, layout, caps)
+	if sampled {
+		// The stack walk in memProfileAlloc relies on this direct call.
+		memProfileAlloc(pointer, size)
+	}
+	return pointer
+}
+
+// allocBlocks allocates size bytes in a heap region with the caps. It also
+// reports whether the memory profiler samples this allocation.
+func allocBlocks(size uintptr, layout unsafe.Pointer, caps uint32) (unsafe.Pointer, bool) {
 	if size == 0 {
-		return alloc_zero(size, layout)
+		return alloc_zero(size, layout), false
+	}
+	if caps != 0 && !heapCapsAvailable(caps) {
+		runtimeFatal("out of memory: no heap region with the requested caps")
 	}
 
 	if interrupt.In() {
@@ -597,14 +696,16 @@ func alloc(size uintptr, layout unsafe.Pointer) unsafe.Pointer {
 	var grewHeap bool
 	var pointer unsafe.Pointer
 	for {
-		pointer = popFreeRange(neededBlocks)
+		pointer = popEligibleFreeRange(neededBlocks, caps)
 		if pointer != nil {
 			break
 		}
 		if lazySweep && sweepActive {
-			pointer = allocPendingRun(neededBlocks)
-			if pointer != nil {
-				break
+			if heapRegionEligible(sweepRegion, caps) {
+				pointer = allocPendingRun(neededBlocks)
+				if pointer != nil {
+					break
+				}
 			}
 			var t0 int64
 			if gcPauseStats {
@@ -622,7 +723,7 @@ func alloc(size uintptr, layout unsafe.Pointer) unsafe.Pointer {
 			// Run the collector and try again.
 			freeBytes := runGC()
 			ranGC = true
-			heapSize := uintptr(metadataStart) - heapStart
+			heapSize := heapUsableSize()
 			if lazySweep {
 				sweepGrowCheck = true
 			} else if freeBytes < heapSize/2 {
@@ -641,7 +742,7 @@ func alloc(size uintptr, layout unsafe.Pointer) unsafe.Pointer {
 		if gcDebugVerbose && !grewHeap {
 			freeRangeStats(true)
 		}
-		if growHeap() {
+		if heapRegionEligible(primaryHeapRegion, caps) && growHeap() {
 			grewHeap = true
 			if gcStats || gcDebug {
 				print("gc: grew heap=", uint(heapEnd-heapStart), "\n")
@@ -685,13 +786,7 @@ func alloc(size uintptr, layout unsafe.Pointer) unsafe.Pointer {
 	// Clear the allocation body.
 	memzero(pointer, size)
 
-	if sampled {
-		// The stack walk in memProfileAlloc relies on this direct call.
-		memProfileAlloc(pointer, rawSize)
-	}
-
-	// Return a pointer to this allocation.
-	return pointer
+	return pointer, sampled
 }
 
 // allocManual allocates pointer-free memory that remains live until freeManual.
@@ -717,7 +812,7 @@ func free(ptr unsafe.Pointer) {
 
 	gcLock.Lock()
 	addr := uintptr(ptr)
-	if !isOnHeap(addr) || (addr-heapStart)%bytesPerBlock != 0 {
+	if !isOnHeap(addr) || !isBlockStart(addr) {
 		gcLock.Unlock()
 		runtimeFatal("free: invalid pointer")
 	}
@@ -746,7 +841,7 @@ func free(ptr unsafe.Pointer) {
 	}
 	setBlockStates(firstBlock, lastBlock+1, 0)
 	if !(lazySweep && sweepActive && lastBlock < sweepCursor) {
-		insertFreeRange(firstBlock.pointer(), uintptr(lastBlock-firstBlock+1))
+		insertFreeRange(regionOfBlock(firstBlock), firstBlock.pointer(), uintptr(lastBlock-firstBlock+1))
 	}
 	gcLock.Unlock()
 }
@@ -765,7 +860,7 @@ func freeTaskStack(addr uintptr) {
 	}
 	setBlockStates(firstBlock, lastBlock+1, 0)
 	if !(lazySweep && sweepActive && lastBlock < sweepCursor) {
-		insertFreeRange(ptr, uintptr(lastBlock-firstBlock+1))
+		insertFreeRange(regionOfBlock(firstBlock), ptr, uintptr(lastBlock-firstBlock+1))
 	}
 	gcLock.Unlock()
 }
@@ -1062,19 +1157,39 @@ func markRoot(addr, root uintptr) {
 //
 //go:noheap
 func sweep() uintptr {
-	// Discard the old free ranges list.
-	freeRanges = nil
+	var freeBlocks uintptr
+	for i := numHeapRegions - 1; i >= 0; i-- {
+		freeBlocks += sweepHeapRegion(i)
+	}
 
-	// Scan backwards through the block metadata.
-	block := endBlock
+	if gcDebugVerbose {
+		println("free ranges after sweep:")
+		freeRangeStats(true)
+	}
+
+	return freeBlocks * bytesPerBlock
+}
+
+// sweepHeapRegion sweeps one heap region and rebuilds its free ranges list.
+// It returns the number of free blocks.
+//
+//go:noheap
+func sweepHeapRegion(region int) uintptr {
+	// Discard the old free ranges list.
+	freeRanges[region] = nil
+
+	// Scan backwards through the block metadata. Objects and free ranges never
+	// cross the start of a region.
+	base := regionBase(region)
+	block := regionTop(region)
 	var freeBlocks uintptr
 	for {
 		// Scan backwards until we find a marked head.
 		// Free the blocks as we go, a whole state word or byte at a time if it
 		// holds no marked block.
 		freeEnd := block
-		for block > 0 {
-			if freed := freeStatesBelow(block); freed != 0 {
+		for block > base {
+			if freed := freeStatesBelow(block, base); freed != 0 {
 				block -= freed
 				continue
 			}
@@ -1091,10 +1206,10 @@ func sweep() uintptr {
 		if freeLen := uintptr(freeEnd - block); freeLen > 0 {
 			// Insert the freed blocks.
 			freeBlocks += freeLen
-			insertFreeRange(block.pointer(), freeLen)
+			insertFreeRange(region, block.pointer(), freeLen)
 		}
 
-		if block == 0 {
+		if block == base {
 			// There are no more blocks to sweep.
 			break
 		}
@@ -1109,13 +1224,7 @@ func sweep() uintptr {
 		// Skip the tail.
 		block = block.findStart()
 	}
-
-	if gcDebugVerbose {
-		println("free ranges after sweep:")
-		freeRangeStats(true)
-	}
-
-	return freeBlocks * bytesPerBlock
+	return freeBlocks
 }
 
 // Incremental sweep state, used when lazySweep is set. Blocks below sweepCursor
@@ -1123,6 +1232,7 @@ func sweep() uintptr {
 var (
 	sweepActive    bool
 	sweepCursor    gcBlock
+	sweepRegion    int     // the heap region that holds sweepCursor
 	sweepFreeEnd   gcBlock // end of the pending free run that ends at sweepCursor
 	sweepFreed     uintptr // blocks freed by the current sweep
 	sweepGrowCheck bool    // apply the headroom check when the sweep ends
@@ -1198,17 +1308,18 @@ func sweepStep(neededBlocks uintptr) uintptr {
 
 // startSweep starts an incremental sweep after a mark phase.
 func startSweep() {
-	freeRanges = nil
+	freeRanges = [numHeapRegions]*freeRange{}
 	sweepActive = true
+	sweepRegion = primaryHeapRegion
 	sweepCursor = endBlock
 	sweepFreeEnd = endBlock
 	sweepFreed = 0
 }
 
 // allocPendingRun takes n blocks from the top of the pending free run, which
-// is swept but not on the free list. The sweep keeps extending the run down
-// from the cursor, so nothing has to be merged later. It returns nil if the
-// run is too short.
+// is swept but not on the free list, in heap region sweepRegion. The sweep
+// keeps extending the run down from the cursor, so nothing has to be merged
+// later. It returns nil if the run is too short.
 func allocPendingRun(n uintptr) unsafe.Pointer {
 	if uintptr(sweepFreeEnd-sweepCursor) < n {
 		return nil
@@ -1228,10 +1339,11 @@ func allocPendingRun(n uintptr) unsafe.Pointer {
 func sweepSome(n uintptr) {
 	block := sweepCursor
 	freeEnd := sweepFreeEnd
+	base := regionBase(sweepRegion)
 	for {
-		for block > 0 {
+		for block > base {
 			if n != 0 {
-				if freed := freeStatesBelow(block); freed != 0 {
+				if freed := freeStatesBelow(block, base); freed != 0 {
 					n--
 					block -= freed
 					continue
@@ -1254,10 +1366,18 @@ func sweepSome(n uintptr) {
 		}
 		if freeLen := uintptr(freeEnd - block); freeLen > 0 {
 			sweepFreed += freeLen
-			insertFreeRange(block.pointer(), freeLen)
+			insertFreeRange(sweepRegion, block.pointer(), freeLen)
 		}
-		if block == 0 {
-			break
+		if block == base {
+			if numHeapRegions == 1 || sweepRegion == 0 {
+				break
+			}
+			// Continue at the top of the region below.
+			sweepRegion--
+			base = regionBase(sweepRegion)
+			block = regionTop(sweepRegion)
+			freeEnd = block
+			continue
 		}
 		block--
 		header := (*objHeader)(unsafe.Add(block.pointer(), bytesPerBlock-unsafe.Sizeof(objHeader{})))
@@ -1280,7 +1400,7 @@ func sweepSome(n uintptr) {
 	sweepFreeEnd = 0
 	if sweepGrowCheck {
 		sweepGrowCheck = false
-		heapSize := uintptr(metadataStart) - heapStart
+		heapSize := heapUsableSize()
 		if sweepFreed*bytesPerBlock < heapSize/2 {
 			growHeap()
 		}
@@ -1298,16 +1418,21 @@ func finishSweep() {
 // longest free range. If dump is set it also prints each range length with its
 // count, and the fragmentation.
 func freeRangeStats(dump bool) (free, largest uintptr) {
-	for rangeWithLength := freeRanges; rangeWithLength != nil; rangeWithLength = rangeWithLength.nextLen {
-		count := uintptr(1)
-		for nextWithLen := rangeWithLength.nextWithLen; nextWithLen != nil; nextWithLen = nextWithLen.next {
-			count++
+	for i := range freeRanges {
+		if dump && numHeapRegions > 1 {
+			println("region", i)
 		}
-		if dump {
-			println("-", uint(rangeWithLength.len), "x", uint(count))
+		for rangeWithLength := freeRanges[i]; rangeWithLength != nil; rangeWithLength = rangeWithLength.nextLen {
+			count := uintptr(1)
+			for nextWithLen := rangeWithLength.nextWithLen; nextWithLen != nil; nextWithLen = nextWithLen.next {
+				count++
+			}
+			if dump {
+				println("-", uint(rangeWithLength.len), "x", uint(count))
+			}
+			free += rangeWithLength.len * count
+			largest = max(largest, rangeWithLength.len)
 		}
-		free += rangeWithLength.len * count
-		largest = rangeWithLength.len
 	}
 	if dump && free != 0 {
 		println("fragmentation:", fragmentation(free, largest), "%")
@@ -1351,10 +1476,9 @@ func ReadMemStats(m *MemStats) {
 	finishSweep()
 
 	// Calculate the raw size of the heap.
+	m.Sys = uint64(heapSysSize())
+	m.HeapSys = uint64(heapUsableSize())
 	heapEnd := heapEnd
-	heapStart := heapStart
-	m.Sys = uint64(heapEnd - heapStart)
-	m.HeapSys = uint64(uintptr(metadataStart) - heapStart)
 	metadataStart := metadataStart
 	// TODO: should GCSys include objHeaders?
 	m.GCSys = uint64(heapEnd - uintptr(metadataStart))
@@ -1382,7 +1506,7 @@ func ReadMemStats(m *MemStats) {
 	m.Alloc = liveBytes
 
 	// Subtract live blocks from total blocks to count free blocks.
-	freeBlocks := uintptr(endBlock) - liveBlocks
+	freeBlocks := uintptr(heapBlockCount()) - liveBlocks
 	m.HeapIdle = uint64(freeBlocks * bytesPerBlock)
 
 	// Record the number of allocated objects.
