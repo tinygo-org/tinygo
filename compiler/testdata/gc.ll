@@ -5,21 +5,21 @@ target triple = "wasm32-unknown-wasip1"
 
 %runtime._interface = type { ptr, ptr }
 
+@main.array1 = hidden global ptr null, align 4
+@main.array2 = hidden global ptr null, align 4
+@main.array3 = hidden global ptr null, align 4
 @main.scalar1 = hidden global ptr null, align 4
 @main.scalar2 = hidden global ptr null, align 4
 @main.scalar3 = hidden global ptr null, align 4
 @main.scalar4 = hidden global ptr null, align 4
-@main.array1 = hidden global ptr null, align 4
-@main.array2 = hidden global ptr null, align 4
-@main.array3 = hidden global ptr null, align 4
+@main.slice1 = hidden global { ptr, i32, i32 } zeroinitializer, align 4
+@main.slice2 = hidden global { ptr, i32, i32 } zeroinitializer, align 4
+@main.slice3 = hidden global { ptr, i32, i32 } zeroinitializer, align 4
 @main.struct1 = hidden global ptr null, align 4
 @main.struct2 = hidden global ptr null, align 4
 @main.struct3 = hidden global ptr null, align 4
 @main.struct4 = hidden global ptr null, align 4
 @main.struct5 = hidden global ptr null, align 4
-@main.slice1 = hidden global { ptr, i32, i32 } zeroinitializer, align 4
-@main.slice2 = hidden global { ptr, i32, i32 } zeroinitializer, align 4
-@main.slice3 = hidden global { ptr, i32, i32 } zeroinitializer, align 4
 @"runtime/gc.layout:62-0100000000000020" = linkonce_odr unnamed_addr constant { i32, [8 x i8] } { i32 62, [8 x i8] c"\01\00\00\00\00\00\00 " }
 @"runtime/gc.layout:62-0100000000000000" = linkonce_odr unnamed_addr constant { i32, [8 x i8] } { i32 62, [8 x i8] c"\01\00\00\00\00\00\00\00" }
 @"reflect/types.type:basic:complex128" = linkonce_odr constant { i8, ptr } { i8 80, ptr @"reflect/types.type:pointer:basic:complex128" }, align 4

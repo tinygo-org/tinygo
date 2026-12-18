@@ -3,15 +3,15 @@ source_filename = "pragma.go"
 target datalayout = "e-m:e-p:32:32-p10:8:8-p20:8:8-i64:64-i128:128-n32:64-S128-ni:1:10:20"
 target triple = "wasm32-unknown-wasip1"
 
-@somepkg.linkedGlobalDefinition = hidden global i32 0, align 4
-@extern_global = external global [0 x i8], align 1
+@main.multipleGlobalPragmas = hidden global i32 0, section ".global_section", align 1024
 @main.alignedGlobal = hidden global [4 x i32] zeroinitializer, align 32
 @main.alignedGlobal16 = hidden global [4 x i32] zeroinitializer, align 16
-@somepkg.linkedGlobalDeclaration = external global i32, align 4
-@llvm.used = appending global [3 x ptr] [ptr @extern_func, ptr @exportedFunctionInSection, ptr @exported], section "llvm.metadata"
 @main.globalInSection = hidden global i32 0, section ".special_global_section", align 4
+@somepkg.linkedGlobalDeclaration = external global i32, align 4
+@somepkg.linkedGlobalDefinition = hidden global i32 0, align 4
 @undefinedGlobalNotInSection = external global i32, align 4
-@main.multipleGlobalPragmas = hidden global i32 0, section ".global_section", align 1024
+@extern_global = external global [0 x i8], align 1
+@llvm.used = appending global [3 x ptr] [ptr @extern_func, ptr @exportedFunctionInSection, ptr @exported], section "llvm.metadata"
 
 declare void @runtime.trackPointer(ptr readonly captures(none), ptr, ptr) #0
 
