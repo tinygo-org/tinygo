@@ -67,6 +67,69 @@ func stringConcat(x, y _string) _string {
 	}
 }
 
+func stringConcat3(a, b, c _string) _string {
+	length := a.length + b.length + c.length
+	switch length {
+	case a.length:
+		return a
+	case b.length:
+		return b
+	case c.length:
+		return c
+	}
+	buf := alloc(length, gclayout.NoPtrs.AsPtr())
+	memcpy(buf, unsafe.Pointer(a.ptr), a.length)
+	memcpy(unsafe.Add(buf, a.length), unsafe.Pointer(b.ptr), b.length)
+	memcpy(unsafe.Add(buf, a.length+b.length), unsafe.Pointer(c.ptr), c.length)
+	return _string{ptr: (*byte)(buf), length: length}
+}
+
+func stringConcat4(a, b, c, d _string) _string {
+	length := a.length + b.length + c.length + d.length
+	switch length {
+	case a.length:
+		return a
+	case b.length:
+		return b
+	case c.length:
+		return c
+	case d.length:
+		return d
+	}
+	buf := alloc(length, gclayout.NoPtrs.AsPtr())
+	memcpy(buf, unsafe.Pointer(a.ptr), a.length)
+	offset := a.length
+	memcpy(unsafe.Add(buf, offset), unsafe.Pointer(b.ptr), b.length)
+	offset += b.length
+	memcpy(unsafe.Add(buf, offset), unsafe.Pointer(c.ptr), c.length)
+	offset += c.length
+	memcpy(unsafe.Add(buf, offset), unsafe.Pointer(d.ptr), d.length)
+	return _string{ptr: (*byte)(buf), length: length}
+}
+
+// Concatenate n strings stored at parts.
+func stringConcatN(parts *_string, n uintptr) _string {
+	strs := unsafe.Slice(parts, n)
+	var length uintptr
+	var last _string
+	for _, s := range strs {
+		if s.length != 0 {
+			length += s.length
+			last = s
+		}
+	}
+	if length == last.length {
+		return last
+	}
+	buf := alloc(length, gclayout.NoPtrs.AsPtr())
+	var offset uintptr
+	for _, s := range strs {
+		memcpy(unsafe.Add(buf, offset), unsafe.Pointer(s.ptr), s.length)
+		offset += s.length
+	}
+	return _string{ptr: (*byte)(buf), length: length}
+}
+
 // Create a string from a []byte slice.
 func stringFromBytes(x struct {
 	ptr *byte
