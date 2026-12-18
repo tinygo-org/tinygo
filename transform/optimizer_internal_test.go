@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/tinygo-org/tinygo/compileopts"
+	"github.com/tinygo-org/tinygo/internal/llvmutil"
 	"tinygo.org/x/go-llvm"
 )
 
@@ -63,6 +64,9 @@ func TestOptimizeGCGlobalRoots(t *testing.T) {
 }
 
 func TestBlockGlobalAllocPromotionUses(t *testing.T) {
+	if llvm.VersionMajor > 23 {
+		t.Skip("LLVM 24 removed the GlobalOpt promotion that the marker blocks")
+	}
 	ctx := llvm.NewContext()
 	defer ctx.Dispose()
 	buf, err := llvm.NewMemoryBufferFromFile("testdata/optimizer-alloc-uses.ll")
@@ -75,7 +79,7 @@ func TestBlockGlobalAllocPromotionUses(t *testing.T) {
 	}
 	defer mod.Dispose()
 
-	blockGlobalAllocPromotion(mod)
+	llvmutil.BlockGlobalAllocPromotion(mod)
 	if err := llvm.VerifyModule(mod, llvm.ReturnStatusAction); err != nil {
 		t.Fatal(err)
 	}
