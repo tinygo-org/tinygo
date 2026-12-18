@@ -1021,11 +1021,11 @@ func (v rawValue) toLLVMValue(llvmType llvm.Type, mem *memoryView) (llvm.Value, 
 				// run.
 				return llvm.Value{}, errInvalidPtrToIntSize
 			}
-			v, err := ptr.toLLVMValue(llvm.Type{}, mem)
+			ptrValue, err := ptr.toLLVMValue(llvm.Type{}, mem)
 			if err != nil {
 				return llvm.Value{}, err
 			}
-			return llvm.ConstPtrToInt(v, llvmType), nil
+			return llvm.ConstPtrToInt(ptrValue, llvmType), nil
 		}
 		width := llvmType.IntTypeWidth()
 		if width == 128 {
