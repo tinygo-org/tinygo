@@ -16,7 +16,7 @@ type flashBlockDevice struct {
 
 // ReadAt reads the given number of bytes from the block device.
 func (f flashBlockDevice) ReadAt(p []byte, off int64) (n int, err error) {
-	if readAddress(off)+uintptr(len(p)) > FlashDataEnd() {
+	if !flashInRange(off, int64(len(p)), f.Size()) {
 		return 0, errFlashCannotReadPastEOF
 	}
 
@@ -32,6 +32,12 @@ func (f flashBlockDevice) ReadAt(p []byte, off int64) (n int, err error) {
 // If the length of p is not long enough it will be padded with 0xFF bytes.
 // This method assumes that the destination is already erased.
 func (f flashBlockDevice) WriteAt(p []byte, off int64) (n int, err error) {
+	if !flashInRange(off, int64(len(p)), f.Size()) {
+		return 0, errFlashCannotWritePastEOF
+	}
+	if len(p) == 0 {
+		return 0, nil
+	}
 	return f.writeAt(p, off)
 }
 
@@ -67,6 +73,9 @@ func (f flashBlockDevice) EraseBlockSize() int64 {
 // EraseBlockSize to map addresses to blocks.
 // It must not be called from an interrupt or with interrupts disabled.
 func (f flashBlockDevice) EraseBlocks(start, length int64) error {
+	if !flashInRange(start, length, f.Size()/f.EraseBlockSize()) {
+		return errFlashCannotErasePastEOF
+	}
 	return f.eraseBlocks(start, length)
 }
 

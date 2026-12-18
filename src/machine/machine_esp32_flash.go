@@ -64,10 +64,6 @@ func setFlashSize() {
 // The ROM unlock in ESP32 can set protection bits, so it is not called.
 // See esp_rom_spiflash_clear_bp in esp-idf components/esp_rom/patches/esp_rom_spiflash.c.
 func (f flashBlockDevice) writeAt(p []byte, off int64) (n int, err error) {
-	if readAddress(off)+uintptr(len(p)) > FlashDataEnd() {
-		return 0, errFlashCannotWritePastEOF
-	}
-
 	setFlashSize()
 	address := uintptr(writeAddress(off))
 	padded := flashPad(p, int(f.WriteBlockSize()))
@@ -86,10 +82,6 @@ func (f flashBlockDevice) writeAt(p []byte, off int64) (n int, err error) {
 
 func (f flashBlockDevice) eraseBlocks(start, length int64) error {
 	address := writeAddress(start * f.EraseBlockSize())
-	if readAddress((start+length)*f.EraseBlockSize()) > FlashDataEnd() {
-		return errFlashCannotErasePastEOF
-	}
-
 	setFlashSize()
 	sector := uintptr(address / uint32(f.EraseBlockSize()))
 	for i := uintptr(0); i < uintptr(length); i++ {
