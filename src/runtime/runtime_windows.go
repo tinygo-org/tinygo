@@ -3,16 +3,16 @@ package runtime
 import "unsafe"
 
 //export exit
-func libc_exit(code int)
+func libc_exit(code int32)
 
 //export putchar
-func libc_putchar(c int) int
+func libc_putchar(c int32) int32
 
 //export VirtualAlloc
 func _VirtualAlloc(lpAddress unsafe.Pointer, dwSize uintptr, flAllocationType, flProtect uint32) unsafe.Pointer
 
 //export QueryUnbiasedInterruptTime
-func _QueryUnbiasedInterruptTime(UnbiasedTime *uint64) bool
+func _QueryUnbiasedInterruptTime(UnbiasedTime *uint64) int32
 
 // The parameter is really a LPFILETIME, but *uint64 should be compatible.
 //
@@ -44,7 +44,7 @@ type startupInfo struct {
 }
 
 //export __getmainargs
-func __getmainargs(argc *int32, argv, env **unsafe.Pointer, doWildcard int, startInfo *startupInfo) int32
+func __getmainargs(argc *int32, argv, env **unsafe.Pointer, doWildcard int32, startInfo *startupInfo) int32
 
 var performanceFrequency int64
 
@@ -126,7 +126,7 @@ func os_runtime_args() []string {
 }
 
 func putchar(c byte) {
-	libc_putchar(int(c))
+	libc_putchar(int32(c))
 }
 
 func abort() {
@@ -177,10 +177,10 @@ func sleepTicks(d timeUnit) {
 }
 
 //export QueryPerformanceFrequency
-func _QueryPerformanceFrequency(*int64) bool
+func _QueryPerformanceFrequency(*int64) int32
 
 //export QueryPerformanceCounter
-func _QueryPerformanceCounter(*int64) bool
+func _QueryPerformanceCounter(*int64) int32
 
 func ticks() timeUnit {
 	if GOARCH == "386" {
@@ -233,7 +233,7 @@ func now() (sec int64, nsec int32, mono int64) {
 }
 
 func exit(code int) {
-	libc_exit(code)
+	libc_exit(int32(code))
 }
 
 // Starting with Go 1.26, the syscall package on Windows defines function bodies
@@ -310,7 +310,7 @@ func hardwareRand() (n uint64, ok bool) {
 // See: https://learn.microsoft.com/en-us/windows/win32/api/ntsecapi/nf-ntsecapi-rtlgenrandom
 //
 //export SystemFunction036
-func _RtlGenRandom(buf unsafe.Pointer, len int) bool
+func _RtlGenRandom(buf unsafe.Pointer, len uint32) bool
 
 const (
 	_EXCEPTION_ACCESS_VIOLATION   = 0xC0000005

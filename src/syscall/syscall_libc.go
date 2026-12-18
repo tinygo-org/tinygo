@@ -27,7 +27,7 @@ func Dup(fd int) (fd2 int, err error) {
 // syscall_libc_wasip1.go.
 
 func Seek(fd int, offset int64, whence int) (newoffset int64, err error) {
-	newoffset = libc_lseek(int32(fd), offset, whence)
+	newoffset = libc_lseek(int32(fd), offset, int32(whence))
 	if newoffset < 0 {
 		err = getErrno()
 	}
@@ -207,7 +207,7 @@ func Wait4(pid int, wstatus *WaitStatus, options int, rusage uintptr) (wpid int,
 }
 
 func Mmap(fd int, offset int64, length int, prot int, flags int) (data []byte, err error) {
-	addr := libc_mmap(nil, uintptr(length), int32(prot), int32(flags), int32(fd), uintptr(offset))
+	addr := libc_mmap(nil, uintptr(length), int32(prot), int32(flags), int32(fd), offset)
 	if addr == unsafe.Pointer(^uintptr(0)) {
 		return nil, getErrno()
 	}
@@ -282,10 +282,10 @@ func libc_pread(fd int32, buf *byte, count uint, offset int64) int
 //export pwrite
 func libc_pwrite(fd int32, buf *byte, count uint, offset int64) int
 
-// ssize_t lseek(int fd, off_t offset, int whence);
+// off_t lseek(int fd, off_t offset, int whence);
 //
 //export lseek
-func libc_lseek(fd int32, offset int64, whence int) int64
+func libc_lseek(fd int32, offset int64, whence int32) int64
 
 // int close(int fd)
 //
@@ -300,7 +300,7 @@ func libc_dup(fd int32) int32
 // void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset);
 //
 //export mmap
-func libc_mmap(addr unsafe.Pointer, length uintptr, prot, flags, fd int32, offset uintptr) unsafe.Pointer
+func libc_mmap(addr unsafe.Pointer, length uintptr, prot, flags, fd int32, offset int64) unsafe.Pointer
 
 // int munmap(void *addr, size_t length);
 //
@@ -370,7 +370,7 @@ func libc_fork() int32
 // int execve(const char *filename, char *const argv[], char *const envp[]);
 //
 //export execve
-func libc_execve(filename *byte, argv **byte, envp **byte) int
+func libc_execve(filename *byte, argv **byte, envp **byte) int32
 
 // int truncate(const char *path, off_t length);
 //
