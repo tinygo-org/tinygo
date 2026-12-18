@@ -148,13 +148,10 @@ func (b *builder) createChanBoundsCheck(elementSize uint64, bufSize llvm.Value, 
 		b.addError(pos, fmt.Sprintf("channel element type is too big (%v bytes)", elementSize))
 		return
 	}
-	// Avoid divide-by-zero.
-	if elementSize == 0 {
-		elementSize = 1
-	}
 	// Make the maxBufSize actually the maximum allowed value (in number of
 	// elements in the channel buffer).
-	maxBufSize = b.CreateUDiv(maxBufSize, llvm.ConstInt(b.uintptrType, elementSize, false), "")
+	maxBufElements := b.maxAllocationElements(maxBufSize.ZExtValue()/max(elementSize, 1), elementSize)
+	maxBufSize = llvm.ConstInt(b.uintptrType, maxBufElements, false)
 
 	// Make sure maxBufSize has the same type as bufSize.
 	if maxBufSize.Type() != bufSize.Type() {
