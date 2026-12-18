@@ -19,6 +19,8 @@ sizediff: $(if $(wildcard $(ESPRADIO)/go.mod),sizediff-espradio)
 	$(TINYGO) build -size short -o $(SIZEDIFF_OUT) -opt=2 -target=pico2           examples/serial
 	$(TINYGO) build -size short -o $(SIZEDIFF_OUT) -opt=z -target=esp32c3-generic examples/serial
 	$(TINYGO) build -size short -o $(SIZEDIFF_OUT) -opt=2 -target=esp32c3-generic examples/serial
+	$(TINYGO) build -size short -o $(SIZEDIFF_OUT) -opt=z -target=xiao-esp32c5    examples/blinky1
+	$(TINYGO) build -size short -o $(SIZEDIFF_OUT) -opt=z -target=crowpanel-esp32p4-10-1 examples/blinky1
 	$(TINYGO) build -size short -o $(SIZEDIFF_OUT) -opt=z -target=cortex-m-qemu   examples/size/slice
 	$(TINYGO) build -size short -o $(SIZEDIFF_OUT) -opt=2 -target=cortex-m-qemu   examples/size/slice
 	$(TINYGO) build -size short -o $(SIZEDIFF_OUT) -opt=z -target=cortex-m-qemu   examples/size/defer
