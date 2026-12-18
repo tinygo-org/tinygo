@@ -40,10 +40,6 @@ func setFlashSize() {
 }
 
 func (f flashBlockDevice) writeAt(p []byte, off int64) (n int, err error) {
-	if readAddress(off)+uintptr(len(p)) > FlashDataEnd() {
-		return 0, errFlashCannotWritePastEOF
-	}
-
 	address := writeAddress(off)
 	padded := flashPad(p, int(f.WriteBlockSize()))
 
@@ -63,9 +59,6 @@ func (f flashBlockDevice) writeAt(p []byte, off int64) (n int, err error) {
 
 func (f flashBlockDevice) eraseBlocks(start, length int64) error {
 	address := writeAddress(start * f.EraseBlockSize())
-	if readAddress((start+length)*f.EraseBlockSize()) > FlashDataEnd() {
-		return errFlashCannotErasePastEOF
-	}
 
 	state, multicore := flashSafeEnter()
 	defer flashSafeExit(state, multicore)
