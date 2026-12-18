@@ -35,6 +35,7 @@ struct state_pass {
     void      *args;
     void      *task;
     uintptr_t *stackTop;
+    pthread_t *thread;
     #if __APPLE__
     dispatch_semaphore_t startlock;
     #else
@@ -91,6 +92,7 @@ void tinygo_task_init(void *mainTask, pthread_t *thread, int *numCPU, void *cont
 }
 
 void tinygo_task_exited(void*);
+void tinygo_task_started(void*);
 
 // Helper to start a goroutine while also storing the 'task' structure.
 static void* start_wrapper(void *arg) {
@@ -107,6 +109,13 @@ static void* start_wrapper(void *arg) {
     #if __linux__
     tinygo_cpuprof_thread_start();
     #endif
+
+    // Set the thread ID here, as pthread_create may store it only after this
+    // thread is on the active task list.
+    *(state->thread) = pthread_self();
+
+    // Join the active task list, so the GC can now stop and scan this thread.
+    tinygo_task_started(current_task);
 
     // Notify the caller that the thread has successfully started and
     // initialized.
@@ -139,6 +148,7 @@ int tinygo_task_start(uintptr_t fn, void *args, void *task, pthread_t *thread, u
         .args      = args,
         .task      = task,
         .stackTop  = stackTop,
+        .thread    = thread,
     };
     #if __APPLE__
     state.startlock = dispatch_semaphore_create(0);
@@ -149,7 +159,8 @@ int tinygo_task_start(uintptr_t fn, void *args, void *task, pthread_t *thread, u
     pthread_attr_init(&attrs);
 	pthread_attr_setdetachstate(&attrs, PTHREAD_CREATE_DETACHED);
     pthread_attr_setstacksize(&attrs, stackSize);
-    int result = pthread_create(thread, &attrs, &start_wrapper, &state);
+    pthread_t created;
+    int result = pthread_create(&created, &attrs, &start_wrapper, &state);
     pthread_attr_destroy(&attrs);
 	if (result != 0) {
 		return result;

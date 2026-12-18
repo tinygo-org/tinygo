@@ -64,9 +64,7 @@ func AdoptThread() {
 	t.state.stackTop = top
 	t.state.stackSize = size
 	activeTaskLock.Lock()
-	t.state.QueueNext = activeTasks
-	activeTasks = t
-	activeTaskCount++
+	addActiveTask(t)
 	t.state.adoptNext = adoptedTasks
 	adoptedTasks = t
 	activeTaskLock.Unlock()
@@ -182,9 +180,7 @@ func start(fn uintptr, args unsafe.Pointer, stackSize uintptr) {
 	// allocates memory, which may start a GC cycle that needs activeTaskLock.
 	// The GC skips tasks that did not set their stack yet.
 	activeTaskLock.Lock()
-	t.state.QueueNext = activeTasks
-	activeTasks = t
-	activeTaskCount++
+	addActiveTask(t)
 	activeTaskLock.Unlock()
 
 	errCode := tinygo_task_start(fn, args, t, &t.state.thread, &t.state.stackTop, stackSize)
