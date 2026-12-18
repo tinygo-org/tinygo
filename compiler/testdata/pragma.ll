@@ -106,13 +106,19 @@ entry:
 define hidden ptr @main.doesHeapAlloc(ptr %context) unnamed_addr #9 {
 entry:
   %stackalloc = alloca i8, align 1
-  %new = call align 4 dereferenceable(4) ptr @runtime.alloc_noheap(i32 4, ptr nonnull inttoptr (i32 3 to ptr), ptr undef) #11
-  call void @runtime.trackPointer(ptr nonnull %new, ptr nonnull %stackalloc, ptr undef) #11
+  %new = call align 4 dereferenceable(4) ptr @runtime.alloc_noheap(i32 4, ptr nonnull inttoptr (i32 3 to ptr), ptr undef) #12
+  call void @runtime.trackPointer(ptr nonnull %new, ptr nonnull %stackalloc, ptr undef) #12
   ret ptr %new
 }
 
 ; Function Attrs: allockind("alloc,zeroed") allocsize(0)
 declare noalias nonnull ptr @runtime.alloc_noheap(i32, ptr, ptr) #10
+
+; Function Attrs: nounwind
+define hidden void @main.writesConsoleOnly(ptr %context) unnamed_addr #11 {
+entry:
+  ret void
+}
 
 ; Function Attrs: nounwind
 define hidden void @somepkg.someFileLevelFunction1(ptr %context) unnamed_addr #1 {
@@ -145,4 +151,5 @@ attributes #7 = { "target-features"="+bulk-memory,+bulk-memory-opt,+call-indirec
 attributes #8 = { nounwind "target-features"="+bulk-memory,+bulk-memory-opt,+call-indirect-overlong,+mutable-globals,+nontrapping-fptoint,+sign-ext,-multivalue,-reference-types" "wasm-export-name"="exported" }
 attributes #9 = { nounwind "target-features"="+bulk-memory,+bulk-memory-opt,+call-indirect-overlong,+mutable-globals,+nontrapping-fptoint,+sign-ext,-multivalue,-reference-types" "tinygo-noheap" }
 attributes #10 = { allockind("alloc,zeroed") allocsize(0) "alloc-family"="runtime.alloc" "target-features"="+bulk-memory,+bulk-memory-opt,+call-indirect-overlong,+mutable-globals,+nontrapping-fptoint,+sign-ext,-multivalue,-reference-types" }
-attributes #11 = { nounwind }
+attributes #11 = { nounwind "target-features"="+bulk-memory,+bulk-memory-opt,+call-indirect-overlong,+mutable-globals,+nontrapping-fptoint,+sign-ext,-multivalue,-reference-types" "tinygo-writes-console-only" }
+attributes #12 = { nounwind }

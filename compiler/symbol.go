@@ -39,15 +39,16 @@ type functionInfo struct {
 type functionFlags uint
 
 const (
-	funcExported     functionFlags = 1 << iota // go:export, CGo
-	funcInterrupt                              // go:interrupt
-	funcNoBounds                               // go:nobounds
-	funcNoPanicIndex                           // go:nopanic index
-	funcNoEscape                               // go:noescape
-	funcNoHeap                                 // go:noheap
-	funcNoRuntime                              // go:noruntime
-	funcVariadic                               // go:variadic (CGo only)
-	funcInlineShift  = iota                    // go:inline, go:noinline
+	funcExported          functionFlags = 1 << iota // go:export, CGo
+	funcInterrupt                                   // go:interrupt
+	funcNoBounds                                    // go:nobounds
+	funcNoPanicIndex                                // go:nopanic index
+	funcNoEscape                                    // go:noescape
+	funcNoHeap                                      // go:noheap
+	funcNoRuntime                                   // go:noruntime
+	funcVariadic                                    // go:variadic (CGo only)
+	funcWritesConsoleOnly                           // go:attribute writes-console-only
+	funcInlineShift       = iota                    // go:inline, go:noinline
 )
 
 const funcInlineMask functionFlags = 0b11 << funcInlineShift
@@ -68,6 +69,11 @@ func (info *functionInfo) isNoEscape() bool     { return info.flags&funcNoEscape
 func (info *functionInfo) isNoHeap() bool       { return info.flags&funcNoHeap != 0 }
 func (info *functionInfo) isNoRuntime() bool    { return info.flags&funcNoRuntime != 0 }
 func (info *functionInfo) isVariadic() bool     { return info.flags&funcVariadic != 0 }
+
+// functionAttributes maps each //go:attribute name to its function flag.
+var functionAttributes = map[string]functionFlags{
+	"writes-console-only": funcWritesConsoleOnly,
+}
 
 type inlineType int
 
@@ -176,6 +182,9 @@ func (c *context) getFunction(fn *ssa.Function) (llvm.Type, llvm.Value) {
 	}
 	if info.isNoHeap() {
 		llvmFn.AddFunctionAttr(c.ctx.CreateStringAttribute(llvmutil.NoHeapAttrName, ""))
+	}
+	if info.flags&funcWritesConsoleOnly != 0 {
+		llvmFn.AddFunctionAttr(c.ctx.CreateStringAttribute(llvmutil.WritesConsoleOnlyAttrName, ""))
 	}
 	c.addStandardDeclaredAttributes(llvmFn)
 
@@ -715,6 +724,19 @@ func (c *context) parsePragmas(info *functionInfo, f *ssa.Function) {
 		case "//go:noruntime":
 			if c.checkDefinition(hasBody, comment, pragma) {
 				info.flags |= funcNoRuntime
+			}
+		case "//go:attribute":
+			if len(parts) != 2 {
+				c.addPragmaError(comment, fmt.Sprintf("expected one parameter to //go:attribute, not %d", len(parts)-1))
+				continue
+			}
+			flag, ok := functionAttributes[parts[1]]
+			if !ok {
+				c.addPragmaError(comment, "unknown //go:attribute "+parts[1])
+				continue
+			}
+			if c.checkDefinition(hasBody, comment, pragma) && c.checkUnsafe(f.Pkg, comment, pragma) {
+				info.flags |= flag
 			}
 		case "//go:variadic":
 			// The //go:variadic pragma is emitted by the CGo preprocessing
