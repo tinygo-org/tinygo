@@ -15,6 +15,11 @@ type USBDevice struct {
 	InitEndpointComplete bool
 }
 
+// UsesConfigurationLifecycle reports whether the USB driver supports stopping and restarting classes.
+func (dev *USBDevice) UsesConfigurationLifecycle() bool {
+	return usbDeinitEndpoints != nil
+}
+
 type usbEndpointEntry struct {
 	Endpoint uint32
 	Config   uint32
@@ -46,6 +51,9 @@ func enableUSBCDC()
 //go:linkname cdcReset machine/usb/cdc.reset
 func cdcReset()
 
+//go:linkname cdcStop machine/usb/cdc.stop
+func cdcStop()
+
 type Serialer interface {
 	WriteByte(c byte) error
 	Write(data []byte) (n int, err error)
@@ -57,6 +65,9 @@ type Serialer interface {
 }
 
 var usbDescriptor descriptor.Descriptor
+
+// Drivers without this hook retain the legacy configuration path.
+var usbDeinitEndpoints func() bool
 
 func usbVendorID() uint16 {
 	if usb.VendorID != 0 {
@@ -146,6 +157,7 @@ var (
 	usbRxHandler    [NumberOfUSBEndpoints]func([]byte) bool
 	usbSetupHandler [usb.NumberOfInterfaces]func(usb.Setup) bool
 	usbResetHandler [usb.NumberOfInterfaces]func()
+	usbStopHandler  [usb.NumberOfInterfaces]func()
 	usbStallHandler [NumberOfUSBEndpoints]func(usb.Setup) bool
 )
 
@@ -305,6 +317,9 @@ func handleStandardSetup(setup usb.Setup) bool {
 		return true
 
 	case usb.SET_CONFIGURATION:
+		if usbDeinitEndpoints != nil {
+			return usbSetConfiguration(setup)
+		}
 		if setup.BmRequestType&usb.REQUEST_RECIPIENT == usb.REQUEST_DEVICE {
 			for _, entry := range endPoints {
 				if entry.Endpoint == usb.CONTROL_ENDPOINT {
@@ -341,6 +356,57 @@ func handleStandardSetup(setup usb.Setup) bool {
 
 	default:
 		return true
+	}
+}
+
+func usbSetConfiguration(setup usb.Setup) bool {
+	if setup.BmRequestType != usb.REQUEST_HOSTTODEVICE || setup.WValueH != 0 ||
+		setup.WIndex != 0 || setup.WLength != 0 {
+		return false
+	}
+	config := setup.WValueL
+	if config != 0 &&
+		(len(usbDescriptor.Configuration) < 9 ||
+			config != usbDescriptor.Configuration[5]) {
+		return false
+	}
+
+	usbStopConfiguration()
+	if !usbDeinitEndpoints() {
+		return false
+	}
+	if config != 0 {
+		for _, entry := range endPoints {
+			if entry.Endpoint != usb.CONTROL_ENDPOINT {
+				initEndpoint(entry.Endpoint, entry.Config)
+			}
+		}
+	}
+
+	if config == 0 || config != usbConfiguration {
+		isRemoteWakeUpEnabled = false
+	}
+	usbConfiguration = config
+	usbSetInterface = 0
+	isEndpointHalt = false
+	if config != 0 {
+		USBDev.InitEndpointComplete = true
+		for _, h := range usbResetHandler {
+			if h != nil {
+				h()
+			}
+		}
+	}
+	SendZlp()
+	return true
+}
+
+func usbStopConfiguration() {
+	USBDev.InitEndpointComplete = false
+	for _, h := range usbStopHandler {
+		if h != nil {
+			h()
+		}
 	}
 }
 
@@ -389,6 +455,7 @@ func EnableCDC(txHandler func(), rxHandler func([]byte) bool, setupHandler func(
 				Index:        usb.CDC_ACM_INTERFACE,
 				Handler:      setupHandler,
 				ResetHandler: cdcReset,
+				StopHandler:  cdcStop,
 			},
 		})
 }
@@ -438,6 +505,9 @@ func ConfigureUSBEndpoint(desc descriptor.Descriptor, epSettings []usb.EndpointC
 		usbSetupHandler[s.Index] = s.Handler
 		if s.ResetHandler != nil {
 			usbResetHandler[s.Index] = s.ResetHandler
+		}
+		if s.StopHandler != nil {
+			usbStopHandler[s.Index] = s.StopHandler
 		}
 	}
 }
