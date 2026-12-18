@@ -518,7 +518,7 @@ func hashmapDelete(m *hashmap, key unsafe.Pointer, hash uint32) {
 
 // Iterate over a hashmap.
 //
-//go:nobounds
+//go:nopanic index
 func hashmapNext(m *hashmap, it *hashmapIterator, key, value unsafe.Pointer) bool {
 	if m == nil {
 		// From the spec: If the map is nil, the number of iterations is 0.
@@ -543,8 +543,10 @@ func hashmapNext(m *hashmap, it *hashmapIterator, key, value unsafe.Pointer) boo
 			return false
 		}
 
-		if it.bucketIndex >= 8 {
+		index := it.bucketIndex
+		if index >= 8 {
 			// end of bucket, move to the next in the chain
+			index = 0
 			it.bucketIndex = 0
 			it.bucket = it.bucket.next
 		}
@@ -560,20 +562,20 @@ func hashmapNext(m *hashmap, it *hashmapIterator, key, value unsafe.Pointer) boo
 			continue
 		}
 
-		if it.bucket.tophash[it.bucketIndex] == 0 {
+		if it.bucket.tophash[index] == 0 {
 			// slot is empty - move on
 			it.bucketIndex++
 			continue
 		}
 
 		// Found a key.
-		slotKey := hashmapSlotKey(m, it.bucket, it.bucketIndex)
+		slotKey := hashmapSlotKey(m, it.bucket, index)
 		memcpy(key, hashmapSlotKeyData(m, slotKey), m.keySize)
 
 		if it.buckets == m.buckets {
 			// Our view of the buckets is the same as the parent map.
 			// Just copy the value we have
-			slotValue := hashmapSlotValue(m, it.bucket, it.bucketIndex)
+			slotValue := hashmapSlotValue(m, it.bucket, index)
 			memcpy(value, hashmapSlotValueData(m, slotValue), m.valueSize)
 			it.bucketIndex++
 		} else {
