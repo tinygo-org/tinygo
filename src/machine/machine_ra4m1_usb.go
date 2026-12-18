@@ -85,20 +85,20 @@ const (
 	usbFirstBulk          = 3
 	usbFirstInt           = 6
 	usbPipeCount          = 10
+	usbDataPipes   uint16 = (1 << usbPipeCount) - 2
 	usbBackupMagic uint32 = 0x07738135
 )
 
 var (
-	usbPipeOf      [2][16]uint8
-	usbPipeEP      [usbPipeCount]uint8
-	usbPipeIn      [usbPipeCount]bool
-	usbPipeUsed    [usbPipeCount]bool
-	usbInPending   [usbPipeCount]bool
-	usbRxBuf       [usbPacketSize]byte
-	usbSetupBuf    [8]byte
-	usbIELSR       = &renesas.ICU.IELSR6
-	usbEP0         usbControlIn
-	usbConfiguring bool
+	usbPipeOf    [2][16]uint8
+	usbPipeEP    [usbPipeCount]uint8
+	usbPipeIn    [usbPipeCount]bool
+	usbPipeUsed  [usbPipeCount]bool
+	usbInPending [usbPipeCount]bool
+	usbRxBuf     [usbPacketSize]byte
+	usbSetupBuf  [8]byte
+	usbIELSR     = &renesas.ICU.IELSR6
+	usbEP0       usbControlIn
 )
 
 type usbControlIn struct {
@@ -139,6 +139,9 @@ func fifoRead(fifo *volatile.Register16, data []byte) {
 // Configure the USB peripheral. The config is here for compatibility with the UART interface.
 func (dev *USBDevice) Configure(config UARTConfig) {
 	u := renesas.USBFS
+	if usbDeinitEndpoints == nil {
+		usbDeinitEndpoints = usbReleaseDataPipes
+	}
 
 	renesas.SYSTEM.PRCR.Set(0xA5<<8 | renesas.SYSTEM_PRCR_PRC0_Msk)
 	renesas.SYSTEM.USBCKCR.Set(1)
@@ -263,43 +266,54 @@ func usbHandleEvents(is0 uint16) {
 	}
 }
 
-// Release non-control pipes before assigning them for another configuration.
-// On a timeout, keep the software mapping: no pipe whose hardware state is
-// uncertain may be assigned to a different endpoint.
+// Keep pipe mappings on failure to avoid reusing pipes in an uncertain state.
 func usbReleaseDataPipes() bool {
+	if !usbStopDataPipes() || !usbDeselectDataFIFOs() {
+		return false
+	}
+	usbClearDataPipes()
+	return true
+}
+
+func usbStopDataPipes() bool {
 	u := renesas.USBFS
-	const dataPipes = uint16((1 << usbPipeCount) - 2)
-	u.BRDYENB.ClearBits(dataPipes)
-	u.BEMPENB.ClearBits(dataPipes)
-	u.NRDYENB.ClearBits(dataPipes)
+	u.BRDYENB.ClearBits(usbDataPipes)
+	u.BEMPENB.ClearBits(usbDataPipes)
+	u.NRDYENB.ClearBits(usbDataPipes)
 	for num := uint32(1); num < usbPipeCount; num++ {
 		ctr := pipeCtr(num)
 		if ctr.Get()&usbCTRPIDMask == usbCTRPIDMask {
-			ctr.Set(usbCTRPIDSTALL) // STALL(11) must pass through STALL(10).
+			ctr.Set(usbCTRPIDSTALL) // STALL 11b must pass through 10b before NAK (R01UH0887 27.2.30).
 		}
-		ctr.Set(0) // PID=NAK; do not copy PIPECTR action bits.
-		ready := false
-		for i := 0; i < usbSpinLimit; i++ {
-			if !ctr.HasBits(usbCTRPBUSY) {
-				ready = true
-				break
-			}
+		// Set NAK without replaying PIPECTR action bits (R01UH0887 27.2.30).
+		ctr.Set(0)
+	}
+	for num := uint32(1); num < usbPipeCount; num++ {
+		ctr := pipeCtr(num)
+		for i := 0; i < usbSpinLimit && ctr.HasBits(usbCTRPBUSY); i++ {
 		}
-		if !ready {
+		if ctr.HasBits(usbCTRPBUSY) {
 			return false
 		}
 	}
+	return true
+}
 
+func usbDeselectDataFIFOs() bool {
+	u := renesas.USBFS
 	u.D0FIFOSEL.Set(0)
 	for i := 0; i < usbSpinLimit && u.D0FIFOSEL.Get()&usbCURPIPEMask != 0; i++ {
 	}
 	u.D1FIFOSEL.Set(0)
 	for i := 0; i < usbSpinLimit && u.D1FIFOSEL.Get()&usbCURPIPEMask != 0; i++ {
 	}
-	if u.D0FIFOSEL.Get()&usbCURPIPEMask != 0 || u.D1FIFOSEL.Get()&usbCURPIPEMask != 0 {
-		return false
-	}
+	return u.D0FIFOSEL.Get()&usbCURPIPEMask == 0 && u.D1FIFOSEL.Get()&usbCURPIPEMask == 0
+}
 
+// Pipes must be stopped and deselected before clearing their settings
+// (R01UH0887 27.3.4.1).
+func usbClearDataPipes() {
+	u := renesas.USBFS
 	for num := uint32(1); num < usbPipeCount; num++ {
 		u.PIPESEL.Set(uint16(num))
 		ctr := pipeCtr(num)
@@ -308,7 +322,8 @@ func usbReleaseDataPipes() bool {
 		u.PIPECFG.Set(0)
 		u.PIPEMAXP.Set(0)
 	}
-	u.BRDYSTS.Set(1) // Status bits are write-zero-to-clear; preserve EP0.
+	// Write zero to clear status bits while preserving EP0 (R01UH0887 27.2.15 to 27.2.17).
+	u.BRDYSTS.Set(1)
 	u.BEMPSTS.Set(1)
 	u.NRDYSTS.Set(1)
 	usbPipeOf = [2][16]uint8{}
@@ -316,7 +331,6 @@ func usbReleaseDataPipes() bool {
 	usbPipeIn = [usbPipeCount]bool{}
 	usbPipeUsed = [usbPipeCount]bool{}
 	usbInPending = [usbPipeCount]bool{}
-	return true
 }
 
 func usbBusReset() {
@@ -324,10 +338,18 @@ func usbBusReset() {
 	u := renesas.USBFS
 	u.BEMPENB.Set(1)
 	u.BRDYENB.Set(0)
+	u.NRDYENB.ClearBits(usbDataPipes)
 	usbEP0.active = false
+	usbStopConfiguration()
 	usbConfiguration = 0
-	USBDev.InitEndpointComplete = false
-	usbReleaseDataPipes()
+	usbSetInterface = 0
+	isEndpointHalt = false
+	isRemoteWakeUpEnabled = false
+	// Bus reset sets PID to NAK, so polling PBUSY is unnecessary
+	// (R01UH0887 27.2.30, p. 641).
+	if usbDeselectDataFIFOs() {
+		usbClearDataPipes()
+	}
 	u.CFIFOCTR.Set(usbFIFOCTRBCLR)
 	interrupt.Restore(state)
 }
@@ -350,19 +372,13 @@ func usbProcessSetup() {
 
 	ok := false
 	if setup.BmRequestType&usb.REQUEST_TYPE == usb.REQUEST_STANDARD {
-		if setup.BRequest == usb.SET_CONFIGURATION && setup.BmRequestType&usb.REQUEST_RECIPIENT == usb.REQUEST_DEVICE {
-			if validUSBConfiguration(setup) {
-				state := interrupt.Disable()
-				if usbReleaseDataPipes() {
-					usbConfiguring = setup.WValueL != 0
-					ok = handleStandardSetup(setup)
-					usbConfiguring = false
-					if setup.WValueL == 0 {
-						USBDev.InitEndpointComplete = false
-					}
-				}
-				interrupt.Restore(state)
+		if setup.BRequest == usb.SET_CONFIGURATION {
+			state := interrupt.Disable()
+			deviceState := u.INTSTS0.Get() & usbDVSQMask
+			if deviceState == usbDVSQAddr || deviceState == usbDVSQConf {
+				ok = handleStandardSetup(setup)
 			}
+			interrupt.Restore(state)
 		} else {
 			ok = handleStandardSetup(setup)
 		}
@@ -372,21 +388,6 @@ func usbProcessSetup() {
 	if !ok {
 		USBDev.SetStallEPIn(0)
 	}
-}
-
-// Validate SET_CONFIGURATION before releasing the current data pipes.
-func validUSBConfiguration(setup usb.Setup) bool {
-	if setup.BmRequestType != usb.REQUEST_HOSTTODEVICE || setup.WValueH != 0 || setup.WIndex != 0 || setup.WLength != 0 {
-		return false
-	}
-	state := renesas.USBFS.INTSTS0.Get() & usbDVSQMask
-	if state != usbDVSQAddr && state != usbDVSQConf {
-		return false
-	}
-	if setup.WValueL == 0 {
-		return true
-	}
-	return len(usbDescriptor.Configuration) >= 9 && setup.WValueL == usbDescriptor.Configuration[5]
 }
 
 // The hardware acknowledges SET_ADDRESS by itself.
@@ -471,7 +472,7 @@ func SendUSBInPacket(ep uint32, data []byte) bool {
 	u := renesas.USBFS
 	state := interrupt.Disable()
 	num := uint32(usbPipeOf[1][ep&0xF])
-	if num == 0 {
+	if num == 0 || !USBDev.InitEndpointComplete {
 		interrupt.Restore(state)
 		return false
 	}
@@ -532,7 +533,7 @@ func usbReceive(num, ep uint32) {
 func AckUsbOutTransfer(ep uint32) {
 	state := interrupt.Disable()
 	num := uint32(usbPipeOf[0][ep&0xF])
-	if num == 0 {
+	if num == 0 || !USBDev.InitEndpointComplete {
 		interrupt.Restore(state)
 		return
 	}
@@ -569,9 +570,6 @@ func ReceiveUSBControlPacket() ([cdcLineInfoSize]byte, error) {
 }
 
 func initEndpoint(ep, config uint32) {
-	if !usbConfiguring {
-		return
-	}
 	u := renesas.USBFS
 	isIn := config&usb.EndpointIn != 0
 	typ := config &^ usb.EndpointIn
@@ -620,7 +618,7 @@ func initEndpoint(ep, config uint32) {
 	ctr.Set(usbCTRACLRM)
 	ctr.Set(0)
 	u.PIPECFG.Set(cfg | uint16(ep&0xF))
-	ctr.Set(usbCTRSQCLR) // Reconfigured endpoints start with DATA0.
+	ctr.Set(usbCTRSQCLR) // Reset the data toggle to DATA0 (USB 2.0 9.1.1.5).
 	u.BRDYSTS.Set(^uint16(1 << num))
 	u.BRDYENB.SetBits(1 << num)
 	ctr.Set(usbCTRPIDBUF)
@@ -637,7 +635,7 @@ func usbStall(ep uint32, in bool) {
 			dir = 1
 		}
 		num := uint32(usbPipeOf[dir][ep&0xF])
-		if num == 0 {
+		if num == 0 || !USBDev.InitEndpointComplete {
 			interrupt.Restore(state)
 			return
 		}
@@ -656,7 +654,7 @@ func usbClearStall(ep uint32, in bool) {
 		dir = 1
 	}
 	num := uint32(usbPipeOf[dir][ep&0xF])
-	if num == 0 {
+	if num == 0 || !USBDev.InitEndpointComplete {
 		interrupt.Restore(state)
 		return
 	}
