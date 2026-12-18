@@ -58,9 +58,9 @@ func interruptEnableLocal(num uintptr)
 func initCrossCoreInterrupt(core uint32) {
 	// The interrupt matrix takes the CLIC source number.
 	if core == 0 {
-		esp.INTERRUPT_CORE0.CORE_0_INTR_MAP[esp.IRQ_FROM_CPU_INTR0].Set(crossCoreCPUInterrupt + clicExtIntrNumOffset)
+		esp.INTERRUPT_CORE0.CORE_0_INTR_MAP[esp.IRQ_FROM_CPU_INTR0].Set(crossCoreCPUInterrupt + esp.CLICExtIntrNumOffset)
 	} else {
-		esp.INTERRUPT_CORE1.CORE_1_INTR_MAP[esp.IRQ_FROM_CPU_INTR1].Set(crossCoreCPUInterrupt + clicExtIntrNumOffset)
+		esp.INTERRUPT_CORE1.CORE_1_INTR_MAP[esp.IRQ_FROM_CPU_INTR1].Set(crossCoreCPUInterrupt + esp.CLICExtIntrNumOffset)
 	}
 	signalCore(core, 0)
 	if core == 0 {

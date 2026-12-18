@@ -22,14 +22,14 @@ func interruptInit() {
 	mie := riscv.DisableInterrupts()
 
 	// Reset all CLIC interrupt priorities to zero.
-	for i := 1; i < numCPUInterrupts; i++ {
-		clicSetPriority(uint32(i), 0)
+	for i := uintptr(1); i < numCPUInterrupts; i++ {
+		esp.CLIC.SetPriority(i, 0)
 	}
 
 	// Default threshold is 0, matching ESP-IDF's RVHAL_INTR_ENABLE_THRESH:
 	// any interrupt with priority >= 1 is delivered, while priority 0 masks
 	// it (used by the handler to avoid re-entry).
-	clicSetThreshold(0)
+	esp.CLIC.SetThreshold(0)
 
 	// Set the interrupt vector base address.
 	// Set MODE field to 1 — a vector base address (classic vectored table whose
@@ -62,7 +62,7 @@ func initTimerInterrupt() {
 	// interrupt number `timerAlarmCPUInterrupt`.  The INTMTX map register holds
 	// the CLIC source index, which is cpu_number + CLIC_EXT_INTR_NUM_OFFSET
 	// (the first 16 CLIC sources are internal/local).
-	esp.INTERRUPT_CORE0.CORE_0_INTR_MAP[esp.IRQ_TG0_T0_LEVEL].Set(timerAlarmCPUInterrupt + clicExtIntrNumOffset)
+	esp.INTERRUPT_CORE0.CORE_0_INTR_MAP[esp.IRQ_TG0_T0_LEVEL].Set(timerAlarmCPUInterrupt + esp.CLICExtIntrNumOffset)
 
 	// Enable T0 interrupt at the timer group level.
 	esp.TIMG0.INT_ENA.SetBits(esp.TIMG_INT_ENA_T0)
@@ -76,101 +76,21 @@ func initTimerInterrupt() {
 	mie := riscv.DisableInterrupts()
 
 	// Clear any stale pending bit.
-	clicClearPending(timerAlarmCPUInterrupt)
+	esp.CLIC.ClearPending(timerAlarmCPUInterrupt)
 
 	// Set edge-triggered.
-	clicSetTrigger(timerAlarmCPUInterrupt, 1) // 1 = edge
+	esp.CLIC.SetAttr(timerAlarmCPUInterrupt, esp.CLICAttrEdge)
 
 	// Set priority above threshold.
-	clicSetPriority(timerAlarmCPUInterrupt, 10)
+	esp.CLIC.SetPriority(timerAlarmCPUInterrupt, 10)
 
 	riscv.Fence()
 
 	// Enable this interrupt in the CLIC.
-	clicSetEnable(timerAlarmCPUInterrupt, true)
+	esp.CLIC.SetEnable(timerAlarmCPUInterrupt, true)
 
 	riscv.EnableInterrupts(mie)
 }
 
 //go:extern _vector_table
 var _vector_table [0]uintptr
-
-// clicBase is the CLIC base address. The SVD does not describe the
-// threshold register at clicBase + 0x8.
-const clicBase = 0x20800000
-
-// clicExtIntrNumOffset is the CLIC_EXT_INTR_NUM_OFFSET used by ESP-IDF: the
-// first 16 CLIC sources are internal (local) interrupts, so an externally
-// routed peripheral interrupt number n lives at CLIC source n+16.
-// The CLIC also reports this source (n+16) in mcause on dispatch, so the ISR
-// must subtract this offset to recover the CPU interrupt number.
-const clicExtIntrNumOffset = 16
-
-// clicSource returns the CLIC per-source register index for a CPU interrupt
-// number n.  Verified on hardware: source n+16 accepts writes, source n does
-// not (reserved), which is why interrupts never previously dispatched.
-func clicSource(n uint32) uint32 {
-	return n + clicExtIntrNumOffset
-}
-
-// CLIC priority encoding (NLBITS=3 on ESP32-C5 and ESP32-P4):
-//
-//	bits [7:5] = priority level (0-7)
-//	bits [4:0] = reserved, read and written as 1
-//
-// ESP-IDF's NLBITS_TO_BYTE() uses the same encoding.  Writing a raw level
-// shifted by 5 leaves the low bits zero, which is not the format the hardware
-// expects; conversely reading the CTL byte yields the encoded value, not the
-// level, so get/set must agree on the representation.
-const (
-	clicNLBITS      = 3
-	clicMaxPriority = (1 << clicNLBITS) - 1
-	clicLowBits     = (1 << (8 - clicNLBITS)) - 1
-)
-
-func clicEncodePriority(level uint8) uint8 {
-	if level > clicMaxPriority {
-		level = clicMaxPriority
-	}
-	return level<<(8-clicNLBITS) | clicLowBits
-}
-
-func clicSetPriority(n uint32, level uint8) {
-	esp.CLIC.INT[clicSource(n)].CTL.Set(clicEncodePriority(level))
-}
-
-func clicSetEnable(n uint32, enable bool) {
-	reg := &esp.CLIC.INT[clicSource(n)].IE
-	if enable {
-		reg.Set(1)
-	} else {
-		reg.Set(0)
-	}
-}
-
-func clicSetTrigger(n uint32, edgeTriggered uint8) {
-	// MODE bits [7:6] are read-only and fixed to 0b11.  Set SHV=0 so
-	// dispatch uses the classic MTVEC jump table, and configure TRIG[2:1]:
-	// 00 = level, 01 = rising edge.
-	v := uint8(0xC0)
-	if edgeTriggered != 0 {
-		v |= 0x02
-	}
-	esp.CLIC.INT[clicSource(n)].ATTR.Set(v)
-}
-
-func clicClearPending(n uint32) {
-	esp.CLIC.INT[clicSource(n)].IP.Set(0)
-}
-
-func clicSetThreshold(threshold uint8) {
-	reg := (*volatile.Register32)(unsafe.Pointer(uintptr(clicBase + 0x8)))
-	// CLIC_CPU_INT_THRESH field is at bits[31:24] of CLIC_INT_THRESH_REG,
-	// using the same NLBITS encoding as an interrupt priority.  Interrupts
-	// with priority <= threshold are masked.
-	reg.Set(uint32(clicEncodePriority(threshold)) << 24)
-}
-
-func clicGetPriority(n uint32) uint8 {
-	return esp.CLIC.INT[clicSource(n)].CTL.Get() >> (8 - clicNLBITS)
-}
