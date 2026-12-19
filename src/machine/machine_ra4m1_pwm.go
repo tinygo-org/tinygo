@@ -163,10 +163,7 @@ func (pwm *pwmGroup) SetPeriod(period uint64) error {
 	for ticks>>(2*tpcs) > maxTop {
 		tpcs++
 	}
-	top := uint32(ticks >> (2 * tpcs))
-	if top < 1 {
-		top = 1
-	}
+	top := max(uint32(ticks>>(2*tpcs)), 1)
 
 	oldTop := pwm.top
 	if oldTop != 0 {

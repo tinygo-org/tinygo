@@ -424,10 +424,7 @@ func SendUSBInPacket(ep uint32, data []byte) bool {
 func sendUSBPacket(ep uint32, data []byte) {
 	ep &= 0x7F
 	if ep == 0 {
-		n := len(data)
-		if n > usbEP0InLen {
-			n = usbEP0InLen
-		}
+		n := min(len(data), usbEP0InLen)
 		copy(ep0InXferBuf(), data[:n])
 		usbPrime(0, true, usbEP0InBase(), n)
 		if usbSetupIn {
@@ -436,10 +433,7 @@ func sendUSBPacket(ep uint32, data []byte) {
 			usbPrime(0, false, usbOutBufBase(), 64)
 		}
 	} else {
-		n := len(data)
-		if n > 64 {
-			n = 64
-		}
+		n := min(len(data), 64)
 		copy(epInBuf(ep), data[:n])
 		usbPrime(ep, true, usbInBufBase()+uintptr(ep)*64, n)
 	}
@@ -456,10 +450,7 @@ func ReceiveUSBControlPacket() (b [cdcLineInfoSize]byte, err error) {
 	nxp.USB1.ENDPTCOMPLETE.Set(1)
 	arm.DSB()
 
-	n := 64 - int((dtd(0, false).token.Get()>>16)&0x7FFF)
-	if n > len(b) {
-		n = len(b)
-	}
+	n := min(64-int((dtd(0, false).token.Get()>>16)&0x7FFF), len(b))
 	out := epOutBuf(0)
 	for i := 0; i < n; i++ {
 		b[i] = out[i]

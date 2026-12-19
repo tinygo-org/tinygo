@@ -775,10 +775,7 @@ func ReceiveUSBControlPacket() ([cdcLineInfoSize]byte, error) {
 			handleRxFIFO()
 		}
 		if usbRxBufLen[0] > 0 {
-			n := usbRxBufLen[0]
-			if n > cdcLineInfoSize {
-				n = cdcLineInfoSize
-			}
+			n := min(usbRxBufLen[0], cdcLineInfoSize)
 			copy(b[:n], udd_ep_out_cache_buffer[0][:n])
 			usbRxBufLen[0] = 0
 			SendZlp()

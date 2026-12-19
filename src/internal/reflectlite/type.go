@@ -2467,10 +2467,7 @@ func makeStructGCLayout(fields []rawStructField, size uintptr) (unsafe.Pointer, 
 		return gclayout.NoPtrs.AsPtr(), nil
 	}
 
-	layoutAlign := pointerAlign
-	if layoutAlign < 2 {
-		layoutAlign = 2
-	}
+	layoutAlign := max(pointerAlign, 2)
 	headerSize := unsafe.Sizeof(uintptr(0))
 	storage := make([]byte, layoutAlign-1+headerSize+uintptr(len(bitmap)))
 	base := uintptr(unsafe.Pointer(unsafe.SliceData(storage)))

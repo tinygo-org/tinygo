@@ -70,10 +70,7 @@ func (f flashBlockDevice) WriteAt(p []byte, off int64) (n int, err error) {
 	for n < len(p) {
 		pageAddr := start &^ (flashPageSize - 1)
 		offInPage := start - pageAddr
-		chunk := flashPageSize - int(offInPage)
-		if chunk > len(p)-n {
-			chunk = len(p) - n
-		}
+		chunk := int(min(flashPageSize-offInPage, uintptr(len(p)-n)))
 
 		for i := range flashPageBuf {
 			flashPageBuf[i] = 0xFFFFFFFF

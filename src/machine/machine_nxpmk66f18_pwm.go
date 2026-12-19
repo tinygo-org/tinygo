@@ -71,10 +71,7 @@ func (f *FTM) SetPeriod(period uint64) error {
 	if ps > 7 {
 		return ErrPWMPeriodTooLong
 	}
-	top := uint32(ticks >> ps)
-	if top < 2 {
-		top = 2
-	}
+	top := max(uint32(ticks>>ps), 2)
 
 	if old := f.top; old != 0 {
 		for ch := uint8(0); ch < 8; ch++ {

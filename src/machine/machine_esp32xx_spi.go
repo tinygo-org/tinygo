@@ -61,36 +61,27 @@ func (spi *SPI) Transfer(w byte) (byte, error) {
 // Tx writes w and reads into r. The shorter slice is padded with zeros or
 // its extra input is discarded.
 func (spi *SPI) Tx(w, r []byte) error {
-	toTransfer := len(w)
-	if len(r) > toTransfer {
-		toTransfer = len(r)
-	}
+	toTransfer := uint32(max(len(w), len(r)))
 	for toTransfer > 0 {
 		// Chunk 64 bytes at a time.
-		chunkSize := toTransfer
-		if chunkSize > 64 {
-			chunkSize = 64
-		}
+		chunkSize := min(toTransfer, 64)
 		spiTxFillBuffer(&spi.Bus.W, w)
-		spi.setBitLen(uint32(chunkSize)*8 - 1)
+		spi.setBitLen(chunkSize*8 - 1)
 		spi.start()
 
 		// Read rx buffer.
-		rxSize := 64
-		if rxSize > len(r) {
-			rxSize = len(r)
-		}
+		rxSize := min(64, len(r))
 		for i := 0; i < rxSize; i++ {
 			r[i] = byte(spi.Bus.W[i/4].Get() >> ((i % 4) * 8))
 		}
 
 		// Drop the bytes that were sent and received.
-		if len(w) < chunkSize {
+		if len(w) < int(chunkSize) {
 			w = nil
 		} else {
 			w = w[chunkSize:]
 		}
-		if len(r) < chunkSize {
+		if len(r) < int(chunkSize) {
 			r = nil
 		} else {
 			r = r[chunkSize:]
