@@ -12,6 +12,8 @@ target triple = "x86_64--linux"
 @main.insertedValue = global {i8, i32, {float, {i64, i16}}} zeroinitializer
 @main.gepArray = global [8 x i8] zeroinitializer
 @main.negativeGEP = global ptr null
+@main.truncSource = internal global i64 3
+@main.truncBool = global i8 0
 
 declare void @runtime.printint64(i64) unnamed_addr
 
@@ -94,6 +96,12 @@ entry:
   %ngep1 = getelementptr [8 x i8], ptr @main.negativeGEP, i32 0, i32 5
   %ngep2 = getelementptr [8 x i8], ptr %ngep1, i32 0, i32 -3
   store ptr %ngep2, ptr @main.negativeGEP
+
+  ; Truncate to i1, as when a captured bool is read back from a closure context.
+  %truncSource = load i64, ptr @main.truncSource
+  %truncBit = trunc i64 %truncSource to i1
+  %truncByte = zext i1 %truncBit to i8
+  store i8 %truncByte, ptr @main.truncBool
 
   ret void
 }
