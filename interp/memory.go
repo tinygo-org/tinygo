@@ -133,6 +133,9 @@ func (mv *memoryView) markExternal(llvmValue llvm.Value, mark uint8) error {
 		// These are considered external by default, there is nothing to mark.
 		return nil
 	}
+	if !llvmValue.IsAGlobalAlias().IsNil() {
+		return mv.markExternal(llvmValue.Operand(0), mark)
+	}
 
 	if !llvmValue.IsAGlobalValue().IsNil() {
 		objectIndex := mv.r.getValue(llvmValue).(pointerValue).index()
@@ -1386,6 +1389,10 @@ func (v localValue) toLLVMValue(llvmType llvm.Type, mem *memoryView) (llvm.Value
 func (r *runner) getValue(llvmValue llvm.Value) value {
 	if checks && llvmValue.IsNil() {
 		panic("nil llvmValue")
+	}
+	if !llvmValue.IsAGlobalAlias().IsNil() {
+		// cgo declares static C functions as aliases, see cgo/cgo.go.
+		return r.getValue(llvmValue.Operand(0))
 	}
 	if !llvmValue.IsAGlobalValue().IsNil() {
 		index, ok := r.globals[llvmValue]
