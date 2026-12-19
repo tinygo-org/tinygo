@@ -144,6 +144,9 @@ SECTIONS
     .text : ALIGN(4)
     {
         *(.text .text.*)
+        /* BLE code that ESP-IDF puts in flash unless BT_LE_CTRL_ADV_FAST_TX_EN is set,
+         * see components/bt/controller/linker_esp_ble_controller.lf. */
+        *(.adv_fast_execute_code_iram1*)
     } > FLASH
 
     /* Constant global variables, stored in flash. */
