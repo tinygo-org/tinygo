@@ -176,7 +176,7 @@ func TestMapWithClone(t *testing.T) {
 	md.check(t, "refilled", maps.Clone(m))
 
 	// reflect.MakeMap and cloning the result.
-	mv := reflect.MakeMapWithSize(reflect.TypeOf(map[string]int{}), 4)
+	mv := reflect.MakeMapWithSize(reflect.TypeFor[map[string]int](), 4)
 	for i := 0; i < 500; i++ {
 		mv.SetMapIndex(reflect.ValueOf(strconv.Itoa(i)), reflect.ValueOf(i))
 	}
@@ -188,8 +188,8 @@ func TestMapWithClone(t *testing.T) {
 
 	// reflect.Value.SetIterKey/SetIterValue with grow in between.
 	it2 := reflect.ValueOf(sm).MapRange()
-	nk := reflect.New(reflect.TypeOf("")).Elem()
-	nv := reflect.New(reflect.TypeOf(0)).Elem()
+	nk := reflect.New(reflect.TypeFor[string]()).Elem()
+	nv := reflect.New(reflect.TypeFor[int]()).Elem()
 	n := 0
 	for it2.Next() {
 		nk.SetIterKey(it2)
