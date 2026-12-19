@@ -3211,6 +3211,12 @@ func (b *builder) createFunctionCall(instr *ssa.CallCommon) (llvm.Value, error) 
 		// This function takes a context parameter.
 		// Add it to the end of the parameter list.
 		params = append(params, context)
+	} else if b.isIndirectAggregate(abi.resultType) {
+		// The export ABI returns large values directly. Storing the result
+		// right away means one GC root covers all of its pointers.
+		result := b.createIndirectStorage(abi.resultType, "call.result")
+		b.CreateStore(b.createInvoke(calleeType, callee, params, "", instr), result)
+		return result, nil
 	}
 
 	return b.createInvoke(calleeType, callee, params, "", instr), nil
