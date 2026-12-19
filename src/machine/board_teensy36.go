@@ -5,6 +5,9 @@ package machine
 // CPUFrequency returns the frequency of the ARM core clock (180MHz)
 func CPUFrequency() uint32 { return 180000000 }
 
+// BusFrequency returns the peripheral bus clock (OUTDIV2).
+func BusFrequency() uint32 { return 60000000 }
+
 // ClockFrequency returns the frequency of the external oscillator (16MHz)
 func ClockFrequency() uint32 { return 16000000 }
 
