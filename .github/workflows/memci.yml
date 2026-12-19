@@ -1,0 +1,40 @@
+name: memci
+
+# Measure the flash and RAM use of a few firmware images, with the compiler
+# built from this commit and from its base. memci-comment.yml posts the report
+# and uploads it to MemBrowse.
+#
+# This runs code from pull requests, so it gets no secrets or write permissions.
+on:
+  pull_request:
+  push:
+    branches:
+      - dev
+
+concurrency:
+  # Measure every push to dev, so that each one is recorded at MemBrowse.
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  memci:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - uses: ./.github/actions/submodules
+      - name: Install Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: ./.github/actions/setup-llvm
+        with:
+          save-cache: "false"
+      - name: Measure firmware
+        uses: soypat/memci@50fa2c86abe9213ca08d502eb9601d51fb1121a6
+        with:
+          # Compare binaries only, not Go benchmarks.
+          args: -kind package -bench=
+          targets: .github/workflows/memci.json

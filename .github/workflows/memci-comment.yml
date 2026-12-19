@@ -1,0 +1,29 @@
+name: memci comment
+
+# Runs in the context of the base repository, with a write token and the
+# MemBrowse key. It never checks out or runs code from the pull request, it only
+# reads the report that the memci workflow uploaded.
+on:
+  workflow_run:
+    workflows: [memci]
+    types: [completed]
+
+jobs:
+  # Runs for pushes to dev too: those uploads are the base that MemBrowse
+  # compares pull requests against. Only pull requests get a comment.
+  comment:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read # Download the report of the memci run.
+      contents: read
+      pull-requests: write
+    steps:
+      # Runs from forks are uploaded without the key. MemBrowse checks with GitHub
+      # that the commit belongs to the pull request.
+      - name: Publish with memci
+        uses: soypat/memci/publish@50fa2c86abe9213ca08d502eb9601d51fb1121a6
+        with:
+          run-id: ${{ github.event.workflow_run.id }}
+          membrowse-api-key: ${{ secrets.MEMBROWSE_API_KEY }}
+          upload-forks: true
