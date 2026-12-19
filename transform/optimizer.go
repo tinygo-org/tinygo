@@ -227,6 +227,9 @@ func Optimize(mod llvm.Module, config *compileopts.Config) []error {
 	if errs := CheckNoPanic(mod); len(errs) != 0 {
 		return errs
 	}
+	if speedLevel > 0 {
+		RemoveAssumes(mod)
+	}
 
 	if config.Options.PrintBounds != nil {
 		PrintBoundsChecks(mod, config.Options.PrintBounds, func(pos token.Position, kind string) {
