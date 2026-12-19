@@ -611,6 +611,29 @@ func TestTinySetLen(t *testing.T) {
 	}
 }
 
+func TestTinySetFromUnexportedField(t *testing.T) {
+	type embedded struct{ X int }
+	type fields struct {
+		x int
+		embedded
+	}
+	src := ValueOf(fields{x: 42, embedded: embedded{X: 7}})
+
+	var dst int
+	var dstEmbedded embedded
+	shouldPanic("unexported field", func() { ValueOf(&dst).Elem().Set(src.Field(0)) })
+	shouldPanic("unexported field", func() { ValueOf(&dstEmbedded).Elem().Set(src.Field(1)) })
+	if dst != 0 || dstEmbedded.X != 0 {
+		t.Fatalf("Set copied a value from an unexported field: dst = %d, dstEmbedded = %v", dst, dstEmbedded)
+	}
+
+	// An exported field of an unexported embedded struct can be read, so it can be set from.
+	ValueOf(&dst).Elem().Set(src.Field(1).Field(0))
+	if dst != 7 {
+		t.Fatalf("Set from an exported field of an embedded struct: dst = %d, want 7", dst)
+	}
+}
+
 func TestSliceAtSet(t *testing.T) {
 	array := [3]int{1, 2, 3}
 	value := SliceAt(TypeOf(0), unsafe.Pointer(&array[0]), len(array))
