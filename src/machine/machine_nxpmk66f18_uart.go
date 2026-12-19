@@ -145,10 +145,7 @@ func (u *UART) configure(config UARTConfig, canSched bool) {
 	}
 
 	// copied from teensy core's BAUD2DIV macro
-	divisor := ((CPUFrequency() * 2) + (config.BaudRate >> 1)) / config.BaudRate
-	if divisor < 32 {
-		divisor = 32
-	}
+	divisor := max(((CPUFrequency()*2)+(config.BaudRate>>1))/config.BaudRate, 32)
 
 	if u.Configured {
 		// don't change baud rate mid transmit

@@ -604,10 +604,7 @@ func (i2c *I2C) Tx(addr uint16, w, r []byte) error {
 		di := 0
 
 		for dataLen != 0 {
-			fifoLen := 8 - i2c.Bus.TXFLR.Get()
-			if dataLen < fifoLen {
-				fifoLen = dataLen
-			}
+			fifoLen := min(dataLen, 8-i2c.Bus.TXFLR.Get())
 
 			for i := uint32(0); i < fifoLen; i++ {
 				i2c.Bus.DATA_CMD.Set(uint32(w[di]))
@@ -633,20 +630,14 @@ func (i2c *I2C) Tx(addr uint16, w, r []byte) error {
 		di := 0
 
 		for dataLen != 0 || cmdLen != 0 {
-			fifoLen := i2c.Bus.RXFLR.Get()
-			if dataLen < fifoLen {
-				fifoLen = dataLen
-			}
+			fifoLen := min(dataLen, i2c.Bus.RXFLR.Get())
 			for i := uint32(0); i < fifoLen; i++ {
 				r[di] = byte(i2c.Bus.DATA_CMD.Get())
 				di += 1
 			}
 			dataLen -= fifoLen
 
-			fifoLen = 8 - i2c.Bus.TXFLR.Get()
-			if cmdLen < fifoLen {
-				fifoLen = cmdLen
-			}
+			fifoLen = min(cmdLen, 8-i2c.Bus.TXFLR.Get())
 			for i := uint32(0); i < fifoLen; i++ {
 				i2c.Bus.DATA_CMD.Set(0x100)
 			}

@@ -861,17 +861,11 @@ func (spi *SPI) Transfer(w byte) (byte, error) {
 // This is accomplished by sending zero bits if r is bigger than w or discarding
 // the incoming data if w is bigger than r.
 func (spi *SPI) Tx(w, r []byte) error {
-	toTransfer := len(w)
-	if len(r) > toTransfer {
-		toTransfer = len(r)
-	}
+	toTransfer := max(len(r), len(w))
 
 	for toTransfer != 0 {
 		// Do only 64 bytes at a time.
-		chunkSize := toTransfer
-		if chunkSize > 64 {
-			chunkSize = 64
-		}
+		chunkSize := min(toTransfer, 64)
 
 		// Fill tx buffer.
 		if len(w) >= len(spi.Bus.W)*4 {
@@ -913,10 +907,7 @@ func (spi *SPI) Tx(w, r []byte) error {
 		}
 
 		// Read rx buffer.
-		rxSize := 64
-		if rxSize > len(r) {
-			rxSize = len(r)
-		}
+		rxSize := min(64, len(r))
 		for i := 0; i < rxSize; i++ {
 			r[i] = byte(spi.Bus.W[i/4].Get() >> ((i % 4) * 8))
 		}

@@ -111,10 +111,7 @@ func (spi *SPI) getBaudRate(config SPIConfig) uint32 {
 
 	// Round up to the next power-of-two divisor so output never exceeds freq.
 	// MBR encodes actual divider as 2^(MBR+1), so MBR = ceil_log2(ratio) - 1.
-	div := bits.Len32(clock/freq-1) - 1
-	if div > 7 {
-		div = 7
-	}
+	div := min(bits.Len32(clock/freq-1)-1, 7)
 
 	return uint32(div) << stm32.SPI_CFG1_MBR_Pos
 }

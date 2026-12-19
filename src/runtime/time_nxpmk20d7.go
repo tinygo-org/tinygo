@@ -115,10 +115,7 @@ func sleepTicks(duration timeUnit) {
 	nxp.LPTMR0.PSR.Set((3 << nxp.LPTMR0_PSR_PCS_Pos) | nxp.LPTMR0_PSR_PBYP) // use 16MHz clock, undivided
 
 	for now < end {
-		count := uint32(end-now) / cyclesPerMicro
-		if count > 65535 {
-			count = 65535
-		}
+		count := min(uint32(end-now)/cyclesPerMicro, 65535)
 
 		if !timerSleep(count) {
 			// return early due to interrupt

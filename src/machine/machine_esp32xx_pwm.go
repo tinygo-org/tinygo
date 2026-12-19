@@ -133,10 +133,7 @@ func ledcTiming(period uint64, keepRes uint8) (uint8, uint32, error) {
 	}
 
 	// divReg is the divider times 256. Keep the fraction bits, like ESP-IDF.
-	divReg := uint32((ledcApbClock << ledcDividerFracBits) / (freq << dutyRes))
-	if divReg < 1<<ledcDividerFracBits {
-		divReg = 1 << ledcDividerFracBits
-	}
+	divReg := max(uint32((ledcApbClock<<ledcDividerFracBits)/(freq<<dutyRes)), 1<<ledcDividerFracBits)
 	if divReg > 0x3ffff {
 		return 0, 0, ErrPWMPeriodTooLong
 	}

@@ -411,10 +411,7 @@ func (can *FDCAN) TxRaw(e *FDCANTxBufferElement) error {
 
 // Tx transmits a CAN frame with the specified ID and data
 func (can *FDCAN) Tx(id uint32, data []byte, isFD, isExtendedID bool) error {
-	length := byte(len(data))
-	if length > 64 {
-		length = 64
-	}
+	length := min(byte(len(data)), 64)
 	if !isFD && length > 8 {
 		length = 8
 	}

@@ -65,10 +65,7 @@ func (uart *UART) getBaudRateDivisor(baudRate uint32) uint32 {
 	// undefined hardware behaviour — in practice the receiver fires ORE/RXNE
 	// interrupts at an impossible rate, completely starving the CPU.
 	const minBRR = 16
-	divisor := CPUFrequency() / baudRate
-	if divisor < minBRR {
-		divisor = minBRR
-	}
+	divisor := max(CPUFrequency()/baudRate, minBRR)
 	return divisor
 }
 

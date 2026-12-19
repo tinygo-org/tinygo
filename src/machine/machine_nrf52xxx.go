@@ -192,10 +192,7 @@ func (a *ADC) Get() uint16 {
 		resolutionAdjustment = 4 // 12bit
 	}
 
-	value := int16(rawValue.Get())
-	if value < 0 {
-		value = 0
-	}
+	value := max(int16(rawValue.Get()), 0)
 
 	return uint16(value << resolutionAdjustment)
 }

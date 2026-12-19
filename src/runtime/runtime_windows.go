@@ -258,10 +258,7 @@ func growHeap() bool {
 		return false
 	}
 	// Grow the heap size used by the program.
-	heapSize = (heapSize * 4 / 3) &^ 4095 // grow by around 33%
-	if heapSize > heapMaxSize {
-		heapSize = heapMaxSize
-	}
+	heapSize = min((heapSize*4/3)&^4095, heapMaxSize) // grow by around 33%
 	setHeapEnd(heapStart + heapSize)
 	return true
 }
