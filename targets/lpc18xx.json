@@ -1,0 +1,9 @@
+{
+	"inherits": ["cortex-m3"],
+	"inheritable-only": true,
+	"build-tags": ["lpc18xx", "nxp", "machine.uart", "machine.i2c"],
+	"serial": "none",
+	"extra-files": [
+		"src/device/nxp/lpc18xx.s"
+	]
+}
