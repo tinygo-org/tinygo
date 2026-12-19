@@ -126,7 +126,7 @@ func TestForkExecSetpgid(t *testing.T) {
 
 // TestForkExecSysFields sets each field of SysProcAttr in turn. Only Setpgid and Pgid may start a process.
 func TestForkExecSysFields(t *testing.T) {
-	typ := reflect.TypeOf(syscall.SysProcAttr{})
+	typ := reflect.TypeFor[syscall.SysProcAttr]()
 	for i := 0; i < typ.NumField(); i++ {
 		f := typ.Field(i)
 		var sys syscall.SysProcAttr
