@@ -6,7 +6,6 @@ import (
 	"device/arm"
 	"device/nrf"
 
-	"errors"
 	"internal/byteorder"
 )
 
@@ -14,8 +13,6 @@ import (
 var (
 	bytesAvailable uint8
 	buf            [4]uint8
-
-	errNotEnoughRandomData = errors.New("rng: not enough random data available")
 )
 
 // GetRNG returns 32 bits of non-deterministic random data based on internal thermal noise.
@@ -27,9 +24,12 @@ func GetRNG() (ret uint32, err error) {
 		return getRNG()
 	}
 
-	nrf.SDRandApplicationBytesAvailableGet(&bytesAvailable)
-	if bytesAvailable < 4 {
-		return 0, errNotEnoughRandomData
+	// The SoftDevice refills the pool from the RNG peripheral, so wait as getRNG does.
+	for {
+		nrf.SDRandApplicationBytesAvailableGet(&bytesAvailable)
+		if bytesAvailable >= 4 {
+			break
+		}
 	}
 	nrf.SDRandApplicationVectorGet(&buf, 4)
 
