@@ -956,7 +956,7 @@ func (r *runner) evaluateGEP(inst instruction, operands []value, locals []value)
 		locals[inst.localIndex] = makeLiteralInt(ptrValue+uint64(offset), int(operands[0].len(r)*8))
 		return nil
 	}
-	ptr, err = ptr.addOffset(int64(offset))
+	ptr, err = ptr.addOffset(offset)
 	if err != nil {
 		return r.errorAt(inst, err)
 	}

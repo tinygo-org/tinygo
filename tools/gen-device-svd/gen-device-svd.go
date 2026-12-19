@@ -1438,7 +1438,7 @@ var (
 
 			// next address
 			if lastCluster {
-				lastCluster = false
+				// The cluster code above already set address.
 			} else if register.Array != -1 {
 				address = register.Address + uint64(register.ElementSize*register.Array)
 			} else {
@@ -1539,7 +1539,7 @@ var (
 
 				// next address
 				if lastCluster {
-					lastCluster = false
+					// The cluster code above already set address.
 				} else if register.Array != -1 {
 					address = register.Address + uint64(register.ElementSize*register.Array)
 				} else {

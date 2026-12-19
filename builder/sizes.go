@@ -567,7 +567,7 @@ func loadProgramSize(path string, packagePathMap map[string]string) (*programSiz
 				// Section containing only instructions.
 				sections = append(sections, memorySection{
 					Address: section.Addr,
-					Size:    uint64(section.Size),
+					Size:    section.Size,
 					Align:   uint64(section.Align),
 					Type:    memoryCode,
 				})
@@ -575,7 +575,7 @@ func loadProgramSize(path string, packagePathMap map[string]string) (*programSiz
 				// Section filled with zeroes on demand.
 				sections = append(sections, memorySection{
 					Address: section.Addr,
-					Size:    uint64(section.Size),
+					Size:    section.Size,
 					Align:   uint64(section.Align),
 					Type:    memoryBSS,
 				})
@@ -583,7 +583,7 @@ func loadProgramSize(path string, packagePathMap map[string]string) (*programSiz
 				// Protection doesn't allow writes, so mark this section read-only.
 				sections = append(sections, memorySection{
 					Address: section.Addr,
-					Size:    uint64(section.Size),
+					Size:    section.Size,
 					Align:   uint64(section.Align),
 					Type:    memoryROData,
 				})
@@ -591,7 +591,7 @@ func loadProgramSize(path string, packagePathMap map[string]string) (*programSiz
 				// The rest is assumed to be regular data.
 				sections = append(sections, memorySection{
 					Address: section.Addr,
-					Size:    uint64(section.Size),
+					Size:    section.Size,
 					Align:   uint64(section.Align),
 					Type:    memoryData,
 				})

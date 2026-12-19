@@ -358,7 +358,7 @@ func Test(pkgName string, standardPackage bool, stdout, stderr io.Writer, option
 	var output io.Writer = &buf
 	// Send the test output to stdout if -v or -bench
 	if logToStdout {
-		output = os.Stdout
+		output = stdout
 	}
 
 	// The -o extension picks the format with -c. Otherwise the binary must be runnable.
@@ -430,9 +430,6 @@ func Test(pkgName string, standardPackage bool, stdout, stderr io.Writer, option
 	}
 
 	var w io.Writer = stdout
-	if logToStdout {
-		w = os.Stdout
-	}
 	if err, ok := errors.AsType[*loader.NoTestFilesError](err); ok {
 		fmt.Fprintf(w, "?   \t%s\t[no test files]\n", err.ImportPath)
 		// Pretend the test passed - it at least didn't fail.

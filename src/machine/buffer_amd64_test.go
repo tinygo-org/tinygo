@@ -12,9 +12,7 @@ func TestRingBufferConcurrent(t *testing.T) {
 	const total = 1 << 20
 	var rb RingBuffer
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		for i := 0; i < total; {
 			if rb.Put(byte(i)) {
 				i++
@@ -22,7 +20,7 @@ func TestRingBufferConcurrent(t *testing.T) {
 				runtime.Gosched()
 			}
 		}
-	}()
+	})
 	bad := 0
 	for i := 0; i < total; {
 		b, ok := rb.Get()

@@ -629,7 +629,7 @@ func (c *context) getTypeCode(typ types.Type) llvm.Value {
 				llvm.ConstInt(c.i16, structNumMethods, false), // numMethods
 				c.getTypeCode(types.NewPointer(typ)),          // ptrTo
 				pkgPathPtr,
-				llvm.ConstInt(c.i32, uint64(size), false),            // size
+				llvm.ConstInt(c.i32, size, false),                    // size
 				llvm.ConstInt(c.i16, uint64(typ.NumFields()), false), // numFields
 				c.createObjectLayout(llvmStructType, token.NoPos),    // layout
 			}
@@ -735,7 +735,7 @@ func (c *context) getTypeCode(typ types.Type) llvm.Value {
 			global.SetLinkage(llvm.LinkOnceODRLinkage)
 		}
 		global.SetGlobalConstant(true)
-		global.SetAlignment(int(alignment))
+		global.SetAlignment(alignment)
 		if c.Debug {
 			file := c.getDIFile("<Go type>")
 			diglobal := c.dibuilder.CreateGlobalVariableExpression(file, llvm.DIGlobalVariableExpression{

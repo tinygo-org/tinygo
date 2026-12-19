@@ -118,7 +118,7 @@ func TestCGo(t *testing.T) {
 					}
 					return
 				}
-				t.Errorf("output did not match:\n%s", string(actual))
+				t.Errorf("output did not match:\n%s", actual)
 			}
 		})
 	}

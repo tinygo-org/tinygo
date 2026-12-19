@@ -357,7 +357,7 @@ func (c *context) buildPointerBitmap(
 		// Recurse over struct elements.
 		for i, et := range t.StructElementTypes() {
 			eo := c.targetData.ElementOffset(t, i)
-			if eo%uint64(ptrAlign) != 0 {
+			if eo%ptrAlign != 0 {
 				if typeHasPointers(et) {
 					// This error will let the compilation fail, but by continuing
 					// the error can still easily be shown.

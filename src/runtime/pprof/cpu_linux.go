@@ -15,7 +15,7 @@ func fileMappings() []fileMapping {
 		return nil
 	}
 	var mappings []fileMapping
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		// Each line is address range, permissions, offset, device, inode and
 		// path, which may contain spaces. See proc_pid_maps(5).
 		var fields [6]string
