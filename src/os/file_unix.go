@@ -53,6 +53,8 @@ type file struct {
 	// dir is only used on WASI, where File.Chdir needs the path.
 	dir openDir
 
+	nb nbState
+
 	appendMode bool
 }
 
@@ -63,6 +65,9 @@ func (f *file) close() (err error) {
 	}
 	if f.pfd.Exist() {
 		return f.pfd.Close()
+	}
+	if f.closeDeferred() {
+		return nil
 	}
 	return f.handle.Close()
 }
