@@ -43,6 +43,7 @@ const (
 	funcInterrupt                                   // go:interrupt
 	funcNoBounds                                    // go:nobounds
 	funcNoPanicIndex                                // go:nopanic index
+	funcNoPanicSlice                                // go:nopanic slice
 	funcNoEscape                                    // go:noescape
 	funcNoHeap                                      // go:noheap
 	funcNoRuntime                                   // go:noruntime
@@ -65,6 +66,7 @@ func (info *functionInfo) isExported() bool     { return info.flags&funcExported
 func (info *functionInfo) isInterrupt() bool    { return info.flags&funcInterrupt != 0 }
 func (info *functionInfo) isNoBounds() bool     { return info.flags&funcNoBounds != 0 }
 func (info *functionInfo) isNoPanicIndex() bool { return info.flags&funcNoPanicIndex != 0 }
+func (info *functionInfo) isNoPanicSlice() bool { return info.flags&funcNoPanicSlice != 0 }
 func (info *functionInfo) isNoEscape() bool     { return info.flags&funcNoEscape != 0 }
 func (info *functionInfo) isNoHeap() bool       { return info.flags&funcNoHeap != 0 }
 func (info *functionInfo) isNoRuntime() bool    { return info.flags&funcNoRuntime != 0 }
@@ -694,6 +696,8 @@ func (c *context) parsePragmas(info *functionInfo, f *ssa.Function) {
 				switch kind {
 				case "index":
 					info.flags |= funcNoPanicIndex
+				case "slice":
+					info.flags |= funcNoPanicSlice
 				default:
 					c.addPragmaError(comment, fmt.Sprintf("unknown //go:nopanic kind %q", kind))
 				}

@@ -70,6 +70,29 @@ entry:
   ret i64 %z
 }
 
+declare void @"runtime.lookupPanic$nopanic"(ptr)
+
+define i64 @testCalleeNoPanic(ptr %p, i64 %len, i64 %cap) {
+entry:
+  %n = call i64 @countNoPanicImpl(ptr %p, i64 %len)
+  ret i64 %n
+}
+
+define i64 @countNoPanicImpl(ptr readonly captures(none) %s, i64 %len) {
+entry:
+  %empty = icmp eq i64 %len, 0
+  br i1 %empty, label %lookup.throw, label %lookup.next
+
+lookup.throw:                                     ; preds = %entry
+  call void @"runtime.lookupPanic$nopanic"(ptr undef)
+  unreachable
+
+lookup.next:                                      ; preds = %entry
+  %c = load i8, ptr %s, align 1
+  %z = zext i8 %c to i64
+  ret i64 %z
+}
+
 declare i1 @runtime.hashmapStringGet(ptr readonly captures(none), ptr readonly captures(none), i64, ptr captures(none), i64, ptr) #1
 
 define i1 @testMapLookup(ptr %m, ptr %p, i64 %len, i64 %cap) {
