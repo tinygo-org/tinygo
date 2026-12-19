@@ -36,9 +36,12 @@ type runner struct {
 	timeout           time.Duration
 	maxLoopIterations int
 	callsExecuted     uint64
-	depth             int    // call depth of run, for debug output
-	xorshift32State   uint32 // state for runtime.fastrand
-	xorshift64State   uint64 // state for runtime.fastrand64
+	depth             int      // call depth of run, for debug output
+	blockCounts       []uint32 // block entry counts, one region per active run call
+	phiValues         []value  // scratch space for resolvePHIs
+	phiIndices        []int    // scratch space for resolvePHIs
+	xorshift32State   uint32   // state for runtime.fastrand
+	xorshift64State   uint64   // state for runtime.fastrand64
 }
 
 // localsBufferSize is the initial capacity of the locals passed to run.
