@@ -15,7 +15,8 @@
 		"machine.spi",
 		"machine.watchdog",
 		"machine.deepsleep",
-		"machine.hwrng"
+		"machine.hwrng",
+		"espradio"
 	],
 	"serial": "usb",
 	"rtlib": "compiler-rt",

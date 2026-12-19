@@ -169,11 +169,11 @@ declare i8 @"interface:{main.makeLargeValue:func:{}{named:main.largeValue},main.
 define hidden void @main.deferLargeValue(ptr readonly dereferenceable_or_null(1025) %value, ptr %context) unnamed_addr #1 {
 entry:
   %defer.alloca = alloca { i32, ptr, ptr }, align 8
+  %stackalloc = alloca i8, align 1
   %deferframe.buf = alloca %runtime.deferFrame, align 8
   %deferPtr = getelementptr inbounds nuw i8, ptr %deferframe.buf, i32 24
   %0 = call ptr @llvm.stacksave.p0()
   call void @runtime.setupDeferFrame(ptr nonnull %deferframe.buf, ptr %0, ptr undef) #11
-  %stackalloc = alloca i8, align 1
   %defer.next = load ptr, ptr %deferPtr, align 4
   call void @runtime.trackPointer(ptr nonnull %defer.alloca, ptr nonnull %stackalloc, ptr undef) #11
   store i32 0, ptr %defer.alloca, align 4

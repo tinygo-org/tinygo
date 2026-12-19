@@ -23,7 +23,11 @@ const DefaultMaxInterpBlockEntries = 1000
 
 func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames []value) (value, *memoryView, *Error) {
 	r.depth++
-	defer func() { r.depth-- }()
+	blockBase := len(r.blockCounts)
+	defer func() {
+		r.depth--
+		r.blockCounts = r.blockCounts[:blockBase]
+	}()
 	mem := &memoryView{r: r, parent: parentMem}
 	mem.attributes = mem.attributes.Merge(fn.attributes)
 	frames = slices.Grow(frames, len(fn.locals))[:len(fn.locals)] // make room for this call's slots; a reallocation copies nothing
@@ -42,7 +46,7 @@ func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames
 
 	// Track how many times each basic block has been entered, to detect
 	// loops that are too expensive to evaluate at compile time.
-	blockCounts := make([]uint32, len(fn.blocks))
+	r.blockCounts = append(r.blockCounts, make([]uint32, len(fn.blocks))...)
 
 	// Start with the first basic block. Branch instructions set currentBB.
 	currentBB := 0
@@ -56,8 +60,8 @@ blocks:
 		// Check whether this block has been entered too many times,
 		// which indicates an expensive loop that should be deferred
 		// to runtime.
-		blockCounts[currentBB]++
-		if r.maxLoopIterations > 0 && int(blockCounts[currentBB]) > r.maxLoopIterations {
+		r.blockCounts[blockBase+currentBB]++
+		if r.maxLoopIterations > 0 && int(r.blockCounts[blockBase+currentBB]) > r.maxLoopIterations {
 			return nil, mem, r.rollbackAt(bb.instructions[0], "loop ran too many iterations")
 		}
 
@@ -234,8 +238,8 @@ func (r *runner) resolvePHIs(fn *function, bb *basicBlock, lastBB int, locals []
 	// load the value from the previous iteration. The correct behavior
 	// is that these two values swap each others place on each
 	// iteration.
-	var phiValues []value
-	var phiIndices []int
+	phiValues := r.phiValues[:0]
+	phiIndices := r.phiIndices[:0]
 	for _, inst := range bb.phiNodes {
 		if isUnsupportedInt(inst.llvmInst.Type()) {
 			return r.rollbackAt(inst, "integer wider than 64 bits")
@@ -264,6 +268,7 @@ func (r *runner) resolvePHIs(fn *function, bb *basicBlock, lastBB int, locals []
 	for i, value := range phiValues {
 		locals[phiIndices[i]] = value
 	}
+	r.phiValues, r.phiIndices = phiValues, phiIndices
 	return nil
 }
 
@@ -716,28 +721,31 @@ func (r *runner) evaluateBitCast(fn *function, inst instruction, operands []valu
 	// while changing the LLVM type.
 	// Because interp doesn't preserve the type, these operations are
 	// identity operations.
-	if inst.opcode != llvm.BitCast {
-		bits := int(r.pointerSize * 8)
-		if inst.opcode == llvm.PtrToInt {
-			bits = inst.llvmInst.Type().IntTypeWidth()
+	var bits int
+	switch inst.opcode {
+	case llvm.BitCast:
+		bits = int(operands[0].len(r) * 8)
+	case llvm.IntToPtr:
+		bits = int(r.pointerSize * 8)
+	case llvm.PtrToInt:
+		bits = inst.llvmInst.Type().IntTypeWidth()
+	}
+	if int(operands[0].len(r)*8) != bits {
+		// ptrtoint and inttoptr truncate or zero-extend when sizes differ.
+		// https://llvm.org/docs/LangRef.html#ptrtoint-to-instruction
+		_, isPtr := operands[0].(pointerValue)
+		if raw, ok := operands[0].(rawValue); ok && raw.hasPointer() {
+			isPtr = true
 		}
-		if int(operands[0].len(r)*8) != bits {
-			// ptrtoint and inttoptr truncate or zero-extend when sizes differ.
-			// https://llvm.org/docs/LangRef.html#ptrtoint-to-instruction
-			_, isPtr := operands[0].(pointerValue)
-			if raw, ok := operands[0].(rawValue); ok && raw.hasPointer() {
-				isPtr = true
-			}
-			if isPtr || (bits != 8 && bits != 16 && bits != 32 && bits != 64) {
-				return r.runAtRuntime(fn, inst, locals, mem)
-			}
-			value, err := operands[0].Uint(r)
-			if err != nil {
-				return r.errorAt(inst, err)
-			}
-			locals[inst.localIndex] = makeLiteralInt(value, bits)
-			return nil
+		if isPtr || (bits != 8 && bits != 16 && bits != 32 && bits != 64) {
+			return r.runAtRuntime(fn, inst, locals, mem)
 		}
+		value, err := operands[0].Uint(r)
+		if err != nil {
+			return r.errorAt(inst, err)
+		}
+		locals[inst.localIndex] = makeLiteralInt(value, bits)
+		return nil
 	}
 	if r.debug {
 		r.debugf("%s: %v", instructionNameMap[inst.opcode], operands[0])
@@ -956,7 +964,7 @@ func (r *runner) evaluateGEP(inst instruction, operands []value, locals []value)
 		locals[inst.localIndex] = makeLiteralInt(ptrValue+uint64(offset), int(operands[0].len(r)*8))
 		return nil
 	}
-	ptr, err = ptr.addOffset(int64(offset))
+	ptr, err = ptr.addOffset(offset)
 	if err != nil {
 		return r.errorAt(inst, err)
 	}
@@ -1464,13 +1472,7 @@ func (r *runner) runAtRuntime(fn *function, inst instruction, locals []value, me
 			return r.errorAt(inst, err)
 		}
 		result = r.builder.CreateLoad(inst.llvmInst.Type(), operands[0], inst.name)
-		result.SetAlignment(inst.llvmInst.Alignment())
-		if inst.llvmInst.IsVolatile() {
-			result.SetVolatile(true)
-		}
-		if ordering := inst.llvmInst.Ordering(); ordering != llvm.AtomicOrderingNotAtomic {
-			result.SetOrdering(ordering)
-		}
+		copyMemoryAccess(result, inst.llvmInst)
 	case llvm.Store:
 		// Runtime code can read objects through the stored value.
 		for _, op := range operands {
@@ -1480,13 +1482,7 @@ func (r *runner) runAtRuntime(fn *function, inst instruction, locals []value, me
 			}
 		}
 		result = r.builder.CreateStore(operands[0], operands[1])
-		result.SetAlignment(inst.llvmInst.Alignment())
-		if inst.llvmInst.IsVolatile() {
-			result.SetVolatile(true)
-		}
-		if ordering := inst.llvmInst.Ordering(); ordering != llvm.AtomicOrderingNotAtomic {
-			result.SetOrdering(ordering)
-		}
+		copyMemoryAccess(result, inst.llvmInst)
 	case llvm.AtomicRMW, llvm.AtomicCmpXchg:
 		for _, op := range operands {
 			err := mem.markExternalStore(op)
@@ -1598,4 +1594,12 @@ func intPredicateString(predicate llvm.IntPredicate) string {
 // debugf prints a debug line indented by the call depth.
 func (r *runner) debugf(format string, args ...any) {
 	fmt.Fprintf(os.Stderr, strings.Repeat("    ", r.depth)+format+"\n", args...)
+}
+
+// copyMemoryAccess copies the alignment, volatile flag and atomic ordering of
+// the load or store src to dst.
+func copyMemoryAccess(dst, src llvm.Value) {
+	dst.SetAlignment(src.Alignment())
+	dst.SetVolatile(src.IsVolatile())
+	dst.SetOrdering(src.Ordering())
 }

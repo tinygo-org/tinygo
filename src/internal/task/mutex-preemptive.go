@@ -35,6 +35,10 @@ func (m *Mutex) Lock() {
 		return
 	}
 
+	if m.spinLock() {
+		return
+	}
+
 	// The futex is contended, so we enter the contended loop.
 	// If we manage to change the futex from 0 to 2, we managed to take the
 	// lock. Else, we have to wait until a call to Unlock unlocks this mutex.

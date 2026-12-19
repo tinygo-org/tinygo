@@ -629,7 +629,7 @@ func (c *context) getTypeCode(typ types.Type) llvm.Value {
 				llvm.ConstInt(c.i16, structNumMethods, false), // numMethods
 				c.getTypeCode(types.NewPointer(typ)),          // ptrTo
 				pkgPathPtr,
-				llvm.ConstInt(c.i32, uint64(size), false),            // size
+				llvm.ConstInt(c.i32, size, false),                    // size
 				llvm.ConstInt(c.i16, uint64(typ.NumFields()), false), // numFields
 				c.createObjectLayout(llvmStructType, token.NoPos),    // layout
 			}
@@ -735,7 +735,7 @@ func (c *context) getTypeCode(typ types.Type) llvm.Value {
 			global.SetLinkage(llvm.LinkOnceODRLinkage)
 		}
 		global.SetGlobalConstant(true)
-		global.SetAlignment(int(alignment))
+		global.SetAlignment(alignment)
 		if c.Debug {
 			file := c.getDIFile("<Go type>")
 			diglobal := c.dibuilder.CreateGlobalVariableExpression(file, llvm.DIGlobalVariableExpression{
@@ -2097,6 +2097,11 @@ func (c *context) getInterfaceInvokeWrapper(fn *ssa.Function, llvmFnType llvm.Ty
 		params = append(params, receiverParam)
 	} else {
 		receiverValue := b.emitPointerUnpack(receiverParam, []llvm.Type{receiverType})[0]
+		if b.NeedsStackObjects {
+			// The wrapper may be inlined, ending the interface root at this load.
+			b.stackChainAlloca = b.CreateAlloca(b.i8, "stackalloc")
+			b.trackValue(receiverValue)
+		}
 		params = append(params, b.expandFormalParam(receiverValue)...)
 	}
 	params = append(params, wrapperParams[resultOffset+1:]...)

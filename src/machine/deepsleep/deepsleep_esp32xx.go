@@ -6,13 +6,8 @@ import (
 	"device/esp"
 	"machine"
 	"runtime/interrupt"
-	"runtime/volatile"
 	"time"
 )
-
-// RetainedCount is the number of retained registers, RTC_CNTL STORE2 and
-// STORE3. The ADC uses STORE0 and STORE1, the ROM uses STORE4 to STORE7.
-const RetainedCount = 2
 
 //export rom_i2c_writeReg_Mask
 func rom_i2c_writeReg_Mask(block, hostID, reg, msb, lsb, data uint8)
@@ -22,11 +17,7 @@ const (
 	rtcTimerTrigEn = 1 << 3
 )
 
-var (
-	sleepTime time.Duration
-
-	retained = [RetainedCount]*volatile.Register32{&esp.RTC_CNTL.STORE2, &esp.RTC_CNTL.STORE3}
-)
+var sleepTime time.Duration
 
 // WakeAfter sets the timer to wake the chip d after Sleep is called. Zero
 // turns the timer off.
@@ -80,17 +71,6 @@ func Sleep() error {
 
 	machine.CPUReset()
 	return nil
-}
-
-// ReadRetained returns retained register i.
-func ReadRetained(i int) uint32 {
-	return retained[i].Get()
-}
-
-// WriteRetained sets retained register i. The value survives deep sleep and
-// reset, not power on.
-func WriteRetained(i int, value uint32) {
-	retained[i].Set(value)
 }
 
 // rtcTicks reads the 48 bit RTC timer, ESP-IDF rtc_time.c rtc_time_get.

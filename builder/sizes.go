@@ -199,6 +199,7 @@ func readProgramSizeFromDWARF(data *dwarf.Data, codeOffset, codeAlignment uint64
 			// end sequence. A single line table can contain multiple such
 			// sequences. The last line entry is an EndSequence to indicate the
 			// end.
+		lineLoop:
 			for {
 				// Read the next .debug_line entry.
 				prevLineEntry := lineEntry
@@ -225,6 +226,11 @@ func readProgramSizeFromDWARF(data *dwarf.Data, codeOffset, codeAlignment uint64
 					// files).
 					for {
 						err := lr.Next(&lineEntry)
+						if err == io.EOF {
+							// Some objects end the line table inside a
+							// tombstone sequence, without an EndSequence.
+							break lineLoop
+						}
 						if err != nil {
 							return nil, err
 						}
@@ -567,7 +573,7 @@ func loadProgramSize(path string, packagePathMap map[string]string) (*programSiz
 				// Section containing only instructions.
 				sections = append(sections, memorySection{
 					Address: section.Addr,
-					Size:    uint64(section.Size),
+					Size:    section.Size,
 					Align:   uint64(section.Align),
 					Type:    memoryCode,
 				})
@@ -575,7 +581,7 @@ func loadProgramSize(path string, packagePathMap map[string]string) (*programSiz
 				// Section filled with zeroes on demand.
 				sections = append(sections, memorySection{
 					Address: section.Addr,
-					Size:    uint64(section.Size),
+					Size:    section.Size,
 					Align:   uint64(section.Align),
 					Type:    memoryBSS,
 				})
@@ -583,7 +589,7 @@ func loadProgramSize(path string, packagePathMap map[string]string) (*programSiz
 				// Protection doesn't allow writes, so mark this section read-only.
 				sections = append(sections, memorySection{
 					Address: section.Addr,
-					Size:    uint64(section.Size),
+					Size:    section.Size,
 					Align:   uint64(section.Align),
 					Type:    memoryROData,
 				})
@@ -591,7 +597,7 @@ func loadProgramSize(path string, packagePathMap map[string]string) (*programSiz
 				// The rest is assumed to be regular data.
 				sections = append(sections, memorySection{
 					Address: section.Addr,
-					Size:    uint64(section.Size),
+					Size:    section.Size,
 					Align:   uint64(section.Align),
 					Type:    memoryData,
 				})

@@ -382,7 +382,7 @@ func TestBuild(t *testing.T) {
 		case "darwin", "linux":
 			t.Run("gcstacks-blocked.go-gc=boehm-scheduler=tasks", func(t *testing.T) {
 				t.Parallel()
-				options := compileopts.Options(hostOptions)
+				options := hostOptions
 				options.GC = "boehm"
 				options.Scheduler = "tasks"
 				runTest("gcstacks-blocked.go", options, t, nil, nil)
@@ -390,7 +390,7 @@ func TestBuild(t *testing.T) {
 			for _, scheduler := range []string{"threads", "none"} {
 				t.Run("finalizerinvariants.go-gc-conservative-scheduler-"+scheduler, func(t *testing.T) {
 					t.Parallel()
-					options := compileopts.Options(hostOptions)
+					options := hostOptions
 					options.GC = "conservative"
 					options.Scheduler = scheduler
 					options.Tags = append(append([]string(nil), hostOptions.Tags...), "runtime_asserts")
@@ -406,7 +406,7 @@ func TestBuild(t *testing.T) {
 		options.GC = "boehm"
 		t.Run("finalizerlarge.go-graph", func(t *testing.T) {
 			t.Parallel()
-			testOptions := compileopts.Options(options)
+			testOptions := options
 			testOptions.GlobalValues = map[string]map[string]string{
 				"main": {"finalizerLargeMode": "graph"},
 			}
@@ -421,7 +421,7 @@ func TestBuild(t *testing.T) {
 		} {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
-				testOptions := compileopts.Options(options)
+				testOptions := options
 				if name == "finalizerlarge.go" {
 					testOptions.GlobalValues = map[string]map[string]string{
 						"main": {"finalizerLargeMode": "runner-payload"},
@@ -1000,7 +1000,7 @@ func runPlatTests(options compileopts.Options, tests []string, t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			testOptions := compileopts.Options(options)
+			testOptions := options
 			switch name {
 			case "chanrecover.go", "finalizerinvariants.go", "finalizerlarge.go", "interface.go", "interface-blank.go":
 				testOptions.Tags = append(append([]string(nil), options.Tags...), "runtime_asserts")
@@ -1025,7 +1025,7 @@ func runPlatTests(options compileopts.Options, tests []string, t *testing.T) {
 	if isWebAssembly && options.Target != "wasip3" {
 		t.Run("alias.go-scheduler-none", func(t *testing.T) {
 			t.Parallel()
-			options := compileopts.Options(options)
+			options := options
 			options.Scheduler = "none"
 			runTest("alias.go", options, t, nil, nil)
 		})
@@ -1065,28 +1065,30 @@ func runPlatTests(options compileopts.Options, tests []string, t *testing.T) {
 	if isWebAssembly && options.Target != "wasip3" {
 		t.Run("recover-explicit.go", func(t *testing.T) {
 			t.Parallel()
-			options := compileopts.Options(options)
+			options := options
 			options.Scheduler = "none"
 			options.PanicUnwind = "explicit"
 			runTest("recover-explicit.go", options, t, nil, nil)
 		})
 		t.Run("calls.go-unwind-none", func(t *testing.T) {
 			t.Parallel()
-			options := compileopts.Options(options)
+			options := options
 			options.PanicUnwind = "none"
 			runTest("calls.go", options, t, nil, nil)
 		})
 	}
 }
 
-// runGCLivenessTest runs testdata/gc-liveness-repro.go. Only targets with
-// stack objects can lose a GC root the way it reproduces, so it is registered
-// per wasm target instead of being part of the shared test list.
+// runGCLivenessTest runs the GC root tests. Only targets with stack objects
+// can lose a GC root the way they reproduce, so they are registered per wasm
+// target instead of being part of the shared test list.
 func runGCLivenessTest(options compileopts.Options, t *testing.T) {
-	t.Run("gc-liveness-repro.go", func(t *testing.T) {
-		t.Parallel()
-		runTest("gc-liveness-repro.go", options, t, nil, nil)
-	})
+	for _, name := range []string{"gc-liveness-repro.go", "gc-indirect-roots.go"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			runTest(name, options, t, nil, nil)
+		})
+	}
 }
 
 func TestWASINoSchedulerPoll(t *testing.T) {

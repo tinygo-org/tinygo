@@ -205,6 +205,12 @@ func ISB()
 //export tinygo_arm_dmb
 func DMB()
 
+// IPSR returns the number of the active exception, or 0 in thread mode.
+// See ARMv7-M ARM section B1.4.2.
+//
+//export tinygo_arm_get_ipsr
+func IPSR() uintptr
+
 // SetBASEPRI sets the BASEPRI register. The processor does not execute
 // exceptions with a priority value equal to or greater than BASEPRI.
 // BASEPRI exists on ARMv7-M and ARMv8-M Mainline only, ARMv7-M ARM section B1.4.3.

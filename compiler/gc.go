@@ -46,8 +46,21 @@ func (b *builder) trackExpr(expr ssa.Value, value llvm.Value) {
 	case *ssa.Alloc, *ssa.MakeChan, *ssa.MakeMap:
 		// These values are always of pointer type in IR.
 		b.trackPointer(value)
-	case *ssa.Call, *ssa.Convert, *ssa.MakeClosure, *ssa.MakeInterface, *ssa.MakeSlice, *ssa.Next:
+	case *ssa.Call, *ssa.Convert, *ssa.Lookup, *ssa.MakeClosure, *ssa.MakeInterface, *ssa.MakeSlice, *ssa.Next, *ssa.TypeAssert:
 		if !value.IsNil() {
+			b.trackValue(value)
+		}
+	case *ssa.Field:
+		// Fields of indirect aggregates are loaded from memory that may die.
+		if _, ok := b.indirectValues[expr.X]; ok {
+			b.trackValue(value)
+		}
+	case *ssa.Index:
+		if _, ok := b.indirectValues[expr.X]; ok {
+			b.trackValue(value)
+		}
+	case *ssa.Extract:
+		if _, ok := b.indirectValues[expr.Tuple]; ok {
 			b.trackValue(value)
 		}
 	case *ssa.Select:

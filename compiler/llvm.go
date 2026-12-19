@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
+	"slices"
 	"strings"
 
 	"github.com/tinygo-org/tinygo/compileopts"
@@ -127,13 +128,7 @@ func (b *builder) emitPointerPack(values []llvm.Value, pos token.Pos) llvm.Value
 		}
 
 		// Packed data is bigger than a pointer, so allocate it on the heap.
-		sizeValue := llvm.ConstInt(b.uintptrType, size, false)
-		layoutValue := b.createObjectLayout(packedType, pos)
-		align := b.targetData.ABITypeAlignment(packedType)
-		packedAlloc := b.createAlloc(sizeValue, layoutValue, align, "")
-		if b.NeedsStackObjects {
-			b.trackPointer(packedAlloc)
-		}
+		packedAlloc := b.emitPointerPackAlloc(packedType, pos)
 
 		// Store all values in the heap pointer.
 		for i, value := range values {
@@ -148,6 +143,29 @@ func (b *builder) emitPointerPack(values []llvm.Value, pos token.Pos) llvm.Value
 		// Return the original heap allocation pointer, which already is an *i8.
 		return packedAlloc
 	}
+}
+
+// emitPointerPackAlloc allocates the heap object emitPointerPack uses for data
+// that does not fit in a pointer.
+func (b *builder) emitPointerPackAlloc(packedType llvm.Type, pos token.Pos) llvm.Value {
+	sizeValue := llvm.ConstInt(b.uintptrType, b.targetData.TypeAllocSize(packedType), false)
+	layoutValue := b.createObjectLayout(packedType, pos)
+	align := b.targetData.ABITypeAlignment(packedType)
+	packedAlloc := b.createAlloc(sizeValue, layoutValue, align, "")
+	if b.NeedsStackObjects {
+		b.trackPointer(packedAlloc)
+	}
+	return packedAlloc
+}
+
+// packedIndirectType returns the type emitPointerPack would store on the heap
+// for these types, if one of them is an indirect aggregate.
+func (b *builder) packedIndirectType(valueTypes []llvm.Type) (llvm.Type, bool) {
+	packedType := b.ctx.StructType(valueTypes, false)
+	if b.targetData.TypeAllocSize(packedType) <= uint64(b.ptrBits)/8 {
+		return packedType, false
+	}
+	return packedType, slices.ContainsFunc(valueTypes, b.isIndirectAggregate)
 }
 
 // emitPointerUnpack extracts a list of values packed using emitPointerPack.
@@ -357,7 +375,7 @@ func (c *context) buildPointerBitmap(
 		// Recurse over struct elements.
 		for i, et := range t.StructElementTypes() {
 			eo := c.targetData.ElementOffset(t, i)
-			if eo%uint64(ptrAlign) != 0 {
+			if eo%ptrAlign != 0 {
 				if typeHasPointers(et) {
 					// This error will let the compilation fail, but by continuing
 					// the error can still easily be shown.
