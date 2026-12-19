@@ -27,3 +27,12 @@ func Disable() (state State) {
 func Restore(state State) {
 	riscv.EnableInterrupts(uintptr(state))
 }
+
+func currentCPU() uint32 {
+	if scheduler == "cores" {
+		if numCores > 1 {
+			return uint32(riscv.MHARTID.Get() % numCores)
+		}
+	}
+	return 0
+}

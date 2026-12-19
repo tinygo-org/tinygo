@@ -7,6 +7,8 @@ import (
 	"device/riscv"
 )
 
+const numCores = 1
+
 // Enable enables this interrupt. Right after calling this function, the
 // interrupt may be invoked if it was already pending.
 func (irq Interrupt) Enable() {
