@@ -2097,6 +2097,11 @@ func (c *context) getInterfaceInvokeWrapper(fn *ssa.Function, llvmFnType llvm.Ty
 		params = append(params, receiverParam)
 	} else {
 		receiverValue := b.emitPointerUnpack(receiverParam, []llvm.Type{receiverType})[0]
+		if b.NeedsStackObjects {
+			// The wrapper may be inlined, ending the interface root at this load.
+			b.stackChainAlloca = b.CreateAlloca(b.i8, "stackalloc")
+			b.trackValue(receiverValue)
+		}
 		params = append(params, b.expandFormalParam(receiverValue)...)
 	}
 	params = append(params, wrapperParams[resultOffset+1:]...)

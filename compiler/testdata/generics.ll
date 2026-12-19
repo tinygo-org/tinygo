@@ -5,6 +5,7 @@ target triple = "wasm32-unknown-wasip1"
 
 %"main.Point[float32]" = type { float, float }
 %"main.Point[int]" = type { i32, i32 }
+%runtime._interface = type { ptr, ptr }
 
 declare void @runtime.trackPointer(ptr readonly captures(none), ptr, ptr) #0
 
@@ -139,14 +140,22 @@ declare void @main.checkBool(i1, ptr) #0
 ; Function Attrs: nounwind
 define hidden void @main.aliasMethod32(ptr %x.typecode, ptr %x.value, ptr %context) unnamed_addr #1 {
 entry:
+  %stackalloc = alloca i8, align 1
   %0 = call i1 @"interface:{Get:func:{}{named:main.aliasMethodResult[basic:float32]}}.$typeassert"(ptr %x.typecode) #4
   br i1 %0, label %typeassert.ok, label %typeassert.next
 
 typeassert.next:                                  ; preds = %typeassert.ok, %entry
+  %typeassert.value = phi %runtime._interface [ zeroinitializer, %entry ], [ %4, %typeassert.ok ]
+  %1 = extractvalue %runtime._interface %typeassert.value, 0
+  call void @runtime.trackPointer(ptr %1, ptr nonnull %stackalloc, ptr undef) #4
+  %2 = extractvalue %runtime._interface %typeassert.value, 1
+  call void @runtime.trackPointer(ptr %2, ptr nonnull %stackalloc, ptr undef) #4
   call void @main.checkBool(i1 %0, ptr undef) #4
   ret void
 
 typeassert.ok:                                    ; preds = %entry
+  %3 = insertvalue %runtime._interface zeroinitializer, ptr %x.typecode, 0
+  %4 = insertvalue %runtime._interface %3, ptr %x.value, 1
   br label %typeassert.next
 }
 

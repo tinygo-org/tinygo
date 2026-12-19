@@ -92,6 +92,8 @@ declare noalias nonnull ptr @runtime.alloc(i32, ptr, ptr) #4
 ; Function Attrs: nounwind
 define internal void @"main.closureFunctionGoroutine$1"(i32 %x, ptr %context) unnamed_addr #1 {
 entry:
+  %stackalloc = alloca i8, align 1
+  call void @runtime.trackPointer(ptr %context, ptr nonnull %stackalloc, ptr undef) #12
   store i32 7, ptr %context, align 4
   ret void
 }
