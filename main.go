@@ -691,7 +691,7 @@ func Flash(pkgName, port, outpath string, options *compileopts.Options) error {
 			return &commandError{"failed to find port", port, err}
 		}
 
-		if err := flashBinUsingEsp32(port, classicReset, result.Binary, config.Options); err != nil {
+		if err := flashBinUsingEsp32(port, classicReset, result.Binary, config.Options, config.Target.FlashMode); err != nil {
 			return &commandError{"failed to flash", result.Binary, err}
 		}
 	case "esp32jtag":
@@ -700,7 +700,7 @@ func Flash(pkgName, port, outpath string, options *compileopts.Options) error {
 			return &commandError{"failed to find port", port, err}
 		}
 
-		if err := flashBinUsingEsp32(port, jtagReset, result.Binary, config.Options); err != nil {
+		if err := flashBinUsingEsp32(port, jtagReset, result.Binary, config.Options, config.Target.FlashMode); err != nil {
 			return &commandError{"failed to flash", result.Binary, err}
 		}
 	default:
@@ -1379,8 +1379,9 @@ var progressFunc = func(current, total int) {
 	}
 }
 
-func flashBinUsingEsp32(port, resetMode, tmppath string, options *compileopts.Options) error {
+func flashBinUsingEsp32(port, resetMode, tmppath string, options *compileopts.Options, flashMode string) error {
 	opts := espflasher.DefaultOptions()
+	opts.FlashMode = flashMode
 	opts.Compress = true
 	opts.Logger = &espflasher.StdoutLogger{W: os.Stdout}
 
