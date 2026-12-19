@@ -7,10 +7,6 @@ import "runtime/interrupt"
 // currentTask is the current running task, or nil if currently in the scheduler.
 var currentTask *Task
 
-// The GC runs on the current task's stack and markLiveStack scans its live
-// part from the real sp.
-const runningStackScanned = true
-
 // Current returns the current active task.
 func Current() *Task {
 	return currentTask

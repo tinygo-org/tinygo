@@ -978,6 +978,9 @@ func markLiveStack(sp uintptr) {
 		last := blockFromAddr(sp).findHead()
 		end := last.address() + bytesPerBlock - unsafe.Sizeof(objHeader{})
 		start := sp - task.StackSpillBelowSP
+		if base := last.findStart().address(); start < base {
+			start = base
+		}
 		if end > start {
 			scanConservative(start, end-start)
 		}
@@ -1003,7 +1006,8 @@ func finishMark() {
 			// It skips the length calculation.
 			if obj.layout.isStack() {
 				// A goroutine stack, of which only parts are roots.
-				stackReached(uintptr(unsafe.Pointer(obj)))
+				header := uintptr(unsafe.Pointer(obj))
+				stackReached(blockFromAddr(header).findStart().address(), header)
 			}
 			continue
 		}

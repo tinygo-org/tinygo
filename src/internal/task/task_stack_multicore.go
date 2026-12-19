@@ -4,10 +4,6 @@ package task
 
 import "runtime/interrupt"
 
-// A paused core may scan only its system stack (for example an interrupt
-// stack), so a running task's stack is scanned whole.
-const runningStackScanned = false
-
 // Current returns the current active task.
 //
 //go:linkname Current runtime.currentTask

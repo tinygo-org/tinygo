@@ -23,7 +23,7 @@ type obj struct {
 var (
 	argWeak  [numTasks]weak.Pointer[obj]
 	liveWeak [numTasks]weak.Pointer[obj]
-	deadWeak [numTasks][deadObjs]weak.Pointer[obj]
+	deadWeak [numTasks + 1][deadObjs]weak.Pointer[obj]
 
 	ready = make(chan int)
 	wake  = make(chan struct{})
@@ -62,14 +62,18 @@ func main() {
 
 	retained := 0
 	for i := 0; i < numTasks; i++ {
-		for j := 0; j < deadObjs; j++ {
-			if deadWeak[i][j].Value() != nil {
-				retained++
-			}
-		}
+		retained += retainedDead(i)
 	}
-	checkDeadFrames(retained)
+	checkDeadFrames(retained, numTasks)
 	println("dead frames: ok")
+
+	// The goroutine that runs the GC must not keep its own dead frames either.
+	if deep(numTasks, depth) == 0 {
+		panic("unreachable")
+	}
+	collect()
+	checkDeadFrames(retainedDead(numTasks), 1)
+	println("own dead frames: ok")
 
 	// Resume the tasks: they check their objects themselves.
 	close(wake)
@@ -79,6 +83,16 @@ func main() {
 		}
 	}
 	println("resumed: ok")
+}
+
+func retainedDead(id int) int {
+	n := 0
+	for j := 0; j < deadObjs; j++ {
+		if deadWeak[id][j].Value() != nil {
+			n++
+		}
+	}
+	return n
 }
 
 func collect() {

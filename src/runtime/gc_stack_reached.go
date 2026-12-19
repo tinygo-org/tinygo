@@ -4,5 +4,5 @@ package runtime
 
 import "internal/task"
 
-// stackReached is called with the address of the header of a goroutine stack.
-func stackReached(header uintptr) { task.StackReached(header) }
+// stackReached is called with the start and the header of a goroutine stack.
+func stackReached(start, header uintptr) { task.StackReached(start, header) }

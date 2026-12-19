@@ -2,4 +2,4 @@
 
 package runtime
 
-func stackReached(header uintptr) {}
+func stackReached(start, header uintptr) {}

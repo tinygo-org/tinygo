@@ -37,11 +37,12 @@ func stackOwner(header uintptr) *Task {
 	return t
 }
 
-// StackReached is called by the GC when it marks the stack that ends at header.
+// StackReached is called by the GC when it marks the stack from start to header.
 // It marks the owning task and the live part of the stack.
-func StackReached(header uintptr) {
+func StackReached(start, header uintptr) {
 	t := stackOwner(header)
-	if t == nil {
+	if t == nil || uintptr(unsafe.Pointer(t.state.canaryPtr)) != start {
+		// A stale owner, so its canaryPtr and sp are not of this stack.
 		return
 	}
 	markRoot(0, uintptr(unsafe.Pointer(t)))
