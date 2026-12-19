@@ -45,7 +45,10 @@ func (b *builder) createGo(instr *ssa.Go) {
 			argTypes = append(argTypes, arg.Type())
 			argValues = append(argValues, b.getValue(arg, getPos(instr)))
 		}
-		b.createBuiltin(argTypes, argValues, builtin.Name(), instr.Pos())
+		_, err := b.createBuiltin(argTypes, argValues, builtin.Name(), instr.Pos())
+		if err != nil {
+			b.diagnostics = append(b.diagnostics, err)
+		}
 		return
 	}
 
