@@ -25,7 +25,7 @@ func (b *builder) createInlineAsm(args []ssa.Value) (llvm.Value, error) {
 	// Magic function: insert inline assembly instead of calling it.
 	fnType := llvm.FunctionType(b.void, []llvm.Type{}, false)
 	asm := constant.StringVal(args[0].(*ssa.Const).Value)
-	target := llvm.InlineAsm(fnType, asm, "", true, false, 0, false)
+	target := llvm.InlineAsm(fnType, asm, "~{memory}", true, false, 0, false)
 	return b.CreateCall(fnType, target, nil, ""), nil
 }
 
@@ -119,6 +119,7 @@ func (b *builder) createInlineAsmFull(instr *ssa.CallCommon) (llvm.Value, error)
 		outputType = b.void
 	}
 	fnType := llvm.FunctionType(outputType, argTypes, false)
+	constraints = append(constraints, "~{memory}")
 	target := llvm.InlineAsm(fnType, asmString, strings.Join(constraints, ","), true, false, 0, false)
 	result := b.CreateCall(fnType, target, args, "")
 	if hasOutput {
