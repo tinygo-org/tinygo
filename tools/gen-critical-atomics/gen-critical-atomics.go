@@ -27,6 +27,8 @@ var tmpl = template.Must(template.New("go").Funcs(template.FuncMap{
 package runtime
 
 import (
+	"runtime/interrupt"
+	"runtime/volatile"
 	"unsafe"
 )
 
@@ -37,9 +39,38 @@ import (
 // Some atomic operations are emitted inline while others are emitted as libcalls.
 // How many are emitted as libcalls depends on the MCU arch and core variant.
 
+{{- define "rp2040-atomic32"}}
+	if rp2040CoresAtomicFastPath {
+		lockAtomics := func() interrupt.State {
+			mask := interrupt.Disable()
+			for (*volatile.Register32)(unsafe.Pointer(rp2040AtomicsSpinlockAddress)).Get() == 0 {
+			}
+			atomicsSpinlockBarrier()
+			return mask
+		}
+		mask := lockAtomics()
+		{{- $result := .}}
+		{{- if eq . "load"}}
+		value := *ptr
+		{{- $result = "value"}}
+		{{- else if eq . "store"}}
+		*ptr = val
+		{{- $result = ""}}
+		{{- else}}
+		old := *ptr
+		new := old + value
+		*ptr = new
+		{{- end}}
+		unlockAtomics(mask)
+		return {{$result}}
+	}
+{{- end}}
 {{- define "load"}}{{$bits := mul . 8 -}}
 //export __atomic_load_{{.}}
 func __atomic_load_{{.}}(ptr *uint{{$bits}}, ordering uintptr) uint{{$bits}} {
+{{- if eq . 4}}
+{{- template "rp2040-atomic32" "load"}}
+{{- end}}
 	// The LLVM docs for this say that there is a val argument after the pointer.
 	// That is a typo, and the GCC docs omit it.
 	mask := lockAtomics()
@@ -51,6 +82,9 @@ func __atomic_load_{{.}}(ptr *uint{{$bits}}, ordering uintptr) uint{{$bits}} {
 {{- define "store"}}{{$bits := mul . 8 -}}
 //export __atomic_store_{{.}}
 func __atomic_store_{{.}}(ptr *uint{{$bits}}, val uint{{$bits}}, ordering uintptr) {
+{{- if eq . 4}}
+{{- template "rp2040-atomic32" "store"}}
+{{- end}}
 	mask := lockAtomics()
 	*ptr = val
 	unlockAtomics(mask)
@@ -119,18 +153,27 @@ func {{$opfn}}(ptr *{{$type}}, value {{$type}}) (old, new {{$type}}) {
 
 //export __atomic_fetch_{{$opname}}_{{$bytes}}
 func __atomic_fetch_{{$opname}}_{{$bytes}}(ptr *{{$type}}, value {{$type}}, ordering uintptr) {{$type}} {
+{{- if and (eq $bytes 4) (eq $opname "add")}}
+{{- template "rp2040-atomic32" "old"}}
+{{- end}}
 	old, _ := {{$opfn}}(ptr, value)
 	return old
 }
 
 //export __sync_fetch_and_{{$opname}}_{{$bytes}}
 func __sync_fetch_and_{{$opname}}_{{$bytes}}(ptr *{{$type}}, value {{$type}}) {{$type}} {
+{{- if and (eq $bytes 4) (eq $opname "add")}}
+{{- template "rp2040-atomic32" "old"}}
+{{- end}}
 	old, _ := {{$opfn}}(ptr, value)
 	return old
 }
 
 //export __atomic_{{$opname}}_fetch_{{$bytes}}
 func __atomic_{{$opname}}_fetch_{{$bytes}}(ptr *{{$type}}, value {{$type}}, ordering uintptr) {{$type}} {
+{{- if and (eq $bytes 4) (eq $opname "add")}}
+{{- template "rp2040-atomic32" "new"}}
+{{- end}}
 	_, new := {{$opfn}}(ptr, value)
 	return new
 }
