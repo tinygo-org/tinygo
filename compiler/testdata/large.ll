@@ -412,26 +412,27 @@ declare i1 @runtime.typeAssert(ptr, ptr dereferenceable_or_null(1), ptr) #0
 define hidden i8 @main.useLargeMap(ptr readonly dereferenceable_or_null(1025) %key, ptr readonly dereferenceable_or_null(1025) %value, ptr %context) unnamed_addr #1 {
 entry:
   %stackalloc = alloca i8, align 1
-  %0 = call ptr @runtime.hashmapMakeGeneric(i32 1025, i32 1025, i32 1, ptr nonnull @"runtime.hashmapType:[1025]byte:[1025]byte", ptr null, ptr nonnull @runtime.hash32, ptr null, ptr nonnull @runtime.memCompareBytes, ptr undef) #11
-  call void @runtime.trackPointer(ptr %0, ptr nonnull %stackalloc, ptr undef) #11
-  call void @runtime.hashmapBinarySet(ptr %0, ptr %key, ptr %value, ptr undef) #11
+  %map = call align 4 dereferenceable(52) ptr @runtime.alloc(i32 52, ptr nonnull inttoptr (i32 491739 to ptr), ptr undef) #11
+  call void @runtime.hashmapInit(ptr nonnull %map, i32 1025, i32 1025, i32 1, ptr nonnull @"runtime.hashmapType:[1025]byte:[1025]byte", ptr null, ptr nonnull @runtime.hash32, ptr null, ptr nonnull @runtime.memCompareBytes, ptr undef) #11
+  call void @runtime.trackPointer(ptr nonnull %map, ptr nonnull %stackalloc, ptr undef) #11
+  call void @runtime.hashmapBinarySet(ptr nonnull %map, ptr %key, ptr %value, ptr undef) #11
   %result = call align 1 dereferenceable(1025) ptr @runtime.alloc(i32 1025, ptr nonnull inttoptr (i32 3 to ptr), ptr undef) #11
   call void @runtime.trackPointer(ptr nonnull %result, ptr nonnull %stackalloc, ptr undef) #11
   %hashmap.result = call align 1 dereferenceable(1026) ptr @runtime.alloc(i32 1026, ptr nonnull inttoptr (i32 3 to ptr), ptr undef) #11
   call void @runtime.trackPointer(ptr nonnull %hashmap.result, ptr nonnull %stackalloc, ptr undef) #11
-  %1 = call i1 @runtime.hashmapBinaryGet(ptr %0, ptr %key, ptr nonnull %hashmap.result, i32 1025, ptr undef) #11
-  %2 = getelementptr inbounds nuw i8, ptr %hashmap.result, i32 1025
-  store i1 %1, ptr %2, align 1
+  %0 = call i1 @runtime.hashmapBinaryGet(ptr nonnull %map, ptr %key, ptr nonnull %hashmap.result, i32 1025, ptr undef) #11
+  %1 = getelementptr inbounds nuw i8, ptr %hashmap.result, i32 1025
+  store i1 %0, ptr %1, align 1
   %t3 = call align 1 dereferenceable(1025) ptr @runtime.alloc(i32 1025, ptr nonnull inttoptr (i32 3 to ptr), ptr undef) #11
   call void @runtime.trackPointer(ptr nonnull %t3, ptr nonnull %stackalloc, ptr undef) #11
   call void @llvm.memcpy.p0.p0.i32(ptr noundef nonnull align 1 dereferenceable(1025) %t3, ptr noundef nonnull align 1 dereferenceable(1025) %hashmap.result, i32 1025, i1 false)
   call void @llvm.memcpy.p0.p0.i32(ptr noundef nonnull align 1 dereferenceable(1025) %result, ptr noundef nonnull align 1 dereferenceable(1025) %t3, i32 1025, i1 false)
-  br i1 %1, label %if.done, label %if.then
+  br i1 %0, label %if.done, label %if.then
 
 if.done:                                          ; preds = %entry
-  %3 = getelementptr inbounds nuw i8, ptr %result, i32 1024
-  %4 = load i8, ptr %3, align 1
-  ret i8 %4
+  %2 = getelementptr inbounds nuw i8, ptr %result, i32 1024
+  %3 = load i8, ptr %2, align 1
+  ret i8 %3
 
 if.then:                                          ; preds = %entry
   ret i8 0
@@ -441,7 +442,7 @@ declare i32 @runtime.hash32(ptr, i32, i32, ptr) #0
 
 declare i1 @runtime.memCompareBytes(ptr, ptr, i32, ptr) #0
 
-declare ptr @runtime.hashmapMakeGeneric(i32, i32, i32, ptr, ptr, ptr, ptr, ptr, ptr) #0
+declare void @runtime.hashmapInit(ptr dereferenceable_or_null(52), i32, i32, i32, ptr, ptr, ptr, ptr, ptr, ptr) #0
 
 declare void @runtime.hashmapBinarySet(ptr dereferenceable_or_null(52), ptr captures(none), ptr captures(none), ptr) #0
 
