@@ -168,7 +168,7 @@ func listGorootMergeLinks(goroot, tinygoroot string, overrides map[string]goroot
 		for _, e := range tinygoEntries {
 			name := e.Name()
 			if e.IsDir() {
-				if mode == gorootMergeTests {
+				if mode == gorootMergeTests || mode == gorootMergeFiles {
 					if _, ok := overrides[path.Join(dir, name)+"/"]; !ok {
 						merges[filepath.Join("src", dir, name)] = filepath.Join(tinygoDir, name)
 					}
@@ -200,7 +200,7 @@ func listGorootMergeLinks(goroot, tinygoroot string, overrides map[string]goroot
 			isDir := e.IsDir()
 			if mode == gorootMergeTests {
 				if !isDir {
-					if !strings.HasSuffix(name, "_test.go") || slices.Contains(override.skipTestFiles, name) {
+					if !strings.HasSuffix(name, "_test.go") || slices.Contains(override.skipFiles, name) {
 						continue
 					}
 					if _, ok := merges[dst]; ok {
@@ -208,6 +208,13 @@ func listGorootMergeLinks(goroot, tinygoroot string, overrides map[string]goroot
 					}
 				} else if _, ok := merges[dst]; ok {
 					continue
+				}
+			} else if mode == gorootMergeFiles {
+				if slices.Contains(override.skipFiles, name) {
+					continue
+				}
+				if _, ok := merges[dst]; ok {
+					return nil, fmt.Errorf("goroot merge conflict: %s exists in both TinyGo and upstream Go; rename the TinyGo file or list %q in skipFiles", dst, name)
 				}
 			} else {
 				if _, ok := merges[dst]; ok {
@@ -256,17 +263,25 @@ const (
 	gorootReplace gorootOverrideMode = iota
 	gorootMergeSubdirs
 	gorootMergeTests
+	gorootMergeFiles
 )
 
 type gorootOverride struct {
-	mode          gorootOverrideMode
-	skipTestFiles []string
+	mode      gorootOverrideMode
+	skipFiles []string
 }
 
-func gorootMergeTestsWith(skipTestFiles ...string) gorootOverride {
+func gorootMergeTestsWith(skipFiles ...string) gorootOverride {
 	return gorootOverride{
-		mode:          gorootMergeTests,
-		skipTestFiles: skipTestFiles,
+		mode:      gorootMergeTests,
+		skipFiles: skipFiles,
+	}
+}
+
+func gorootMergeFilesWith(skipFiles ...string) gorootOverride {
+	return gorootOverride{
+		mode:      gorootMergeFiles,
+		skipFiles: skipFiles,
 	}
 }
 
@@ -274,8 +289,9 @@ func gorootMergeTestsWith(skipTestFiles ...string) gorootOverride {
 //
 // gorootReplace links the TinyGo directory directly, gorootMergeSubdirs merges
 // subdirectories, and gorootMergeTests keeps TinyGo's implementation while
-// linking *_test.go files and subdirectories from GOROOT. Upstream test files
-// that TinyGo replaces or omits must be listed in skipTestFiles.
+// linking *_test.go files and subdirectories from GOROOT. gorootMergeFiles
+// links all GOROOT entries next to the TinyGo files. Upstream files that
+// TinyGo replaces or omits must be listed in skipFiles.
 func pathsToOverride(config *compileopts.Config) map[string]gorootOverride {
 	replace := gorootOverride{mode: gorootReplace}
 	mergeSubdirs := gorootOverride{mode: gorootMergeSubdirs}
@@ -353,7 +369,28 @@ func pathsToOverride(config *compileopts.Config) map[string]gorootOverride {
 		paths["internal/syscall/unix/"] = replace
 	}
 
+	if useBigmodKernel(config) {
+		paths["crypto/internal/fips140/"] = mergeSubdirs
+		paths["crypto/internal/fips140/bigmod/"] = gorootMergeFilesWith("nat_noasm.go")
+	}
+
 	return paths
+}
+
+// useBigmodKernel returns whether the target has a 32-bit uint and a fast
+// 32x32->64 multiply, so the unrolled addMulVVW in TinyGo's bigmod is faster.
+func useBigmodKernel(config *compileopts.Config) bool {
+	arch, _, _ := strings.Cut(config.Triple(), "-")
+	features := strings.Split(config.Features(), ",")
+	switch arch {
+	case "wasm32", "thumbv7m", "thumbv7em", "thumbv8m.main":
+		return true
+	case "riscv32":
+		return slices.Contains(features, "+m") || slices.Contains(features, "+zmmul")
+	case "xtensa":
+		return slices.Contains(features, "+mul32high")
+	}
+	return false
 }
 
 // symlink creates a symlink or something similar. On Unix-like systems, it

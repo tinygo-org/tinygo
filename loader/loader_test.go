@@ -332,6 +332,103 @@ func TestListGorootMergeLinksMergeTests(t *testing.T) {
 	}
 }
 
+func TestListGorootMergeLinksMergeFiles(t *testing.T) {
+	goroot := t.TempDir()
+	tinygoroot := t.TempDir()
+	for _, rel := range []string{
+		"src/pkg/impl.go",
+		"src/pkg/generic.go",
+		"src/pkg/all_test.go",
+		"src/pkg/testdata/sample.txt",
+	} {
+		p := filepath.Join(goroot, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, rel := range []string{
+		"src/pkg/tinygo.go",
+		"src/pkg/impl.go",
+	} {
+		p := filepath.Join(tinygoroot, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := listGorootMergeLinks(goroot, tinygoroot, map[string]gorootOverride{
+		"":     {mode: gorootMergeSubdirs},
+		"pkg/": gorootMergeFilesWith("generic.go"),
+	}); err == nil || !strings.Contains(err.Error(), "impl.go") {
+		t.Fatalf("expected conflict error for unlisted impl.go, got %v", err)
+	}
+
+	links, err := listGorootMergeLinks(goroot, tinygoroot, map[string]gorootOverride{
+		"":     {mode: gorootMergeSubdirs},
+		"pkg/": gorootMergeFilesWith("generic.go", "impl.go"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := map[string]string{
+		filepath.FromSlash("src/pkg/tinygo.go"):   filepath.Join(tinygoroot, filepath.FromSlash("src/pkg/tinygo.go")),
+		filepath.FromSlash("src/pkg/impl.go"):     filepath.Join(tinygoroot, filepath.FromSlash("src/pkg/impl.go")),
+		filepath.FromSlash("src/pkg/all_test.go"): filepath.Join(goroot, filepath.FromSlash("src/pkg/all_test.go")),
+		filepath.FromSlash("src/pkg/testdata"):    filepath.Join(goroot, filepath.FromSlash("src/pkg/testdata")),
+	}
+	for dst, wantSrc := range want {
+		if gotSrc := links[dst]; gotSrc != wantSrc {
+			t.Errorf("links[%q] = %q, want %q", dst, gotSrc, wantSrc)
+		}
+	}
+	if gotSrc, ok := links[filepath.FromSlash("src/pkg/generic.go")]; ok {
+		t.Errorf("unexpected skipped GOROOT file link: %q", gotSrc)
+	}
+}
+
+func TestUseBigmodKernel(t *testing.T) {
+	for _, tc := range []struct {
+		target string
+		want   bool
+	}{
+		{"wasip1", true},
+		{"wasm-unknown", true},
+		{"cortex-m3", true},
+		{"cortex-m4", true},
+		{"cortex-m33", true},
+		{"cortex-m0", false},
+		{"cortex-m0plus", false},
+		{"esp32c3", true},
+		{"esp32", true},
+		{"esp8266", false},
+		{"atmega328p", false},
+		{"riscv-qemu", true},
+		{"linux/amd64", false},
+	} {
+		var options compileopts.Options
+		if goos, goarch, ok := strings.Cut(tc.target, "/"); ok {
+			options.GOOS, options.GOARCH = goos, goarch
+		} else {
+			options.Target = tc.target
+		}
+		spec, err := compileopts.LoadTarget(&options)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.target, err)
+		}
+		config := &compileopts.Config{Options: &options, Target: spec}
+		if got := useBigmodKernel(config); got != tc.want {
+			t.Errorf("useBigmodKernel(%s) = %v, want %v", tc.target, got, tc.want)
+		}
+	}
+}
+
 func TestRecordedPathPrecedence(t *testing.T) {
 	root := t.TempDir()
 	testPath := func(path string) string {
