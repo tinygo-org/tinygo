@@ -116,6 +116,7 @@ func newMSC(dev machine.BlockDevice) *msc {
 				Index:        mscInterface,
 				Handler:      setupPacketHandler,
 				ResetHandler: configurationReset,
+				StopHandler:  configurationReset,
 			},
 		},
 	)
