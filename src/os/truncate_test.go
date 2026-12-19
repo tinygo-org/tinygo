@@ -10,6 +10,7 @@ import (
 	. "os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -72,6 +73,10 @@ func TestTruncateRenamed(t *testing.T) {
 	defer fd.Close()
 
 	if err := Rename(oldPath, newPath); err != nil {
+		if strings.HasPrefix(runtime.GOOS, "wasip") {
+			// Windows hosts cannot rename an open file.
+			t.Skipf("rename: %v", err)
+		}
 		t.Fatalf("rename: got %v, want nil", err)
 	}
 	if err := WriteFile(oldPath, []byte("keep"), 0644); err != nil {
