@@ -113,11 +113,9 @@ func (t *timerType) Channel(pin Pin) (uint8, error) {
 		}
 
 		// Check whether the pin can be used on this channel.
-		for _, p := range pins {
-			if p == pin {
-				pwmChannelConfigure(t.instance, int32(ch), pin)
-				return uint8(ch), nil
-			}
+		if slices.Contains(pins, pin) {
+			pwmChannelConfigure(t.instance, int32(ch), pin)
+			return uint8(ch), nil
 		}
 	}
 

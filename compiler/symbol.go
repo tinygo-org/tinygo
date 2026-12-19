@@ -460,7 +460,7 @@ func (c *context) canonicalFunctionName(f *ssa.Function) string {
 // method instance, which has type arguments but no origin function.
 func (c *context) genericMethodWrapperName(f *ssa.Function, args string) string {
 	var recv types.Type
-	suffix := ""
+	var suffix string
 	switch {
 	case strings.HasSuffix(f.Name(), "$bound"):
 		recv, suffix = f.FreeVars[0].Type(), "$bound"

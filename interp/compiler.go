@@ -424,7 +424,7 @@ func (r *runner) compileFunction(llvmFn llvm.Value) *function {
 				inst.name = llvmInst.Name()
 				inst.operands = []value{
 					r.getValue(llvmInst.Operand(0)),
-					literalValue{uint64(r.targetData.TypeAllocSize(llvmInst.Type()) * 8)},
+					literalValue{r.targetData.TypeAllocSize(llvmInst.Type()) * 8},
 				}
 			default:
 				// Unknown instruction, which is already set in inst.opcode so

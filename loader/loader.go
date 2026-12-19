@@ -195,6 +195,7 @@ func load(config *compileopts.Config, inputs []string, typeChecker types.Config,
 	err = cmd.Run()
 	if err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok && !analysis {
+			cleanup()
 			os.Exit(exitErr.ExitCode())
 		}
 		return nil, fmt.Errorf("failed to run `go list`: %s", err)

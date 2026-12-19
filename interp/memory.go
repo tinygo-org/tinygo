@@ -520,12 +520,12 @@ func (v literalValue) asRawValue(r *runner) rawValue {
 		r.byteOrder.PutUint64(buf, value)
 	case uint32:
 		buf = make([]byte, 4)
-		r.byteOrder.PutUint32(buf, uint32(value))
+		r.byteOrder.PutUint32(buf, value)
 	case uint16:
 		buf = make([]byte, 2)
-		r.byteOrder.PutUint16(buf, uint16(value))
+		r.byteOrder.PutUint16(buf, value)
 	case uint8:
-		buf = []byte{uint8(value)}
+		buf = []byte{value}
 	default:
 		panic("unknown value type")
 	}

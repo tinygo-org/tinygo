@@ -343,7 +343,7 @@ func (t *tokenizer) Next() {
 				t.peekPos++
 			}
 			t.buf = t.buf[1:]
-		case len(t.buf) >= 2 && (string(t.buf[:2]) == "||" || string(t.buf[:2]) == "&&" || string(t.buf[:2]) == "<<" || string(t.buf[:2]) == ">>"):
+		case len(t.buf) >= 2 && (t.buf[:2] == "||" || t.buf[:2] == "&&" || t.buf[:2] == "<<" || t.buf[:2] == ">>"):
 			// Two-character tokens.
 			switch c {
 			case '&':

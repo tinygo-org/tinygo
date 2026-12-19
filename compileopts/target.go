@@ -170,7 +170,7 @@ func (spec *TargetSpec) load(r io.Reader) error {
 //     the Inherits[] could contain the files from target folder (ex. stm32f4disco)
 //     as well as path to custom files (ex. myAwesomeProject.json)
 func (spec *TargetSpec) loadFromGivenStr(str string) error {
-	path := ""
+	var path string
 	if strings.HasSuffix(str, ".json") {
 		path, _ = filepath.Abs(str)
 	} else {
