@@ -136,3 +136,10 @@ func (h hugePointers) first() *int {
 func boundHuge(h hugePointers) func() *int {
 	return h.first
 }
+
+func rangeHugeMap(m map[int]hugePointers) *int {
+	for _, v := range m {
+		return v[0]
+	}
+	return nil
+}
