@@ -106,7 +106,7 @@ func TestValueCallStorageLifetime(t *testing.T) {
 	args = nil
 	runtime.GC()
 	if out[0].Uint() != 42 || out[1].Interface().(payload).Text != "after" ||
-		out[2].Type() != reflect.TypeOf(empty{}) || *out[3].Interface().(*int) != 17 {
+		out[2].Type() != reflect.TypeFor[empty]() || *out[3].Interface().(*int) != 17 {
 		t.Fatal("Call results did not retain their values")
 	}
 	for _, result := range out {
@@ -198,7 +198,7 @@ func TestValueCallZeroSized(t *testing.T) {
 		return empty{}
 	}
 	out := reflect.ValueOf(fn).Call([]reflect.Value{reflect.ValueOf(empty{})})
-	if len(out) != 1 || out[0].Type() != reflect.TypeOf(empty{}) {
+	if len(out) != 1 || out[0].Type() != reflect.TypeFor[empty]() {
 		t.Fatalf("Call returned %#v, want one empty result", out)
 	}
 }
@@ -253,7 +253,7 @@ func TestValueCallInterfaceConversion(t *testing.T) {
 	out := reflect.ValueOf(fn).Call([]reflect.Value{
 		reflect.ValueOf(&value).Elem(),
 	})
-	if len(out) != 1 || !out[0].IsNil() || out[0].Type() != reflect.TypeOf((*reader)(nil)).Elem() {
+	if len(out) != 1 || !out[0].IsNil() || out[0].Type() != reflect.TypeFor[reader]() {
 		t.Fatalf("Call returned %#v, want a nil reader", out)
 	}
 }
@@ -526,8 +526,8 @@ func TestMakeFuncDynamicType(t *testing.T) {
 	type input string
 	type output float64
 	typ := reflect.FuncOf(
-		[]reflect.Type{reflect.TypeOf(input(""))},
-		[]reflect.Type{reflect.TypeOf(output(0))},
+		[]reflect.Type{reflect.TypeFor[input]()},
+		[]reflect.Type{reflect.TypeFor[output]()},
 		false,
 	)
 	value := reflect.MakeFunc(typ, func(in []reflect.Value) []reflect.Value {
@@ -554,7 +554,7 @@ func TestMakeFuncPanics(t *testing.T) {
 	}
 
 	mustPanic("non-function type", func() {
-		reflect.MakeFunc(reflect.TypeOf(0), func([]reflect.Value) []reflect.Value { return nil })
+		reflect.MakeFunc(reflect.TypeFor[int](), func([]reflect.Value) []reflect.Value { return nil })
 	})
 	mustPanic("wrong result count", func() {
 		value := reflect.MakeFunc(reflect.TypeOf(func() int { return 0 }), func([]reflect.Value) []reflect.Value {
@@ -601,7 +601,7 @@ type embeddedMethodTarget struct {
 }
 
 func TestTypeMethodFunc(t *testing.T) {
-	typ := reflect.TypeOf(methodValueTarget{})
+	typ := reflect.TypeFor[methodValueTarget]()
 	method, ok := typ.MethodByName("Add")
 	if !ok {
 		t.Fatal("Add method was not found")
@@ -738,10 +738,10 @@ func TestValueWideMethod(t *testing.T) {
 func TestFuncOfStructOfType(t *testing.T) {
 	structType := reflect.StructOf([]reflect.StructField{{
 		Name: "Generated",
-		Type: reflect.TypeOf(uint64(0)),
+		Type: reflect.TypeFor[uint64](),
 	}})
 	pointerType := reflect.PointerTo(structType)
-	sliceType := reflect.SliceOf(reflect.TypeOf(""))
+	sliceType := reflect.SliceOf(reflect.TypeFor[string]())
 	typ := reflect.FuncOf(
 		[]reflect.Type{pointerType, sliceType},
 		[]reflect.Type{structType, reflect.TypeOf(false)},
