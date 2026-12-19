@@ -40,6 +40,12 @@ func TestGCSetBlockStates(t *testing.T) {
 	}
 }
 
+func TestGCStackDeadFrame(t *testing.T) {
+	if failure := runtime.GCStackDeadFrameProbe(); failure != "" {
+		t.Fatal(failure)
+	}
+}
+
 func BenchmarkGCStateFill(b *testing.B) {
 	for _, n := range stateFillSizes {
 		for _, each := range []bool{true, false} {

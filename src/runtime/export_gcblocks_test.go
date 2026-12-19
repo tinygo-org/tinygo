@@ -2,7 +2,10 @@
 
 package runtime
 
-import "unsafe"
+import (
+	"internal/gclayout"
+	"unsafe"
+)
 
 // setBlockStatesEach is setBlockStates one block at a time, to compare against.
 func setBlockStatesEach(start, end gcBlock, stateByte byte) {
@@ -83,4 +86,44 @@ func GCCheckSetBlockStates(maxBlocks int) (align, n, block int, ok bool) {
 		}
 	})
 	return
+}
+
+// GCStackDeadFrameProbe checks that the goroutine stack scan ignores the part of
+// a stack object below sp, which holds frames that have already returned.
+func GCStackDeadFrameProbe() string {
+	const size = 256
+	stack := alloc(size, gclayout.Conservative.AsPtr())
+	live := alloc(16, gclayout.NoPtrs.AsPtr())
+	dead := alloc(16, gclayout.NoPtrs.AsPtr())
+
+	// One word sits in a returned frame below sp, one in the frame above it.
+	deadWord := stack
+	sp := unsafe.Add(stack, size/2)
+	liveWord := unsafe.Add(sp, unsafe.Sizeof(uintptr(0)))
+	*(*unsafe.Pointer)(deadWord) = dead
+	*(*unsafe.Pointer)(liveWord) = live
+
+	gcLock.Lock()
+	markCurrentGoroutineStack(uintptr(sp))
+	markLiveStack(uintptr(sp))
+	finishMark()
+	liveMarked := blockFromAddr(uintptr(live)).findHead().state() == blockStateMark
+	deadMarked := blockFromAddr(uintptr(dead)).findHead().state() == blockStateMark
+	for _, p := range []unsafe.Pointer{stack, live, dead} {
+		if head := blockFromAddr(uintptr(p)).findHead(); head.state() == blockStateMark {
+			head.unmark()
+		}
+	}
+	gcLock.Unlock()
+
+	*(*unsafe.Pointer)(deadWord) = nil
+	*(*unsafe.Pointer)(liveWord) = nil
+
+	if !liveMarked {
+		return "stack scan missed a root above sp"
+	}
+	if deadMarked {
+		return "stack scan retained a root below sp"
+	}
+	return ""
 }
