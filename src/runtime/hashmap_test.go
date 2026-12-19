@@ -12,9 +12,7 @@ import (
 func checkClone[K comparable, V comparable](t *testing.T, m map[K]V) {
 	t.Helper()
 	want := make(map[K]V, len(m))
-	for k, v := range m {
-		want[k] = v
-	}
+	maps.Copy(want, m)
 	c := maps.Clone(m)
 	if len(c) != len(want) {
 		t.Fatalf("len(clone) = %d, want %d", len(c), len(want))
