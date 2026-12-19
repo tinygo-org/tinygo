@@ -206,6 +206,7 @@ type builder struct {
 	locals             map[ssa.Value]llvm.Value // local variables
 	indirectValues     map[ssa.Value]llvm.Value
 	indirectReturn     llvm.Value
+	keepAlive          []llvm.Value // indirect storage loaded by the current instruction
 	blockInfo          []blockInfo
 	currentBlock       *ssa.BasicBlock
 	currentBlockInfo   *blockInfo
@@ -1800,6 +1801,20 @@ func (b *builder) createFunctionStart(intrinsic bool) {
 
 }
 
+// createKeepAlive uses the storage the instruction loaded from, so its root
+// stays live until the loaded values have been consumed.
+func (b *builder) createKeepAlive(instr ssa.Instruction) {
+	switch instr.(type) {
+	case *ssa.Return, *ssa.Panic, *ssa.If, *ssa.Jump:
+		// The block has ended, and no safe point follows in this function.
+	default:
+		for _, ptr := range b.keepAlive {
+			b.CreateLoad(b.i8, ptr, "keepalive").SetVolatile(true)
+		}
+	}
+	b.keepAlive = b.keepAlive[:0]
+}
+
 // createFunction builds the LLVM IR implementation for this function. The
 // function must not yet be defined, otherwise this function will create a
 // diagnostic.
@@ -2094,6 +2109,11 @@ func getPos(val posser) token.Pos {
 func (b *builder) createInstruction(instr ssa.Instruction) {
 	if b.Debug {
 		b.setDebugLocation(getPos(instr))
+	}
+	if b.NeedsStackObjects {
+		// Loads made outside an instruction may not dominate this one.
+		b.keepAlive = b.keepAlive[:0]
+		defer b.createKeepAlive(instr)
 	}
 
 	switch instr := instr.(type) {
@@ -3237,12 +3257,11 @@ func (b *builder) getValue(expr ssa.Value, pos token.Pos) llvm.Value {
 	default:
 		// other (local) SSA value
 		if ptr, ok := b.indirectValues[expr]; ok {
-			value := b.CreateLoad(b.getLLVMType(expr.Type()), ptr, "")
 			if b.NeedsStackObjects {
-				// The storage root ends at this load.
-				b.trackValue(value)
+				// Rooting the storage past the instruction roots every loaded pointer.
+				b.keepAlive = append(b.keepAlive, ptr)
 			}
-			return value
+			return b.CreateLoad(b.getLLVMType(expr.Type()), ptr, "")
 		}
 		if value, ok := b.locals[expr]; ok {
 			return value
