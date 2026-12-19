@@ -3,7 +3,6 @@
 package task
 
 import (
-	"sync/atomic"
 	"unsafe"
 )
 
@@ -153,7 +152,7 @@ func tinygo_task_send_gc_signal(threadID)
 func start(fn uintptr, args unsafe.Pointer, stackSize uintptr) {
 	t := &Task{}
 	inheritSynctest(t)
-	t.state.id = atomic.AddUintptr(&goroutineID, 1)
+	t.state.id = goroutineID.Add(1)
 	if verbose {
 		println("*** start:  ", t.state.id, "from", Current().state.id)
 	}

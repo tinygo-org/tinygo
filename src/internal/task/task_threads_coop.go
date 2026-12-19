@@ -3,7 +3,6 @@
 package task
 
 import (
-	"sync/atomic"
 	"unsafe"
 )
 
@@ -60,7 +59,7 @@ func AdoptThread() {
 		}
 	}
 	t := &Task{}
-	t.state.id = atomic.AddUintptr(&goroutineID, 1)
+	t.state.id = goroutineID.Add(1)
 	t.state.stackTop = top
 	t.state.stackSize = size
 	activeTaskLock.Lock()
@@ -169,7 +168,7 @@ func GCResumeWorld() {
 func start(fn uintptr, args unsafe.Pointer, stackSize uintptr) {
 	t := &Task{}
 	inheritSynctest(t)
-	t.state.id = atomic.AddUintptr(&goroutineID, 1)
+	t.state.id = goroutineID.Add(1)
 	t.state.stackSize = stackSize
 	t.state.args = args
 	if verbose {
