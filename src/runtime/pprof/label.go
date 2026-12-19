@@ -9,6 +9,7 @@ package pprof
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -60,9 +61,7 @@ func WithLabels(ctx context.Context, labels LabelSet) context.Context {
 	// TODO(matloob): replace the map implementation with something
 	// more efficient so creating a child context WithLabels doesn't need
 	// to clone the map.
-	for k, v := range parentLabels {
-		childLabels[k] = v
-	}
+	maps.Copy(childLabels, parentLabels)
 	for _, label := range labels.list {
 		childLabels[label.key] = label.value
 	}
