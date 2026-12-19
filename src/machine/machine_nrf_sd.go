@@ -9,12 +9,6 @@ import (
 	"internal/byteorder"
 )
 
-// avoid a heap allocation in GetRNG.
-var (
-	bytesAvailable uint8
-	buf            [4]uint8
-)
-
 // GetRNG returns 32 bits of non-deterministic random data based on internal thermal noise.
 // According to Nordic's documentation, the random output is suitable for cryptographic purposes.
 func GetRNG() (ret uint32, err error) {
@@ -24,6 +18,7 @@ func GetRNG() (ret uint32, err error) {
 		return getRNG()
 	}
 
+	var bytesAvailable uint8
 	// The SoftDevice refills the pool from the RNG peripheral, so wait as getRNG does.
 	for {
 		nrf.SDRandApplicationBytesAvailableGet(&bytesAvailable)
@@ -31,6 +26,7 @@ func GetRNG() (ret uint32, err error) {
 			break
 		}
 	}
+	var buf [4]uint8
 	nrf.SDRandApplicationVectorGet(&buf, 4)
 
 	return byteorder.LEUint32(buf[:]), nil
