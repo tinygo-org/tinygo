@@ -44,7 +44,7 @@ type deferFrame struct {
 	ExtraRegs  [deferExtraRegs]unsafe.Pointer // extra registers (depending on the architecture)
 	Previous   *deferFrame                    // previous recover buffer pointer
 	PanicState panicState                     // panic/Goexit and unwind state
-	PanicValue interface{}                    // panic value, might be nil for panic(nil) for example
+	PanicValue any                            // panic value, might be nil for panic(nil) for example
 	DeferPtr   unsafe.Pointer                 // head of the stack-allocated defer list
 }
 
@@ -57,13 +57,13 @@ const (
 )
 
 // Builtin function panic(msg), used as a compiler intrinsic.
-func _panic(message interface{}) {
+func _panic(message any) {
 	clearPanicReplay()
 	panicOrGoexit(message, panicTrue)
 }
 
 //go:noheap
-func startPanicUnwind(message interface{}, state panicState) bool {
+func startPanicUnwind(message any, state panicState) bool {
 	// Note: recover is not supported inside interrupts.
 	// (This could be supported, like defer, but we currently don't).
 	if !supportsRecover() || interrupt.In() {
@@ -83,7 +83,7 @@ func startPanicUnwind(message interface{}, state panicState) bool {
 	return startUnwind(frame)
 }
 
-func panicOrGoexit(message interface{}, panicking panicState) {
+func panicOrGoexit(message any, panicking panicState) {
 	// Goexit must run deferred calls regardless of the panic strategy.
 	if panicking != panicGoexit && panicStrategy() == tinygo.PanicStrategyTrap {
 		trap()
@@ -100,7 +100,7 @@ func panicOrGoexit(message interface{}, panicking panicState) {
 }
 
 //go:noinline
-func printPanic(message interface{}) {
+func printPanic(message any) {
 	if !panicPrinting.CompareAndSwap(false, true) {
 		abort()
 	}
@@ -231,7 +231,7 @@ func destroyDeferFrame(frame *deferFrame) {
 // case (inlined sub-call), but non-inlined sub-calls can still incorrectly
 // recover. Fixing this properly requires either frame pointer support or a
 // lightweight stack unwinder.
-func _recover(useParentFrame bool) interface{} {
+func _recover(useParentFrame bool) any {
 	if !supportsRecover() || interrupt.In() {
 		// Either we're compiling without stack unwinding support, or we're
 		// inside an interrupt where panic/recover is not supported. Either way,

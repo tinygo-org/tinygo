@@ -13,7 +13,7 @@ func Indirect(v Value) Value {
 	return Value{reflectlite.Indirect(v.Value)}
 }
 
-func ValueOf(i interface{}) Value {
+func ValueOf(i any) Value {
 	return Value{reflectlite.ValueOf(i)}
 }
 

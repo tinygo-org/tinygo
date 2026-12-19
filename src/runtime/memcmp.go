@@ -33,7 +33,7 @@ func memCompareString(x, y *string, size uintptr) bool {
 }
 
 //go:nobounds
-func memCompareInterface(x, y *interface{}, size uintptr) bool {
+func memCompareInterface(x, y *any, size uintptr) bool {
 	return *x == *y
 }
 
@@ -68,6 +68,6 @@ func memIsZeroString(x *string, size uintptr) bool {
 }
 
 //go:nobounds
-func memIsZeroInterface(x *interface{}, size uintptr) bool {
+func memIsZeroInterface(x *any, size uintptr) bool {
 	return *x == nil
 }

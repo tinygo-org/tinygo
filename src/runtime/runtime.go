@@ -139,7 +139,7 @@ func UnlockOSThread() {
 
 // KeepAlive makes sure the value in the interface is alive until at least the
 // point of the call.
-func KeepAlive(x interface{})
+func KeepAlive(x any)
 
 type Cleanup struct {
 	entry *cleanupEntry

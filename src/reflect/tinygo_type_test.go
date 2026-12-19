@@ -554,7 +554,7 @@ func TestFunctionResultCount(t *testing.T) {
 func TestTinyGoTypeFor(t *testing.T) {
 	type (
 		mystring string
-		myiface  interface{}
+		myiface  any
 	)
 
 	testcases := []struct {

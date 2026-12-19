@@ -744,7 +744,7 @@ func hashmapStringDelete(m *hashmap, key string) {
 // The hash function needs it as it also needs to hash unexported struct fields.
 //
 //go:linkname valueInterfaceUnsafe internal/reflectlite.valueInterfaceUnsafe
-func valueInterfaceUnsafe(v reflectlite.Value) interface{}
+func valueInterfaceUnsafe(v reflectlite.Value) any
 
 func hashmapNopHash(ptr unsafe.Pointer, size uintptr, seed uintptr) uint32 {
 	return 0
@@ -780,7 +780,7 @@ func hashmapFloat64Hash(ptr unsafe.Pointer, size uintptr, seed uintptr) uint32 {
 func hashmapInterfaceHash(iptr unsafe.Pointer, size uintptr, seed uintptr) uint32
 
 func hashmapInterfaceEqual(x, y unsafe.Pointer, n uintptr) bool {
-	return *(*interface{})(x) == *(*interface{})(y)
+	return *(*any)(x) == *(*any)(y)
 }
 
 func hashCombine(a, b uint32) uint32 {

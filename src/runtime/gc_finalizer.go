@@ -30,7 +30,7 @@ type finalizerEntry struct {
 	// fn is the finalizer func value. It is kept alive because the registered
 	// list (a package global) is a GC root, so the boxed closure and any
 	// captured state survive until the finalizer runs.
-	fn interface{}
+	fn any
 }
 
 var (
@@ -150,7 +150,7 @@ func assertFinalizerTable() {
 // is the only allocation and it happens here, on the caller, never during GC.
 // gcLock also serializes table access against scanFinalizers, which runs under
 // gcLock during a GC on another core/thread.
-func registerFinalizer(addr uintptr, fn interface{}) {
+func registerFinalizer(addr uintptr, fn any) {
 	enc := encodeFinalizerPtr(addr)
 
 	if fn == nil {

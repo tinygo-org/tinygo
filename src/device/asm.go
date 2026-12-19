@@ -11,11 +11,11 @@ func Asm(asm string)
 //
 //	arm.AsmFull(
 //	    "str {value}, [{result}]",
-//	    map[string]interface{}{
+//	    map[string]any{
 //	        "value":  1,
 //	        "result": uintptr(unsafe.Pointer(&dest)),
 //	    })
 //
 // You can use {} in the asm string (which expands to a register) to set the
 // return value.
-func AsmFull(asm string, regs map[string]interface{}) uintptr
+func AsmFull(asm string, regs map[string]any) uintptr

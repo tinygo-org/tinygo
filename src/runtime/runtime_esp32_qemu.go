@@ -19,7 +19,7 @@ func qemuExit(code int) {
 		"mov a3, {code}\n"+
 			"movi a2, 1\n"+
 			"simcall",
-		map[string]interface{}{"code": code},
+		map[string]any{"code": code},
 	)
 	// This loop ensures the clobbered registers are never used again.
 	for {

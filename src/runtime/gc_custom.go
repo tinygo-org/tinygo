@@ -20,7 +20,7 @@ package runtime
 // - func free(ptr unsafe.Pointer)
 // - func markRoots(start, end uintptr)
 // - func GC()
-// - func SetFinalizer(obj interface{}, finalizer interface{})
+// - func SetFinalizer(obj any, finalizer any)
 // - func ReadMemStats(ms *runtime.MemStats)
 //
 // The compiler provides the global root ranges used by markRoots.
@@ -52,7 +52,7 @@ func markRoots(start, end uintptr)
 func GC()
 
 // SetFinalizer registers a finalizer.
-func SetFinalizer(obj interface{}, finalizer interface{})
+func SetFinalizer(obj any, finalizer any)
 
 // ReadMemStats populates m with memory statistics.
 func ReadMemStats(ms *MemStats)

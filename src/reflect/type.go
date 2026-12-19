@@ -405,7 +405,7 @@ func toRawType(t Type) *reflectlite.RawType {
 	return (*reflectlite.RawType)(unsafe.Pointer(t.(*rawType)))
 }
 
-func TypeOf(i interface{}) Type {
+func TypeOf(i any) Type {
 	return toType(reflectlite.TypeOf(i))
 }
 
