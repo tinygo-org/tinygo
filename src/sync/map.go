@@ -9,27 +9,27 @@ import (
 
 type Map struct {
 	lock task.PMutex
-	m    map[interface{}]interface{}
+	m    map[any]any
 }
 
-func (m *Map) Delete(key interface{}) {
+func (m *Map) Delete(key any) {
 	m.lock.Lock()
 	defer m.lock.Unlock()
 	delete(m.m, key)
 }
 
-func (m *Map) Load(key interface{}) (value interface{}, ok bool) {
+func (m *Map) Load(key any) (value any, ok bool) {
 	m.lock.Lock()
 	defer m.lock.Unlock()
 	value, ok = m.m[key]
 	return
 }
 
-func (m *Map) LoadOrStore(key, value interface{}) (actual interface{}, loaded bool) {
+func (m *Map) LoadOrStore(key, value any) (actual any, loaded bool) {
 	m.lock.Lock()
 	defer m.lock.Unlock()
 	if m.m == nil {
-		m.m = make(map[interface{}]interface{})
+		m.m = make(map[any]any)
 	}
 	if existing, ok := m.m[key]; ok {
 		return existing, true
@@ -38,7 +38,7 @@ func (m *Map) LoadOrStore(key, value interface{}) (actual interface{}, loaded bo
 	return value, false
 }
 
-func (m *Map) LoadAndDelete(key interface{}) (value interface{}, loaded bool) {
+func (m *Map) LoadAndDelete(key any) (value any, loaded bool) {
 	m.lock.Lock()
 	defer m.lock.Unlock()
 	value, ok := m.m[key]
@@ -49,17 +49,17 @@ func (m *Map) LoadAndDelete(key interface{}) (value interface{}, loaded bool) {
 	return value, true
 }
 
-func (m *Map) Store(key, value interface{}) {
+func (m *Map) Store(key, value any) {
 	m.lock.Lock()
 	defer m.lock.Unlock()
 	if m.m == nil {
-		m.m = make(map[interface{}]interface{})
+		m.m = make(map[any]any)
 	}
 	m.m[key] = value
 }
 
 // Range calls f for each key and value in the map.  If f returns false, the iteration stops.
-func (m *Map) Range(f func(key, value interface{}) bool) {
+func (m *Map) Range(f func(key, value any) bool) {
 	// Iterate over a key snapshot instead of holding the lock across the callback,
 	// to prevent deadlock when a Map method is called inside f.
 	//
@@ -68,7 +68,7 @@ func (m *Map) Range(f func(key, value interface{}) bool) {
 	// - Range may reflect any mapping from any point during the Range call.
 
 	m.lock.Lock()
-	keys := make([]interface{}, 0, len(m.m))
+	keys := make([]any, 0, len(m.m))
 	for k := range m.m {
 		keys = append(keys, k)
 	}
@@ -94,7 +94,7 @@ func (m *Map) Swap(key, value any) (previous any, loaded bool) {
 	m.lock.Lock()
 	defer m.lock.Unlock()
 	if m.m == nil {
-		m.m = make(map[interface{}]interface{})
+		m.m = make(map[any]any)
 	}
 	previous, loaded = m.m[key]
 	m.m[key] = value

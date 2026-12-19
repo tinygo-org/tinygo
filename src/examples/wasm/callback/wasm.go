@@ -17,7 +17,7 @@ func main() {
 }
 
 func updater(n *int) js.Func {
-	return js.FuncOf(func(this js.Value, args []js.Value) interface{} {
+	return js.FuncOf(func(this js.Value, args []js.Value) any {
 		*n, _ = strconv.Atoi(this.Get("value").String())
 		update()
 		return nil

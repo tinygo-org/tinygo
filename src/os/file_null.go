@@ -82,4 +82,4 @@ func (nullFileInfo) Size() int64        { return 0 }
 func (nullFileInfo) Mode() FileMode     { return ModeDevice | ModeCharDevice | 0666 }
 func (nullFileInfo) ModTime() time.Time { return time.Time{} }
 func (nullFileInfo) IsDir() bool        { return false }
-func (nullFileInfo) Sys() interface{}   { return nil }
+func (nullFileInfo) Sys() any           { return nil }

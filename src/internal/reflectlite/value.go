@@ -84,15 +84,15 @@ func Indirect(v Value) Value {
 }
 
 //go:linkname composeInterface runtime.composeInterface
-func composeInterface(unsafe.Pointer, unsafe.Pointer) interface{}
+func composeInterface(unsafe.Pointer, unsafe.Pointer) any
 
 //go:linkname decomposeInterface runtime.decomposeInterface
-func decomposeInterface(i interface{}) (unsafe.Pointer, unsafe.Pointer)
+func decomposeInterface(i any) (unsafe.Pointer, unsafe.Pointer)
 
 //go:linkname runtimeKeepAlive runtime.KeepAlive
-func runtimeKeepAlive(x interface{})
+func runtimeKeepAlive(x any)
 
-func ValueOf(i interface{}) Value {
+func ValueOf(i any) Value {
 	typecode, value := decomposeInterface(i)
 	return Value{
 		typecode: (*RawType)(typecode),
@@ -110,7 +110,7 @@ func (v Value) InterfaceData() [2]uintptr {
 	return *abi.Escape((*[2]uintptr)(v.value))
 }
 
-func (v Value) Interface() interface{} {
+func (v Value) Interface() any {
 	if !v.isExported() {
 		panic("reflect.Value.Interface: cannot return value obtained from unexported field or method")
 	}
@@ -120,7 +120,7 @@ func (v Value) Interface() interface{} {
 		//     type T struct {
 		//         X interface{}
 		//     }
-		return *(*interface{})(v.value)
+		return *(*any)(v.value)
 	}
 	return v.castToInterface()
 }
@@ -1424,7 +1424,7 @@ func convertOp(src Value, typ Type) (Value, bool) {
 	}
 
 	if rtype := typ.(*RawType); rtype.Kind() == Interface && src.typecode.Implements(rtype) {
-		var iface interface{}
+		var iface any
 		if src.Kind() == Interface {
 			iface = get[any](src)
 		} else {
@@ -2663,7 +2663,7 @@ func (v Value) TrySend(x Value) bool {
 
 func (v Value) send(x Value, nonBlocking bool, method string) bool {
 	v.sendCheck(x, method)
-	var iface interface{}
+	var iface any
 	value := chanSendValue(&x, v.typecode.elem(), &iface)
 	if chanTrySend(get[unsafe.Pointer](v), value) {
 		return true
@@ -2680,7 +2680,7 @@ func (v Value) send(x Value, nonBlocking bool, method string) bool {
 //
 //go:noinline
 func (v Value) sendBlocking(x Value) {
-	var iface interface{}
+	var iface any
 	value := chanSendValue(&x, v.typecode.elem(), &iface)
 	var op channelOp
 	chanSend(get[unsafe.Pointer](v), value, &op)
@@ -2776,7 +2776,7 @@ func Select(cases []SelectCase) (chosen int, recv Value, recvOK bool) {
 			c.Chan.sendCheck(c.Send, "reflect.Select")
 			states[i].ch = get[unsafe.Pointer](c.Chan)
 			send := c.Send
-			var iface interface{}
+			var iface any
 			states[i].value = chanSendValue(&send, c.Chan.typecode.elem(), &iface)
 		case SelectRecv:
 			if c.Send.IsValid() {
@@ -2866,7 +2866,7 @@ func chanRecvValue(value Value) Value {
 	return value
 }
 
-func chanSendValue(x *Value, elem *RawType, iface *interface{}) unsafe.Pointer {
+func chanSendValue(x *Value, elem *RawType, iface *any) unsafe.Pointer {
 	if elem.Kind() == Interface {
 		if x.Kind() != Interface {
 			*iface = x.castToInterface()

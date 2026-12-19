@@ -242,7 +242,7 @@ func (p Pin) SetInterrupt(change PinChange, callback func(Pin)) error {
 			// Acknowledge interrupt atomically.
 			riscv.AsmFull(
 				"amoor.w {}, {mask}, ({reg})",
-				map[string]interface{}{
+				map[string]any{
 					"mask": uint32(1 << pin),
 					"reg":  uintptr(unsafe.Pointer(&kendryte.GPIOHS.RISE_IP.Reg)),
 				})
@@ -254,7 +254,7 @@ func (p Pin) SetInterrupt(change PinChange, callback func(Pin)) error {
 			// Acknowledge interrupt atomically.
 			riscv.AsmFull(
 				"amoor.w {}, {mask}, ({reg})",
-				map[string]interface{}{
+				map[string]any{
 					"mask": uint32(1 << pin),
 					"reg":  uintptr(unsafe.Pointer(&kendryte.GPIOHS.FALL_IP.Reg)),
 				})

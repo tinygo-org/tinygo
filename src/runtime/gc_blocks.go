@@ -1429,7 +1429,7 @@ var count4LUT = [16]uint8{
 	0b1111: 4,
 }
 
-func SetFinalizer(obj interface{}, finalizer interface{}) {
+func SetFinalizer(obj any, finalizer any) {
 	// Validate the arguments up front, like the standard library does, so misuse
 	// fails fast at registration instead of corrupting state when the finalizer
 	// is later invoked. reflectlite cannot inspect a func's signature, so the

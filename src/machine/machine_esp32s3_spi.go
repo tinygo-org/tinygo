@@ -43,7 +43,7 @@ const (
 )
 
 type SPI struct {
-	Bus   interface{}
+	Bus   any
 	busID uint8
 }
 

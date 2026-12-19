@@ -30,11 +30,11 @@ func decomposeInterface(i _interface) (unsafe.Pointer, unsafe.Pointer)
 // and does not allocate.
 //
 //go:linkname decomposeAny runtime.decomposeInterface
-func decomposeAny(i interface{}) (typecode, value unsafe.Pointer)
+func decomposeAny(i any) (typecode, value unsafe.Pointer)
 
 // Return true iff both interfaces are equal.
 // NOTE: This is implemented with a linkname in internal/reflectlite.
-func interfaceEqual(x, y interface{}) bool
+func interfaceEqual(x, y any) bool
 
 // NOTE: This is used by internal/reflectlite.
 func panicUncomparable() {

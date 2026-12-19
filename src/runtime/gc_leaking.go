@@ -120,7 +120,7 @@ func GC() {
 	// No-op.
 }
 
-func SetFinalizer(obj interface{}, finalizer interface{}) {
+func SetFinalizer(obj any, finalizer any) {
 	// No-op.
 }
 

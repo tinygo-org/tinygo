@@ -484,7 +484,7 @@ func (t *RawType) isNamedForAssign() bool {
 	return kind >= Bool && kind <= String || kind == UnsafePointer
 }
 
-func TypeOf(i interface{}) Type {
+func TypeOf(i any) Type {
 	if i == nil {
 		return nil
 	}
@@ -1013,7 +1013,7 @@ func (t *RawType) Size() uintptr {
 	case Slice:
 		return unsafe.Sizeof([]int{})
 	case Interface:
-		return unsafe.Sizeof(interface{}(nil))
+		return unsafe.Sizeof(any(nil))
 	case Func:
 		var f func()
 		return unsafe.Sizeof(f)
@@ -1058,7 +1058,7 @@ func (t *RawType) Align() int {
 	case Slice:
 		return int(unsafe.Alignof([]int(nil)))
 	case Interface:
-		return int(unsafe.Alignof(interface{}(nil)))
+		return int(unsafe.Alignof(any(nil)))
 	case Func:
 		var f func()
 		return int(unsafe.Alignof(f))

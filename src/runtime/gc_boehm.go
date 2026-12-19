@@ -43,7 +43,7 @@ type boehmFinalizer struct {
 	next      *boehmFinalizer
 	encBase   uintptr // bitwise-NOT base address so conservative scanning ignores it
 	offset    uintptr
-	fn        interface{}
+	fn        any
 	cleanup   func()
 	ptr       unsafe.Pointer // keeps the object alive after Boehm dequeues its callback
 	isCleanup bool
@@ -260,7 +260,7 @@ func setHeapEnd(newHeapEnd uintptr) {
 	runtimeFatal("gc: did not expect setHeapEnd call")
 }
 
-func SetFinalizer(obj interface{}, finalizer interface{}) {
+func SetFinalizer(obj any, finalizer any) {
 	value := reflectlite.ValueOf(obj)
 	if value.Kind() != reflectlite.Pointer {
 		runtimeFatal("runtime.SetFinalizer: first argument is not a pointer")
@@ -418,7 +418,7 @@ func drainFinalizers() {
 		gcLock.Lock()
 		n := finalizerPending
 		var ptr unsafe.Pointer
-		var fn interface{}
+		var fn any
 		var cleanup func()
 		var isCleanup bool
 		if n != nil {

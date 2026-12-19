@@ -345,7 +345,7 @@ func (c *count) count() int {
 }
 
 func TestMapInterfaceKeys(t *testing.T) {
-	m := make(map[interface{}]int)
+	m := make(map[any]int)
 	for i := 0; i < 20; i++ {
 		c := &count{i}
 		m[c] = i
@@ -390,7 +390,7 @@ func TestMapInterfaceKeys(t *testing.T) {
 }
 
 func TestMapInterfaceElem(t *testing.T) {
-	m := make(map[string]interface{})
+	m := make(map[string]any)
 	refm := ValueOf(m)
 
 	four := ValueOf(4)
@@ -790,14 +790,14 @@ func TestTinyZero(t *testing.T) {
 	}
 }
 
-func addrDecode(body interface{}) {
+func addrDecode(body any) {
 	vbody := ValueOf(body)
 	ptr := vbody.Elem()
 	pptr := ptr.Addr()
 	addrSetInt(pptr.Interface())
 }
 
-func addrSetInt(intf interface{}) {
+func addrSetInt(intf any) {
 	ptr := intf.(*uint64)
 	*ptr = 112358
 }
@@ -1035,37 +1035,37 @@ func TestConvertSliceToArrayOrArrayPointer(t *testing.T) {
 }
 
 func TestConvertToEmptyInterface(t *testing.T) {
-	anyType := TypeFor[interface{}]()
+	anyType := TypeFor[any]()
 
 	v := ValueOf(false).Convert(anyType)
 	if v.Kind() != Interface || v.NumMethod() > 0 {
 		t.Error("Convert(bool -> interface{})")
 	}
-	_ = v.Interface().(interface{}).(bool)
+	_ = v.Interface().(any).(bool)
 
 	v = ValueOf(int64(3)).Convert(anyType)
 	if v.Kind() != Interface || v.NumMethod() > 0 {
 		t.Error("Convert(int64 -> interface{})")
 	}
-	_ = v.Interface().(interface{}).(int64)
+	_ = v.Interface().(any).(int64)
 
 	v = ValueOf(struct{}{}).Convert(anyType)
 	if v.Kind() != Interface || v.NumMethod() > 0 {
 		t.Error("Convert(struct -> interface{})")
 	}
-	_ = v.Interface().(interface{}).(struct{})
+	_ = v.Interface().(any).(struct{})
 
 	v = ValueOf([]struct{}{}).Convert(anyType)
 	if v.Kind() != Interface || v.NumMethod() > 0 {
 		t.Error("Convert(slice -> interface{})")
 	}
-	_ = v.Interface().(interface{}).([]struct{})
+	_ = v.Interface().(any).([]struct{})
 
 	v = ValueOf(map[string]string{"A": "B"}).Convert(anyType)
 	if v.Kind() != Interface || v.NumMethod() > 0 {
 		t.Error("Convert(map -> interface{})")
 	}
-	_ = v.Interface().(interface{}).(map[string]string)
+	_ = v.Interface().(any).(map[string]string)
 }
 
 type conversionInt int
@@ -1461,7 +1461,7 @@ func TestCopyArrayToSlice(t *testing.T) {
 }
 
 func TestIssue4040(t *testing.T) {
-	var value interface{} = uint16(0)
+	var value any = uint16(0)
 
 	// get the pointer to the interface value
 	inPtr := ValueOf(&value)

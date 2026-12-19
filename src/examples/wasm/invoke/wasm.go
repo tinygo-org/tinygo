@@ -4,7 +4,7 @@ import (
 	"syscall/js"
 )
 
-func runner(this js.Value, args []js.Value) interface{} {
+func runner(this js.Value, args []js.Value) any {
 	return args[0].Invoke(args[1]).String()
 }
 

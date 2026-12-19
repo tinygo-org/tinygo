@@ -312,7 +312,7 @@ func printnl() {
 // String methods.
 //
 //go:noheap
-func printitf(msg interface{}) {
+func printitf(msg any) {
 	switch msg := msg.(type) {
 	case bool:
 		printbool(msg)
