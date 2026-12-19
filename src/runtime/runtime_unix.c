@@ -9,8 +9,58 @@
 #include <stdint.h>
 #include <ucontext.h>
 #include <string.h>
+#if __linux__
+#include <pthread.h>
+#include <sys/mman.h>
+#endif
 
 void tinygo_handle_fatal_signal(int sig, uintptr_t addr);
+void tinygo_handle_stack_overflow(void);
+
+#if __linux__
+#define SIGNAL_STACK_SIZE (32 * 1024)
+
+// Guard area below the stack of the current goroutine thread, and the stack
+// the signal handler runs on.
+static __thread uintptr_t stack_guard_low, stack_guard_high;
+static __thread void *signal_stack;
+
+// Called when a goroutine thread starts. The handler needs its own stack to
+// report a stack overflow, see sigaltstack(2).
+void tinygo_signal_thread_start(void) {
+	pthread_attr_t attr;
+	if (pthread_getattr_np(pthread_self(), &attr) == 0) {
+		void *stack;
+		size_t size, guard;
+		if (pthread_attr_getstack(&attr, &stack, &size) == 0 && pthread_attr_getguardsize(&attr, &guard) == 0) {
+			stack_guard_high = (uintptr_t)stack;
+			stack_guard_low = stack_guard_high - guard;
+		}
+		pthread_attr_destroy(&attr);
+	}
+	void *mem = mmap(NULL, SIGNAL_STACK_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	if (mem == MAP_FAILED) {
+		return;
+	}
+	stack_t ss = { .ss_sp = mem, .ss_size = SIGNAL_STACK_SIZE };
+	if (sigaltstack(&ss, NULL) != 0) {
+		munmap(mem, SIGNAL_STACK_SIZE);
+		return;
+	}
+	signal_stack = mem;
+}
+
+// Called before a goroutine thread exits.
+void tinygo_signal_thread_exit(void) {
+	if (signal_stack == NULL) {
+		return;
+	}
+	stack_t ss = { .ss_flags = SS_DISABLE };
+	sigaltstack(&ss, NULL);
+	munmap(signal_stack, SIGNAL_STACK_SIZE);
+	signal_stack = NULL;
+}
+#endif
 
 // tinygo_sigpanic is defined in Go. It turns a signal into a Go panic
 // that can be recovered with recover(). The signal number is passed via
@@ -90,6 +140,13 @@ static int redirect_to_sigpanic(int sig, ucontext_t *uctx) {
 static void signal_handler(int sig, siginfo_t *info, void *context) {
 	ucontext_t* uctx = context;
 
+#if __linux__
+	uintptr_t fault = (uintptr_t)info->si_addr;
+	if ((sig == SIGSEGV || sig == SIGBUS) && fault >= stack_guard_low && fault < stack_guard_high) {
+		tinygo_handle_stack_overflow();
+	}
+#endif
+
 	// Try to redirect to sigpanic for a recoverable panic.
 	if (redirect_to_sigpanic(sig, uctx)) {
 		// Re-register the signal handler since SA_RESETHAND cleared it.
@@ -97,7 +154,7 @@ static void signal_handler(int sig, siginfo_t *info, void *context) {
 		// stack overflow during panic).
 		struct sigaction act;
 		memset(&act, 0, sizeof(act));
-		act.sa_flags = SA_SIGINFO | SA_RESETHAND;
+		act.sa_flags = SA_SIGINFO | SA_RESETHAND | SA_ONSTACK;
 		act.sa_sigaction = &signal_handler;
 		sigaction(sig, &act, NULL);
 		return; // return from signal handler; execution resumes at sigpanic
@@ -135,7 +192,8 @@ void tinygo_register_fatal_signals(void) {
 	struct sigaction act = { 0 };
 	// SA_SIGINFO:   we want the 2 extra parameters
 	// SA_RESETHAND: only catch the signal once (the handler will re-raise the signal)
-	act.sa_flags = SA_SIGINFO | SA_RESETHAND;
+	// SA_ONSTACK:   run on the signal stack of the thread, if it has one
+	act.sa_flags = SA_SIGINFO | SA_RESETHAND | SA_ONSTACK;
 	act.sa_sigaction = &signal_handler;
 
 	// Register the signal handler for common issues. There are more signals,

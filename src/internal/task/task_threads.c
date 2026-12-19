@@ -50,6 +50,10 @@ void tinygo_task_gc_pause(int sig);
 void tinygo_cpuprof_thread_exit(uintptr_t fn);
 #if __linux__
 void tinygo_cpuprof_thread_start(void);
+
+// Stack overflow reporting, in src/runtime/runtime_unix.c.
+void tinygo_signal_thread_start(void);
+void tinygo_signal_thread_exit(void);
 #endif
 
 // Entry function of the goroutine running on this thread, or 0 on the main
@@ -60,6 +64,9 @@ static __thread uintptr_t current_start;
 // through tinygo_task_exit_thread.
 static void thread_exiting(void) {
     tinygo_cpuprof_thread_exit(current_start);
+    #if __linux__
+    tinygo_signal_thread_exit();
+    #endif
 }
 
 // Initialize the main thread.
@@ -108,6 +115,7 @@ static void* start_wrapper(void *arg) {
 
     #if __linux__
     tinygo_cpuprof_thread_start();
+    tinygo_signal_thread_start();
     #endif
 
     // Set the thread ID here, as pthread_create may store it only after this
