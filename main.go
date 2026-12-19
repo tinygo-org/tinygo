@@ -1784,8 +1784,9 @@ debugger to be able to debug certain boards if no debugger is integrated. Some
 boards (like the BBC micro:bit and most professional evaluation boards) have an
 integrated debugger.`
 
-	usageClean = `Clean the cache directory, normally stored in $HOME/.cache/tinygo. This is not
-normally needed.`
+	usageClean = `Clean the cache directory, normally stored in $HOME/.cache/tinygo. Set
+TINYGOCACHE to use another directory. Only the entries written by TinyGo are
+removed, the directory itself is kept. This is not normally needed.`
 
 	usageHelp    = `Print a short summary of the available commands, plus a list of command flags.`
 	usageVersion = `Print the version of the command and the version of the used $GOROOT.`
@@ -1833,7 +1834,7 @@ var (
 func usage(command string) {
 	val, ok := commandHelp[command]
 	if !ok {
-		fmt.Fprintf(os.Stderr, usageDefault, goenv.Version(), os.Args[0], goenv.Get("GOCACHE"))
+		fmt.Fprintf(os.Stderr, usageDefault, goenv.Version(), os.Args[0], goenv.CacheDir())
 		if flag.Parsed() {
 			fmt.Fprintln(os.Stderr, "\nflags:")
 			flag.PrintDefaults()
@@ -2490,9 +2491,8 @@ func main() {
 			os.Exit(1)
 		}
 	case "clean":
-		// remove cache directory
-		err := os.RemoveAll(goenv.Get("GOCACHE"))
-		if err != nil {
+		// remove the cache entries, but not the directory they are in
+		if err := goenv.CleanCache(); err != nil {
 			fmt.Fprintln(os.Stderr, "cannot clean cache:", err)
 			os.Exit(1)
 		}

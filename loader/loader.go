@@ -697,7 +697,7 @@ func (p *Package) recordedCFlagPath(filename string) string {
 	for _, root := range []struct{ from, to string }{
 		{p.OriginalModuleDir(), p.RecordedModuleDir()},
 		{goenv.Get("TINYGOROOT"), "github.com/tinygo-org/tinygo"},
-		{goenv.Get("GOCACHE"), "tinygo-cache"},
+		{goenv.CacheDir(), "tinygo-cache"},
 	} {
 		rel, err := filepath.Rel(root.from, filename)
 		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {

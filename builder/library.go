@@ -60,7 +60,7 @@ func (l *Library) load(config *compileopts.Config, tmpdir string) (job *compileJ
 	// Create a lock on the output (if supported).
 	// This is a bit messy, but avoids a deadlock because it is ordered consistently with other library loads within a build.
 	outname := filepath.Base(outdir)
-	unlock := lock(filepath.Join(goenv.Get("GOCACHE"), outname+".lock"))
+	unlock := lock(filepath.Join(goenv.CacheDir(), outname+".lock"))
 	var ok bool
 	defer func() {
 		if !ok {
@@ -76,7 +76,7 @@ func (l *Library) load(config *compileopts.Config, tmpdir string) (job *compileJ
 
 	// Create the destination directory where the components of this library
 	// (lib.a file, include directory) are placed.
-	err = os.MkdirAll(filepath.Join(goenv.Get("GOCACHE"), outname), 0o777)
+	err = os.MkdirAll(filepath.Join(goenv.CacheDir(), outname), 0o777)
 	if err != nil {
 		// Could not create directory (and not because it already exists).
 		return nil, nil, err
@@ -113,7 +113,7 @@ func (l *Library) load(config *compileopts.Config, tmpdir string) (job *compileJ
 	if config.TrimPath() {
 		args = append(args,
 			compileopts.FilePrefixMap(goenv.Get("TINYGOROOT"), config.CSourcePath("github.com/tinygo-org/tinygo")),
-			compileopts.FilePrefixMap(goenv.Get("GOCACHE"), config.CSourcePath("tinygo-cache")),
+			compileopts.FilePrefixMap(goenv.CacheDir(), config.CSourcePath("tinygo-cache")),
 			"-fdebug-compilation-dir=.",
 			"-gno-record-command-line",
 		)
@@ -183,7 +183,7 @@ func (l *Library) load(config *compileopts.Config, tmpdir string) (job *compileJ
 	var objs []string
 	job = &compileJob{
 		description: "ar " + l.name + "/lib.a",
-		result:      filepath.Join(goenv.Get("GOCACHE"), outname, "lib.a"),
+		result:      filepath.Join(goenv.CacheDir(), outname, "lib.a"),
 		run: func(*compileJob) error {
 			defer once.Do(unlock)
 
