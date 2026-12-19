@@ -1,7 +1,16 @@
 {
 	"llvm-target":   "wasm32-unknown-wasi",
 	"cpu":           "generic",
-	"features":      "+bulk-memory,+bulk-memory-opt,+call-indirect-overlong,+mutable-globals,+nontrapping-fptoint,+sign-ext,-multivalue,-reference-types",
+	"features":      [
+		"+bulk-memory",
+		"+bulk-memory-opt",
+		"+call-indirect-overlong",
+		"+mutable-globals",
+		"+nontrapping-fptoint",
+		"+sign-ext",
+		"-multivalue",
+		"-reference-types"
+	],
 	"build-tags":    ["tinygo.wasm", "tinygo.wasi"],
 	"goos":          "wasip1",
 	"goarch":        "wasm",
