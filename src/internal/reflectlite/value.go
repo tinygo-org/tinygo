@@ -702,6 +702,7 @@ func (v Value) Bytes() []byte {
 }
 
 func (v Value) Slice(i, j int) Value {
+	// Like in Go, slicing an array or a slice gives a value that is not addressable.
 	switch v.Kind() {
 	case Slice:
 		hdr := *(*sliceHeader)(v.value)
@@ -722,7 +723,7 @@ func (v Value) Slice(i, j int) Value {
 		return Value{
 			typecode: v.typecode,
 			value:    unsafe.Pointer(&hdr),
-			flags:    v.flags,
+			flags:    (v.flags & valueFlagExported) | v.flags.ro(),
 		}
 
 	case Array:
@@ -747,7 +748,7 @@ func (v Value) Slice(i, j int) Value {
 		return Value{
 			typecode: sliceType,
 			value:    unsafe.Pointer(&hdr),
-			flags:    v.flags,
+			flags:    (v.flags & valueFlagExported) | v.flags.ro(),
 		}
 
 	case String:
@@ -768,6 +769,7 @@ func (v Value) Slice(i, j int) Value {
 }
 
 func (v Value) Slice3(i, j, k int) Value {
+	// Like in Go, slicing an array or a slice gives a value that is not addressable.
 	switch v.Kind() {
 	case Slice:
 		hdr := *(*sliceHeader)(v.value)
@@ -787,7 +789,7 @@ func (v Value) Slice3(i, j, k int) Value {
 		return Value{
 			typecode: v.typecode,
 			value:    unsafe.Pointer(&hdr),
-			flags:    v.flags,
+			flags:    (v.flags & valueFlagExported) | v.flags.ro(),
 		}
 
 	case Array:
@@ -812,7 +814,7 @@ func (v Value) Slice3(i, j, k int) Value {
 		return Value{
 			typecode: sliceType,
 			value:    unsafe.Pointer(&hdr),
-			flags:    v.flags,
+			flags:    (v.flags & valueFlagExported) | v.flags.ro(),
 		}
 	}
 
