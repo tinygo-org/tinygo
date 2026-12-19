@@ -126,3 +126,13 @@ func extractHugeTuple() *int {
 	p, _ := hugeTuple()
 	return p
 }
+
+type hugePointers [65]*int
+
+func (h hugePointers) first() *int {
+	return h[0]
+}
+
+func boundHuge(h hugePointers) func() *int {
+	return h.first
+}

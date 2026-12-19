@@ -28,9 +28,9 @@ target triple = "wasm32-unknown-wasip1"
 @"reflect/types.typeid:named:main.pointerPair" = external constant i8
 @"reflect/types.typeid:named:main.hugeBox" = external constant i8
 @"reflect/types.typeid:named:main.hugeArray" = external constant i8
-@llvm.used = appending global [1 x ptr] [ptr @main.hugeTuple], section "llvm.metadata"
-@tinygo.indirect-abi = appending global [1 x ptr] [ptr @main.hugeTuple]
 @"runtime/gc.layout:66-010000000000000000" = linkonce_odr unnamed_addr constant { i32, [9 x i8] } { i32 66, [9 x i8] c"\01\00\00\00\00\00\00\00\00" }
+@llvm.used = appending global [3 x ptr] [ptr @main.hugeTuple, ptr @"(main.hugePointers).first", ptr @main.boundHuge], section "llvm.metadata"
+@tinygo.indirect-abi = appending global [3 x ptr] [ptr @main.hugeTuple, ptr @"(main.hugePointers).first", ptr @main.boundHuge]
 
 declare void @runtime.trackPointer(ptr readonly captures(none), ptr, ptr) #0
 
@@ -319,6 +319,42 @@ entry:
 
 ; Function Attrs: nocallback nofree nounwind willreturn memory(argmem: readwrite)
 declare void @llvm.memcpy.p0.p0.i32(ptr noalias writeonly captures(none), ptr noalias readonly captures(none), i32, i1 immarg) #5
+
+; Function Attrs: nounwind
+define hidden ptr @"(main.hugePointers).first"(ptr readonly dereferenceable_or_null(260) %h, ptr %context) unnamed_addr #1 {
+entry:
+  %stackalloc = alloca i8, align 1
+  %h1 = call align 4 dereferenceable(260) ptr @runtime.alloc(i32 260, ptr nonnull inttoptr (i32 67 to ptr), ptr undef) #6
+  call void @runtime.trackPointer(ptr nonnull %h1, ptr nonnull %stackalloc, ptr undef) #6
+  call void @llvm.memcpy.p0.p0.i32(ptr noundef nonnull align 4 dereferenceable(260) %h1, ptr noundef nonnull align 1 dereferenceable(260) %h, i32 260, i1 false)
+  %0 = load ptr, ptr %h1, align 4
+  call void @runtime.trackPointer(ptr %0, ptr nonnull %stackalloc, ptr undef) #6
+  ret ptr %0
+}
+
+; Function Attrs: nounwind
+define hidden { ptr, ptr } @main.boundHuge(ptr readonly dereferenceable_or_null(260) %h, ptr %context) unnamed_addr #1 {
+entry:
+  %stackalloc = alloca i8, align 1
+  %0 = call align 4 dereferenceable(260) ptr @runtime.alloc(i32 260, ptr nonnull inttoptr (i32 67 to ptr), ptr undef) #6
+  call void @runtime.trackPointer(ptr nonnull %0, ptr nonnull %stackalloc, ptr undef) #6
+  call void @llvm.memcpy.p0.p0.i32(ptr noundef nonnull align 4 dereferenceable(260) %0, ptr noundef nonnull align 1 dereferenceable(260) %h, i32 260, i1 false)
+  %1 = insertvalue { ptr, ptr } undef, ptr %0, 0
+  %2 = insertvalue { ptr, ptr } %1, ptr @"(main.hugePointers).first$bound", 1
+  call void @runtime.trackPointer(ptr nonnull %0, ptr nonnull %stackalloc, ptr undef) #6
+  call void @runtime.trackPointer(ptr nonnull @"(main.hugePointers).first$bound", ptr nonnull %stackalloc, ptr undef) #6
+  ret { ptr, ptr } %2
+}
+
+; Function Attrs: nounwind
+define linkonce_odr hidden ptr @"(main.hugePointers).first$bound"(ptr %context) unnamed_addr #1 {
+entry:
+  %stackalloc = alloca i8, align 1
+  call void @runtime.trackPointer(ptr %context, ptr nonnull %stackalloc, ptr undef) #6
+  %0 = call ptr @"(main.hugePointers).first"(ptr %context, ptr undef)
+  call void @runtime.trackPointer(ptr %0, ptr nonnull %stackalloc, ptr undef) #6
+  ret ptr %0
+}
 
 attributes #0 = { "target-features"="+bulk-memory,+bulk-memory-opt,+call-indirect-overlong,+mutable-globals,+nontrapping-fptoint,+sign-ext,-multivalue,-reference-types" }
 attributes #1 = { nounwind "target-features"="+bulk-memory,+bulk-memory-opt,+call-indirect-overlong,+mutable-globals,+nontrapping-fptoint,+sign-ext,-multivalue,-reference-types" }
