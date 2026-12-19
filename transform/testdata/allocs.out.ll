@@ -15,8 +15,8 @@ define void @testInt() {
 }
 
 define i16 @testArray() {
-  %stackalloc = alloca [6 x i8], align 2
-  store [6 x i8] zeroinitializer, ptr %stackalloc, align 2
+  %stackalloc = alloca [6 x i8], align 4
+  store [6 x i8] zeroinitializer, ptr %stackalloc, align 4
   %alloc.1 = getelementptr i16, ptr %stackalloc, i32 1
   store i16 5, ptr %alloc.1, align 2
   %alloc.2 = getelementptr i16, ptr %stackalloc, i32 2

@@ -116,6 +116,10 @@ func OptimizeAllocs(mod llvm.Module, printAllocs *regexp.Regexp, maxStackAlloc u
 			// to maxAlign if it isn't.
 			alignment = int(attr.GetEnumValue())
 		}
+		// The heap returns at least word aligned memory, and code such as subtle.xorBytes relies on it.
+		if ptrSize := int(targetData.PointerSize()); size >= uint64(ptrSize) && alignment < ptrSize {
+			alignment = ptrSize
+		}
 
 		// Insert alloca in the entry block. Do it here so that mem2reg can
 		// promote it to a SSA value.
