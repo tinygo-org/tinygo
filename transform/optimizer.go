@@ -97,9 +97,11 @@ func Optimize(mod llvm.Module, config *compileopts.Config) []error {
 	prepPasses := "globaldce,globalopt,ipsccp," + instcombine() + ",adce,function-attrs"
 	if speedLevel > 0 {
 		// Run some preparatory passes for the Go optimizer.
-		blockGlobalAllocPromotion(mod)
+		if llvm.VersionMajor < 24 {
+			llvmutil.BlockGlobalAllocPromotion(mod)
+		}
 		err := mod.RunPasses(prepPasses, llvm.TargetMachine{}, opts)
-		removeGlobalAllocPromotionMarker(mod)
+		llvmutil.RemoveGlobalAllocPromotionMarker(mod)
 		if err != nil {
 			return []error{fmt.Errorf("could not build pass pipeline: %w", err)}
 		}
@@ -130,11 +132,13 @@ func Optimize(mod llvm.Module, config *compileopts.Config) []error {
 			return []error{fmt.Errorf("could not run function-attrs: %w", err)}
 		}
 	default:
-		blockGlobalAllocPromotion(mod)
+		if llvm.VersionMajor < 24 {
+			llvmutil.BlockGlobalAllocPromotion(mod)
+		}
 		// Forward copies into read-only call arguments before SROA splits
 		// their sources into per-field stores.
 		err := mod.RunPasses(prepPasses+",function(memcpyopt)", llvm.TargetMachine{}, opts)
-		removeGlobalAllocPromotionMarker(mod)
+		llvmutil.RemoveGlobalAllocPromotionMarker(mod)
 		if err != nil {
 			return []error{fmt.Errorf("could not build pass pipeline: %w", err)}
 		}
@@ -206,9 +210,11 @@ func Optimize(mod llvm.Module, config *compileopts.Config) []error {
 		// See https://github.com/tinygo-org/tinygo/pull/6256#issuecomment-6879072850.
 		passes += ",function(" + instcombine() + ",simplifycfg),globalopt,globaldce"
 	}
-	blockGlobalAllocPromotion(mod)
+	if llvm.VersionMajor < 24 {
+		llvmutil.BlockGlobalAllocPromotion(mod)
+	}
 	err := mod.RunPasses(passes, llvm.TargetMachine{}, po)
-	removeGlobalAllocPromotionMarker(mod)
+	llvmutil.RemoveGlobalAllocPromotionMarker(mod)
 	if err != nil {
 		return []error{fmt.Errorf("could not build pass pipeline: %w", err)}
 	}
@@ -366,64 +372,6 @@ func boolToUint64(value bool) uint64 {
 		return 1
 	}
 	return 0
-}
-
-func blockGlobalAllocPromotion(mod llvm.Module) {
-	ctx := mod.Context()
-	ptrType := llvm.PointerType(ctx.Int8Type(), 0)
-	marker := llvm.AddFunction(mod, "tinygo.gc.alloc.marker", llvm.FunctionType(ctx.VoidType(), []llvm.Type{ptrType}, false))
-	// GlobalOpt rejects any call use, so the marker does not need to capture
-	// the allocation. A capture stops GVN from forwarding stores past calls.
-	marker.AddAttributeAtIndex(1, ctx.CreateEnumAttribute(llvm.AttributeKindID(llvmutil.NoCaptureAttrName()), 0))
-
-	builder := mod.NewBuilder()
-	defer builder.Dispose()
-	var marked bool
-	for _, name := range []string{"runtime.alloc", "runtime.alloc_noheap"} {
-		alloc := mod.NamedFunction(name)
-		for call := range llvmutil.Uses(alloc) {
-			if call.IsACallInst().IsNil() || call.CalledValue() != alloc {
-				continue
-			}
-			if isPointerFreeAllocation(call) {
-				continue
-			}
-
-			// GlobalOpt may otherwise turn this allocation into an untyped
-			// global, hiding its pointer fields from makeGCGlobalRoots.
-			next := llvm.NextInstruction(call)
-			if next.IsNil() {
-				continue
-			}
-			builder.SetInsertPointBefore(next)
-			builder.CreateCall(marker.GlobalValueType(), marker, []llvm.Value{call}, "")
-			marked = true
-		}
-	}
-	if !marked {
-		marker.EraseFromParentAsFunction()
-	}
-}
-
-func isPointerFreeAllocation(call llvm.Value) bool {
-	const noPointerLayout = 3
-
-	layout := call.Operand(1)
-	return !layout.IsAConstantExpr().IsNil() &&
-		layout.Opcode() == llvm.IntToPtr &&
-		!layout.Operand(0).IsAConstantInt().IsNil() &&
-		layout.Operand(0).ZExtValue() == noPointerLayout
-}
-
-func removeGlobalAllocPromotionMarker(mod llvm.Module) {
-	marker := mod.NamedFunction("tinygo.gc.alloc.marker")
-	if marker.IsNil() {
-		return
-	}
-	for _, call := range getUses(marker) {
-		call.EraseFromParentAsInstruction()
-	}
-	marker.EraseFromParentAsFunction()
 }
 
 // functionsUsedInTransform is a list of function symbols that may be used
