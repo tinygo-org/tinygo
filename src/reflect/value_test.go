@@ -524,6 +524,31 @@ func TestTinySlice3(t *testing.T) {
 	})
 }
 
+func TestTinySliceNotAddressable(t *testing.T) {
+	array := [4]int{1, 2, 3, 4}
+	slice := []int{1, 2, 3, 4}
+	for _, tc := range []struct {
+		name  string
+		value Value
+	}{
+		{"array Slice", ValueOf(&array).Elem().Slice(0, 2)},
+		{"array Slice3", ValueOf(&array).Elem().Slice3(0, 2, 3)},
+		{"slice Slice", ValueOf(&slice).Elem().Slice(0, 2)},
+		{"slice Slice3", ValueOf(&slice).Elem().Slice3(0, 2, 3)},
+	} {
+		if tc.value.CanAddr() || tc.value.CanSet() {
+			t.Errorf("%s: CanAddr() = %v, CanSet() = %v, want false, false", tc.name, tc.value.CanAddr(), tc.value.CanSet())
+		}
+	}
+
+	// The elements of the result are still addressable.
+	ValueOf(&slice).Elem().Slice(1, 3).Index(0).SetInt(20)
+	ValueOf(&array).Elem().Slice3(1, 3, 4).Index(1).SetInt(30)
+	if slice[1] != 20 || array[2] != 30 {
+		t.Errorf("setting an element of a slice result: slice = %v, array = %v", slice, array)
+	}
+}
+
 func TestTinySetCap(t *testing.T) {
 	slice := make([]int, 3, 6)
 	settable := ValueOf(&slice).Elem()
