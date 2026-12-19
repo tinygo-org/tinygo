@@ -30,7 +30,8 @@ const (
 var (
 	errSamePins         = errors.New("UART: invalid pin combination")
 	errWrongBitSize     = errors.New("UART: invalid data size")
-	errWrongStopBitSize = errors.New("UART: invalid bit size")
+	errWrongStopBitSize = errors.New("UART: invalid stop bit size")
+	errWrongParity      = errors.New("UART: invalid parity")
 )
 
 // UART on the RA4M1 is a SCI module in asynchronous mode.
@@ -96,14 +97,14 @@ func (uart *UART) Configure(config UARTConfig) error {
 		config.TX = uart.txPin
 		config.RX = uart.rxPin
 	}
-	if config.TX == config.RX {
+	if config.TX == config.RX && config.TX != NoPin {
 		return errSamePins
 	}
 
 	// Release module stop.
 	renesas.MSTP.MSTPCRB.ClearBits(uart.mstpMask)
 
-	// Init sequence from R01UH0887 figure 28.9: 8N1, async, 16x sampling.
+	// Init sequence from R01UH0887 figure 28.7: 8N1, async, 16x sampling.
 	uart.Bus.SCR.Set(0)
 	uart.Bus.SCMR.Set(0xF2)
 	uart.Bus.SMR.Set(0)
@@ -143,13 +144,14 @@ func (uart *UART) SetBaudRate(br uint32) {
 		br = 115200
 	}
 
-	// TE and RE must be 0 while SMR, BRR and MDDR are written.
+	// TE and RE must be 0 while SMR, BRR and MDDR are written
+	// (R01UH0887 sections 28.2.9, 28.2.17 and 28.2.18).
 	scr := uart.Bus.SCR.Get()
 	uart.Bus.SCR.Set(0)
 
-	// With ABCS=1 and BGDM=1 the divisor is 8*4^CKS (R01UH0887 table 28.10).
+	// With ABCS=1 and BGDM=1 the divisor is 8*4^CKS (R01UH0887 table 28.5).
 	// N is rounded down so the raw rate is at or above the target. The bit
-	// rate modulator then scales it by MDDR/256 (R01UH0887 section 28.2.14).
+	// rate modulator then scales it by MDDR/256 (R01UH0887 section 28.2.18).
 	cks := uint32(0)
 	divisor := uint32(8)
 	n := sciClockFrequency / divisor / br
@@ -200,13 +202,16 @@ func (uart *UART) SetFormat(databits, stopbits uint8, parity UARTParity) error {
 		return errWrongStopBitSize
 	}
 	switch parity {
+	case ParityNone:
 	case ParityEven:
 		smr |= renesas.SCI2_SMR_PE_Msk
 	case ParityOdd:
 		smr |= renesas.SCI2_SMR_PE_Msk | renesas.SCI2_SMR_PM_Msk
+	default:
+		return errWrongParity
 	}
 
-	// TE and RE must be 0 while SMR is written.
+	// TE and RE must be 0 while SMR is written (R01UH0887 section 28.2.9).
 	scr := uart.Bus.SCR.Get()
 	uart.Bus.SCR.Set(0)
 	uart.Bus.SMR.ReplaceBits(smr, renesas.SCI2_SMR_CHR_Msk|renesas.SCI2_SMR_STOP_Msk|renesas.SCI2_SMR_PE_Msk|renesas.SCI2_SMR_PM_Msk, 0)
