@@ -2,7 +2,7 @@
 	"inherits": ["avr"],
 	"inheritable-only": true,
 	"cpu": "atmega328p",
-	"build-tags": ["atmega328p", "atmega", "machine.uart", "machine.spi", "machine.i2c"],
+	"build-tags": ["atmega328p", "atmega", "machine.uart", "machine.spi", "machine.spi_tx", "machine.i2c"],
 	"serial": "uart",
 	"linkerscript": "src/device/avr/atmega328p.ld",
 	"extra-files": [
