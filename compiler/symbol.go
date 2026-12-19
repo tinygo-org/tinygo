@@ -246,11 +246,18 @@ func (c *context) getFunction(fn *ssa.Function) (llvm.Type, llvm.Value) {
 		// > allocsize argument to signify "not present."
 		llvmFn.AddFunctionAttr(c.ctx.CreateEnumAttribute(llvm.AttributeKindID("allocsize"), 0x0000_0000_ffff_ffff))
 	case "runtime.sliceAppend":
+		// srcLen, srcCap and elemsLen are lengths and capacities of Go slices.
+		c.addLengthRange(llvmFn, 3, 4, 5)
 		// Appending a slice will only read the to-be-appended slice, it won't
 		// be modified.
 		llvmFn.AddAttributeAtIndex(2, c.nocapture)
 		llvmFn.AddAttributeAtIndex(2, c.ctx.CreateEnumAttribute(llvm.AttributeKindID("readonly"), 0))
+	case "runtime.sliceGrow":
+		// oldLen and oldCap are the length and capacity of a Go slice.
+		// Callers do not check newCap for overflow.
+		c.addLengthRange(llvmFn, 2, 3)
 	case "runtime.stringFromBytes":
+		c.addLengthRange(llvmFn, 2, 3)
 		llvmFn.AddAttributeAtIndex(1, c.nocapture)
 		llvmFn.AddAttributeAtIndex(1, c.ctx.CreateEnumAttribute(llvm.AttributeKindID("readonly"), 0))
 	case "runtime.stringFromRunes":
@@ -388,6 +395,20 @@ func (c *context) maybeCreateSyntheticFunction(fn *ssa.Function, llvmFn llvm.Val
 		irbuilder.Dispose()
 		llvmFn.SetLinkage(llvm.LinkOnceODRLinkage)
 		llvmFn.SetUnnamedAddr(true)
+	}
+}
+
+// addLengthRange sets the range of each integer parameter at indexes to the
+// range of a Go length.
+func (c *context) addLengthRange(llvmFn llvm.Value, indexes ...int) {
+	for _, index := range indexes {
+		t := llvmFn.Param(index - 1).Type()
+		if t.TypeKind() != llvm.IntegerTypeKind {
+			continue
+		}
+		if attr := llvmutil.UnsignedRangeAttribute(c.ctx, uint(t.IntTypeWidth()), c.maxLen); !attr.IsNil() {
+			llvmFn.AddAttributeAtIndex(index, attr)
+		}
 	}
 }
 

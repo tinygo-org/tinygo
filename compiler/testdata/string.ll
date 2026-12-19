@@ -156,7 +156,7 @@ entry:
   ret i1 %8
 }
 
-declare %runtime._string @runtime.stringFromBytes(ptr readonly captures(none) dereferenceable_or_null(1), i32, i32, ptr) #0
+declare %runtime._string @runtime.stringFromBytes(ptr readonly captures(none) dereferenceable_or_null(1), i32 range(i32 0, -2147483648), i32 range(i32 0, -2147483648), ptr) #0
 
 ; Function Attrs: noinline nounwind
 define hidden { ptr, i32, i32 } @main.mutateBytes(ptr %s.data, i32 range(i32 0, -2147483648) %s.len, i32 range(i32 0, -2147483648) %s.cap, ptr %context) unnamed_addr #3 {

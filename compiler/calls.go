@@ -752,6 +752,9 @@ func (c *context) flattenAggregateType(t llvm.Type, name string, goType types.Ty
 					suffix = []string{"context", "funcptr"}[i]
 				}
 			}
+			if i != 0 && isRuntimeString(goType) {
+				maxLen = c.maxSliceSize(c.i8)
+			}
 			subInfos := c.flattenAggregateType(subfield, name+"."+suffix, extractSubfield(goType, i))
 			if isString {
 				subInfos[0].flags |= paramIsReadonly
@@ -765,6 +768,17 @@ func (c *context) flattenAggregateType(t llvm.Type, name string, goType types.Ty
 	default:
 		return []paramInfo{c.getParamInfo(t, name, goType)}
 	}
+}
+
+// isRuntimeString returns whether t is runtime._string, the runtime type of a
+// Go string.
+func isRuntimeString(t types.Type) bool {
+	named, ok := t.(*types.Named)
+	if !ok {
+		return false
+	}
+	obj := named.Obj()
+	return obj.Pkg() != nil && obj.Pkg().Path() == "runtime" && obj.Name() == "_string"
 }
 
 // getParamInfo collects information about a parameter. For example, if this
