@@ -3,6 +3,7 @@
 package task
 
 import (
+	"sync/atomic"
 	"unsafe"
 )
 
@@ -47,7 +48,7 @@ type state struct {
 }
 
 // Goroutine counter, starting at 0 for the main goroutine.
-var goroutineID uintptr
+var goroutineID atomic.Uintptr
 
 var numCPU int32
 

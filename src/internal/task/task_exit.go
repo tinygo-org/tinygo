@@ -6,19 +6,19 @@ import "sync/atomic"
 
 var (
 	mainTask           *Task
-	liveTasks          uint32
-	mainExitedByGoexit uint32
+	liveTasks          atomic.Uint32
+	mainExitedByGoexit atomic.Uint32
 )
 
 func addLiveTask(t *Task) {
 	if mainTask == nil {
 		mainTask = t
 	}
-	atomic.AddUint32(&liveTasks, 1)
+	liveTasks.Add(1)
 }
 
 func NumGoroutine() int {
-	return int(atomic.LoadUint32(&liveTasks))
+	return int(liveTasks.Load())
 }
 
 // Goexit exits the current task because runtime.Goexit was called.
@@ -44,15 +44,15 @@ func exit(goexit bool, next *Task) {
 		synctestTaskWake(next)
 	}
 	exitSynctest(t)
-	remaining := atomic.AddUint32(&liveTasks, ^uint32(0))
+	remaining := liveTasks.Add(^uint32(0))
 	if t == mainTask {
 		if goexit {
 			if remaining == 0 {
 				runtimeFatal("all goroutines are asleep - deadlock!")
 			}
-			atomic.StoreUint32(&mainExitedByGoexit, 1)
+			mainExitedByGoexit.Store(1)
 		}
-	} else if atomic.LoadUint32(&mainExitedByGoexit) != 0 && remaining == 0 {
+	} else if mainExitedByGoexit.Load() != 0 && remaining == 0 {
 		runtimeFatal("all goroutines are asleep - deadlock!")
 	}
 	if next != nil {
