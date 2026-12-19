@@ -740,6 +740,9 @@ PROVIDE(lm_get_total_pkt_type = 0x4004f928);
 PROVIDE(ld_page_em_init = 0x4003cb34);
 PROVIDE(ld_page_frm_cbk = 0x4003d280);
 PROVIDE(ld_sco_resched_cbk = 0x40031a10);
+PROVIDE(ld_iscan_evt_start_cbk = 0x4003b58c);
+PROVIDE(ld_page_evt_start_cbk = 0x4003cf40);
+PROVIDE(ld_pscan_evt_start_cbk = 0x4003e924);
 
 /* The Bluetooth controller startup code in libbtdm_app.a refers to the start of
  * the BSS. TinyGo calls this symbol _sbss.
