@@ -28,6 +28,8 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	// Syslog needs net.OpError.Temporary. SMTP tests need TLS APIs.
 	r.skipPackage("log/syslog")
 	r.skipPackage("net/smtp")
+	// The examples need http.Server.ListenAndServeTLS and httptest.Server.StartTLS.
+	r.skipPackage("crypto/tls")
 	// Local listener tests fail or stall.
 	r.skipPackage("net/rpc")
 	// Tests assume runtime.Compiler is gc or gccgo, or pass it to the go command.
