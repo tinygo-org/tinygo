@@ -9,14 +9,28 @@ MAX_MAP_ENTRIES = 100
 MAX_MAP_TEXT = 100
 TYPE_PREFIX = "reflect/types.type:"
 GO_ALIASES = {"byte": "uint8", "rune": "int32"}
+# Matches MaxTypePointerDepth in compileopts/config.go.
+MAX_TYPE_POINTER_DEPTH = 5
 
 
 def _member(valobj, name):
     return valobj.GetNonSyntheticValue().GetChildMemberWithName(name)
 
 
+class Unavailable(Exception):
+    pass
+
+
+def _unsigned(valobj):
+    err = lldb.SBError()
+    value = valobj.GetValueAsUnsigned(err, 0)
+    if not valobj.IsValid() or err.Fail():
+        raise Unavailable()
+    return value
+
+
 def _uint(valobj, name):
-    return _member(valobj, name).GetValueAsUnsigned()
+    return _unsigned(_member(valobj, name))
 
 
 def string_summary(valobj, _dict):
@@ -31,6 +45,8 @@ def string_summary(valobj, _dict):
             return "<unavailable, len=%d>" % n
         text = data.decode("utf-8", "replace").replace("\\", "\\\\").replace('"', '\\"')
         return '"%s"%s' % (text, "..." if n > MAX_STRING else "")
+    except Unavailable:
+        return "<unavailable>"
     except Exception as e:
         return "<error: %s>" % e
 
@@ -69,6 +85,8 @@ class SliceProvider:
 def slice_summary(valobj, _dict):
     try:
         return "len=%d cap=%d" % (_uint(valobj, "len"), _uint(valobj, "cap"))
+    except Unavailable:
+        return "<unavailable>"
     except Exception as e:
         return "<error: %s>" % e
 
@@ -112,22 +130,45 @@ def _decode_type_symbol(name):
 _type_names = {}
 
 
-def _type_name_for_typecode(target, typecode):
-    if not _type_names:
+def _type_names_for(target):
+    # Load addresses change between runs, so cache per process.
+    key = (str(target.GetExecutable()), target.GetProcess().GetUniqueID())
+    names = _type_names.get(key)
+    if names is None:
+        names = {}
         found = target.FindGlobalVariables("^type ", 100000, lldb.eMatchTypeRegex)
         for i in range(found.GetSize()):
             global_var = found.GetValueAtIndex(i)
             addr = global_var.GetLoadAddress()
             if addr != lldb.LLDB_INVALID_ADDRESS:
-                _type_names[addr] = global_var.GetName()[len("type "):]
-        _type_names[0] = None
-    name = _type_names.get(typecode)
-    if name is None:
-        symbol = target.ResolveLoadAddress(typecode).GetSymbol()
-        # Only type symbols, wasm data addresses can resolve to code symbols.
-        if symbol.IsValid() and symbol.GetName().startswith(TYPE_PREFIX):
-            name = _decode_type_symbol(symbol.GetName()) or symbol.GetName()
-    return name
+                names[addr] = global_var.GetName()[len("type "):]
+        _type_names.clear()
+        _type_names[key] = names
+    return names
+
+
+def _symbol_type_name(target, addr):
+    symbol = target.ResolveLoadAddress(addr).GetSymbol()
+    # Only type symbols, wasm data addresses can resolve to code symbols.
+    if not symbol.IsValid() or not symbol.GetName().startswith(TYPE_PREFIX):
+        return None
+    if symbol.GetStartAddress().GetLoadAddress(target) != addr:
+        return None
+    return _decode_type_symbol(symbol.GetName()) or symbol.GetName()
+
+
+def _type_name_for_typecode(target, typecode):
+    if typecode == 0:
+        return None
+    names = _type_names_for(target)
+    # **T is the *T type code plus 1, see getTypeCode in compiler/interface.go.
+    for depth in range(MAX_TYPE_POINTER_DEPTH):
+        name = names.get(typecode - depth) or _symbol_type_name(target, typecode - depth)
+        if name is not None:
+            if depth > 0 and not name.startswith("*"):
+                return None
+            return "*" * depth + name
+    return None
 
 
 def is_interface(sbtype, _dict):
@@ -151,17 +192,19 @@ def interface_summary(valobj, _dict):
         value = _member(valobj, "value")
         if typ is None:
             if name.startswith("*"):
-                return "(%s) %#x" % (name, value.GetValueAsUnsigned())
+                return "(%s) %#x" % (name, _unsigned(value))
             return "(%s)" % name
         if typ.GetByteSize() <= target.GetAddressByteSize():
             # Small values are stored in the value word itself.
             dyn = valobj.CreateValueFromData("value", value.GetData(), typ)
         else:
-            dyn = valobj.CreateValueFromAddress("value", value.GetValueAsUnsigned(), typ)
+            dyn = valobj.CreateValueFromAddress("value", _unsigned(value), typ)
         text = dyn.GetSummary() or dyn.GetValue()
         if text is None:
             text = str(dyn).split("=", 1)[-1].strip()
         return "(%s) %s" % (name, text)
+    except Unavailable:
+        return "<unavailable>"
     except Exception as e:
         return "<error: %s>" % e
 
@@ -274,7 +317,7 @@ def _short(valobj):
 def map_summary(valobj, _dict):
     # lldb does not expand children of pointer values, so the entries go in the summary.
     try:
-        if valobj.GetNonSyntheticValue().GetValueAsUnsigned() == 0:
+        if _unsigned(valobj.GetNonSyntheticValue()) == 0:
             return "nil"
         count = _uint(_map_header(valobj), "count")
         names = _split_map_name(_map_name(valobj.GetType()) or "")
@@ -285,6 +328,8 @@ def map_summary(valobj, _dict):
         if count > len(entries):
             text += ", ..."
         return "len=%d {%s}" % (count, text)
+    except Unavailable:
+        return "<unavailable>"
     except Exception as e:
         return "<error: %s>" % e
 

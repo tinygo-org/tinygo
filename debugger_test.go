@@ -22,6 +22,7 @@ var debuggerChecks = []struct{ name, value, lldb, gdb string }{
 	{name: "gNil", value: `nil`},
 	{name: "gErr", value: `\(\*errors\.errorString\) 0x[0-9a-f]+`},
 	{name: "gP", value: `.*x = 3, y = 4`},
+	{name: "gPP", value: `\(\*\*main\.point\) 0x[0-9a-f]+`},
 	{name: "gMap",
 		lldb: `0x[0-9a-f]+ len=3 \{("[abc]": [123](, )?){3}\}`,
 		gdb:  `len=3 = \{(\["[abc]"\] = [123](, )?){3}\}`},
@@ -76,7 +77,7 @@ func TestLLDBFormatters(t *testing.T) {
 	binary := buildDebuggerTest(t)
 	script := filepath.Join(goenv.Get("TINYGOROOT"), "src", "runtime", "runtime_lldb.py")
 	cmd := exec.Command(lldb, "-b",
-		"-O", "command script import "+script,
+		"-O", "command script import "+lldbQuote(script),
 		"-o", "breakpoint set -n main.stop",
 		"-o", "run",
 		"-o", "target variable -r ^main\\.g",

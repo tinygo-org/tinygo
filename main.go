@@ -732,6 +732,11 @@ func prepareFlashCommand(target *compileopts.TargetSpec, fileExt, binary, port s
 	return args, port, nil
 }
 
+// lldbQuote quotes s as one argument of an LLDB command.
+func lldbQuote(s string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
+}
+
 // Debug compiles and flashes a program to a microcontroller (just like Flash)
 // but instead of resetting the target, it will drop into a debug shell like GDB
 // or LLDB. You can then set breakpoints, run the `continue` command to start,
@@ -975,7 +980,7 @@ func Debug(debugger, pkgName string, ocdOutput bool, options *compileopts.Option
 			params = append(params, "-ex", cmd)
 		}
 	case "lldb":
-		lldbScript := []string{"-O", "command script import " + filepath.Join(runtimeDir, "runtime_lldb.py")}
+		lldbScript := []string{"-O", "command script import " + lldbQuote(filepath.Join(runtimeDir, "runtime_lldb.py"))}
 		if gdbInterface == "wasmtime" {
 			// LLDB gets the module from wasmtime, a local copy would duplicate every symbol.
 			params = append(lldbScript, "-o", "process connect --plugin wasm connect://"+port)
