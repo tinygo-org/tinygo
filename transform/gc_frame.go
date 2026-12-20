@@ -131,9 +131,9 @@ type gcFrameRoot struct {
 	def   llvm.Value    // instruction that defines the root
 	path  []int         // extractvalue indices from def to the pointer
 	base  bool          // the root is a base of the merge in def
+	dead  bool          // dropped, as other roots cover the pointer
 	merge *gcFrameMerge // for a base
 	edge  int           // for a base, which root of each input it carries
-	dead  bool          // dropped, as other roots cover the pointer
 	value llvm.Value    // the base phi or select, once created
 }
 
