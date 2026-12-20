@@ -394,7 +394,7 @@ _handle_level1:
     beq     a2, a3, .Lis_interrupt
 
     // --- It's an exception, not an interrupt ---
-    // Call the C exception handler: espradio_user_exception(cause, epc, excvaddr, frame)
+    // Call the exception handler: espradio_user_exception(cause, epc, excvaddr, frame)
     // Using callx4 (same convention as handleInterrupt).
     mov     a6, a2              // a6 = EXCCAUSE (will be a2 after window rotate)
     l32i    a7, a1, 68          // a7 = EPC1 (saved earlier)
@@ -403,7 +403,7 @@ _handle_level1:
     mov     a5, a1              // callee stack
     l32r    a2, .Luser_exception_addr
     callx4  a2
-    // Does not return — loops forever in the C handler.
+    // Does not return.
 
 .Lis_interrupt:
 
@@ -518,14 +518,22 @@ _xt_alloca_exc:
     j       _window_underflow12
 
 // -----------------------------------------------------------------------
-// Default weak espradio_user_exception: infinite loop halt.
-// Overridden by the strong definition in espradio's isr.c when linked.
+// Default weak espradio_user_exception, overridden by espradio's isr.c.
+// In flash because an overflowed stack can reach .iram on the data bus (TRM 4.3.2).
 // -----------------------------------------------------------------------
-    .section .iram1, "ax"
+    .section .text.espradio_user_exception, "ax"
     .balign 4
+.LhandleException_addr:
+    .long   handleException
     .weak   espradio_user_exception
     .type   espradio_user_exception, @function
 espradio_user_exception:
-    waiti   0
-    j       espradio_user_exception
+    entry   a1, 32
+    mov     a10, a2
+    mov     a11, a3
+    mov     a12, a4
+    l32r    a8, .LhandleException_addr
+    callx8  a8
+1:  waiti   0
+    j       1b
     .size   espradio_user_exception, . - espradio_user_exception
