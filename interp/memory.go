@@ -75,6 +75,19 @@ type memoryView struct {
 	// function. They are stored here in a list so they can be removed if the
 	// execution of the function needs to be rolled back.
 	instructions []llvm.Value
+
+	// undo holds the old contents of ranges that this view wrote in place in
+	// objects of a parent view. revert restores them in reverse order.
+	undo []undoEntry
+}
+
+// undoEntry is the old contents of a range of an object that a parent view
+// owns.
+type undoEntry struct {
+	owner  *memoryView
+	index  uint32
+	offset uint32
+	old    rawValue
 }
 
 // extend integrates the changes done by the sub-memoryView into this memory
@@ -88,11 +101,24 @@ func (mv *memoryView) extend(sub *memoryView) {
 	maps.Copy(mv.objects, sub.objects)
 	mv.instructions = append(mv.instructions, sub.instructions...)
 	mv.attributes = mv.attributes.Merge(sub.attributes)
+	for _, e := range sub.undo {
+		// revert drops the objects of sub and mv, so only parent entries matter.
+		if e.owner != sub && e.owner != mv {
+			mv.undo = append(mv.undo, e)
+		}
+	}
 }
 
 // revert undoes changes done in this memory view: it removes all instructions
 // created in this memoryView. Do not reuse this memoryView.
 func (mv *memoryView) revert() {
+	for _, e := range slices.Backward(mv.undo) {
+		obj := e.owner.objects[e.index]
+		buf := obj.buffer.asRawValue(mv.r)
+		buf.write(mv.r, e.offset, e.old)
+		obj.buffer = buf
+		e.owner.objects[e.index] = obj
+	}
 	// Erase instructions in reverse order.
 	for _, llvmInst := range slices.Backward(mv.instructions) {
 
@@ -312,21 +338,6 @@ func (mv *memoryView) get(index uint32) object {
 	return mv.r.objects[index]
 }
 
-// getWritable returns an object that can be written to.
-func (mv *memoryView) getWritable(index uint32) object {
-	if obj, ok := mv.objects[index]; ok {
-		// Object is already in the current memory view, so can be modified.
-		return obj
-	}
-	// Object is not currently in this view. Get it, and clone it for use.
-	obj := mv.get(index).clone()
-	if mv.objects == nil {
-		mv.objects = make(map[uint32]object)
-	}
-	mv.objects[index] = obj
-	return obj
-}
-
 // Replace the object (indicated with index) with the given object. This put is
 // only done at the current memory view, so that if this memory view is reverted
 // the object is not changed.
@@ -383,14 +394,56 @@ func (mv *memoryView) load(p pointerValue, size uint32) value {
 }
 
 // owned reports whether this view or a parent view holds the object, so that a
-// store in that view may change its buffer in place.
+// store may change its buffer in place.
 func (mv *memoryView) owned(index uint32) bool {
+	return mv.owner(index) != nil
+}
+
+// owner returns the nearest view that holds the object, or nil if no view
+// holds it.
+func (mv *memoryView) owner(index uint32) *memoryView {
 	for v := mv; v != nil; v = v.parent {
 		if _, ok := v.objects[index]; ok {
-			return true
+			return v
 		}
 	}
-	return false
+	return nil
+}
+
+// writeRaw writes src at offset into the object. It changes an object that a
+// view already holds in place, and records the old range if a parent view
+// holds it. It returns false and changes nothing if the write splits a pointer.
+func (mv *memoryView) writeRaw(index, offset uint32, src rawValue) bool {
+	owner := mv.owner(index)
+	if owner == nil {
+		obj := mv.get(index).clone()
+		buf := obj.buffer.asRawValue(mv.r)
+		if !buf.write(mv.r, offset, src) {
+			return false
+		}
+		obj.buffer = buf
+		mv.put(index, obj)
+		return true
+	}
+	obj := owner.objects[index]
+	buf := obj.buffer.asRawValue(mv.r)
+	if owner != mv {
+		old, ok := buf.slice(mv.r, offset, offset+uint32(len(src.buf)))
+		if !ok {
+			return false
+		}
+		old.buf = slices.Clone(old.buf)
+		mv.undo = append(mv.undo, undoEntry{owner, index, offset, old})
+	}
+	if !buf.write(mv.r, offset, src) {
+		if owner != mv {
+			mv.undo = mv.undo[:len(mv.undo)-1]
+		}
+		return false
+	}
+	obj.buffer = buf
+	owner.put(index, obj)
+	return true
 }
 
 // Store to the value behind the given pointer. This overwrites the value in the
@@ -402,14 +455,7 @@ func (mv *memoryView) store(v value, p pointerValue) bool {
 		panic("interp: store to object with external load/store")
 	}
 	index := p.index()
-	var obj object
-	writable := false
-	if mv.objects != nil {
-		obj, writable = mv.objects[index]
-	}
-	if !writable {
-		obj = mv.get(index)
-	}
+	obj := mv.get(index)
 	if obj.buffer == nil {
 		// External global, return false (for a failure).
 		return false
@@ -420,19 +466,12 @@ func (mv *memoryView) store(v value, p pointerValue) bool {
 	}
 	if p.offset() == 0 && valueLen == obj.buffer.len(mv.r) {
 		obj.buffer = v.clone()
-	} else {
-		if !writable {
-			obj = obj.clone()
-		}
-		buffer := obj.buffer.asRawValue(mv.r)
-		if !buffer.write(mv.r, p.offset(), v.asRawValue(mv.r)) {
-			// The store writes some but not all bytes of a pointer.
-			return false
-		}
-		obj.buffer = buffer
+		mv.put(index, obj)
+		return true
 	}
-	mv.put(index, obj)
-	return true // success
+	// A false result means the store writes some but not all bytes of a
+	// pointer.
+	return mv.writeRaw(index, p.offset(), v.asRawValue(mv.r))
 }
 
 // value is some sort of value, comparable to a LLVM constant. It can be
@@ -826,18 +865,12 @@ func (v *rawValue) write(r *runner, offset uint32, src rawValue) bool {
 		return false
 	}
 	lo, hi := v.search(offset), v.search(end)
-	pointers := v.pointers
-	if lo < len(v.pointers) {
-		// v has pointers at or after offset, so the result needs a new slice.
-		pointers = make([]rawPointer, lo, len(v.pointers)-(hi-lo)+len(src.pointers))
-		copy(pointers, v.pointers[:lo])
+	added := make([]rawPointer, len(src.pointers))
+	for i, p := range src.pointers {
+		added[i] = rawPointer{p.offset + offset, p.value}
 	}
-	for _, p := range src.pointers {
-		pointers = append(pointers, rawPointer{p.offset + offset, p.value})
-	}
-	pointers = append(pointers, v.pointers[hi:]...)
 	copy(v.buf[offset:end], src.buf)
-	v.pointers = pointers
+	v.pointers = slices.Replace(v.pointers, lo, hi, added...)
 	return true
 }
 
