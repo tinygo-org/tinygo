@@ -101,7 +101,7 @@ func mainStackSize() uintptr {
 	return uintptr(unsafe.Pointer(&stackHighSymbol)) - uintptr(unsafe.Pointer(&stackLowSymbol))
 }
 
-//go:linkname stacksave runtime.stacksave
+//export llvm.stacksave.p0
 func stacksave() unsafe.Pointer
 
 // Stop the world and scan all roots. After calling this function,

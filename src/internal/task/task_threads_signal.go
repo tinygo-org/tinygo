@@ -140,7 +140,7 @@ func tingyo_task_gc_pause(sig int32) {
 //go:export tinygo_scanCurrentStack
 func scanCurrentStack()
 
-//go:linkname stacksave runtime.stacksave
+//export llvm.stacksave.p0
 func stacksave() unsafe.Pointer
 
 // Pause the thread by sending it a signal.
