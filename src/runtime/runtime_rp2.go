@@ -256,9 +256,11 @@ func (l *spinLock) Lock() {
 	for spinlock.Get() == 0 {
 		arm.Asm("wfe")
 	}
+	arm.DMB()
 }
 
 func (l *spinLock) Unlock() {
+	arm.DMB()
 	l.spinlock().Set(0)
 	arm.Asm("sev")
 }
