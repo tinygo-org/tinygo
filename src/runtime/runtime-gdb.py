@@ -7,6 +7,7 @@ import gdb.printing
 MAX_STRING = 1024
 MAX_CHILDREN = 1000
 TYPE_PREFIX = "reflect/types.type:"
+GO_ALIASES = {"byte": "uint8", "rune": "int32"}
 
 
 class StringPrinter:
@@ -61,7 +62,10 @@ def _find_type(name):
     try:
         typ = gdb.lookup_type(name)
     except gdb.error:
-        return None
+        try:
+            typ = gdb.lookup_type("struct " + name)
+        except gdb.error:
+            return None
     for _ in range(depth):
         typ = typ.pointer()
     return typ
@@ -105,7 +109,7 @@ def _type_name_for_typecode(typecode):
     if " in section " not in info:
         return None
     symbol = info.split(" in section ")[0].strip()
-    if " + " in symbol:
+    if " + " in symbol or not symbol.startswith(TYPE_PREFIX):
         return None
     return _decode_type_symbol(symbol) or symbol
 
@@ -142,6 +146,110 @@ class InterfacePrinter:
             return "(%s) <error: %s>" % (name, e)
 
 
+def _split_map_name(name):
+    # Split map[K]V into K and V, allowing brackets inside K.
+    if not name.startswith("map["):
+        return None
+    depth = 0
+    for i in range(3, len(name)):
+        if name[i] == "[":
+            depth += 1
+        elif name[i] == "]":
+            depth -= 1
+            if depth == 0:
+                return name[4:i], name[i + 1:]
+    return None
+
+
+def _map_name(typ):
+    while True:
+        if typ.name is not None and typ.name.startswith("map["):
+            return typ.name
+        if typ.code != gdb.TYPE_CODE_TYPEDEF:
+            return None
+        typ = typ.target()
+
+
+def _find_go_type(name):
+    if name in ("any", "interface {}", "interface{}"):
+        name = "runtime._interface"
+    if name.startswith("[") and not name.startswith("[]"):
+        # Array types have no DWARF name, so build them from the element type.
+        n, elem = name[1:].split("]", 1)
+        typ = _find_go_type(elem)
+        return typ.array(int(n) - 1) if typ is not None else None
+    typ = _find_type(name)
+    if typ is None and name in GO_ALIASES:
+        typ = _find_type(GO_ALIASES[name])
+    return typ
+
+
+class MapPrinter:
+    # Walks the buckets of the runtime.hashmap layout in src/runtime/hashmap.go.
+    def __init__(self, val, names):
+        self.val = val
+        self.names = names
+
+    def _header(self):
+        return self.val.cast(self.val.type.strip_typedefs()).dereference()
+
+    def to_string(self):
+        try:
+            if int(self.val) == 0:
+                return "nil"
+            return "len=%d" % int(self._header()["count"])
+        except (gdb.error, gdb.MemoryError):
+            return "<unavailable>"
+
+    def children(self):
+        try:
+            if int(self.val) == 0:
+                return
+            ktype = _find_go_type(self.names[0])
+            vtype = _find_go_type(self.names[1])
+            if ktype is None or vtype is None:
+                return
+            h = self._header()
+            buckets = int(h["buckets"])
+            count = int(h["count"])
+            kslot = int(h["keySlotSize"])
+            vslot = int(h["valueSlotSize"])
+            flags = int(h["flags"])
+            nbuckets = 1 << int(h["bucketBits"])
+        except (gdb.error, gdb.MemoryError):
+            return
+        ptr = h["buckets"].type.pointer()
+        header = (8 + ptr.sizeof + 7) & ~7
+        bucket_size = header + 8 * kslot + 8 * vslot
+        inferior = gdb.selected_inferior()
+        n = 0
+        for i in range(nbuckets):
+            b = buckets + i * bucket_size
+            while b != 0:
+                try:
+                    tophash = bytes(inferior.read_memory(b, 8))
+                except gdb.MemoryError:
+                    return
+                for slot in range(8):
+                    if tophash[slot] == 0:
+                        continue
+                    k = gdb.Value(b + header + kslot * slot)
+                    v = gdb.Value(b + header + 8 * kslot + vslot * slot)
+                    if flags & 1:
+                        k = k.cast(ptr).dereference()
+                    if flags & 2:
+                        v = v.cast(ptr).dereference()
+                    yield "[%d]" % n, k.cast(ktype.pointer()).dereference()
+                    yield "[%d]" % n, v.cast(vtype.pointer()).dereference()
+                    n += 1
+                    if n >= min(count, MAX_CHILDREN):
+                        return
+                b = int(gdb.Value(b + 8).cast(ptr).dereference())
+
+    def display_hint(self):
+        return "map"
+
+
 def _byteorder():
     endian = gdb.execute("show endian", to_string=True)
     return "big" if "big endian" in endian else "little"
@@ -159,6 +267,11 @@ def _lookup(val):
     typ = val.type
     if _is_interface(typ):
         return InterfacePrinter(val)
+    map_name = _map_name(typ)
+    if map_name is not None:
+        names = _split_map_name(map_name)
+        if names is not None:
+            return MapPrinter(val, names)
     name = typ.strip_typedefs().name or typ.name
     if name == "string":
         return StringPrinter(val)
