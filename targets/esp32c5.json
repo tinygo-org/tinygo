@@ -16,6 +16,7 @@
 		"machine.watchdog",
 		"machine.deepsleep",
 		"machine.hwrng",
+		"machine.rmt",
 		"espradio"
 	],
 	"serial": "usb",
