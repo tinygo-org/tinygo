@@ -135,3 +135,19 @@ func TestSkipRulesMatch(t *testing.T) {
 		}
 	}
 }
+
+func TestShard(t *testing.T) {
+	skip := &skipRule{}
+	builds := []build{{target: "a"}, {target: "b", skip: skip}, {target: "c"}, {target: "d"}, {target: "e"}}
+	var got [][]string
+	for index := 1; index <= 2; index++ {
+		var targets []string
+		for _, b := range shard(builds, index, 2) {
+			targets = append(targets, b.target)
+		}
+		got = append(got, targets)
+	}
+	if !slices.Equal(got[0], []string{"a", "d"}) || !slices.Equal(got[1], []string{"c", "e"}) {
+		t.Errorf("shards = %q", got)
+	}
+}

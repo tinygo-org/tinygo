@@ -26,7 +26,8 @@ SMOKETEST_SUBTARGETS = \
 	smoketest-bcm \
 	smoketest-riscv \
 	smoketest-wasm \
-	smoketest-flags
+	smoketest-flags \
+	smoketest-target
 
 .PHONY: smoketest $(SMOKETEST_SUBTARGETS)
 
@@ -40,6 +41,11 @@ SMOKE_OUT = build/smoke/test
 
 build/smoke:
 	@mkdir -p build/smoke
+
+# Build the examples in tools/smoketest/rules.go. CI passes -shard=i/n in
+# SMOKETEST_TARGET_FLAGS.
+smoketest-target:
+	$(GO) run ./tools/smoketest -o build/smoke/target $(SMOKETEST_TARGET_FLAGS) $(TINYGO)
 
 smoketest-selftest: | build/smoke
 	$(TINYGO) version

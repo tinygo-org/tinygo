@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -256,6 +257,33 @@ func plan(rules ruleSet, files targetFiles, tags map[string][]string, outDir str
 	return builds
 }
 
+// shard returns the builds of shard index of count. It deals the builds that
+// rules.go does not skip to the shards in turn.
+func shard(builds []build, index, count int) []build {
+	var out []build
+	runnable := 0
+	for _, b := range builds {
+		if b.skip != nil {
+			continue
+		}
+		if runnable%count+1 == index {
+			out = append(out, b)
+		}
+		runnable++
+	}
+	return out
+}
+
+func parseShard(s string) (index, count int, err error) {
+	i, c, ok := strings.Cut(s, "/")
+	index, indexErr := strconv.Atoi(i)
+	count, countErr := strconv.Atoi(c)
+	if !ok || indexErr != nil || countErr != nil || index < 1 || index > count {
+		return 0, 0, fmt.Errorf("invalid shard %q (expected index/count, 1 <= index <= count)", s)
+	}
+	return index, count, nil
+}
+
 func containsAll(have, want []string) bool {
 	for _, tag := range want {
 		if !slices.Contains(have, tag) {
@@ -268,18 +296,24 @@ func containsAll(have, want []string) bool {
 func main() {
 	printPlan := flag.Bool("plan", false, "print the build commands and do not run them")
 	outDir := flag.String("o", "build/smoke/target", "output directory")
+	shardFlag := flag.String("shard", "1/1", "run one shard of the builds (index/count, starting at 1)")
 	flag.Parse()
 	if flag.NArg() != 1 {
-		fmt.Fprintln(os.Stderr, "usage: smoketest [-plan] [-o DIR] TINYGO")
+		fmt.Fprintln(os.Stderr, "usage: smoketest [-plan] [-o DIR] [-shard=i/n] TINYGO")
 		os.Exit(2)
 	}
-	if err := run(flag.Arg(0), *outDir, *printPlan); err != nil {
+	index, count, err := parseShard(*shardFlag)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	if err := run(flag.Arg(0), *outDir, *printPlan, index, count); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run(tinygo, outDir string, printPlan bool) error {
+func run(tinygo, outDir string, printPlan bool, index, count int) error {
 	r := ruleSet{examples: allExamples}
 	rules(&r)
 	if r.err != nil {
@@ -303,6 +337,9 @@ func run(tinygo, outDir string, printPlan bool) error {
 		}
 	}
 	builds := plan(r, files, tags, outDir)
+	if count > 1 {
+		builds = shard(builds, index, count)
+	}
 	if printPlan {
 		for _, b := range builds {
 			if b.skip != nil {
@@ -318,12 +355,12 @@ func run(tinygo, outDir string, printPlan bool) error {
 		return err
 	}
 	var failed []string
-	count := 0
+	ran := 0
 	for _, b := range builds {
 		if b.skip != nil {
 			continue
 		}
-		count++
+		ran++
 		fmt.Println(tinygo, strings.Join(b.args(), " "))
 		cmd := exec.Command(tinygo, b.args()...)
 		cmd.Stdout = os.Stdout
@@ -333,7 +370,7 @@ func run(tinygo, outDir string, printPlan bool) error {
 		}
 	}
 	if len(failed) > 0 {
-		return fmt.Errorf("%d of %d builds failed:\n\t%s", len(failed), count, strings.Join(failed, "\n\t"))
+		return fmt.Errorf("%d of %d builds failed:\n\t%s", len(failed), ran, strings.Join(failed, "\n\t"))
 	}
 	return nil
 }
