@@ -598,6 +598,11 @@ func (c *context) parsePragmas(info *functionInfo, f *ssa.Function) {
 				// intrinsic's mangled name.
 				info.linkName = "llvm.returnaddress.p0"
 			}
+			if info.linkName == "llvm.stacksave.p0" && llvm.VersionMajor < 18 {
+				// LLVM 17 and below have no pointer-type suffix on this
+				// intrinsic's mangled name.
+				info.linkName = "llvm.stacksave"
+			}
 			info.wasmName = info.linkName
 			info.flags |= funcExported
 		case "//go:interrupt":
