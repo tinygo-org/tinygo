@@ -1,5 +1,5 @@
-/* BCM2835, loaded by the U-Boot bootelf command. U-Boot reserves the top of
- * RAM from 0x1ab34000 on the Zero W.
+/* BCM2835 and BCM2836, loaded by the U-Boot bootelf command. U-Boot reserves
+ * the top of RAM from 0x1ab34000 on the Zero W and 0x39f56000 on the Pi 2B.
  */
 
 OUTPUT_ARCH(arm)

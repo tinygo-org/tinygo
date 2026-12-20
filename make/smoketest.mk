@@ -900,6 +900,12 @@ smoketest-bcm: | build/smoke
 	@$(MD5SUM) $(SMOKE_OUT).elf
 	$(TINYGO) build -size short -o $(SMOKE_OUT).elf -target=raspberrypi-zero-w  examples/bcm-mailbox
 	@$(MD5SUM) $(SMOKE_OUT).elf
+	$(TINYGO) build -size short -o $(SMOKE_OUT).elf -target=raspberrypi-2b      examples/blinky1
+	@$(MD5SUM) $(SMOKE_OUT).elf
+	$(TINYGO) build -size short -o $(SMOKE_OUT).elf -target=raspberrypi-2b -serial=uart examples/repl
+	@$(MD5SUM) $(SMOKE_OUT).elf
+	$(TINYGO) build -size short -o $(SMOKE_OUT).elf -target=raspberrypi-2b      examples/bcm-mailbox
+	@$(MD5SUM) $(SMOKE_OUT).elf
 
 smoketest-riscv: SMOKE_OUT = build/smoke/riscv
 smoketest-riscv: | build/smoke

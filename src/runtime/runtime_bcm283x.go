@@ -1,10 +1,10 @@
-//go:build bcm2835
+//go:build bcm2835 || bcm2836
 
 package runtime
 
-// This file implements the runtime for the BCM2835 when the U-Boot bootelf
-// command loads and starts the program. See targets/bcm2835.S for the startup
-// code.
+// This file implements the runtime for the BCM2835 and BCM2836 when the U-Boot
+// bootelf command loads and starts the program. See targets/bcm283x.S for the
+// startup code.
 
 import (
 	"device/bcm"
@@ -73,7 +73,7 @@ func sleepTicks(d timeUnit) {
 	}
 }
 
-//export bcm2835_return_to_uboot
+//export bcm283x_return_to_uboot
 func returnToUBoot(code int)
 
 func exit(code int) {

@@ -1,4 +1,4 @@
-//go:build bcm2835
+//go:build bcm2835 || bcm2836
 
 package interrupt
 
