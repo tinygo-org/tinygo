@@ -1,10 +1,10 @@
-//go:build bcm2835 || bcm2836
+//go:build bcm2835 || bcm2836 || bcm2837
 
 package runtime
 
-// This file implements the runtime for the BCM2835 and BCM2836 when the U-Boot
-// bootelf command loads and starts the program. See targets/bcm283x.S for the
-// startup code.
+// This file implements the runtime for the BCM2835, BCM2836 and BCM2837 when
+// the U-Boot bootelf command loads and starts the program. See
+// targets/bcm283x.S for the startup code.
 
 import (
 	"device/bcm"
