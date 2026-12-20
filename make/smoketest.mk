@@ -23,6 +23,7 @@ SMOKETEST_SUBTARGETS = \
 	smoketest-py32 \
 	smoketest-avr \
 	smoketest-esp \
+	smoketest-bcm \
 	smoketest-riscv \
 	smoketest-wasm \
 	smoketest-flags
@@ -890,6 +891,15 @@ ifneq ($(XTENSA), 0)
 	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=esp32s3-n16r8-devkit examples/psram
 	@$(MD5SUM) $(SMOKE_OUT).bin
 endif
+
+smoketest-bcm: SMOKE_OUT = build/smoke/bcm
+smoketest-bcm: | build/smoke
+	$(TINYGO) build -size short -o $(SMOKE_OUT).elf -target=raspberrypi-zero-w  examples/blinky1
+	@$(MD5SUM) $(SMOKE_OUT).elf
+	$(TINYGO) build -size short -o $(SMOKE_OUT).elf -target=raspberrypi-zero-w -serial=uart examples/repl
+	@$(MD5SUM) $(SMOKE_OUT).elf
+	$(TINYGO) build -size short -o $(SMOKE_OUT).elf -target=raspberrypi-zero-w  examples/bcm-mailbox
+	@$(MD5SUM) $(SMOKE_OUT).elf
 
 smoketest-riscv: SMOKE_OUT = build/smoke/riscv
 smoketest-riscv: | build/smoke
