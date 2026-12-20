@@ -113,11 +113,12 @@ const (
 
 // UART pins
 const (
-	UART_TX_PIN = IO19
-	UART_RX_PIN = IO22
-
 	UART2_TX_PIN = IO8
 	UART2_RX_PIN = IO7
+
+	// Header TX/RX. IO19/IO22 are SPI MOSI and I2C SDA on the V2.
+	UART_TX_PIN = UART2_TX_PIN
+	UART_RX_PIN = UART2_RX_PIN
 
 	// Silk labels
 	RX = UART2_RX_PIN

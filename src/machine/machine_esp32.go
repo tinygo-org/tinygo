@@ -562,9 +562,16 @@ func (uart *UART) Configure(config UARTConfig) error {
 			config.TX = 10
 			config.RX = 9
 		case esp.UART2:
-			config.TX = 17
-			config.RX = 16
+			config.TX = UART2_TX_PIN
+			config.RX = UART2_RX_PIN
 		}
+	}
+	// A zero RTS or CTS is GPIO0, so treat them as unset.
+	if config.RTS == 0 {
+		config.RTS = NoPin
+	}
+	if config.CTS == 0 {
+		config.CTS = NoPin
 	}
 	if psramPin(config.TX) || psramPin(config.RX) || psramPin(config.RTS) || psramPin(config.CTS) {
 		return errPinUsedByPSRAM
