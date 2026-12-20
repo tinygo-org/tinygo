@@ -8,6 +8,8 @@ MAX_STRING = 1024
 MAX_CHILDREN = 1000
 TYPE_PREFIX = "reflect/types.type:"
 GO_ALIASES = {"byte": "uint8", "rune": "int32"}
+# Matches MaxTypePointerDepth in compileopts/config.go.
+MAX_TYPE_POINTER_DEPTH = 5
 
 
 class StringPrinter:
@@ -109,9 +111,17 @@ def _type_name_for_typecode(typecode):
     if " in section " not in info:
         return None
     symbol = info.split(" in section ")[0].strip()
-    if " + " in symbol or not symbol.startswith(TYPE_PREFIX):
+    depth = 0
+    if " + " in symbol:
+        # **T is the *T type code plus 1, see getTypeCode in compiler/interface.go.
+        symbol, offset = symbol.rsplit(" + ", 1)
+        depth = int(offset)
+    if not symbol.startswith(TYPE_PREFIX) or depth >= MAX_TYPE_POINTER_DEPTH:
         return None
-    return _decode_type_symbol(symbol) or symbol
+    name = _decode_type_symbol(symbol) or symbol
+    if depth > 0 and not name.startswith("*"):
+        return None
+    return "*" * depth + name
 
 
 class InterfacePrinter:
