@@ -159,6 +159,11 @@ func tinygo_sigpanic() {
 	}
 }
 
+//export tinygo_handle_stack_overflow
+func tinygo_handle_stack_overflow() {
+	runtimeFatal("goroutine stack overflow; build with a larger -stack-size")
+}
+
 // Print fatal errors when they happen, including the instruction location.
 // With the particular formatting below, `tinygo run` can extract the location
 // where the signal happened and try to show the source location based on DWARF
