@@ -20,11 +20,11 @@ const (
 const cpuInterruptFromI2S = 11
 
 const (
-	gdmaOutEOF   = esp.DMA_OUT_INT_CH_RAW_OUT_EOF
-	gdmaInSucEOF = esp.DMA_IN_INT_CH_RAW_IN_SUC_EOF
+	i2sOutEOF   = esp.DMA_OUT_INT_CH_RAW_OUT_EOF
+	i2sInSucEOF = esp.DMA_IN_INT_CH_RAW_IN_SUC_EOF
 )
 
-var i2sGDMARegs = i2sGDMA{
+var i2sDMARegs = i2sDMA{
 	outConf0:   &esp.DMA.CH[0].OUT_CONF0,
 	outLink:    &esp.DMA.CH[0].OUT_LINK,
 	outPeriSel: &esp.DMA.CH[0].OUT_PERI_SEL,

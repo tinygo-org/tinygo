@@ -12,16 +12,16 @@ const (
 )
 
 func i2sStartOutLink(addr uint32) {
-	i2sGDMARegs.outLink.Set(addr&gdmaLinkAddrMask | gdmaOutLinkStart)
+	i2sDMARegs.outLink.Set(addr&gdmaLinkAddrMask | gdmaOutLinkStart)
 }
 
 func i2sStartInLink(addr uint32) {
-	i2sGDMARegs.inLink.Set(addr&gdmaLinkAddrMask | gdmaInLinkStart)
+	i2sDMARegs.inLink.Set(addr&gdmaLinkAddrMask | gdmaInLinkStart)
 }
 
 func i2sStopLinks() {
-	i2sGDMARegs.outLink.Set(gdmaOutLinkStop)
-	i2sGDMARegs.inLink.Set(gdmaInLinkStop)
+	i2sDMARegs.outLink.Set(gdmaOutLinkStop)
+	i2sDMARegs.inLink.Set(gdmaInLinkStop)
 }
 
 func (i2s *I2S) setMSBShift(v uint32) {

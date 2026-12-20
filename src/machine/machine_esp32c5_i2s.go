@@ -20,11 +20,11 @@ const (
 const cpuInterruptFromI2S = 15
 
 const (
-	gdmaOutEOF   = esp.AHB_DMA_OUT_INT_CH_RAW_OUT_EOF
-	gdmaInSucEOF = esp.AHB_DMA_IN_INT_CH_RAW_IN_SUC_EOF
+	i2sOutEOF   = esp.AHB_DMA_OUT_INT_CH_RAW_OUT_EOF
+	i2sInSucEOF = esp.AHB_DMA_IN_INT_CH_RAW_IN_SUC_EOF
 )
 
-var i2sGDMARegs = i2sGDMA{
+var i2sDMARegs = i2sDMA{
 	outConf0:   &esp.DMA.CH[0].OUT_CONF0,
 	outLink:    &esp.DMA.CH[0].OUT_LINK,
 	outPeriSel: &esp.DMA.CH[0].OUT_PERI_SEL,
@@ -93,15 +93,15 @@ func (i2s *I2S) setBCKDiv(v uint32) {
 // see IDF hal/esp32c5/include/hal/ahb_dma_ll.h.
 func i2sStartOutLink(addr uint32) {
 	esp.DMA.OUT_LINK_ADDR_CH0.Set(addr)
-	i2sGDMARegs.outLink.Set(esp.AHB_DMA_CH_OUT_LINK_OUTLINK_START)
+	i2sDMARegs.outLink.Set(esp.AHB_DMA_CH_OUT_LINK_OUTLINK_START)
 }
 
 func i2sStartInLink(addr uint32) {
 	esp.DMA.IN_LINK_ADDR_CH0.Set(addr)
-	i2sGDMARegs.inLink.Set(esp.AHB_DMA_CH_IN_LINK_INLINK_START)
+	i2sDMARegs.inLink.Set(esp.AHB_DMA_CH_IN_LINK_INLINK_START)
 }
 
 func i2sStopLinks() {
-	i2sGDMARegs.outLink.Set(esp.AHB_DMA_CH_OUT_LINK_OUTLINK_STOP)
-	i2sGDMARegs.inLink.Set(esp.AHB_DMA_CH_IN_LINK_INLINK_STOP)
+	i2sDMARegs.outLink.Set(esp.AHB_DMA_CH_OUT_LINK_OUTLINK_STOP)
+	i2sDMARegs.inLink.Set(esp.AHB_DMA_CH_IN_LINK_INLINK_STOP)
 }
