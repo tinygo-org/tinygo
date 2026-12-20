@@ -89,7 +89,7 @@ blocks:
 		}
 
 		for _, inst := range bb.instructions {
-			if isUnsupportedInt(inst.llvmInst.Type()) {
+			if inst.unsupportedInt {
 				return nil, mem, r.rollbackAt(inst, "integer wider than 64 bits")
 			}
 			if evaluateDeferCheckpoint(fn, inst, locals) {
@@ -241,7 +241,7 @@ func (r *runner) resolvePHIs(fn *function, bb *basicBlock, lastBB int, locals []
 	phiValues := r.phiValues[:0]
 	phiIndices := r.phiIndices[:0]
 	for _, inst := range bb.phiNodes {
-		if isUnsupportedInt(inst.llvmInst.Type()) {
+		if inst.unsupportedInt {
 			return r.rollbackAt(inst, "integer wider than 64 bits")
 		}
 		var result value

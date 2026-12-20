@@ -40,12 +40,13 @@ type basicBlock struct {
 // is produced by another instruction in the function. In that case, the
 // interpreter will replace the operand with that local value.
 type instruction struct {
-	opcode     llvm.Opcode
-	branch     bool
-	localIndex int
-	operands   []value
-	llvmInst   llvm.Value
-	name       string
+	opcode         llvm.Opcode
+	branch         bool
+	unsupportedInt bool
+	localIndex     int
+	operands       []value
+	llvmInst       llvm.Value
+	name           string
 }
 
 // String returns a nice human-readable version of this instruction.
@@ -142,10 +143,11 @@ func (r *runner) compileFunction(llvmFn llvm.Value) *function {
 			// Create instruction skeleton.
 			opcode := llvmInst.InstructionOpcode()
 			inst := instruction{
-				opcode:     opcode,
-				branch:     isBranch(llvmInst),
-				localIndex: len(fn.locals),
-				llvmInst:   llvmInst,
+				opcode:         opcode,
+				branch:         isBranch(llvmInst),
+				unsupportedInt: isUnsupportedInt(llvmInst.Type()),
+				localIndex:     len(fn.locals),
+				llvmInst:       llvmInst,
 			}
 			fn.locals[llvmInst] = len(fn.locals)
 
