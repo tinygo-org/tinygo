@@ -65,7 +65,7 @@ func lpIOClockEnable() {
 
 // lpPad returns the LP_IO GPIOn register of an LP pin.
 func lpPad(pin machine.Pin) *volatile.Register32 {
-	return (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.LP_IO.GPIO0), uintptr(pin)*4))
+	return &esp.LP_IO.GPIO[pin]
 }
 
 func timerGroupClockEnable() {

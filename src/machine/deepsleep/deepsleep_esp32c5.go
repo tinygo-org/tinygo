@@ -6,7 +6,6 @@ import (
 	"device/esp"
 	"machine"
 	"runtime/volatile"
-	"unsafe"
 )
 
 const (
@@ -36,7 +35,7 @@ func lpIOClockEnable() {
 
 // lpPad returns the LP_IO_MUX GPIOn register of an LP pin.
 func lpPad(pin machine.Pin) *volatile.Register32 {
-	return (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.LP_IO_MUX.GPIO0), uintptr(pin)*4))
+	return &esp.LP_IO_MUX.GPIO[pin]
 }
 
 func timerGroupClockEnable() {
