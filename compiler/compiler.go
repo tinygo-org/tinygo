@@ -3076,6 +3076,10 @@ func (b *builder) createFunctionCall(instr *ssa.CallCommon) (llvm.Value, error) 
 
 	// See if this is an intrinsic function that is handled specially.
 	if fn := instr.StaticCallee(); fn != nil {
+		if isMemoryAlloc(fn) {
+			return b.createMemoryAlloc(fn, instr)
+		}
+
 		// Direct function call, either to a named or anonymous (directly
 		// applied) function call. If it is anonymous, it may be a closure.
 		name := b.getFunctionInfo(fn).linkName
@@ -3313,6 +3317,65 @@ func (b *builder) makeSliceCheckIsRedundant(expr *ssa.MakeSlice, elemType llvm.T
 		return false
 	}
 	return b.capFitsAllocation(expr.Cap, elemType, maxAllocationSize)
+}
+
+// createMakeSlice allocates a slice for a make expression, or for
+// runtime/memory.MakeSlice with the given caps. expr is nil for the latter.
+func (b *builder) createMakeSlice(expr *ssa.MakeSlice, sliceType *types.Slice, lenValue, capValue ssa.Value, caps llvm.Value, pos token.Pos) (llvm.Value, error) {
+	sliceLen := b.getValue(lenValue, pos)
+	sliceCap := b.getValue(capValue, pos)
+	llvmElemType := b.getLLVMType(sliceType.Elem())
+	elemSize := b.targetData.TypeAllocSize(llvmElemType)
+	elemAlign := b.targetData.ABITypeAlignment(llvmElemType)
+	elemSizeValue := llvm.ConstInt(b.uintptrType, elemSize, false)
+
+	maxSize := b.maxSliceSize(llvmElemType)
+	if maxSize == 0 {
+		// This seems to be checked by the typechecker already, but let's
+		// check it again just to be sure.
+		return llvm.Value{}, b.makeError(pos, fmt.Sprintf("slice element type is too big (%v bytes)", elemSize))
+	}
+
+	// Bounds checking.
+	lenType := lenValue.Type().Underlying().(*types.Basic)
+	capType := capValue.Type().Underlying().(*types.Basic)
+	maxAllocationSize := b.maxSliceAllocationSize(llvmElemType)
+	maxSizeValue := llvm.ConstInt(b.uintptrType, maxAllocationSize, false)
+	if expr == nil || !b.makeSliceCheckIsRedundant(expr, llvmElemType, maxAllocationSize) {
+		b.createSliceBoundsCheck(maxSizeValue, sliceLen, sliceCap, sliceCap, lenType, capType, capType, false)
+	}
+
+	// Allocate the backing array.
+	sliceCapCast, err := b.createConvert(capValue.Type(), types.Typ[types.Uintptr], sliceCap, pos)
+	if err != nil {
+		return llvm.Value{}, err
+	}
+	sliceSize := b.CreateBinOp(llvm.Mul, elemSizeValue, sliceCapCast, "makeslice.cap")
+	layoutValue := b.createObjectLayout(llvmElemType, pos)
+	var slicePtr llvm.Value
+	if caps.IsNil() {
+		slicePtr = b.createAlloc(sliceSize, layoutValue, elemAlign, "makeslice.buf")
+	} else {
+		slicePtr = b.createAllocCaps(sliceSize, layoutValue, elemAlign, caps, "makeslice.buf")
+	}
+
+	// Extend or truncate if necessary. This is safe as we've already done
+	// the bounds check.
+	sliceLen, err = b.createConvert(lenValue.Type(), types.Typ[types.Uintptr], sliceLen, pos)
+	if err != nil {
+		return llvm.Value{}, err
+	}
+	sliceCap, err = b.createConvert(capValue.Type(), types.Typ[types.Uintptr], sliceCap, pos)
+	if err != nil {
+		return llvm.Value{}, err
+	}
+
+	// Create the slice.
+	slice := llvm.Undef(b.getLLVMType(sliceType))
+	slice = b.CreateInsertValue(slice, slicePtr, 0, "")
+	slice = b.CreateInsertValue(slice, sliceLen, 1, "")
+	slice = b.CreateInsertValue(slice, sliceCap, 2, "")
+	return slice, nil
 }
 
 // sameLenOrCap returns whether a and b are the same value or equal
@@ -3664,56 +3727,7 @@ func (b *builder) createExpr(expr ssa.Value) (llvm.Value, error) {
 	case *ssa.MakeMap:
 		return b.createMakeMap(expr)
 	case *ssa.MakeSlice:
-		sliceLen := b.getValue(expr.Len, getPos(expr))
-		sliceCap := b.getValue(expr.Cap, getPos(expr))
-		sliceType := expr.Type().Underlying().(*types.Slice)
-		llvmElemType := b.getLLVMType(sliceType.Elem())
-		elemSize := b.targetData.TypeAllocSize(llvmElemType)
-		elemAlign := b.targetData.ABITypeAlignment(llvmElemType)
-		elemSizeValue := llvm.ConstInt(b.uintptrType, elemSize, false)
-
-		maxSize := b.maxSliceSize(llvmElemType)
-		if maxSize == 0 {
-			// This seems to be checked by the typechecker already, but let's
-			// check it again just to be sure.
-			return llvm.Value{}, b.makeError(expr.Pos(), fmt.Sprintf("slice element type is too big (%v bytes)", elemSize))
-		}
-
-		// Bounds checking.
-		lenType := expr.Len.Type().Underlying().(*types.Basic)
-		capType := expr.Cap.Type().Underlying().(*types.Basic)
-		maxAllocationSize := b.maxSliceAllocationSize(llvmElemType)
-		maxSizeValue := llvm.ConstInt(b.uintptrType, maxAllocationSize, false)
-		if !b.makeSliceCheckIsRedundant(expr, llvmElemType, maxAllocationSize) {
-			b.createSliceBoundsCheck(maxSizeValue, sliceLen, sliceCap, sliceCap, lenType, capType, capType, false)
-		}
-
-		// Allocate the backing array.
-		sliceCapCast, err := b.createConvert(expr.Cap.Type(), types.Typ[types.Uintptr], sliceCap, expr.Pos())
-		if err != nil {
-			return llvm.Value{}, err
-		}
-		sliceSize := b.CreateBinOp(llvm.Mul, elemSizeValue, sliceCapCast, "makeslice.cap")
-		layoutValue := b.createObjectLayout(llvmElemType, expr.Pos())
-		slicePtr := b.createAlloc(sliceSize, layoutValue, elemAlign, "makeslice.buf")
-
-		// Extend or truncate if necessary. This is safe as we've already done
-		// the bounds check.
-		sliceLen, err = b.createConvert(expr.Len.Type(), types.Typ[types.Uintptr], sliceLen, expr.Pos())
-		if err != nil {
-			return llvm.Value{}, err
-		}
-		sliceCap, err = b.createConvert(expr.Cap.Type(), types.Typ[types.Uintptr], sliceCap, expr.Pos())
-		if err != nil {
-			return llvm.Value{}, err
-		}
-
-		// Create the slice.
-		slice := llvm.Undef(b.getLLVMType(expr.Type()))
-		slice = b.CreateInsertValue(slice, slicePtr, 0, "")
-		slice = b.CreateInsertValue(slice, sliceLen, 1, "")
-		slice = b.CreateInsertValue(slice, sliceCap, 2, "")
-		return slice, nil
+		return b.createMakeSlice(expr, expr.Type().Underlying().(*types.Slice), expr.Len, expr.Cap, llvm.Value{}, expr.Pos())
 	case *ssa.Next:
 		rangeVal := expr.Iter.(*ssa.Range).X
 		llvmRangeVal := b.getValue(rangeVal, getPos(expr))
