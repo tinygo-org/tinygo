@@ -208,6 +208,11 @@ func (spi *SPI) Configure(config SPIConfig) error {
 		bus.SetMISC_CK_IDLE_EDGE(1) // CPOL=1
 	}
 
+	// Hold CS for one SPI clock after the last edge, as ESP-IDF spi_bus_add_device
+	// does by default. A hold time of 0 adds no delay. See spi_ll_master_set_cs_hold.
+	bus.SetUSER_CS_HOLD(1)
+	bus.SetUSER1_CS_HOLD_TIME(1)
+
 	// Configure SPI bus clock using ESP32-C3 algorithm for better accuracy
 	bus.CLOCK.Set(freqToClockDiv(config.Frequency))
 
