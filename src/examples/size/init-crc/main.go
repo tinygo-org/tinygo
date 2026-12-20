@@ -2,7 +2,7 @@ package main
 
 var crc8Table = makeCRC8Table()
 
-// makeCRC8Table runs at startup until the interp loop limit is raised.
+// makeCRC8Table enters its inner loop 2048 times.
 // See https://github.com/tinygo-org/tinygo/issues/6045.
 func makeCRC8Table() [256]uint8 {
 	var table [256]uint8

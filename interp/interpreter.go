@@ -19,7 +19,7 @@ import (
 // basic block may be entered during interpretation of one function call. This
 // limits how far the interpreter will unroll or evaluate loops before deferring
 // the init function to runtime.
-const DefaultMaxInterpBlockEntries = 1000
+const DefaultMaxInterpBlockEntries = 4096
 
 func (r *runner) run(fn *function, params []value, parentMem *memoryView, frames []value) (value, *memoryView, *Error) {
 	r.depth++

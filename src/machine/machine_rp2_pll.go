@@ -260,8 +260,8 @@ func genTable() {
 	}
 }
 
-// genTableEntry stays separate to keep PLL calculation within interp's 1,000-entry
-// per-function basic block limit, rather than running at startup (interp/interpreter.go).
+// genTableEntry stays separate so that PLL calculation also evaluates at
+// compile time with -interp-loop-limit=1000.
 //
 //go:noruntime
 func genTableEntry(product int) {
