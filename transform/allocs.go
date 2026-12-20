@@ -537,12 +537,12 @@ type escapeResult struct {
 	// after walking insertvalue/ret uses in the callee.
 	returned bool
 
+	// returnedPlain is set when a value that is not raw was returned.
+	returnedPlain bool
+
 	// returnedRaw holds the bytes of the returned value that can hold the
 	// pointer in a part that does not have a pointer type. Empty if none.
 	returnedRaw byteRange
-
-	// returnedPlain is set when a value that is not raw was returned.
-	returnedPlain bool
 }
 
 func (r *escapeResult) merge(other escapeResult) bool {
