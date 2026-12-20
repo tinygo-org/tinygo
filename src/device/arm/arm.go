@@ -206,18 +206,13 @@ func ISB()
 func DMB()
 
 // SEV sends an event to all processors.
-//
-//export tinygo_arm_sev
+// The compiler emits SEV, WFE and WFI at the call site with a memory clobber.
 func SEV()
 
 // WFE waits for an event.
-//
-//export tinygo_arm_wfe
 func WFE()
 
 // WFI waits for an interrupt.
-//
-//export tinygo_arm_wfi
 func WFI()
 
 // IPSR returns the number of the active exception, or 0 in thread mode.
