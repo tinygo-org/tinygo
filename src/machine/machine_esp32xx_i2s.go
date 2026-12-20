@@ -582,6 +582,12 @@ func (i2s *I2S) stop() {
 	i2s.Bus.TX_CONF.ClearBits(esp.I2S_TX_CONF_TX_START)
 	i2s.Bus.RX_CONF.ClearBits(esp.I2S_RX_CONF_RX_START)
 	i2sStopLinks()
+	// Reset the channels before Configure resets I2S, or GDMA on the C3 and C6
+	// can stall after a change of bit width.
+	g.outConf0.Set(gdmaConf0Rst)
+	g.outConf0.Set(0)
+	g.inConf0.Set(gdmaConf0Rst)
+	g.inConf0.Set(0)
 	g.outIntClr.Set(gdmaOutEOF)
 	g.inIntClr.Set(gdmaInSucEOF)
 	i2s.running = false
