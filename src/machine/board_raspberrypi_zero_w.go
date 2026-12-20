@@ -2,6 +2,8 @@
 
 package machine
 
+const firmwarePins = false
+
 // The green ACT LED of the Raspberry Pi Zero W is active low.
 // bcm2835-rpi-zero-w.dts in Linux, leds node.
 const (
