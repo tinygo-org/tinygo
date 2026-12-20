@@ -15,6 +15,7 @@
 		"machine.flash",
 		"machine.i2s",
 		"machine.hwrng",
+		"machine.rmt",
 		"espradio"
 	],
 	"serial": "usb",
