@@ -215,6 +215,7 @@ func TestCompiler(t *testing.T) {
 		{"lenrange.go", "arduino", ""},
 		{"lenrange-wasmexport.go", "", ""},
 		{"volatile.go", "", ""},
+		{"arm.go", "cortex-m-qemu", ""},
 	}
 	if goMinor >= 27 {
 		tests = append(tests, testCase{"go1.27.go", "", ""})
@@ -1041,6 +1042,12 @@ func testCompilePackage(t *testing.T, options *compileopts.Options, file string)
 }
 
 func testCompilePackageWithDebug(t *testing.T, options *compileopts.Options, file string, debug bool) (llvm.Module, []error) {
+	return testCompileImportedPackage(t, options, file, "", debug)
+}
+
+// testCompileImportedPackage compiles the package importPath that file
+// imports, or the main package if importPath is empty.
+func testCompileImportedPackage(t *testing.T, options *compileopts.Options, file, importPath string, debug bool) (llvm.Module, []error) {
 	target, err := compileopts.LoadTarget(options)
 	if err != nil {
 		t.Fatal("failed to load target:", err)
@@ -1085,9 +1092,44 @@ func testCompilePackageWithDebug(t *testing.T, options *compileopts.Options, fil
 	// Compile AST to IR.
 	program := lprogram.LoadSSA()
 	pkg := lprogram.MainPkg()
+	moduleName := file
+	if importPath != "" {
+		pkg = lprogram.Packages[importPath]
+		if pkg == nil {
+			t.Fatalf("%s does not import %s", file, importPath)
+		}
+		moduleName = importPath
+	}
 	ssaPkg := program.Package(pkg.Pkg)
 	ssaPkg.Build()
-	return CompilePackage(file, pkg, ssaPkg, machine, compilerConfig, false)
+	return CompilePackage(moduleName, pkg, ssaPkg, machine, compilerConfig, false)
+}
+
+// The bodies of arm.SEV, arm.WFE and arm.WFI are used by function values.
+func TestARMEventFunctions(t *testing.T) {
+	t.Parallel()
+
+	options := &compileopts.Options{Target: "cortex-m-qemu"}
+	mod, errs := testCompileImportedPackage(t, options, "arm.go", "device/arm", false)
+	defer mod.Dispose()
+	for _, err := range errs {
+		t.Error(err)
+	}
+	if err := llvm.VerifyModule(mod, llvm.ReturnStatusAction); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, insn := range armEventInstructions {
+		fn := mod.NamedFunction(name)
+		if fn.IsNil() || fn.IsDeclaration() {
+			t.Errorf("%s: no function body", name)
+			continue
+		}
+		want := `call void asm sideeffect "` + insn + `", "~{memory}"()`
+		if ir := fn.String(); !strings.Contains(ir, want) {
+			t.Errorf("%s: body does not contain %s:\n%s", name, want, ir)
+		}
+	}
 }
 
 func TestReflectMethodRetentionMarkers(t *testing.T) {

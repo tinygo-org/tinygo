@@ -250,3 +250,19 @@ func (b *builder) emitCSROperation(call *ssa.CallCommon) (llvm.Value, error) {
 		return llvm.Value{}, b.makeError(call.Pos(), "unknown CSR operation: "+name)
 	}
 }
+
+// armEventInstructions maps the device/arm functions that the compiler emits
+// at the call site to their instruction.
+var armEventInstructions = map[string]string{
+	"device/arm.SEV": "sev",
+	"device/arm.WFE": "wfe",
+	"device/arm.WFI": "wfi",
+}
+
+// emitARMEvent emits the instruction with a memory clobber, as sev(), wfe()
+// and wfi() in Linux arch/arm/include/asm/barrier.h.
+func (b *builder) emitARMEvent(insn string) llvm.Value {
+	fnType := llvm.FunctionType(b.void, nil, false)
+	target := llvm.InlineAsm(fnType, insn, "~{memory}", true, false, 0, false)
+	return b.CreateCall(fnType, target, nil, "")
+}

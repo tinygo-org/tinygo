@@ -36,6 +36,10 @@ func (b *builder) defineIntrinsicFunction() {
 		b.createVolatileStore()
 	case strings.HasPrefix(name, "(*runtime/volatile.Register"):
 		b.createVolatileRegisterMethod()
+	case armEventInstructions[name] != "":
+		b.createFunctionStart(true)
+		b.emitARMEvent(armEventInstructions[name])
+		b.CreateRetVoid()
 	case strings.HasPrefix(name, "sync/atomic.") && token.IsExported(b.fn.Name()):
 		b.createFunctionStart(true)
 		returnValue := b.createAtomicOp(b.fn.Name())

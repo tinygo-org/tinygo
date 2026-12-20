@@ -119,20 +119,6 @@ void tinygo_arm_invalidate_dcache(uintptr_t addr, uintptr_t size) {
 #endif
 
 #if defined(__ARM_ARCH_PROFILE) && __ARM_ARCH_PROFILE == 'M'
-// The memory clobber makes SEV, WFE and WFI compiler barriers too, as sev(),
-// wfe() and wfi() in Linux arch/arm/include/asm/barrier.h.
-void tinygo_arm_sev() {
-    asm volatile("sev" ::: "memory");
-}
-
-void tinygo_arm_wfe() {
-    asm volatile("wfe" ::: "memory");
-}
-
-void tinygo_arm_wfi() {
-    asm volatile("wfi" ::: "memory");
-}
-
 // IPSR holds the active exception number, as __get_IPSR in CMSIS cmsis_gcc.h.
 uintptr_t tinygo_arm_get_ipsr() {
     uintptr_t result;
