@@ -19,10 +19,11 @@ target triple = "x86_64--linux"
 @atomic.runtimeSuccess = local_unnamed_addr global i1 false
 @atomic.runtimeSeen = local_unnamed_addr global i32 0
 @pause.lock = local_unnamed_addr global i32 0
+@undo.arr = local_unnamed_addr global [4 x i8] c"\01\00\00\00"
 
 declare void @externalCall(i64) local_unnamed_addr
 
-declare i64 @ptrHash(ptr nocapture) local_unnamed_addr
+declare i64 @ptrHash(ptr captures(none)) local_unnamed_addr
 
 declare void @modifyAtomic(ptr) local_unnamed_addr
 
@@ -60,6 +61,7 @@ entry:
   call fastcc void @z.set(ptr @z.bloom, ptr @z.bloom)
   call fastcc void @z.setArr(ptr @z.arr, i64 32, ptr @z.bloom)
   call fastcc void @pause.sleep(ptr undef)
+  call fastcc void @undo.fail(ptr undef)
   ret void
 }
 
@@ -115,4 +117,9 @@ define internal fastcc void @pause.sleep(ptr %context) unnamed_addr {
   store atomic i32 1, ptr @pause.lock seq_cst, align 4
   call void @"internal/task.PauseLocked"(ptr undef)
   ret void
+}
+
+define internal fastcc void @undo.fail(ptr %context) unnamed_addr {
+  store i8 2, ptr getelementptr inbounds (i8, ptr @undo.arr, i64 1), align 1
+  unreachable
 }

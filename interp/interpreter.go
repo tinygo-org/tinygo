@@ -1275,7 +1275,7 @@ func (r *runner) evaluateCall(fn *function, inst instruction, operands []value, 
 				return r.runAtRuntime(fn, inst, locals, mem)
 			}
 			srcObj := mem.get(src.index())
-			dstObj := mem.getWritable(dst.index())
+			dstObj := mem.get(dst.index())
 			if srcObj.buffer == nil || dstObj.buffer == nil {
 				// If the buffer is nil, it means the memory is external.
 				// This can happen for example when copying data out of
@@ -1291,15 +1291,12 @@ func (r *runner) evaluateCall(fn *function, inst instruction, operands []value, 
 				// panicking here.
 				return r.runAtRuntime(fn, inst, locals, mem)
 			}
-			dstBuf := dstObj.buffer.asRawValue(r)
 			srcBytes, ok := srcObj.buffer.asRawValue(r).slice(r, src.offset(), src.offset()+uint32(nBytes))
-			if !ok || !dstBuf.write(r, dst.offset(), srcBytes) {
+			if !ok || !mem.writeRaw(dst.index(), dst.offset(), srcBytes) {
 				// The copy reads or writes some but not all bytes of a
 				// pointer.
 				return r.runAtRuntime(fn, inst, locals, mem)
 			}
-			dstObj.buffer = dstBuf
-			mem.put(dst.index(), dstObj)
 		}
 	case callFn.name == "runtime.typeAssert":
 		// This function must be implemented manually as it is normally
