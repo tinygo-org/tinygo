@@ -15,6 +15,7 @@
     "extra-files": [
         "src/device/rp/rp2040.s"
     ],
+    "cflags": ["-DTINYGO_ARM_EVENTS_IN_RAM"],
     "ldflags": [
         "--defsym=__num_cores=2"
     ],

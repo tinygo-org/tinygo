@@ -15,6 +15,7 @@
         "src/device/rp/rp2350.s",
         "targets/rp2350_embedded_block.s"
     ],
+    "cflags": ["-DTINYGO_ARM_EVENTS_IN_RAM"],
     "ldflags": [
         "--defsym=__flash_size=2M",
         "--defsym=__num_cores=2"

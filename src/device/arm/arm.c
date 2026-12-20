@@ -119,13 +119,20 @@ void tinygo_arm_invalidate_dcache(uintptr_t addr, uintptr_t size) {
 #endif
 
 #if defined(__ARM_ARCH_PROFILE) && __ARM_ARCH_PROFILE == 'M'
+// SEV and WFE must be callable while XIP is disabled on RP2.
+#ifdef TINYGO_ARM_EVENTS_IN_RAM
+#define ARM_EVENT_ATTR __attribute__((section(".ramfuncs")))
+#else
+#define ARM_EVENT_ATTR
+#endif
+
 // The memory clobber makes SEV, WFE and WFI compiler barriers too, as sev(),
 // wfe() and wfi() in Linux arch/arm/include/asm/barrier.h.
-void tinygo_arm_sev() {
+ARM_EVENT_ATTR void tinygo_arm_sev() {
     asm volatile("sev" ::: "memory");
 }
 
-void tinygo_arm_wfe() {
+ARM_EVENT_ATTR void tinygo_arm_wfe() {
     asm volatile("wfe" ::: "memory");
 }
 
