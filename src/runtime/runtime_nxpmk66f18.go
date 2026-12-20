@@ -250,7 +250,7 @@ func abort() {
 
 		t := millisSinceBoot()
 		for millisSinceBoot()-t < 60 {
-			arm.Asm("wfi")
+			arm.WFI()
 		}
 
 		// keep polling some communication while in fault
@@ -263,5 +263,5 @@ func abort() {
 }
 
 func waitForEvents() {
-	arm.Asm("wfe")
+	arm.WFE()
 }

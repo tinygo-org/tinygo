@@ -70,7 +70,7 @@ func sleepTicks(d timeUnit) {
 }
 
 func waitForEvents() {
-	arm.Asm("wfe")
+	arm.WFE()
 }
 
 // initClocks runs MCK at 84 MHz from PLLA with the 12 MHz crystal.

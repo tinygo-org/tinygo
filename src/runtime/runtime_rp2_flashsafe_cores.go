@@ -49,7 +49,7 @@ func rp2EnterFlashSafeSection() (interrupt.State, bool) {
 func rp2ExitFlashSafeSection(state interrupt.State, multicore bool) {
 	if multicore {
 		rp2FlashSafeState.Set(rp2FlashSafeRelease)
-		arm.Asm("sev")
+		arm.SEV()
 
 		for rp2FlashSafeState.Get() != rp2FlashSafeIdle {
 			spinLoopWait()
@@ -75,16 +75,16 @@ func rp2FlashSafeInterruptHandler() {
 	state := interrupt.Disable()
 
 	rp2FlashSafeState.Set(rp2FlashSafeLocked)
-	arm.Asm("sev")
+	arm.SEV()
 
 	for rp2FlashSafeState.Get() == rp2FlashSafeLocked {
-		arm.Asm("wfe")
+		arm.WFE()
 	}
 
 	// Set Idle before restoring interrupts to avoid deadlocking with
 	// a pending GC interrupt.
 	rp2FlashSafeState.Set(rp2FlashSafeIdle)
-	arm.Asm("sev")
+	arm.SEV()
 
 	interrupt.Restore(state)
 }

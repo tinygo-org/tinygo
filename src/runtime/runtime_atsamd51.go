@@ -358,5 +358,5 @@ func enableCache() {
 }
 
 func waitForEvents() {
-	arm.Asm("wfe")
+	arm.WFE()
 }

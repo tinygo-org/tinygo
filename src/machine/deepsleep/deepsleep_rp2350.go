@@ -133,7 +133,7 @@ func Sleep() error {
 		for i := 0; i < 100 && !p.STATE.HasBits(rp.POWMAN_STATE_WAITING); i++ {
 		}
 		for p.STATE.HasBits(rp.POWMAN_STATE_WAITING) {
-			arm.Asm("wfi")
+			arm.WFI()
 		}
 	}
 

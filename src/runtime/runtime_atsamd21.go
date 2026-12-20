@@ -393,5 +393,5 @@ func initADCClock() {
 }
 
 func waitForEvents() {
-	arm.Asm("wfe")
+	arm.WFE()
 }

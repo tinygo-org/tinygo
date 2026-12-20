@@ -128,11 +128,12 @@ func exit(code int) {
 }
 
 func abort() {
+	// Use arm.Asm here. LLVM does not inline abort when it calls arm.WFE.
 	for {
 		arm.Asm("wfe")
 	}
 }
 
 func waitForEvents() {
-	arm.Asm("wfe")
+	arm.WFE()
 }

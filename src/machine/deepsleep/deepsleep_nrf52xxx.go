@@ -78,7 +78,7 @@ func Sleep() error {
 
 	// System OFF starts after the write. A debugger keeps the CPU running.
 	for {
-		arm.Asm("wfe")
+		arm.WFE()
 	}
 }
 

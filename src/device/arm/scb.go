@@ -49,7 +49,7 @@ var SCB = (*SCB_Type)(unsafe.Pointer(uintptr(SCB_BASE)))
 func SystemReset() {
 	SCB.AIRCR.Set((0x5FA << SCB_AIRCR_VECTKEY_Pos) | SCB_AIRCR_SYSRESETREQ_Msk)
 	for {
-		Asm("wfi")
+		WFI()
 	}
 }
 

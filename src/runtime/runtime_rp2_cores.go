@@ -28,7 +28,7 @@ func schedulerUnlockAndWait() {
 	// The sev in Unlock also sets the local event register, so one wfe returns at once.
 	// See the Arm Cortex-M33 Devices Generic User Guide (100235) section 4.13.11.
 	for volatile.LoadUint32(&schedulerWakePending[core]) == 0 {
-		arm.Asm("wfe")
+		arm.WFE()
 	}
 	schedulerLock.Lock()
 }
@@ -36,7 +36,7 @@ func schedulerUnlockAndWait() {
 // End schedulerUnlockAndWait on the given core.
 func schedulerEndWait(core uint32) {
 	volatile.StoreUint32(&schedulerWakePending[core], 1)
-	arm.Asm("sev")
+	arm.SEV()
 }
 
 // Almost identical to sleepTicks, except that it will unlock/lock the scheduler
@@ -59,5 +59,5 @@ func sleepTicksMulticore(d timeUnit) {
 
 // Interrupt an ongoing call to sleepTicksMulticore on another core.
 func interruptSleepTicksMulticore(wakeup timeUnit) {
-	arm.Asm("sev")
+	arm.SEV()
 }

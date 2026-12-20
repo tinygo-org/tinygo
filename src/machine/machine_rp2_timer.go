@@ -93,7 +93,7 @@ func (tmr *timerType) lightSleep(us uint64) {
 	tmr.alarm[sleepAlarm].Set(uint32(target))
 
 	// Wait for sleep (or any other) interrupt
-	arm.Asm("wfe")
+	arm.WFE()
 
 	// Disarm timer
 	tmr.armed.Set(1 << sleepAlarm)
