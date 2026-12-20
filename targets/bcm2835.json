@@ -23,9 +23,9 @@
 		"-z", "max-page-size=4096"
 	],
 	"serial": "uart",
-	"linkerscript": "targets/bcm2835.ld",
+	"linkerscript": "targets/bcm283x.ld",
 	"extra-files": [
-		"targets/bcm2835.S",
+		"targets/bcm283x.S",
 		"src/runtime/asm_arm.S"
 	],
 	"gdb": ["gdb-multiarch"]

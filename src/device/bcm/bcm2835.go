@@ -2,6 +2,8 @@
 
 package bcm
 
+const Device = "BCM2835"
+
 // BCM2835 ARM Peripherals, section 1.2.3.
 const PeripheralBase = 0x20000000
 
