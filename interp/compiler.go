@@ -40,13 +40,13 @@ type basicBlock struct {
 // is produced by another instruction in the function. In that case, the
 // interpreter will replace the operand with that local value.
 type instruction struct {
+	llvmInst       llvm.Value
+	name           string
+	operands       []value
+	localIndex     int
 	opcode         llvm.Opcode
 	branch         bool
 	unsupportedInt bool
-	localIndex     int
-	operands       []value
-	llvmInst       llvm.Value
-	name           string
 }
 
 // String returns a nice human-readable version of this instruction.
