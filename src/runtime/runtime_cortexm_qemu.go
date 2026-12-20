@@ -37,6 +37,6 @@ func exit(code int) {
 
 	// Lock up forever (should be unreachable).
 	for {
-		arm.Asm("wfi")
+		arm.WFI()
 	}
 }

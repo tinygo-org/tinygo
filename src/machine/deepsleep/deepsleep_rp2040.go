@@ -154,7 +154,7 @@ func sleepUntilTimer() {
 			t.ARMED.Set(1 << 3)
 			continue
 		}
-		arm.Asm("wfi")
+		arm.WFI()
 		if wakeMask != 0 && pinIntPending() {
 			return
 		}

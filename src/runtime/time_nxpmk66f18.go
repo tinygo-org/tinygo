@@ -138,7 +138,7 @@ func timerSleep(count uint32) bool {
 	nxp.LPTMR0.CSR.SetBits(nxp.LPTMR0_CSR_TEN) // enable
 
 	for {
-		arm.Asm("wfi")
+		arm.WFI()
 		if timerActive.Get() == 0 {
 			return true
 		}

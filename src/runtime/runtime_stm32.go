@@ -12,5 +12,5 @@ func main() {
 }
 
 func waitForEvents() {
-	arm.Asm("wfe")
+	arm.WFE()
 }

@@ -55,7 +55,7 @@ func sleepTicks(d timeUnit) {
 }
 
 func waitForEvents() {
-	arm.Asm("wfe")
+	arm.WFE()
 }
 
 //export SysTick_Handler

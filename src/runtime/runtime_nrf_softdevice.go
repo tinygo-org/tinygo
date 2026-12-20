@@ -14,6 +14,6 @@ func waitForEvents() {
 		nrf.SDAppEvtWait()
 	} else {
 		// SoftDevice is disabled so we can sleep normally.
-		arm.Asm("wfe")
+		arm.WFE()
 	}
 }

@@ -141,8 +141,8 @@ func Sleep() error {
 	stm32.PWR.CR1.ReplaceBits(stm32.PWR_CR1_LPMS_Standby, stm32.PWR_CR1_LPMS_Msk, 0)
 	arm.SCB.SCR.SetBits(arm.SCB_SCR_SLEEPDEEP)
 	for {
-		arm.Asm("dsb")
-		arm.Asm("wfi")
+		arm.DSB()
+		arm.WFI()
 	}
 }
 

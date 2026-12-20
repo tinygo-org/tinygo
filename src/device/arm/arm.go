@@ -205,6 +205,21 @@ func ISB()
 //export tinygo_arm_dmb
 func DMB()
 
+// SEV sends an event to all processors.
+//
+//export tinygo_arm_sev
+func SEV()
+
+// WFE waits for an event.
+//
+//export tinygo_arm_wfe
+func WFE()
+
+// WFI waits for an interrupt.
+//
+//export tinygo_arm_wfi
+func WFI()
+
 // IPSR returns the number of the active exception, or 0 in thread mode.
 // See ARMv7-M ARM section B1.4.2.
 //

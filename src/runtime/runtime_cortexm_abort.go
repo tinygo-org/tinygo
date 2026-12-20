@@ -12,6 +12,7 @@ func exit(code int) {
 
 func abort() {
 	// lock up forever
+	// Use arm.Asm here. LLVM does not inline abort when it calls arm.WFI.
 	for {
 		arm.Asm("wfi")
 	}
