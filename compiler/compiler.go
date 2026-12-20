@@ -667,7 +667,11 @@ func (c *context) createDIType(typ types.Type) llvm.Metadata {
 	case *types.Interface:
 		return c.getDIType(c.program.ImportedPackage("runtime").Members["_interface"].(*ssa.Type).Type())
 	case *types.Map:
-		return c.getDIType(types.NewPointer(c.program.ImportedPackage("runtime").Members["hashmap"].(*ssa.Type).Type()))
+		// The typedef name gives debuggers the key and value types.
+		return c.dibuilder.CreateTypedef(llvm.DITypedef{
+			Type: c.getDIType(types.NewPointer(c.program.ImportedPackage("runtime").Members["hashmap"].(*ssa.Type).Type())),
+			Name: typ.String(),
+		})
 	case *types.Named:
 		// Placeholder metadata node, to be replaced afterwards.
 		temporaryMDNode := c.dibuilder.CreateReplaceableCompositeType(llvm.Metadata{}, llvm.DIReplaceableCompositeType{

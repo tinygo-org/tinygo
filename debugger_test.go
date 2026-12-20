@@ -14,14 +14,27 @@ import (
 )
 
 // The regexes match output of the formatters in src/runtime/runtime_lldb.py
-// and src/runtime/runtime-gdb.py.
-var debuggerChecks = []struct{ name, value string }{
-	{"gStr", `"hello"`},
-	{"gSl", `len=3 cap=3`},
-	{"gAny", `\(int\) 42`},
-	{"gNil", `nil`},
-	{"gErr", `\(\*errors\.errorString\) 0x[0-9a-f]+`},
-	{"gP", `.*x = 3, y = 4`},
+// and src/runtime/runtime-gdb.py. Maps print differently in each debugger.
+var debuggerChecks = []struct{ name, value, lldb, gdb string }{
+	{name: "gStr", value: `"hello"`},
+	{name: "gSl", value: `len=3 cap=3`},
+	{name: "gAny", value: `\(int\) 42`},
+	{name: "gNil", value: `nil`},
+	{name: "gErr", value: `\(\*errors\.errorString\) 0x[0-9a-f]+`},
+	{name: "gP", value: `.*x = 3, y = 4`},
+	{name: "gMap",
+		lldb: `0x[0-9a-f]+ len=3 \{("[abc]": [123](, )?){3}\}`,
+		gdb:  `len=3 = \{(\["[abc]"\] = [123](, )?){3}\}`},
+	{name: "gMapP",
+		lldb: `0x[0-9a-f]+ len=1 \{7: \(x = 1, y = 2\)\}`,
+		gdb:  `len=1 = \{\[7\] = \{x = 1, y = 2\}\}`},
+	{name: "gMapB",
+		lldb: `0x[0-9a-f]+ len=1 \{"big": \{ \[0\] = 9 \[1\] = 0 `,
+		gdb:  `len=1 = \{\["big"\] = \{9, 0 <repeats 39 times>\}\}`},
+	{name: "gMapI",
+		lldb: `0x[0-9a-f]+ len=1 \{"x": \(int\) 5\}`,
+		gdb:  `len=1 = \{\["x"\] = \(int\) 5\}`},
+	{name: "gMapN", lldb: `NULL`, gdb: `nil`},
 }
 
 func buildDebuggerTest(t *testing.T) string {
@@ -75,7 +88,11 @@ func TestLLDBFormatters(t *testing.T) {
 	}
 	checks := []string{`main\.stop\(\) at debugger\.go`, `main\.main\(\) at debugger\.go`}
 	for _, c := range debuggerChecks {
-		checks = append(checks, `main\.`+c.name+` = `+c.value)
+		value := c.value
+		if c.lldb != "" {
+			value = c.lldb
+		}
+		checks = append(checks, `main\.`+c.name+` = `+value)
 	}
 	checkDebuggerOutput(t, string(output), checks)
 }
@@ -95,7 +112,11 @@ func TestGDBFormatters(t *testing.T) {
 	var checks []string
 	for i, c := range debuggerChecks {
 		args = append(args, "-ex", "print 'main."+c.name+"'")
-		checks = append(checks, `(?m)^\$`+strconv.Itoa(i+1)+` = `+c.value)
+		value := c.value
+		if c.gdb != "" {
+			value = c.gdb
+		}
+		checks = append(checks, `(?m)^\$`+strconv.Itoa(i+1)+` = `+value)
 	}
 	output, err := exec.Command(gdb, append(args, binary)...).CombinedOutput()
 	if err != nil {
