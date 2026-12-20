@@ -80,6 +80,12 @@ const (
 	UART1_RX_PIN = IO10
 )
 
+// UART2 pins. These match the ESP32 default UART2 mapping.
+const (
+	UART2_TX_PIN = IO17
+	UART2_RX_PIN = IO16
+)
+
 // PWM pins
 const (
 	PWM0_PIN Pin = IO2
