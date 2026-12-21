@@ -64,3 +64,36 @@ func TestPoolDropsAfterTwoCollections(t *testing.T) {
 		t.Errorf("item kept after two collections: got %v", x.val)
 	}
 }
+
+func TestPoolOtherGoroutine(t *testing.T) {
+	p := sync.Pool{New: func() any { return &testItem{} }}
+	done := make(chan struct{})
+	go func() {
+		p.Put(&testItem{val: 5})
+		close(done)
+	}()
+	<-done
+	if x := p.Get().(*testItem); x.val != 5 {
+		t.Errorf("item put by another goroutine: got %v, want 5", x.val)
+	}
+}
+
+func TestPoolConcurrent(t *testing.T) {
+	var p sync.Pool
+	var wg sync.WaitGroup
+	for g := 0; g < 8; g++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 1000; i++ {
+				x, _ := p.Get().(*testItem)
+				if x == nil {
+					x = &testItem{}
+				}
+				x.val++
+				p.Put(x)
+			}
+		}()
+	}
+	wg.Wait()
+}
