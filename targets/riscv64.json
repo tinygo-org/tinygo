@@ -5,7 +5,7 @@
 	"cpu": "generic-rv64",
 	"target-abi": "lp64",
 	"arch": "rv64gc",
-	"build-tags": ["tinygo.riscv64"],
+	"build-tags": ["tinygo.riscv64", "machine.gpio"],
 	"scheduler": "tasks",
 	"default-stack-size": 8192,
 	"ldflags": [

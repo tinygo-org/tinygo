@@ -3,6 +3,7 @@ package main
 // Each example names the build tags a target must provide to build it. The
 // tool builds each example on one target per parent target.
 var (
+	blinky1    = example("examples/blinky1", "machine.gpio")
 	deepsleep  = example("examples/deepsleep", "machine.deepsleep")
 	echo       = example("examples/echo", "machine.uart")
 	flash      = example("examples/flash", "machine.flash")
@@ -18,6 +19,14 @@ var (
 
 // Targets that rules name.
 var (
+	atmega1284p  = target("atmega1284p")
+	atmega328pb  = target("atmega328pb")
+	attiny1616   = target("attiny1616")
+	esp32c5      = target("esp32c5")
+	esp32c6      = target("esp32c6")
+	esp32h2      = target("esp32h2")
+	nrf51        = target("nrf51")
+	rp2040       = target("rp2040")
 	atsamd21e18a = target("atsamd21e18a")
 	atsamd21g18a = target("atsamd21g18a")
 	esp32        = target("esp32")
@@ -32,11 +41,66 @@ var (
 	stm32wlx     = target("stm32wlx")
 )
 
+// py32PartNumbers holds the py32 parent targets of part-number targets.
+var py32PartNumbers = []*targetRef{
+	target("py32e407xx"),
+	target("py32f001cxx"),
+	target("py32f002axx"),
+	target("py32f002cxx"),
+	target("py32f002xxx"),
+	target("py32f002zxx"),
+	target("py32f003xx"),
+	target("py32f021xx"),
+	target("py32f031xx"),
+	target("py32f032xx"),
+	target("py32f040cxx"),
+	target("py32f040epxx"),
+	target("py32f040exx"),
+	target("py32f040xx"),
+	target("py32f071cxx"),
+	target("py32f071exx"),
+	target("py32f071xx"),
+	target("py32f072cxx"),
+	target("py32f072exx"),
+	target("py32f072xx"),
+	target("py32f403xx"),
+	target("py32f410xx"),
+	target("py32l020xx"),
+	target("py32l090xx"),
+	target("py32m010xx"),
+	target("py32m020xx"),
+	target("py32m030xx"),
+	target("py32m031xx"),
+	target("py32m070cxx"),
+	target("py32m070xx"),
+	target("py32md310xx"),
+	target("py32md320xx"),
+	target("py32md410xx"),
+	target("py32md420xx"),
+	target("py32md430xx"),
+	target("py32t020xx"),
+	target("py32t090xx"),
+	target("py32t092xx"),
+}
+
 // rules lists the known exceptions.
 func rules(r *ruleSet) {
 	r.noExample("machine.spi_tx", "selects the SPI Tx implementation that examples/mcp3008 builds")
 
 	// Known failures
+	r.skip(blinky1, atmega1284p, "atmega1284p defines no machine.LED")
+	r.skip(blinky1, atmega328pb, "board_atmega328pb.go defines no LED")
+	r.skip(blinky1, attiny1616, "attiny1616 defines no machine.LED")
+	r.skip(blinky1, esp32c5, "board_esp32c5-devkitc-1.go defines no LED")
+	r.skip(blinky1, esp32c6, "board_waveshare-esp32c6-lcd-1.47.go defines no LED")
+	r.skip(blinky1, esp32h2, "board_esp32h2-devkitm-1.go defines no LED")
+	r.skip(blinky1, nrf51, "board_hw-651.go defines no LED")
+	r.skip(blinky1, nrf52833, "board_microbit-v2.go defines no LED")
+	r.skip(blinky1, rp2040, "board_ae_rp2040.go defines no LED")
+	r.skip(blinky1, stm32, "stm32u031 defines no machine.LED")
+	for _, t := range py32PartNumbers {
+		r.skip(blinky1, t, "py32 part-number targets define no machine.LED")
+	}
 	r.skip(deepsleep, nrf52, "the example defines no wakePin for pca10040")
 	r.skip(deepsleep, nrf52833, "the example defines no wakePin for microbit-v2")
 	r.skip(deepsleep, nrf52840, "the example defines wakePin only for xiao-ble")

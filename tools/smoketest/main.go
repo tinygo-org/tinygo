@@ -154,9 +154,11 @@ func (files targetFiles) targets() []string {
 	return names
 }
 
+// setsMachineTag ignores machine.gpio, because CPU target files such as
+// cortex-m4 set it.
 func setsMachineTag(f *targetFile) bool {
 	return slices.ContainsFunc(f.BuildTags, func(tag string) bool {
-		return strings.HasPrefix(tag, "machine.")
+		return strings.HasPrefix(tag, "machine.") && tag != "machine.gpio"
 	})
 }
 
