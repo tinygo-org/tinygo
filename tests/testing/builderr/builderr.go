@@ -1,3 +1,5 @@
+//go:build tinygo
+
 package builderr
 
 import _ "unsafe"

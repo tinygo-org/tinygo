@@ -1,3 +1,5 @@
+//go:build tinygo
+
 package fail_test
 
 import "testing"
