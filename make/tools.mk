@@ -20,6 +20,17 @@ deadcode: ## Report unreachable functions in the compiler
 		| grep -v -e 'unreachable func: tinygo_clang_' -e 'unreachable func: refMap.Get' \
 		| awk '{print}; END {exit NR>0}'
 
+# tinygo fix loads the host build of one package in TINYGOROOT/src per run.
+# Packages without files for the host report a load error, which fix-check ignores.
+.PHONY: fix-check
+fix-check: ## Check that tinygo fix reports no changes in src
+	root=$$($(TINYGO) env TINYGOROOT) && cd "$$root/src" && find . -name '*.go' -not -path './net/*' -not -path '*/testdata/*' | sed 's|/[^/]*$$||' | sort -u \
+		| while read -r d; do \
+			x=; case $$d in ./internal/reflectlite|./unicode/utf8) x="-slicesclip=false -slicescontains=false";; esac; \
+			$(TINYGO) fix -diff -rangeint=false -slicesbackward=false -reflecttypeassert=false $$x $$d 2>/dev/null; \
+		done \
+		| awk '{print}; END {exit NR>0}'
+
 SPELLDIRSCMD=find . -mindepth 1 -maxdepth 1 -type d  | egrep -wv '.git|lib|llvm|src'; find src -mindepth 1 -maxdepth 1 | egrep -wv 'device|internal|net|vendor'; find src/internal -mindepth 1 -maxdepth 1 -type d | egrep -wv src/internal/wasi
 .PHONY: spell
 spell: ## Spellcheck source tree
