@@ -60,7 +60,11 @@ func (b *builder) trackExpr(expr ssa.Value, value llvm.Value) {
 			b.trackValue(value)
 		}
 	case *ssa.Extract:
-		if _, ok := b.indirectValues[expr.Tuple]; ok {
+		_, indirect := b.indirectValues[expr.Tuple]
+		if next, ok := expr.Tuple.(*ssa.Next); ok && !indirect {
+			_, indirect = b.mapNextBuf[next]
+		}
+		if indirect {
 			b.trackValue(value)
 		}
 	case *ssa.Select:

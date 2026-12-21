@@ -231,6 +231,7 @@ type builder struct {
 	deferClosureFuncs  map[*ssa.Function]int
 	deferExprFuncs     map[ssa.Value]int
 	selectRecvBuf      map[*ssa.Select]llvm.Value
+	mapNextBuf         map[*ssa.Next]mapNextBuf
 	deferBuiltinFuncs  map[ssa.Value]deferBuiltin
 	runningDefers      bool
 	loweringBody       bool
@@ -3512,6 +3513,12 @@ func (b *builder) createExpr(expr ssa.Value) (llvm.Value, error) {
 		if _, ok := expr.Tuple.(*ssa.Select); ok {
 			return b.getChanSelectResult(expr), nil
 		}
+		if next, ok := expr.Tuple.(*ssa.Next); ok {
+			if buf, ok := b.mapNextBuf[next]; ok {
+				fieldPtr := b.CreateStructGEP(buf.typ, buf.ptr, expr.Index, "")
+				return b.loadFromStorage(fieldPtr, expr.Type(), expr.Name()), nil
+			}
+		}
 		if value := b.getValueField(expr.Tuple, expr.Index, expr.Type(), expr.Name()); !value.IsNil() {
 			return value, nil
 		}
@@ -3721,7 +3728,7 @@ func (b *builder) createExpr(expr ssa.Value) (llvm.Value, error) {
 		if expr.IsString {
 			return b.createRuntimeCall("stringNext", []llvm.Value{llvmRangeVal, it}, "range.next"), nil
 		} else { // map
-			return b.createMapIteratorNext(rangeVal, llvmRangeVal, it), nil
+			return b.createMapIteratorNext(expr, rangeVal, llvmRangeVal, it), nil
 		}
 	case *ssa.Phi:
 		phiType := b.storedParamType(b.getLLVMType(expr.Type()))

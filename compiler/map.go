@@ -8,6 +8,7 @@ import (
 	"go/types"
 	"strings"
 
+	"github.com/tinygo-org/tinygo/internal/llvmutil"
 	"golang.org/x/tools/go/ssa"
 	"tinygo.org/x/go-llvm"
 )
@@ -213,10 +214,17 @@ func (b *builder) createMapClear(m llvm.Value) {
 	b.createRuntimeCall("hashmapClear", []llvm.Value{m}, "")
 }
 
+// mapNextBuf is the memory holding the {bool, key, value} result of a map
+// *ssa.Next instruction whose tuple is too large to be an SSA value.
+type mapNextBuf struct {
+	ptr llvm.Value
+	typ llvm.Type
+}
+
 // createMapIteratorNext lowers the *ssa.Next instruction for iterating over a
 // map. It returns a tuple of {bool, key, value} with the result of the
 // iteration.
-func (b *builder) createMapIteratorNext(rangeVal ssa.Value, llvmRangeVal, it llvm.Value) llvm.Value {
+func (b *builder) createMapIteratorNext(expr *ssa.Next, rangeVal ssa.Value, llvmRangeVal, it llvm.Value) llvm.Value {
 	// Determine the type of the values to return from the *ssa.Next
 	// instruction. It is returned as {bool, keyType, valueType}.
 	keyType := rangeVal.Type().Underlying().(*types.Map).Key()
@@ -225,6 +233,22 @@ func (b *builder) createMapIteratorNext(rangeVal ssa.Value, llvmRangeVal, it llv
 	llvmValueType := b.getLLVMType(valueType)
 
 	// All key types are now stored at their declared type (no interface wrapping).
+
+	tupleType := b.ctx.StructType([]llvm.Type{b.i1, llvmKeyType, llvmValueType}, false)
+	if b.isIndirectAggregate(tupleType) {
+		// Keep the tuple in memory, so the GC does not need a root for every
+		// pointer in the key and value. Extract reads the fields from it.
+		tuple := llvmutil.CreateEntryBlockAlloca(b.Builder, tupleType, "range.next.tuple")
+		keyPtr := b.CreateStructGEP(tupleType, tuple, 1, "range.key")
+		valuePtr := b.CreateStructGEP(tupleType, tuple, 2, "range.value")
+		ok := b.createRuntimeCall("hashmapNext", []llvm.Value{llvmRangeVal, it, keyPtr, valuePtr}, "range.next")
+		b.CreateStore(ok, b.CreateStructGEP(tupleType, tuple, 0, "range.ok"))
+		if b.mapNextBuf == nil {
+			b.mapNextBuf = make(map[*ssa.Next]mapNextBuf)
+		}
+		b.mapNextBuf[expr] = mapNextBuf{tuple, tupleType}
+		return tuple
+	}
 
 	// Extract the key and value from the map.
 	mapKeyAlloca, mapKeySize := b.createTemporaryAlloca(llvmKeyType, "range.key")
@@ -238,7 +262,7 @@ func (b *builder) createMapIteratorNext(rangeVal ssa.Value, llvmRangeVal, it llv
 	b.emitLifetimeEnd(mapValueAlloca, mapValueSize)
 
 	// Construct the *ssa.Next return value: {ok, mapKey, mapValue}
-	tuple := llvm.Undef(b.ctx.StructType([]llvm.Type{b.i1, llvmKeyType, llvmValueType}, false))
+	tuple := llvm.Undef(tupleType)
 	tuple = b.CreateInsertValue(tuple, ok, 0, "")
 	tuple = b.CreateInsertValue(tuple, mapKey, 1, "")
 	tuple = b.CreateInsertValue(tuple, mapValue, 2, "")

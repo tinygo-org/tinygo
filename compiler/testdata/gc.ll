@@ -5,6 +5,7 @@ target triple = "wasm32-unknown-wasip1"
 
 %runtime._interface = type { ptr, ptr }
 %main.pointerPair = type { ptr, i32 }
+%runtime.hashmapIterator = type { ptr, i32, i32, i32, ptr, i8, i8, i1 }
 
 @main.scalar1 = hidden global ptr null, align 4
 @main.scalar2 = hidden global ptr null, align 4
@@ -355,6 +356,40 @@ entry:
   call void @runtime.trackPointer(ptr %0, ptr nonnull %stackalloc, ptr undef) #6
   ret ptr %0
 }
+
+; Function Attrs: nounwind
+define hidden ptr @main.rangeHugeMap(ptr dereferenceable_or_null(52) %m, ptr %context) unnamed_addr #1 {
+entry:
+  %range.next.tuple = alloca { i1, i32, [65 x ptr] }, align 8
+  %range.it = alloca %runtime.hashmapIterator, align 8
+  %stackalloc = alloca i8, align 1
+  call void @llvm.lifetime.start.p0(ptr nonnull %range.it)
+  store %runtime.hashmapIterator zeroinitializer, ptr %range.it, align 4
+  %range.key = getelementptr inbounds nuw i8, ptr %range.next.tuple, i32 4
+  %range.value = getelementptr inbounds nuw i8, ptr %range.next.tuple, i32 8
+  %range.next = call i1 @runtime.hashmapNext(ptr %m, ptr nonnull %range.it, ptr nonnull %range.key, ptr nonnull %range.value, ptr undef) #6
+  store i1 %range.next, ptr %range.next.tuple, align 1
+  call void @runtime.trackPointer(ptr nonnull %range.next.tuple, ptr nonnull %stackalloc, ptr undef) #6
+  %t2 = load i1, ptr %range.next.tuple, align 1
+  br i1 %t2, label %rangeiter.body, label %rangeiter.done
+
+rangeiter.body:                                   ; preds = %entry
+  %0 = getelementptr inbounds nuw i8, ptr %range.next.tuple, i32 8
+  %t3 = call align 4 dereferenceable(260) ptr @runtime.alloc(i32 260, ptr nonnull inttoptr (i32 67 to ptr), ptr undef) #6, !tinygo.nostackcap !0
+  call void @runtime.trackPointer(ptr nonnull %t3, ptr nonnull %stackalloc, ptr undef) #6
+  call void @llvm.memcpy.p0.p0.i32(ptr noundef nonnull align 4 dereferenceable(260) %t3, ptr noundef nonnull align 8 dereferenceable(260) %0, i32 260, i1 false)
+  %v = call align 4 dereferenceable(260) ptr @runtime.alloc(i32 260, ptr nonnull inttoptr (i32 67 to ptr), ptr undef) #6
+  call void @runtime.trackPointer(ptr nonnull %v, ptr nonnull %stackalloc, ptr undef) #6
+  call void @llvm.memcpy.p0.p0.i32(ptr noundef nonnull align 4 dereferenceable(260) %v, ptr noundef nonnull align 4 dereferenceable(260) %t3, i32 260, i1 false)
+  %1 = load ptr, ptr %v, align 4
+  call void @runtime.trackPointer(ptr %1, ptr nonnull %stackalloc, ptr undef) #6
+  ret ptr %1
+
+rangeiter.done:                                   ; preds = %entry
+  ret ptr null
+}
+
+declare i1 @runtime.hashmapNext(ptr dereferenceable_or_null(52), ptr dereferenceable_or_null(24), ptr, ptr, ptr) #0
 
 attributes #0 = { "target-features"="+bulk-memory,+bulk-memory-opt,+call-indirect-overlong,+mutable-globals,+nontrapping-fptoint,+sign-ext,-multivalue,-reference-types" }
 attributes #1 = { nounwind "target-features"="+bulk-memory,+bulk-memory-opt,+call-indirect-overlong,+mutable-globals,+nontrapping-fptoint,+sign-ext,-multivalue,-reference-types" }
