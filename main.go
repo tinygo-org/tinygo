@@ -1820,6 +1820,7 @@ commands:
 		ports:		list available serial ports
 		env:		list environment variables used during build
 		list:		run go list using the TinyGo root
+		doc:		show documentation for a package or symbol on a target
 		fix:		apply Go fix analyzers using the TinyGo loader
 		clean:		empty cache directory (%s)
 		targets:	list targets
@@ -1840,6 +1841,7 @@ var (
 		"help":    usageHelp,
 		"version": usageVersion,
 		"env":     usageEnv,
+		"doc":     usageDoc,
 	}
 )
 
@@ -2084,6 +2086,11 @@ func main() {
 	if command == "help" || command == "list" {
 		flag.BoolVar(&flagDeps, "deps", false, "supply -deps flag to go list")
 		flag.BoolVar(&flagTest, "test", false, "supply -test flag to go list")
+	}
+	var docAll, docShort bool
+	if command == "doc" {
+		flag.BoolVar(&docAll, "all", false, "show all documentation for the package")
+		flag.BoolVar(&docShort, "short", false, "one-line representation for each symbol")
 	}
 	var outpath string
 	if command == "help" || command == "build" || command == "test" || command == "flash" {
@@ -2469,6 +2476,17 @@ func main() {
 			fmt.Printf("garbage collector: %s\n", config.GC())
 			fmt.Printf("scheduler:         %s\n", config.Scheduler())
 			fmt.Printf("cached GOROOT:     %s\n", cachedGOROOT)
+		}
+	case "doc":
+		config, err := builder.NewConfig(options)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			usage(command)
+			os.Exit(1)
+		}
+		if err := runDoc(config, flag.Args(), docAll, docShort, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "doc:", err)
+			os.Exit(1)
 		}
 	case "list":
 		config, err := builder.NewConfig(options)
