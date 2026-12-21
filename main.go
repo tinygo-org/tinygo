@@ -31,6 +31,7 @@ import (
 	"github.com/tinygo-org/tinygo/builder"
 	"github.com/tinygo-org/tinygo/compileopts"
 	"github.com/tinygo-org/tinygo/diagnostics"
+	"github.com/tinygo-org/tinygo/doctor"
 	"github.com/tinygo-org/tinygo/goenv"
 	"github.com/tinygo-org/tinygo/interp"
 	"github.com/tinygo-org/tinygo/loader"
@@ -1845,6 +1846,15 @@ each on a new line.
 With -target, env prints the go tool environment for that target instead.
 Use it to set up gopls or other Go tools by hand. Add -json for JSON output.`
 
+	usageDoctor = `usage: tinygo doctor [-target=<target>] [-port=<port>] [-json]
+
+Check that Go, LLVM, and the tools for a target are installed and usable.
+Without -target only the host is checked. With -target it also checks the
+flash tool, emulator, udev rules and serial port access.
+
+For each problem doctor prints a command that fixes it. It exits with
+status 1 if any check fails.`
+
 	usageDefault = `TinyGo is a Go compiler for small places.
 version: %s
 usage: %s <command> [arguments]
@@ -1861,6 +1871,7 @@ commands:
 		list:		run go list using the TinyGo root
 		doc:		show documentation for a package or symbol on a target
 		gopls:		start gopls configured for a target
+		doctor:		check the setup for a target and print fixes
 		fix:		apply Go fix analyzers using the TinyGo loader
 		clean:		empty cache directory (%s)
 		targets:	list targets
@@ -1884,6 +1895,7 @@ var (
 		"env":     usageEnv,
 		"doc":     usageDoc,
 		"gopls":   usageGopls,
+		"doctor":  usageDoctor,
 	}
 )
 
@@ -2599,6 +2611,24 @@ func main() {
 			builtWith = ", built with tinygo " + runtime.Version()
 		}
 		fmt.Printf("tinygo version %s %s/%s (using go version %s and LLVM version %s%s)\n", goenv.Version(), runtime.GOOS, runtime.GOARCH, goversion, llvm.Version, builtWith)
+	case "doctor":
+		checks := doctor.Run(doctor.Options{
+			Compiler: options,
+			Port:     *port,
+			FindPort: getDefaultPort,
+			FATVolumes: func() ([]string, error) {
+				points, err := findFATMounts(options)
+				var names []string
+				for _, p := range points {
+					names = append(names, p.name)
+				}
+				return names, err
+			},
+		})
+		doctor.Print(os.Stdout, checks, *flagJSON)
+		if doctor.Failed(checks) {
+			os.Exit(1)
+		}
 	case "gopls":
 		config, err := builder.NewConfig(options)
 		if err != nil {
