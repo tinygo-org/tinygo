@@ -492,6 +492,7 @@ jobs:
       - run: make smoketest-quick
       - run: make wasmtest
       - run: make tinygo-test-baremetal
+      - run: make fix-check
   build-linux-cross:
     # Build ARM Linux binaries, ready for release.
     # This intentionally uses an older Linux image, so that we compile against
