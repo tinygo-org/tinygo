@@ -14,6 +14,7 @@ type UART struct {
 	ParityErrorDetected  bool // set when parity error detected
 	DataErrorDetected    bool // set when data corruption detected
 	DataOverflowDetected bool // set when data overflow detected in UART FIFO buffer or RingBuffer
+	txPending            bool // data written since the last flush
 	interrupt            interrupt.Interrupt
 }
 
@@ -73,6 +74,7 @@ func (uart *UART) Configure(config UARTConfig) error {
 		return err
 	}
 	initUARTClock(uart.Bus, bus)
+	uart.txPending = false
 
 	uart.Bus.CLK_CONF.ClearBits(uartCoreClocks)
 	uart.SetBaudRate(config.BaudRate)
@@ -216,11 +218,27 @@ func (uart *UART) writeByte(b byte) error {
 	for (uart.Bus.STATUS.Get()&esp.UART_STATUS_TXFIFO_CNT_Msk)>>esp.UART_STATUS_TXFIFO_CNT_Pos >= 128 {
 		// Wait until there is space in the transmit buffer.
 	}
+	// Clear TX_DONE before the write, clearing it after could lose the TX_DONE of this byte.
+	mask := interrupt.Disable()
+	uart.Bus.INT_CLR.Set(esp.UART_INT_CLR_TX_DONE)
 	uart.Bus.FIFO.Set(uint32(b))
+	uart.txPending = true
+	interrupt.Restore(mask)
 	return nil
 }
 
-func (uart *UART) flush() {}
+func (uart *UART) flush() {
+	if !uart.txPending {
+		return
+	}
+	// Idle alone reads true briefly after a byte leaves the FIFO, so wait for TX_DONE first.
+	// The FSM status lags TX_DONE (ESP-IDF v5.4.1 uart.c, uart_wait_tx_done).
+	for uart.Bus.GetINT_RAW_TX_DONE() == 0 {
+	}
+	for uart.Bus.GetSTATUS_TXFIFO_CNT() != 0 || uart.Bus.GetFSM_STATUS_ST_UTX_OUT() != 0 {
+	}
+	uart.txPending = false
+}
 
 // uartDividers gives the baud rate divider, in 1/16 steps, and the source clock
 // divider for baudRate. See ESP-IDF hal/esp32c3/include/hal/uart_ll.h uart_ll_set_baudrate.
