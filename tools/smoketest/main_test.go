@@ -136,6 +136,18 @@ func TestSkipRulesMatch(t *testing.T) {
 	}
 }
 
+func TestBuildRulesBuildable(t *testing.T) {
+	r := loadRules(t)
+	if err := bindTargets(loadRepoTargets(t)); err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range r.builds {
+		if b.target.file.InheritableOnly {
+			t.Errorf("rules.go:%d: %s is inheritable-only", b.line, b.target.name)
+		}
+	}
+}
+
 func TestShard(t *testing.T) {
 	skip := &skipRule{}
 	builds := []build{{target: "a"}, {target: "b", skip: skip}, {target: "c"}, {target: "d"}, {target: "e"}}

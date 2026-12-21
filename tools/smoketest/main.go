@@ -57,11 +57,28 @@ func bindTargets(files targetFiles) error {
 	return nil
 }
 
+// buildRule builds example on target whatever the tags of the target.
+type buildRule struct {
+	example *exampleRule
+	target  *targetRef
+	line    int
+}
+
 type ruleSet struct {
 	examples []*exampleRule
 	untested map[string]string // tag to reason
 	skips    []skipRule
+	builds   []buildRule
 	err      error
+}
+
+// build adds explicit builds of example, for examples that no tag selects on
+// these targets.
+func (r *ruleSet) build(example *exampleRule, targets ...*targetRef) {
+	_, _, line, _ := runtime.Caller(1)
+	for _, t := range targets {
+		r.builds = append(r.builds, buildRule{example, t, line})
+	}
 }
 
 // skip excludes example on the parent target that -plan prints.
@@ -98,9 +115,6 @@ var allExamples []*exampleRule
 
 func example(path string, tags ...string) *exampleRule {
 	_, _, line, _ := runtime.Caller(1)
-	if len(tags) == 0 {
-		panic(fmt.Sprintf("rules.go:%d: %s has no tags", line, path))
-	}
 	if slices.ContainsFunc(allExamples, func(e *exampleRule) bool { return e.path == path }) {
 		panic(fmt.Sprintf("rules.go:%d: %s is listed twice", line, path))
 	}
@@ -208,6 +222,7 @@ type build struct {
 	parent  *targetFile
 	output  string
 	skip    *skipRule
+	line    int // rules.go line that selects the build
 }
 
 func (b build) args() []string {
@@ -237,6 +252,9 @@ func buildTags(tinygo, name string) ([]string, error) {
 func plan(rules ruleSet, files targetFiles, tags map[string][]string, outDir string) []build {
 	var builds []build
 	for _, example := range rules.examples {
+		if len(example.tags) == 0 {
+			continue
+		}
 		seen := map[*targetFile]bool{}
 		for _, name := range files.targets() {
 			if !containsAll(tags[name], example.tags) {
@@ -247,16 +265,34 @@ func plan(rules ruleSet, files targetFiles, tags map[string][]string, outDir str
 				continue
 			}
 			seen[parent] = true
-			// An ESP .bin output also builds the ESP image, as in smoketest.mk.
-			ext := ".hex"
-			if strings.HasPrefix(files.binaryFormat(name), "esp") {
-				ext = ".bin"
-			}
-			output := filepath.Join(outDir, "smoke"+ext)
-			builds = append(builds, build{example, name, parent, output, rules.skipFor(example, parent)})
+			output := filepath.Join(outDir, "smoke"+outputExt(files, tags, name))
+			builds = append(builds, build{example, name, parent, output, rules.skipFor(example, parent), example.line})
 		}
 	}
+	for _, b := range rules.builds {
+		name := b.target.name
+		if slices.ContainsFunc(builds, func(other build) bool {
+			return other.example == b.example && other.target == name && other.skip == nil
+		}) {
+			continue
+		}
+		output := filepath.Join(outDir, "smoke"+outputExt(files, tags, name))
+		builds = append(builds, build{b.example, name, files.parentOf(name), output, nil, b.line})
+	}
 	return builds
+}
+
+// outputExt returns .wasm for WebAssembly targets. An ESP .bin output also
+// builds the ESP image, as in smoketest.mk.
+func outputExt(files targetFiles, tags map[string][]string, name string) string {
+	switch {
+	case slices.Contains(tags[name], "tinygo.wasm"):
+		return ".wasm"
+	case strings.HasPrefix(files.binaryFormat(name), "esp"):
+		return ".bin"
+	default:
+		return ".hex"
+	}
 }
 
 // shard returns the builds of shard index of count. It deals the builds that
@@ -348,7 +384,7 @@ func run(tinygo, outDir string, printPlan bool, index, count int) error {
 				fmt.Printf("# rules.go:%d %s skipped: %s\n", b.skip.line, b.parent.name, b.skip.reason)
 				continue
 			}
-			fmt.Printf("# rules.go:%d %s\n", b.example.line, b.parent.name)
+			fmt.Printf("# rules.go:%d %s\n", b.line, b.parent.name)
 			fmt.Println(tinygo, strings.Join(b.args(), " "))
 		}
 		return nil

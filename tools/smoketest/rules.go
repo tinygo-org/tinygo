@@ -20,6 +20,43 @@ var (
 	watchdog   = example("examples/watchdog", "machine.watchdog")
 )
 
+// Examples that only explicit builds select.
+var (
+	blinky2          = example("examples/blinky2")
+	button           = example("examples/button")
+	button2          = example("examples/button2")
+	can              = example("examples/can")
+	caninterrupt     = example("examples/caninterrupt")
+	dac              = example("examples/dac")
+	deviceID         = example("examples/device-id")
+	echo2            = example("examples/echo2")
+	embed            = example("examples/embed")
+	empty            = example("examples/empty")
+	helloWasmUnknown = example("examples/hello-wasm-unknown")
+	hidKeyboard      = example("examples/hid-keyboard")
+	hidMouse         = example("examples/hid-mouse")
+	i2cTarget        = example("examples/i2c-target")
+	i2s              = example("examples/i2s")
+	machinetest      = example("examples/machinetest")
+	memstats         = example("examples/memstats")
+	microbitBlink    = example("examples/microbit-blink")
+	pininterrupt     = example("examples/pininterrupt")
+	pwmInterrupt     = example("examples/pwm-interrupt")
+	repl             = example("examples/repl")
+	reset            = example("examples/reset")
+	rtcinterrupt     = example("examples/rtcinterrupt")
+	serial           = example("examples/serial")
+	systick          = example("examples/systick")
+	temp             = example("examples/temp")
+	test             = example("examples/test")
+	timeOffset       = example("examples/time-offset")
+	touch            = example("examples/touch")
+	uart             = example("examples/uart")
+	usbMidi          = example("examples/usb-midi")
+	wasmExport       = example("examples/wasm/export")
+	wasmMain         = example("examples/wasm/main")
+)
+
 // Targets that rules name.
 var (
 	atsamd51g19a = target("atsamd51g19a")
@@ -177,4 +214,227 @@ func rules(r *ruleSet) {
 	r.skip(rmt, target("esp32c3"), "esp-c3-32s-kit defines no machine.D0")
 	r.skip(rmt, target("esp32c5"), "esp32c5-devkitc-1 defines no machine.D0")
 	r.skip(rmt, target("esp32s3"), "esp32s3-box-3 defines no machine.D0")
+
+	// Explicit builds of examples that no tag selects on these targets.
+	r.build(adc, target("esp32-coreboard-v2"))
+	r.build(blinky1,
+		target("pico2-ice"),
+		target("pca10040-s132v6"),
+		target("pca10031"),
+		target("feather-m0"),
+		target("trinket-m0"),
+		target("circuitplay-bluefruit"),
+		target("clue-alpha"),
+		target("matrixportal-m4"),
+		target("pybadge"),
+		target("metro-m4-airlift"),
+		target("particle-argon"),
+		target("particle-boron"),
+		target("particle-xenon"),
+		target("pinetime"),
+		target("x9pro"),
+		target("pca10059-s140v7"),
+		target("reelboard-s140v7"),
+		target("pygamer"),
+		target("xiao"),
+		target("xiao-ble-plus"),
+		target("rak4631"),
+		target("feather-nrf52840-sense"),
+		target("itsybitsy-nrf52840"),
+		target("p1am-100"),
+		target("arduino-nano33"),
+		target("arduino-mkrwifi1010"),
+		target("pico"),
+		target("pico-w"),
+		target("nano-33-ble"),
+		target("nano-rp2040"),
+		target("feather-rp2040"),
+		target("macropad-rp2040"),
+		target("badger2040"),
+		target("badger2040-w"),
+		target("tufty2040"),
+		target("thingplus-rp2040"),
+		target("xiao-rp2040"),
+		target("challenger-rp2040"),
+		target("gopher-badge"),
+		target("gopher-arcade"),
+		target("tiny2350"),
+		target("blinky2350"),
+		target("rp2350b-mini-a"),
+		target("tufty2350"),
+		target("waveshare-rp2350-pizero"),
+		target("metro-rp2350"),
+		target("xiao-rp2350"),
+		target("nucleo-f103rb"),
+		target("nucleo-l476rg"),
+		target("nucleo-wl55jc"),
+		target("stm32f469disco"),
+		target("lorae5"),
+		target("swan"),
+		target("mksnanov3"),
+		target("nucleo-g0b1re"),
+		target("arduino-nano"),
+		target("esp32-mini32"),
+		target("nodemcu"),
+		target("xiao-esp32c5"),
+		target("xiao-esp32c6"),
+		target("feather-esp32s3-tft"),
+		target("esp32-c3-devkit-rust-1"),
+		target("esp32c3-12f"),
+		target("elecrow-rp2040"),
+		target("elecrow-rp2350"),
+	)
+	r.build(blinky2,
+		target("pca10040"),
+		target("reelboard"),
+		target("pca10056"),
+		target("pca10059"),
+		target("bluemicro840"),
+		target("stm32f4disco"),
+	)
+	r.build(button, target("pca10040"))
+	r.build(button2, target("pca10040"))
+	r.build(can, target("atsame54-xpro"))
+	r.build(caninterrupt, target("feather-m4-can"))
+	r.build(dac,
+		target("circuitplay-express"),
+		target("pyportal"),
+	)
+	r.build(deviceID, target("feather-rp2040"))
+	r.build(echo,
+		target("pga2350"),
+		target("microbit-s110v8"),
+		target("qtpy-rp2040"),
+		target("kb2040"),
+		target("waveshare-rp2040-zero"),
+		target("waveshare-rp2040-pizero"),
+		target("thumby"),
+		target("waveshare-rp2040-tiny"),
+		target("vicharak_shrike-lite"),
+		target("py32t020x5"),
+		target("py32f002xx5"),
+		target("py32f031x8"),
+		target("py32f040exb"),
+		target("py32f040xb"),
+		target("py32f071cxb"),
+		target("py32f071exb"),
+		target("py32f071xb"),
+		target("py32f072cxb"),
+		target("py32f072exb"),
+		target("py32f072xb"),
+	)
+	r.build(echo2, target("pca10040"))
+	r.build(embed,
+		target("nrf52840-mdk"),
+		target("feather-m4"),
+		target("pico2"),
+		target("arduino"),
+		target("esp32p4-module-devkit"),
+	)
+	r.build(empty,
+		target("stm32u031"),
+		target("attiny1616"),
+	)
+	r.build(helloWasmUnknown, target("wasm-unknown"))
+	r.build(hidKeyboard,
+		target("wioterminal"),
+		target("feather-nrf52840"),
+		target("circuitplay-express"),
+	)
+	r.build(hidMouse, target("wioterminal"))
+	r.build(i2cTarget, target("feather-rp2040"))
+	r.build(i2s, target("circuitplay-express"))
+	r.build(machinetest,
+		target("pca10040"),
+		target("qtpy"),
+		target("nrf52840-s140v6-uf2-generic"),
+		target("atmega1284p"),
+		target("esp32-generic"),
+		target("esp32c3-generic"),
+		target("esp32s3-generic"),
+		target("esp32c5-devkitc-1"),
+		target("xiao-esp32c5"),
+		target("waveshare-esp32c6-lcd-1.47"),
+		target("esp32h2-devkitm-1"),
+		target("qtpy-esp32c3"),
+		target("m5stamp-c3"),
+		target("xiao-esp32c3"),
+		target("makerfabs-esp32c3spi35"),
+		target("hw-651"),
+		target("hw-651-s110v8"),
+		target("m5stack-core2"),
+		target("m5stack"),
+		target("m5stamp-s3a"),
+		target("m5stamp-fly"),
+		target("m5stick-c"),
+		target("m5paper"),
+		target("mch2022"),
+	)
+	r.build(mcp3008, target("arduino-zero"))
+	r.build(memstats, target("pca10040"))
+	r.build(microbitBlink,
+		target("microbit"),
+		target("microbit-v2"),
+		target("microbit-v2-s113v7"),
+		target("microbit-v2-s140v7"),
+	)
+	r.build(pininterrupt, target("pca10040"))
+	r.build(pwm,
+		target("arduino-uno-r4-minima"),
+		target("arduino-uno-r4-wifi"),
+		target("itsybitsy-m0"),
+		target("stm32f4disco-1"),
+		target("nucleo-f401re"),
+		target("esp32-coreboard-v2"),
+		target("xiao-esp32c5"),
+		target("xiao-esp32s3"),
+		target("esp32c3-supermini"),
+	)
+	r.build(pwmInterrupt, target("pico"))
+	r.build(repl,
+		target("teensy36"),
+		target("teensy32"),
+		target("tessel1"),
+		target("pico2-w"),
+		target("arduino-uno"),
+		target("esp32s3-generic"),
+	)
+	r.build(reset,
+		target("pico2"),
+		target("pca10056"),
+		target("itsybitsy-m4"),
+		target("nucleo-l432kc"),
+		target("nucleo-h753zi"),
+		target("esp32-coreboard-v2"),
+		target("esp32c3-generic"),
+		target("esp32s3-generic"),
+		target("xiao-esp32c6"),
+	)
+	r.build(rmt,
+		target("xiao-esp32c3"),
+		target("xiao-esp32s3"),
+		target("xiao-esp32c5"),
+		target("esp32-coreboard-v2"),
+	)
+	r.build(rtcinterrupt, target("nano-rp2040"))
+	r.build(serial,
+		target("stm32l0x1"),
+		target("arduino-uno-q"),
+		target("microview"),
+		target("esp32c5-devkitc-1"),
+		target("esp32h2-devkitm-1"),
+		target("esp32p4-module-devkit"),
+	)
+	r.build(systick, target("pca10040"))
+	r.build(temp, target("trinkey-qt2040"))
+	r.build(test, target("pca10040"))
+	r.build(timeOffset, target("pca10040"))
+	r.build(touch,
+		target("esp32-coreboard-v2"),
+		target("esp32s3-supermini"),
+	)
+	r.build(uart, target("btt-skr-pico"))
+	r.build(usbMidi, target("feather-nrf52840"))
+	r.build(wasmExport, target("wasm"))
+	r.build(wasmMain, target("wasm"))
 }
