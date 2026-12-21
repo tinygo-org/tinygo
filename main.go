@@ -1671,9 +1671,13 @@ func getBMPPorts() (gdbPort, uartPort string, err error) {
 
 const (
 	usageBuild = `Build compiles the packages named by the import paths, along with their
-dependencies, but it does not install the results. The output binary is
-specified using the -o parameter. The generated file type depends on the
-extension:
+dependencies, but it does not install the results.
+
+Use -check to type-check the package and its dependencies for the selected
+target without generating code or linking. It cannot be combined with -o.
+
+The output binary is specified using the -o parameter. The generated file
+type depends on the extension:
 
 	.o:
 			Create a relocatable object file. You can use this option if you
@@ -2064,6 +2068,10 @@ func main() {
 	// development it can be useful to not emit debug information at all.
 	skipDwarf := flag.Bool("internal-nodwarf", false, "internal flag, skip DWARF generation in the compiler (-no-debug implies this)")
 
+	var checkOnly bool
+	if command == "help" || command == "build" {
+		flag.BoolVar(&checkOnly, "check", false, "type-check the package and its dependencies without generating code or linking")
+	}
 	var flagDeps, flagTest bool
 	if command == "help" || command == "list" {
 		flag.BoolVar(&flagDeps, "deps", false, "supply -deps flag to go list")
@@ -2173,6 +2181,7 @@ func main() {
 		GOMIPS:                  goenv.Get("GOMIPS"),
 		Target:                  *target,
 		BuildMode:               *buildMode,
+		CheckOnly:               checkOnly,
 		BuildVCS:                *buildVCS,
 		TrimPath:                *trimPath,
 		StackSize:               stackSize,
@@ -2241,6 +2250,10 @@ func main() {
 
 	switch command {
 	case "build":
+		if checkOnly && outpath != "" {
+			fmt.Fprintln(os.Stderr, "cannot use -check with -o")
+			os.Exit(1)
+		}
 		pkgName := "."
 		if flag.NArg() == 1 {
 			pkgName = filepath.ToSlash(flag.Arg(0))
