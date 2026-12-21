@@ -6,7 +6,7 @@
 	"build-tags": ["esp8266", "esp", "machine.uart"],
 	"scheduler": "tasks",
 	"linker": "ld.lld",
-	"default-stack-size": 2048,
+	"default-stack-size": 4096,
 	"rtlib": "compiler-rt",
 	"libc": "picolibc",
 	"linkerscript": "targets/esp8266.ld",
