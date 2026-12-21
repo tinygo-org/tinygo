@@ -18,6 +18,7 @@
 		"machine.i2s",
 		"machine.hwrng",
 		"machine.rmt",
+		"machine.pwm",
 		"espradio"
 	],
 	"serial": "usb",
