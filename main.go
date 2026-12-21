@@ -1804,7 +1804,10 @@ normally needed.`
 	usageVersion = `Print the version of the command and the version of the used $GOROOT.`
 	usageEnv     = `Print a list of environment variables that affect TinyGo (as a shell script).
 If one or more variable names are given as arguments, env prints the value of
-each on a new line.`
+each on a new line.
+
+With -target, env prints the go tool environment for that target instead.
+Use it to set up gopls or other Go tools by hand. Add -json for JSON output.`
 
 	usageDefault = `TinyGo is a Go compiler for small places.
 version: %s
@@ -1821,6 +1824,7 @@ commands:
 		env:		list environment variables used during build
 		list:		run go list using the TinyGo root
 		doc:		show documentation for a package or symbol on a target
+		gopls:		start gopls configured for a target
 		fix:		apply Go fix analyzers using the TinyGo loader
 		clean:		empty cache directory (%s)
 		targets:	list targets
@@ -1842,6 +1846,7 @@ var (
 		"version": usageVersion,
 		"env":     usageEnv,
 		"doc":     usageDoc,
+		"gopls":   usageGopls,
 	}
 )
 
@@ -2543,8 +2548,32 @@ func main() {
 			builtWith = ", built with tinygo " + runtime.Version()
 		}
 		fmt.Printf("tinygo version %s %s/%s (using go version %s and LLVM version %s%s)\n", goenv.Version(), runtime.GOOS, runtime.GOARCH, goversion, llvm.Version, builtWith)
+	case "gopls":
+		config, err := builder.NewConfig(options)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			usage(command)
+			os.Exit(1)
+		}
+		code, err := runGopls(config, flag.Args())
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "gopls:", err)
+		}
+		os.Exit(code)
 	case "env":
-		if flag.NArg() == 0 {
+		if options.Target != "" {
+			config, err := builder.NewConfig(options)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			env, err := targetGoEnv(config)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			printTargetEnv(env, flag.Args(), *flagJSON)
+		} else if flag.NArg() == 0 {
 			// Show all environment variables.
 			for _, key := range goenv.Keys {
 				fmt.Printf("%s=%#v\n", key, goenv.Get(key))
