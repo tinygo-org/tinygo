@@ -149,14 +149,6 @@ func (usbcdc *USBCDC) write(data []byte) (n int, err error) {
 // kickTx starts an idle TX pump. An active pump drains newly queued data.
 // See the recheck in sendFromRing.
 func (usbcdc *USBCDC) kickTx() {
-	if machine.USBDev.UsesConfigurationLifecycle() {
-		usbcdc.kickTxConfigured()
-		return
-	}
-	usbcdc.startTx()
-}
-
-func (usbcdc *USBCDC) kickTxConfigured() {
 	state := usbcdc.lockLifecycle()
 	if usbcdc.running {
 		usbcdc.startTx()
@@ -187,14 +179,6 @@ func (usbcdc *USBCDC) unlockLifecycle(state interrupt.State) {
 }
 
 func (usbcdc *USBCDC) txhandler() {
-	if machine.USBDev.UsesConfigurationLifecycle() {
-		usbcdc.completeTxConfigured()
-		return
-	}
-	usbcdc.completeTx()
-}
-
-func (usbcdc *USBCDC) completeTxConfigured() {
 	state := usbcdc.lockLifecycle()
 	if usbcdc.running {
 		usbcdc.completeTx()
@@ -274,16 +258,9 @@ func (usbcdc *USBCDC) RTS() bool {
 }
 
 func cdcCallbackRx(b []byte) bool {
-	if machine.USBDev.UsesConfigurationLifecycle() {
-		return USB.receivePacketConfigured(b)
-	}
-	return USB.receivePacket(b)
-}
-
-func (usbcdc *USBCDC) receivePacketConfigured(b []byte) bool {
-	state := usbcdc.lockLifecycle()
-	received := usbcdc.running && usbcdc.receivePacket(b)
-	usbcdc.unlockLifecycle(state)
+	state := USB.lockLifecycle()
+	received := USB.running && USB.receivePacket(b)
+	USB.unlockLifecycle(state)
 	return received
 }
 
@@ -316,14 +293,6 @@ func (usbcdc *USBCDC) takeHeld() bool {
 // releaseRx re-arms the endpoint once the held packet is in rx. The endpoint
 // raises no interrupt while it is not armed.
 func (usbcdc *USBCDC) releaseRx() {
-	if machine.USBDev.UsesConfigurationLifecycle() {
-		usbcdc.releaseRxConfigured()
-		return
-	}
-	usbcdc.rearmRx()
-}
-
-func (usbcdc *USBCDC) releaseRxConfigured() {
 	state := usbcdc.lockLifecycle()
 	if usbcdc.running {
 		usbcdc.rearmRx()
@@ -410,19 +379,10 @@ func reset() {
 	if USB == nil {
 		return
 	}
-	if machine.USBDev.UsesConfigurationLifecycle() {
-		state := USB.lockLifecycle()
-		USB.running = true
-		USB.startTx()
-		USB.unlockLifecycle(state)
-		return
-	}
-	USB.inflight.Store(0)
-	USB.needZLP = false
-	USB.rxHeldState.Store(0)
-	if USB.txActive.Load() != 0 {
-		USB.sendFromRing()
-	}
+	state := USB.lockLifecycle()
+	USB.running = true
+	USB.startTx()
+	USB.unlockLifecycle(state)
 }
 
 func EnableUSBCDC() {

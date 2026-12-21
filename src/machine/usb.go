@@ -15,11 +15,6 @@ type USBDevice struct {
 	InitEndpointComplete bool
 }
 
-// UsesConfigurationLifecycle reports whether the USB driver supports stopping and restarting classes.
-func (dev *USBDevice) UsesConfigurationLifecycle() bool {
-	return usbDeinitEndpoints != nil
-}
-
 type usbEndpointEntry struct {
 	Endpoint uint32
 	Config   uint32
@@ -66,7 +61,8 @@ type Serialer interface {
 
 var usbDescriptor descriptor.Descriptor
 
-// Drivers without this hook retain the legacy configuration path.
+// usbDeinitEndpoints releases the data endpoints before SET_CONFIGURATION.
+// Ports that do not set it reinitialize endpoints in place.
 var usbDeinitEndpoints func() bool
 
 func usbVendorID() uint16 {
@@ -317,31 +313,7 @@ func handleStandardSetup(setup usb.Setup) bool {
 		return true
 
 	case usb.SET_CONFIGURATION:
-		if usbDeinitEndpoints != nil {
-			return usbSetConfiguration(setup)
-		}
-		if setup.BmRequestType&usb.REQUEST_RECIPIENT == usb.REQUEST_DEVICE {
-			for _, entry := range endPoints {
-				if entry.Endpoint == usb.CONTROL_ENDPOINT {
-					continue
-				}
-				initEndpoint(uint32(entry.Endpoint), entry.Config)
-			}
-
-			usbConfiguration = setup.WValueL
-			USBDev.InitEndpointComplete = true
-
-			for _, h := range usbResetHandler {
-				if h != nil {
-					h()
-				}
-			}
-
-			SendZlp()
-			return true
-		} else {
-			return false
-		}
+		return usbSetConfiguration(setup)
 
 	case usb.GET_INTERFACE:
 		usb_trans_buffer[0] = usbSetInterface
@@ -372,7 +344,7 @@ func usbSetConfiguration(setup usb.Setup) bool {
 	}
 
 	usbStopConfiguration()
-	if !usbDeinitEndpoints() {
+	if usbDeinitEndpoints != nil && !usbDeinitEndpoints() {
 		return false
 	}
 	if config != 0 {
