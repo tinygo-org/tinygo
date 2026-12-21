@@ -139,6 +139,17 @@ func handleUSBIRQ(intr interrupt.Interrupt) {
 		rp.USB.ADDR_ENDP.Set(0)
 		initEndpoint(0, usb.ENDPOINT_TYPE_CONTROL)
 	}
+
+	if (status & rp.USB_INTS_DEV_SUSPEND) > 0 {
+		rp.USB.SIE_STATUS.Set(rp.USB_SIE_STATUS_SUSPENDED)
+		bootloaderSuspend()
+	}
+
+	// Start of frame, once per millisecond
+	if (status & rp.USB_INTS_DEV_SOF) > 0 {
+		rp.USB.SOF_RD.Get() // clears the interrupt
+		bootloaderFrame()
+	}
 }
 
 func handleUSBSetAddress(setup usb.Setup) bool {
@@ -159,6 +170,16 @@ func handleUSBSetAddress(setup usb.Setup) bool {
 	// Set the device address to that requested by host.
 	rp.USB.ADDR_ENDP.Set(uint32(setup.WValueL) & rp.USB_ADDR_ENDP_ADDRESS_Msk)
 	return true
+}
+
+func enableFrameInterrupts() {
+	// Clear a suspend state from before the request.
+	rp.USB.SIE_STATUS.Set(rp.USB_SIE_STATUS_SUSPENDED)
+	rp.USB.INTE.SetBits(rp.USB_INTE_DEV_SOF | rp.USB_INTE_DEV_SUSPEND)
+}
+
+func disableFrameInterrupts() {
+	rp.USB.INTE.ClearBits(rp.USB_INTE_DEV_SOF | rp.USB_INTE_DEV_SUSPEND)
 }
 
 func armEPZeroStall() {
