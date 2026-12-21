@@ -1,0 +1,141 @@
+# Publish the latest dev build as the dev-latest pre-release.
+#
+# This runs after each Linux, macOS and Windows run on a dev push. Once all
+# three have passed for a commit, their artifacts replace the release files.
+# The file names do not change, so a download link always gets the latest build.
+name: Nightly
+
+on:
+  workflow_run:
+    workflows: [Linux, macOS, Windows]
+    types: [completed]
+    branches: [dev]
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  nightly:
+    if: >-
+      github.repository == 'tinygo-org/tinygo' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: dev-latest
+      SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+      - name: Check the CI runs of this commit
+        id: runs
+        # The last of the three runs to finish does the publish.
+        run: |
+          current=$(git rev-parse -q --verify "refs/tags/$TAG^{commit}" || true)
+          if [ -n "$current" ] && git merge-base --is-ancestor "$SHA" "$current"; then
+            echo "$TAG is already at $current, which includes $SHA"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          for workflow in linux.yml build-macos.yml windows.yml; do
+            run=$(gh run list --workflow "$workflow" --commit "$SHA" --event push --limit 1 --json databaseId,conclusion --jq '.[0] | "\(.databaseId) \(.conclusion)"')
+            id=${run% *}
+            conclusion=${run#* }
+            if [ -z "$run" ] || [ "$conclusion" != "success" ]; then
+              echo "$workflow on $SHA is not done or did not pass yet"
+              echo "ready=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            case "$workflow" in
+              linux.yml)       echo "linux=$id"   >> "$GITHUB_OUTPUT" ;;
+              build-macos.yml) echo "macos=$id"   >> "$GITHUB_OUTPUT" ;;
+              windows.yml)     echo "windows=$id" >> "$GITHUB_OUTPUT" ;;
+            esac
+          done
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+          ./.github/workflows/tinygo-extract-version.sh >> "$GITHUB_OUTPUT"
+      - name: Download the Linux artifacts
+        if: steps.runs.outputs.ready == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          run-id: ${{ steps.runs.outputs.linux }}
+          github-token: ${{ github.token }}
+          path: artifacts
+          skip-decompress: true
+      - name: Download the macOS artifacts
+        if: steps.runs.outputs.ready == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          run-id: ${{ steps.runs.outputs.macos }}
+          github-token: ${{ github.token }}
+          path: artifacts
+          skip-decompress: true
+      - name: Download the Windows artifacts
+        if: steps.runs.outputs.ready == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          run-id: ${{ steps.runs.outputs.windows }}
+          github-token: ${{ github.token }}
+          path: artifacts
+          skip-decompress: true
+      - name: Collect the release files
+        if: steps.runs.outputs.ready == 'true'
+        env:
+          VERSION: ${{ steps.runs.outputs.version }}
+        run: |
+          version=$VERSION
+          mkdir -p dist
+          missing=0
+          for pair in \
+              "tinygo$version.linux-amd64.tar.gz  tinygo-dev.linux-amd64.tar.gz" \
+              "tinygo_${version}_amd64.deb        tinygo_dev_amd64.deb" \
+              "tinygo$version.linux-arm.tar.gz    tinygo-dev.linux-arm.tar.gz" \
+              "tinygo_${version}_armhf.deb        tinygo_dev_armhf.deb" \
+              "tinygo$version.linux-arm64.tar.gz  tinygo-dev.linux-arm64.tar.gz" \
+              "tinygo_${version}_arm64.deb        tinygo_dev_arm64.deb" \
+              "tinygo$version.darwin-amd64.tar.gz tinygo-dev.darwin-amd64.tar.gz" \
+              "tinygo$version.darwin-arm64.tar.gz tinygo-dev.darwin-arm64.tar.gz" \
+              "tinygo$version.windows-amd64.zip   tinygo-dev.windows-amd64.zip"; do
+            set -- $pair
+            found=$(find artifacts -type f -name "$1" | head -1)
+            if [ -z "$found" ]; then
+              echo "::error::missing release file $1"
+              missing=1
+            else
+              mv "$found" "dist/$2"
+            fi
+          done
+          ls -l dist
+          exit $missing
+      - name: Update the release
+        if: steps.runs.outputs.ready == 'true'
+        env:
+          VERSION: ${{ steps.runs.outputs.version }}
+        run: |
+          cat > notes.md <<EOF
+          Latest development build of TinyGo $VERSION from the dev branch, commit $SHA.
+
+          This is not a release. The files are replaced after every passing dev build.
+
+          \`\`\`
+          curl -LO https://github.com/$GH_REPO/releases/download/$TAG/tinygo-dev.linux-amd64.tar.gz
+          \`\`\`
+          EOF
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$TAG" -f sha="$SHA" -F force=true > /dev/null
+            gh release edit "$TAG" --prerelease --latest=false --title "dev" --notes-file notes.md
+            gh release upload "$TAG" --clobber dist/*
+          else
+            gh release create "$TAG" --prerelease --latest=false --target "$SHA" \
+              --title "dev" --notes-file notes.md dist/*
+          fi
