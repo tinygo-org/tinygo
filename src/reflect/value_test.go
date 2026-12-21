@@ -623,6 +623,11 @@ func TestTinySetFromUnexportedField(t *testing.T) {
 	var dstEmbedded embedded
 	shouldPanic("unexported field", func() { ValueOf(&dst).Elem().Set(src.Field(0)) })
 	shouldPanic("unexported field", func() { ValueOf(&dstEmbedded).Elem().Set(src.Field(1)) })
+
+	// Elem on an unexported pointer field does not set the RO flags.
+	type ptrField struct{ p *int }
+	n := 42
+	shouldPanic("unexported field", func() { ValueOf(&dst).Elem().Set(ValueOf(ptrField{p: &n}).Field(0).Elem()) })
 	if dst != 0 || dstEmbedded.X != 0 {
 		t.Fatalf("Set copied a value from an unexported field: dst = %d, dstEmbedded = %v", dst, dstEmbedded)
 	}

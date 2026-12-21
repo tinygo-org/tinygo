@@ -1364,7 +1364,7 @@ func (v Value) Set(x Value) {
 	if v.isRO() {
 		panic("reflect.Value.Set using value obtained using unexported field")
 	}
-	if x.isRO() {
+	if !x.isExported() || x.isRO() {
 		panic("reflect: reflect.Value.Set using value obtained using unexported field")
 	}
 	if !x.typecode.AssignableTo(v.typecode) {
