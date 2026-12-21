@@ -256,6 +256,13 @@ func (c *context) getFunction(fn *ssa.Function) (llvm.Type, llvm.Value) {
 	case "runtime.stringFromRunes":
 		llvmFn.AddAttributeAtIndex(1, c.nocapture)
 		llvmFn.AddAttributeAtIndex(1, c.ctx.CreateEnumAttribute(llvm.AttributeKindID("readonly"), 0))
+	case "runtime.interfaceEqual":
+		// Interface comparisons do not capture or modify their args.
+		readonly := c.ctx.CreateEnumAttribute(llvm.AttributeKindID("readonly"), 0)
+		for i := 1; i <= 4; i++ {
+			llvmFn.AddAttributeAtIndex(i, c.nocapture)
+			llvmFn.AddAttributeAtIndex(i, readonly)
+		}
 	case "runtime.hashmapSet":
 		// The key (param 2) and value (param 3) pointers are only read via
 		// memcpy/hash/equal and are never captured. The indirect calls

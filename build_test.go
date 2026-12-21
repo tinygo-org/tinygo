@@ -1014,6 +1014,10 @@ func runPlatTests(options compileopts.Options, tests []string, t *testing.T) {
 				// These tests exceed simavr's default 384-byte goroutine stack.
 				testOptions.StackSize = 512
 			}
+			if testOptions.Target == "simavr" && name == "interface-blank.go" {
+				// This test uses an enormous amount of stack space.
+				testOptions.StackSize = 1024
+			}
 			if testOptions.Target == "cortex-m-qemu" && name == "reflect-method-values.go" {
 				testOptions.StackSize = 8192
 			}

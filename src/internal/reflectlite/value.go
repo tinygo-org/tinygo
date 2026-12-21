@@ -416,62 +416,29 @@ func (v Value) Equal(u Value) bool {
 		u = u.Elem()
 	}
 
-	if !v.IsValid() || !u.IsValid() {
-		return v.IsValid() == u.IsValid()
-	}
-
-	if v.Kind() != u.Kind() || v.Type() != u.Type() {
+	if v.typecode != u.typecode {
 		return false
 	}
-
-	// Handle each Kind directly rather than calling valueInterface
-	// to avoid allocating.
-	switch v.Kind() {
-	default:
-		panic("reflect.Value.Equal: invalid Kind")
-	case Bool:
-		return v.Bool() == u.Bool()
-	case Int, Int8, Int16, Int32, Int64:
-		return v.Int() == u.Int()
-	case Uint, Uint8, Uint16, Uint32, Uint64, Uintptr:
-		return v.Uint() == u.Uint()
-	case Float32, Float64:
-		return v.Float() == u.Float()
-	case Complex64, Complex128:
-		return v.Complex() == u.Complex()
-	case String:
-		return v.String() == u.String()
-	case Chan, Pointer, UnsafePointer:
-		return v.Pointer() == u.Pointer()
-	case Array:
-		// u and v have the same type so they have the same length
-		vl := v.Len()
-		if vl == 0 {
-			// panic on [0]func()
-			if !v.Type().Elem().Comparable() {
-				break
-			}
-			return true
-		}
-		for i := 0; i < vl; i++ {
-			if !v.Index(i).Equal(u.Index(i)) {
-				return false
-			}
-		}
+	if v.typecode == nil {
 		return true
-	case Struct:
-		// u and v have the same type so they have the same fields
-		nf := v.NumField()
-		for i := 0; i < nf; i++ {
-			if !v.Field(i).Equal(u.Field(i)) {
-				return false
-			}
-		}
-		return true
-	case Func, Map, Slice:
-		break
 	}
-	panic("reflect.Value.Equal: values of type " + v.Type().String() + " are not comparable")
+
+	if !v.typecode.Comparable() {
+		reflectPanicUncomparable(v.typecode)
+	}
+
+	vptr := v.value
+	uptr := u.value
+	if v.typecode.Size() <= unsafe.Sizeof(unsafe.Pointer(nil)) {
+		if !v.isIndirect() {
+			vptr = unsafe.Pointer(new(v.value))
+		}
+		if !u.isIndirect() {
+			uptr = unsafe.Pointer(new(u.value))
+		}
+	}
+
+	return v.typecode.reflectEqual(vptr, uptr)
 }
 
 func (v Value) Addr() Value {
@@ -2245,8 +2212,12 @@ func (v Value) FieldByNameFunc(match func(string) bool) Value {
 //go:linkname hashmapMake runtime.hashmapMake
 func hashmapMake(keySize, valueSize uintptr, sizeHint uintptr, typeInfo unsafe.Pointer, alg uint8) unsafe.Pointer
 
-//go:linkname hashmapMakeReflect runtime.hashmapMakeReflect
-func hashmapMakeReflect(keySize, valueSize, sizeHint uintptr, typeInfo, keyType unsafe.Pointer) unsafe.Pointer
+//go:linkname hashmapMakeGeneric runtime.hashmapMakeGeneric
+func hashmapMakeGeneric(keySize, valueSize uintptr, sizeHint uintptr,
+	typeInfo unsafe.Pointer,
+	keyHash func(key unsafe.Pointer, size, seed uintptr) uint32,
+	keyEqual func(x, y unsafe.Pointer, n uintptr) bool,
+) unsafe.Pointer
 
 //go:linkname chanMake runtime.chanMake
 func chanMake(elementSize uintptr, bufSize uintptr, elementLayout unsafe.Pointer) unsafe.Pointer
@@ -2307,7 +2278,7 @@ func MakeMapWithSize(typ Type, n int) Value {
 		// Composite key type (struct with strings, floats, etc.).
 		// Use runtime-generated hash/equal closures that walk the
 		// type structure, matching the compiler-generated functions.
-		m = hashmapMakeReflect(key.Size(), val.Size(), uintptr(n), typeInfo, unsafe.Pointer(key))
+		m = hashmapMakeGeneric(key.Size(), val.Size(), uintptr(n), typeInfo, key.hashmapHashSlow, key.hashmapEqualSlow)
 	}
 
 	return Value{

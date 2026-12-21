@@ -129,7 +129,7 @@ define linkonce_odr i32 @"_tinygo_hash_64{0:b,8:[8]b,16:str,24:itf,32:f32,40:[2]
   %3 = mul i32 %2, 31
   %4 = xor i32 %3, %field.hash4
   %field.ptr5 = getelementptr inbounds nuw i8, ptr %key, i32 24
-  %field.hash6 = call i32 @runtime.hashmapInterfacePtrHash(ptr dereferenceable(8) %field.ptr5, i32 8, i32 %seed, ptr undef) #3
+  %field.hash6 = call i32 @runtime.hashmapInterfaceHash(ptr dereferenceable(8) %field.ptr5, i32 8, i32 %seed, ptr undef) #3
   %5 = mul i32 %4, 31
   %6 = xor i32 %5, %field.hash6
   %field.ptr7 = getelementptr inbounds nuw i8, ptr %key, i32 32
@@ -141,7 +141,7 @@ define linkonce_odr i32 @"_tinygo_hash_64{0:b,8:[8]b,16:str,24:itf,32:f32,40:[2]
   %9 = mul i32 %8, 31
   %10 = xor i32 %9, %field.hash10
   %field.ptr11 = getelementptr inbounds nuw i8, ptr %key, i32 56
-  %field.hash12 = call i32 @runtime.hashmapInterfacePtrHash(ptr dereferenceable(8) %field.ptr11, i32 8, i32 %seed, ptr undef) #3
+  %field.hash12 = call i32 @runtime.hashmapInterfaceHash(ptr dereferenceable(8) %field.ptr11, i32 8, i32 %seed, ptr undef) #3
   %11 = mul i32 %10, 31
   %12 = xor i32 %11, %field.hash12
   ret i32 %12
@@ -149,7 +149,7 @@ define linkonce_odr i32 @"_tinygo_hash_64{0:b,8:[8]b,16:str,24:itf,32:f32,40:[2]
 
 declare i32 @runtime.hashmapStringPtrHash(ptr, i32, i32, ptr) #0
 
-declare i32 @runtime.hashmapInterfacePtrHash(ptr, i32, i32, ptr) #0
+declare i32 @runtime.hashmapInterfaceHash(ptr, i32, i32, ptr) #0
 
 ; Function Attrs: nounwind
 define linkonce_odr i32 @_tinygo_array_hash_f64(ptr readonly captures(none) %key, i32 range(i32 8, 2147483641) %size, i32 %seed, ptr %context) unnamed_addr #1 {
@@ -298,7 +298,7 @@ loop:                                             ; preds = %loop, %entry
   %hash.prev = phi i32 [ 0, %entry ], [ %hash, %loop ]
   %offset = add nsw i32 %offset.prev, -8
   %elem = getelementptr inbounds i8, ptr %key, i32 %offset
-  %hash.elem = call i32 @runtime.hashmapInterfacePtrHash(ptr dereferenceable(8) %elem, i32 8, i32 %seed, ptr undef) #3
+  %hash.elem = call i32 @runtime.hashmapInterfaceHash(ptr dereferenceable(8) %elem, i32 8, i32 %seed, ptr undef) #3
   %hash.prev.mul = mul i32 %hash.prev, 31
   %hash = xor i32 %hash.prev.mul, %hash.elem
   %done = icmp eq i32 %offset, 0

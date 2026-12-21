@@ -56,7 +56,7 @@ var memHashPrimitiveFuncs = [...]string{
 	memCmpKindFloat32:   "hashmapFloat32Hash",
 	memCmpKindFloat64:   "hashmapFloat64Hash",
 	memCmpKindString:    "hashmapStringPtrHash",
-	memCmpKindInterface: "hashmapInterfacePtrHash",
+	memCmpKindInterface: "hashmapInterfaceHash",
 }
 
 // memHashArrayFunc finds or creates a function to hash an array in memory.
