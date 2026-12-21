@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -73,6 +74,9 @@ func TestLLDBFormatters(t *testing.T) {
 	lldb, err := exec.LookPath("lldb")
 	if err != nil {
 		t.Skip("lldb not found")
+	}
+	if runtime.GOOS == "darwin" && os.Getenv("CI") != "" {
+		t.Skip("breakpoint on main.stop does not resolve on the macOS CI runner")
 	}
 	binary := buildDebuggerTest(t)
 	script := filepath.Join(goenv.Get("TINYGOROOT"), "src", "runtime", "runtime_lldb.py")
