@@ -1703,7 +1703,14 @@ extension:
 (all other) Compile and link the program into a regular executable. For
 microcontrollers, it is common to use the .elf file extension to indicate a
 linked ELF file is generated. For Linux, it is common to build binaries with no
-extension at all.`
+extension at all.
+
+Use -ldflags with -extldflags to pass options to the target linker. For
+example, to limit ld.lld to one thread when building for Linux, run
+
+	tinygo build -ldflags="-extldflags=--threads=1" .
+
+The -p flag limits parallel build jobs separately.`
 
 	usageRun = `Run the program, either directly on the host or in an emulated environment 
 (depending on -target).`
@@ -2046,7 +2053,7 @@ func main() {
 	port := flag.String("port", "", "flash port (can specify multiple candidates separated by commas)")
 	timeout := flag.Duration("volume-timeout", 20*time.Second, "the length of time to retry locating the MSD volume to be used for flashing")
 	programmer := flag.String("programmer", "", "which hardware programmer to use")
-	ldflags := flag.String("ldflags", "", "Go link tool compatible ldflags")
+	ldflags := flag.String("ldflags", "", "linker flags (-X to set a string variable, -extldflags to pass flags to the target linker)")
 	llvmFeatures := flag.String("llvm-features", "", "comma separated LLVM features to enable")
 	monitor := flag.Bool("monitor", false, "enable serial monitor")
 	baudrate := flag.Int("baudrate", 0, "baudrate of serial monitor (default 115200, 9600 for ATmega targets)")
