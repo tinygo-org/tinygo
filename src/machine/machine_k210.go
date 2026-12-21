@@ -4,9 +4,9 @@ package machine
 
 import (
 	"device/kendryte"
-	"device/riscv"
 	"errors"
 	"runtime/interrupt"
+	"sync/atomic"
 	"unsafe"
 )
 
@@ -240,24 +240,14 @@ func (p Pin) SetInterrupt(change PinChange, callback func(Pin)) error {
 		if kendryte.GPIOHS.RISE_IE.HasBits(1 << pin) {
 			kendryte.GPIOHS.RISE_IE.ClearBits(1 << pin)
 			// Acknowledge interrupt atomically.
-			riscv.AsmFull(
-				"amoor.w {}, {mask}, ({reg})",
-				map[string]interface{}{
-					"mask": uint32(1 << pin),
-					"reg":  uintptr(unsafe.Pointer(&kendryte.GPIOHS.RISE_IP.Reg)),
-				})
+			atomic.OrUint32(&kendryte.GPIOHS.RISE_IP.Reg, 1<<pin)
 			kendryte.GPIOHS.RISE_IE.SetBits(1 << pin)
 		}
 
 		if kendryte.GPIOHS.FALL_IE.HasBits(1 << pin) {
 			kendryte.GPIOHS.FALL_IE.ClearBits(1 << pin)
 			// Acknowledge interrupt atomically.
-			riscv.AsmFull(
-				"amoor.w {}, {mask}, ({reg})",
-				map[string]interface{}{
-					"mask": uint32(1 << pin),
-					"reg":  uintptr(unsafe.Pointer(&kendryte.GPIOHS.FALL_IP.Reg)),
-				})
+			atomic.OrUint32(&kendryte.GPIOHS.FALL_IP.Reg, 1<<pin)
 			kendryte.GPIOHS.FALL_IE.SetBits(1 << pin)
 		}
 
