@@ -8,6 +8,7 @@
 		"esp32c5",
 		"esp",
 		"esp.clic",
+		"machine.gpio",
 		"machine.uart",
 		"machine.flash",
 		"machine.i2c",
@@ -17,6 +18,8 @@
 		"machine.deepsleep",
 		"machine.hwrng",
 		"machine.rmt",
+		"machine.pwm",
+		"machine.adc",
 		"espradio"
 	],
 	"serial": "usb",

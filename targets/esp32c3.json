@@ -8,6 +8,7 @@
 	"build-tags": [
 		"esp32c3",
 		"esp",
+		"machine.gpio",
 		"machine.uart",
 		"machine.spi",
 		"machine.i2c",
@@ -17,6 +18,8 @@
 		"machine.i2s",
 		"machine.hwrng",
 		"machine.rmt",
+		"machine.pwm",
+		"machine.adc",
 		"espradio"
 	],
 	"serial": "usb",

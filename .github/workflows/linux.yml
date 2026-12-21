@@ -221,8 +221,8 @@ jobs:
         run: make "$STDLIB_TARGET" STDLIB_TEST_FLAGS="-shard=${{ matrix.shard }}"
   smoketest-linux:
     # Build a binary for every supported board, using the binaries built in the
-    # build-linux job. This is the only job that runs the full smoke test. The
-    # result does not depend on the host OS, so the other jobs build a
+    # build-linux job. This job and smoketest-target run the full smoke test.
+    # The result does not depend on the host OS, so the other jobs build a
     # representative board for each architecture with smoketest-quick.
     runs-on: ubuntu-latest
     needs: build-linux
@@ -233,9 +233,9 @@ jobs:
         # shards finish at about the same time.
         group:
           - smoketest-rp2xxx smoketest-selftest smoketest-wasm-sim smoketest-py32
-          - smoketest-esp smoketest-riscv smoketest-flags smoketest-renesas
-          - smoketest-examples smoketest-nxp smoketest-pwm-usb smoketest-avr
-          - smoketest-samd smoketest-stm32 smoketest-nrf smoketest-wasm
+          - smoketest-esp smoketest-flags
+          - smoketest-examples smoketest-avr
+          - smoketest-samd smoketest-wasm
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -254,6 +254,33 @@ jobs:
           tar -C ~/lib -xf tinygo${{ needs.build-linux.outputs.version }}.linux-amd64.tar.gz
           ln -s ~/lib/tinygo/bin/tinygo ~/go/bin/tinygo
       - run: make testchdir ${{ matrix.group }}
+  smoketest-target:
+    # Build the examples in tools/smoketest/rules.go, using the binaries built
+    # in the build-linux job.
+    runs-on: ubuntu-latest
+    needs: build-linux
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/4', '2/4', '3/4', '4/4']
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Install Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.1'
+          cache: true
+      - name: Download release artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: tinygo${{ needs.build-linux.outputs.version }}.linux-amd64.tar.gz
+      - name: Extract release tarball
+        run: |
+          mkdir -p ~/lib
+          tar -C ~/lib -xf tinygo${{ needs.build-linux.outputs.version }}.linux-amd64.tar.gz
+          ln -s ~/lib/tinygo/bin/tinygo ~/go/bin/tinygo
+      - run: make smoketest-target SMOKETEST_TARGET_FLAGS="-shard=${{ matrix.shard }}"
   assert-test-linux:
     # Run all tests that can run on Linux, with LLVM assertions enabled to catch
     # potential bugs.

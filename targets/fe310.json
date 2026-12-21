@@ -8,6 +8,7 @@
 	"build-tags": [
 		"fe310",
 		"sifive",
+		"machine.gpio",
 		"machine.uart",
 		"machine.spi",
 		"machine.spi_tx",

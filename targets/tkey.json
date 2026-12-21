@@ -4,6 +4,7 @@
 	],
 	"build-tags": [
 		"tkey",
+		"machine.gpio",
 		"machine.hwrng"
 	],
 	"features": "+32bit,+c,+zmmul,-relax",

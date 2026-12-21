@@ -1,7 +1,7 @@
 {
 	"inheritable-only": true,
 	"llvm-target": "avr",
-	"build-tags": ["avr", "baremetal", "linux", "arm"],
+	"build-tags": ["avr", "baremetal", "linux", "arm", "machine.gpio"],
 	"int-globals": {
 		"runtime": {
 			"timerNodeCacheMax": 16
