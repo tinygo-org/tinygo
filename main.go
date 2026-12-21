@@ -393,6 +393,16 @@ func Test(pkgName string, standardPackage bool, stdout, stderr io.Writer, option
 			if result.KeepsLTO {
 				writeDSYM(outpath, filepath.Dir(result.Executable))
 			}
+			if testConfig.CPUProfile != "" && cmd.Path == result.Binary {
+				// Profiles record the path of the binary that ran, and the
+				// temporary one is gone by the time pprof reads them.
+				kept, err := filepath.Abs(outpath)
+				if err != nil {
+					return err
+				}
+				cmd.Path = kept
+				cmd.Args[0] = kept
+			}
 		}
 		if testConfig.CompileOnly {
 			// Do not run the test.

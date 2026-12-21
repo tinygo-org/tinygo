@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/pprof/profile"
 	"github.com/tinygo-org/tinygo/builder"
 	"github.com/tinygo-org/tinygo/compileopts"
 	"tinygo.org/x/go-llvm"
@@ -167,6 +168,47 @@ func TestTest(t *testing.T) {
 				}
 				if passed {
 					t.Error("test passed")
+				}
+			})
+
+			t.Run("CPUProfile", func(t *testing.T) {
+				t.Parallel()
+
+				// The profile must name the kept test binary, since the temporary one is removed.
+				if (runtime.GOOS != "darwin" && runtime.GOOS != "linux") || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
+					t.Skip("CPU profiles need darwin or linux on amd64 or arm64")
+				}
+
+				var wg sync.WaitGroup
+				defer wg.Wait()
+
+				out := ioLogger(t, &wg)
+				defer out.Close()
+
+				dir := t.TempDir()
+				binary := filepath.Join(dir, "pass.test")
+				opts := targ.opts
+				opts.TestConfig.CPUProfile = filepath.Join(dir, "cpu.out")
+				passed, err := Test("github.com/tinygo-org/tinygo/tests/testing/pass", false, out, out, &opts, binary)
+				if err != nil {
+					t.Fatalf("test error: %v", err)
+				}
+				if !passed {
+					t.Fatal("test failed")
+				}
+				for _, path := range []string{opts.TestConfig.CPUProfile} {
+					f, err := os.Open(path)
+					if err != nil {
+						t.Fatal(err)
+					}
+					p, err := profile.Parse(f)
+					f.Close()
+					if err != nil {
+						t.Fatalf("%s: %v", path, err)
+					}
+					if len(p.Mapping) == 0 || p.Mapping[0].File != binary {
+						t.Errorf("%s: main mapping is %v, want %s", path, p.Mapping, binary)
+					}
 				}
 			})
 
