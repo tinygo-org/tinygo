@@ -129,3 +129,40 @@ func TestGDBFormatters(t *testing.T) {
 	}
 	checkDebuggerOutput(t, string(output), checks)
 }
+
+func TestDebuggerArgs(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("debugger tests run on darwin and linux")
+	}
+	for _, tc := range []struct {
+		debugger string
+		args     []string
+	}{
+		{"lldb", []string{"-b", "-o", "breakpoint set -n main.stop", "-o", "run", "-o", `target variable -r ^main\.gStr$`, "-o", "bt 2"}},
+		{"gdb", []string{"-nx", "-batch", "-ex", "break main.stop", "-ex", "run", "-ex", "print 'main.gStr'", "-ex", "bt 2"}},
+	} {
+		t.Run(tc.debugger, func(t *testing.T) {
+			t.Parallel()
+			if _, err := exec.LookPath(tc.debugger); err != nil {
+				t.Skip(tc.debugger + " not found")
+			}
+			if tc.debugger == "gdb" && runtime.GOOS != "linux" {
+				t.Skip("gdb test runs on linux")
+			}
+			if tc.debugger == "lldb" && runtime.GOOS == "darwin" && os.Getenv("CI") != "" {
+				t.Skip("breakpoint on main.stop does not resolve on the macOS CI runner")
+			}
+			args := append([]string{"test-main", tc.debugger, "-opt=0", "testdata/debugger.go", "--"}, tc.args...)
+			output, err := exec.Command(os.Args[0], args...).CombinedOutput()
+			if err != nil {
+				t.Fatalf("tinygo %s failed: %v\n%s", tc.debugger, err, output)
+			}
+			checkDebuggerOutput(t, string(output), []string{
+				`main\.stop ?\(\) at \S*debugger\.go`,
+				`main\.main ?\(\) at \S*debugger\.go`,
+				`"hello"`,
+			})
+		})
+	}
+}

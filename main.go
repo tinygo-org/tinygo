@@ -744,7 +744,7 @@ func lldbQuote(s string) string {
 //
 // Note: this command is expected to execute just before exiting, as it
 // modifies global state.
-func Debug(debugger, pkgName string, ocdOutput bool, options *compileopts.Options) error {
+func Debug(debugger, pkgName string, debuggerArgs []string, ocdOutput bool, options *compileopts.Options) error {
 	if debugger == "lldb" {
 		options.DSYM = true
 	}
@@ -1005,6 +1005,8 @@ func Debug(debugger, pkgName string, ocdOutput bool, options *compileopts.Option
 			}
 		}
 	}
+	// User arguments go last, so their commands run after the connect and load above.
+	params = append(params, debuggerArgs...)
 	cmd := executeCommand(config.Options, cmdName, params...)
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
@@ -1795,7 +1797,13 @@ with Ctrl-C/"continue", etc. You may need to install extra tools (like openocd
 and arm-none-eabi-gdb) to be able to do this. Also, you may need a dedicated
 debugger to be able to debug certain boards if no debugger is integrated. Some
 boards (like the BBC micro:bit and most professional evaluation boards) have an
-integrated debugger.`
+integrated debugger.
+
+Arguments after -- go to the debugger, after the ones tinygo adds. This runs
+commands without a terminal:
+
+  tinygo gdb . -- -batch -ex "break main.main" -ex run -ex bt
+  tinygo lldb . -- -b -o "b main.main" -o run -o bt`
 
 	usageClean = `Clean the cache directory, normally stored in $HOME/.cache/tinygo. This is not
 normally needed.`
@@ -1836,6 +1844,7 @@ var (
 		"flash":   usageFlash,
 		"monitor": usageMonitor,
 		"gdb":     usageGdb,
+		"lldb":    usageGdb,
 		"clean":   usageClean,
 		"help":    usageHelp,
 		"version": usageVersion,
@@ -2285,7 +2294,16 @@ func main() {
 				usage(command)
 				os.Exit(1)
 			}
-			err := Debug(command, pkgName, *ocdOutput, options)
+			var debuggerArgs []string
+			if args := flag.Args(); len(args) > 1 {
+				if args[1] != "--" {
+					fmt.Fprintf(os.Stderr, "unexpected arguments after the package: %s\n", strings.Join(args[1:], " "))
+					usage(command)
+					os.Exit(1)
+				}
+				debuggerArgs = args[2:]
+			}
+			err := Debug(command, pkgName, debuggerArgs, *ocdOutput, options)
 			printBuildOutput(err, *flagJSON)
 		}
 	case "run":
