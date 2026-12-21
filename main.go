@@ -987,8 +987,10 @@ func Debug(debugger, pkgName string, debuggerArgs []string, ocdOutput bool, opti
 			break
 		}
 		params = append(params, lldbScript...)
-		params = append(params, "--arch", config.Triple())
 		if port != "" {
+			// Native programs leave out the triple. lldb reads the architecture
+			// from the binary, and a musl triple selects remote-linux, see #7407.
+			params = append(params, "--arch", config.Triple())
 			if strings.HasPrefix(port, ":") {
 				params = append(params, "-o", "gdb-remote "+port[1:])
 			} else {
