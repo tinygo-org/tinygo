@@ -1070,6 +1070,7 @@ func testCompileImportedPackage(t *testing.T, options *compileopts.Options, file
 		NeedsStackObjects:  config.NeedsStackObjects(),
 		PanicUnwind:        config.PanicUnwind(),
 		Debug:              debug,
+		Optimized:          options.Opt != "" && config.Optimized(),
 	}
 	machine, err := NewTargetMachine(compilerConfig)
 	if err != nil {
@@ -1308,7 +1309,7 @@ func TestImportFuncValue(t *testing.T) {
 }
 
 func TestAggregateLocalDebugValue(t *testing.T) {
-	mod, errs := testCompilePackageWithDebug(t, &compileopts.Options{Target: "wasm"}, "debug-locals.go", true)
+	mod, errs := testCompilePackageWithDebug(t, &compileopts.Options{Target: "wasm", Opt: "z"}, "debug-locals.go", true)
 	defer mod.Dispose()
 	if len(errs) != 0 {
 		t.Fatal(errs)
@@ -1352,6 +1353,28 @@ func TestAggregateLocalDebugValue(t *testing.T) {
 	ir = mod.NamedFunction("main.singleField").String()
 	if !strings.Contains(ir, "#dbg_value(%main.one %") {
 		t.Errorf("single field struct local has no value:\n%s", ir)
+	}
+}
+
+func TestUnoptimizedDebugSlots(t *testing.T) {
+	mod, errs := testCompilePackageWithDebug(t, &compileopts.Options{Target: "wasm"}, "debug-locals.go", true)
+	defer mod.Dispose()
+	if len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	if err := llvm.VerifyModule(mod, llvm.ReturnStatusAction); err != nil {
+		t.Fatal(err)
+	}
+	// Codegen at -O0 loses values in reused registers, so locals and
+	// parameters are described by a stack slot.
+	ir := mod.NamedFunction("main.sliceLocal").String()
+	for _, name := range []string{"n", "s"} {
+		if !regexp.MustCompile(`#dbg_value\(ptr %` + name + `\.debug, ![0-9]+, !DIExpression\(DW_OP_deref\)`).MatchString(ir) {
+			t.Errorf("%s has no stack slot:\n%s", name, ir)
+		}
+	}
+	if !strings.Contains(ir, "#dbg_value(i32 %n,") {
+		t.Errorf("parameter n has no register location before its slot is written:\n%s", ir)
 	}
 }
 

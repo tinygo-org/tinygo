@@ -221,6 +221,7 @@ type builder struct {
 	asyncifyCatchIndex int
 	difunc             llvm.Metadata
 	dilocals           map[*types.Var]llvm.Metadata
+	debugSlots         map[*types.Var]llvm.Value // stack copies of locals at -opt=0
 	allocVars          map[*ssa.Alloc]*types.Var // locals that live in memory, for debug info
 	memoryVars         map[*types.Var]bool
 	initInlinedAt      llvm.Metadata            // fake inlinedAt position
@@ -255,6 +256,7 @@ func newBuilder(c *context, irbuilder llvm.Builder, f *ssa.Function) *builder {
 		locals:         make(map[ssa.Value]llvm.Value),
 		indirectValues: make(map[ssa.Value]llvm.Value),
 		dilocals:       make(map[*types.Var]llvm.Metadata),
+		debugSlots:     make(map[*types.Var]llvm.Value),
 	}
 }
 
@@ -988,7 +990,26 @@ func (b *builder) createDebugRef(instr *ssa.DebugRef) {
 		b.dibuilder.InsertValueAtEnd(ptr, dbgVar, expr, loc, b.GetInsertBlock())
 		return
 	}
-	b.insertDebugValue(b.getValue(x, getPos(instr)), dbgVar, loc, b.GetInsertBlock())
+	value := b.getValue(x, getPos(instr))
+	if !b.Optimized {
+		b.storeDebugSlot(variable, value, dbgVar, loc)
+		return
+	}
+	b.insertDebugValue(value, dbgVar, loc, b.GetInsertBlock())
+}
+
+// storeDebugSlot copies a local to a stack slot that describes it. Codegen at
+// -O0 does not track values once their register is reused. clang -O0 also
+// keeps locals in memory.
+func (b *builder) storeDebugSlot(variable *types.Var, value llvm.Value, dbgVar llvm.Metadata, loc llvm.DebugLoc) {
+	slot, ok := b.debugSlots[variable]
+	if !ok || slot.AllocatedType() != value.Type() {
+		slot = llvmutil.CreateEntryBlockAlloca(b.Builder, value.Type(), variable.Name()+".debug")
+		b.debugSlots[variable] = slot
+	}
+	b.CreateStore(value, slot)
+	expr := b.dibuilder.CreateExpression([]uint64{0x06}) // DW_OP_deref, DWARF 5 section 2.5.1.3.
+	b.dibuilder.InsertValueAtEnd(slot, dbgVar, expr, loc, b.GetInsertBlock())
 }
 
 // findAllocVars finds the locals that go/ssa keeps in memory. Their Alloc has
@@ -1737,6 +1758,10 @@ func (b *builder) createFunctionStart(intrinsic bool) {
 			fieldOffsets := b.expandFormalParamOffsets(llvmType)
 			for i, field := range fields {
 				b.insertDebugValuePiece(field, fieldOffsets[i], b.targetData.TypeAllocSize(llvmType), dbgParam, loc, entryBlock)
+			}
+			if !b.Optimized {
+				// The registers describe the parameter until the slot is written.
+				b.storeDebugSlot(param.Object().(*types.Var), b.locals[param], dbgParam, loc)
 			}
 		}
 	}
