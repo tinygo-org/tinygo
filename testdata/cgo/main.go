@@ -73,6 +73,7 @@ func main() {
 	println("static headerfunc:", C.headerfunc_static(5))
 	println("notLess:", notLess)
 	headerfunc_2()
+	weakLinkage()
 
 	// equivalent types
 	var cInt8 C.schar = 5
