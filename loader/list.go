@@ -9,10 +9,20 @@ import (
 	"github.com/tinygo-org/tinygo/goenv"
 )
 
+// GoEnv returns the environment variables that make the go tool see the same
+// GOROOT and target as TinyGo.
+func GoEnv(config *compileopts.Config) ([]string, error) {
+	goroot, err := GetCachedGoroot(config)
+	if err != nil {
+		return nil, err
+	}
+	return []string{"GOROOT=" + goroot, "GOOS=" + config.GOOS(), "GOARCH=" + config.GOARCH(), "CGO_ENABLED=1"}, nil
+}
+
 // List returns a ready-to-run *exec.Cmd for running the `go list` command with
 // the configuration used for TinyGo.
 func List(config *compileopts.Config, extraArgs, pkgs []string) (*exec.Cmd, error) {
-	goroot, err := GetCachedGoroot(config)
+	env, err := GoEnv(config)
 	if err != nil {
 		return nil, err
 	}
@@ -25,6 +35,6 @@ func List(config *compileopts.Config, extraArgs, pkgs []string) (*exec.Cmd, erro
 	if config.Options.Directory != "" {
 		cmd.Dir = config.Options.Directory
 	}
-	cmd.Env = append(cmd.Environ(), "GOROOT="+goroot, "GOOS="+config.GOOS(), "GOARCH="+config.GOARCH(), "CGO_ENABLED=1")
+	cmd.Env = append(cmd.Environ(), env...)
 	return cmd, nil
 }
