@@ -49,6 +49,7 @@ func main() {
 
 	println("\n# indirect recover")
 	indirectRecover()
+	indirectRecoverMethod()
 
 	println("\n# runtime.Goexit")
 	runtimeGoexit()
@@ -232,9 +233,11 @@ func deferPanic() {
 	println("defer panic")
 }
 
-// TODO: Go only allows recover() to succeed when called directly from a
-// deferred function. Update this test once runtime recover can distinguish it.
+// Go only allows recover() to succeed when called directly from a deferred function.
 func indirectRecover() {
+	defer func() {
+		printitf("recovered in the deferred function:", recover())
+	}()
 	defer func() {
 		if r := indirectRecoverHelper(); r == nil {
 			println("indirect recover returned nil")
@@ -243,6 +246,19 @@ func indirectRecover() {
 		}
 	}()
 	panic("indirect panic")
+}
+
+type recoverMethod struct{ a, b, c int }
+
+func (recoverMethod) recover() {
+	printitf("recovered in a method:", recover())
+}
+
+// A deferred interface method runs through a wrapper and can still recover.
+func indirectRecoverMethod() {
+	var value interface{ recover() } = recoverMethod{}
+	defer value.recover()
+	panic("method panic")
 }
 
 //go:noinline

@@ -355,7 +355,7 @@ func (b *builder) getRuntimeAssertBlock(blockPrefix, assertFunc string) llvm.Bas
 	}
 	b.SetInsertPointAtEnd(block)
 	b.inFaultBlock = true
-	if b.hasDeferFrame() {
+	if b.catchesPanic() {
 		b.createFaultCheckpoint()
 	}
 	if nopanic {

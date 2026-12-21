@@ -41,7 +41,9 @@ defer panic
 recovered from deferred call: deferred panic
 
 # indirect recover
-indirect recover returned: indirect panic
+indirect recover returned nil
+recovered in the deferred function: indirect panic
+recovered in a method: method panic
 
 # runtime.Goexit
 Goexit deferred function, recover is nil: true

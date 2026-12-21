@@ -1042,7 +1042,7 @@ func (r *runner) evaluateCall(fn *function, inst instruction, operands []value, 
 		// which case this call won't even get to this point but will
 		// already be emitted in initAll.
 		return nil
-	case callFn.name == "runtime._recover":
+	case callFn.name == "runtime._recover" || callFn.name == "runtime.isDeferredCall":
 		// Panicking calls stay at runtime, so recover returns nil here.
 		// https://go.dev/ref/spec#Handling_panics
 		locals[inst.localIndex] = r.getValue(llvm.ConstNull(inst.llvmInst.Type()))

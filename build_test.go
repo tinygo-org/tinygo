@@ -1063,10 +1063,12 @@ func runPlatTests(options compileopts.Options, tests []string, t *testing.T) {
 			runTest("rand.go", options, t, nil, nil)
 		})
 	}
-	t.Run("recover.go", func(t *testing.T) {
-		t.Parallel()
-		runTest("recover.go", options, t, nil, nil)
-	})
+	for _, name := range []string{"recover.go", "recover-large.go"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			runTest(name, options, t, nil, nil)
+		})
+	}
 	if isWebAssembly && options.Target != "wasip3" {
 		t.Run("recover-explicit.go", func(t *testing.T) {
 			t.Parallel()

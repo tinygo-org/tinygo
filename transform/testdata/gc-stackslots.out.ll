@@ -876,6 +876,49 @@ define ptr @hostImportSafePoint() {
   ret ptr %ptr
 }
 
+define void @"catchesPanic$rundefers"(ptr %frame, ptr %context) #3 {
+  %unused = call ptr @runtime.alloc(i32 4, ptr null)
+  ret void
+}
+
+define ptr @catchesPanic(i1 %fail, ptr %frame) {
+  %gc.stackobject = alloca [1 x ptr], align 4
+  store volatile ptr %gc.stackobject, ptr @runtime.gcStackObjects, align 4
+  %1 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr null, ptr %1, align 4
+  %ptr = call ptr @getPointer()
+  store ptr @"catchesPanic$rundefers", ptr %frame, align 4
+  br i1 %fail, label %throw, label %done
+
+throw:                                            ; preds = %0
+  %2 = getelementptr [1 x ptr], ptr %gc.stackobject, i32 0, i32 0
+  store ptr %ptr, ptr %2, align 4
+  call void @runtime.lookupPanic()
+  ret ptr %ptr
+
+done:                                             ; preds = %0
+  ret ptr null
+}
+
+define void @"runsDefers$rundefers"(ptr %frame, ptr %context) {
+  %unused = call ptr @runtime.alloc(i32 4, ptr null)
+  ret void
+}
+
+define ptr @runsDefers(i1 %fail, ptr %frame) {
+  %ptr = call ptr @getPointer()
+  store ptr @"runsDefers$rundefers", ptr %frame, align 4
+  br i1 %fail, label %throw, label %done
+
+throw:                                            ; preds = %0
+  call void @runtime.lookupPanic()
+  ret ptr %ptr
+
+done:                                             ; preds = %0
+  ret ptr null
+}
+
 attributes #0 = { memory(argmem: readwrite) "wasm-import-module"="env" "wasm-import-name"="hostCall" }
 attributes #1 = { nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none) }
 attributes #2 = { nocallback nofree nounwind willreturn memory(argmem: readwrite) }
+attributes #3 = { "tinygo-defer-recovers" }

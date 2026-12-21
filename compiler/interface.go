@@ -1664,7 +1664,7 @@ func (b *builder) getInterfaceAssertBlock() llvm.BasicBlock {
 	b.interfaceAssertBlock = block
 	b.SetInsertPointAtEnd(block)
 	b.inFaultBlock = true
-	if b.hasDeferFrame() {
+	if b.catchesPanic() {
 		b.createFaultCheckpoint()
 	}
 	b.createRuntimeInvoke("interfaceTypeAssert", []llvm.Value{b.i1False}, "")
