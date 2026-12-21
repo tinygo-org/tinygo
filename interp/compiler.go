@@ -83,7 +83,7 @@ func (r *runner) compileFunction(llvmFn llvm.Value) *function {
 		attributes: llvmutil.ReadFunctionUsageAttributes(llvmFn),
 		noruntime:  !llvmFn.GetStringAttributeAtIndex(-1, "tinygo-noruntime").IsNil(),
 	}
-	if llvmFn.IsDeclaration() {
+	if llvmFn.IsDeclaration() || isInterposable(llvmFn.Linkage()) {
 		// Nothing to do.
 		return fn
 	}

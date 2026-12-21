@@ -55,6 +55,7 @@ type objectFlags uint8
 
 const (
 	objectConstant      objectFlags = 1 << iota // constant global
+	objectNoStore                               // the linker may keep a different definition
 	objectExternalLoad                          // runtime code may read the object
 	objectExternalStore                         // runtime code may write the object
 )
@@ -323,12 +324,12 @@ func (mv *memoryView) markExternalObject(index uint32) error {
 	return mv.markExternalPointers(obj.buffer)
 }
 
-// hasExternalLoadOrStore returns true if this object has an external load or
-// store. If this has happened, it is not possible for the interpreter to load
-// from the object or store to it without affecting the behavior of the program.
-func (mv *memoryView) hasExternalLoadOrStore(v pointerValue) bool {
+// noStoreAllowed returns true if the interpreter cannot store to this object.
+// This is the case after an external load or store, or if the linker may keep
+// a definition of the object without the store.
+func (mv *memoryView) noStoreAllowed(v pointerValue) bool {
 	obj := mv.get(v.index())
-	return obj.flags&(objectExternalLoad|objectExternalStore) != 0
+	return obj.flags&(objectExternalLoad|objectExternalStore|objectNoStore) != 0
 }
 
 // hasExternalStore returns true if this object has an external store. If this
@@ -465,8 +466,8 @@ func (mv *memoryView) writeRaw(index, offset uint32, src rawValue) bool {
 // reverted. Returns true on success, false if the object to store to is
 // external.
 func (mv *memoryView) store(v value, p pointerValue) bool {
-	if checks && mv.hasExternalLoadOrStore(p) {
-		panic("interp: store to object with external load/store")
+	if checks && mv.noStoreAllowed(p) {
+		panic("interp: store to object that does not allow stores")
 	}
 	index := p.index()
 	obj := mv.get(index)
@@ -1445,7 +1446,11 @@ func (r *runner) getValue(llvmValue llvm.Value) value {
 			r.objects = append(r.objects, obj)
 			if !llvmValue.IsAGlobalVariable().IsNil() {
 				obj.size = uint32(r.targetData.TypeAllocSize(llvmValue.GlobalValueType()))
-				if initializer := llvmValue.Initializer(); !initializer.IsNil() && !isPSRAMGlobal(llvmValue) {
+				linkage := llvmValue.Linkage()
+				if linkage == llvm.LinkOnceODRLinkage || linkage == llvm.WeakODRLinkage || linkage == llvm.AvailableExternallyLinkage {
+					obj.flags |= objectNoStore
+				}
+				if initializer := llvmValue.Initializer(); !initializer.IsNil() && !isPSRAMGlobal(llvmValue) && !isInterposable(linkage) {
 					// Treat the global as external if its initializer is only known at runtime.
 					buf := r.getValue(initializer)
 					if _, ok := buf.(localValue); !ok {
@@ -1624,4 +1629,15 @@ func reverseBytes(buf []byte) {
 func isPSRAMGlobal(global llvm.Value) bool {
 	section := global.Section()
 	return section == ".psram" || strings.HasPrefix(section, ".psram.")
+}
+
+// isInterposable reports whether the linker may replace this definition with a
+// different one. See https://llvm.org/docs/LangRef.html#linkage-types.
+func isInterposable(linkage llvm.Linkage) bool {
+	switch linkage {
+	case llvm.WeakAnyLinkage, llvm.LinkOnceAnyLinkage, llvm.CommonLinkage, llvm.ExternalWeakLinkage:
+		return true
+	default:
+		return false
+	}
 }

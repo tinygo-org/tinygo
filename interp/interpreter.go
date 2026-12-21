@@ -409,7 +409,7 @@ func (r *runner) evaluateMemory(fn *function, inst instruction, operands []value
 		if err != nil {
 			return r.errorAt(inst, err)
 		}
-		if inst.llvmInst.IsVolatile() || mem.hasExternalLoadOrStore(ptr) {
+		if inst.llvmInst.IsVolatile() || mem.noStoreAllowed(ptr) {
 			return r.runAtRuntime(fn, inst, locals, mem)
 		}
 		val := operands[0]
@@ -429,7 +429,7 @@ func (r *runner) evaluateMemory(fn *function, inst instruction, operands []value
 		val := operands[1]
 		size := val.len(r)
 		var old value
-		if !inst.llvmInst.IsVolatile() && !mem.hasExternalLoadOrStore(ptr) && (size == 1 || size == 2 || size == 4 || size == 8) {
+		if !inst.llvmInst.IsVolatile() && !mem.noStoreAllowed(ptr) && (size == 1 || size == 2 || size == 4 || size == 8) {
 			old = mem.load(ptr, size)
 		}
 		if old == nil {
@@ -449,7 +449,7 @@ func (r *runner) evaluateMemory(fn *function, inst instruction, operands []value
 			return r.errorAt(inst, err)
 		}
 		var old value
-		if !inst.llvmInst.IsVolatile() && !mem.hasExternalLoadOrStore(ptr) {
+		if !inst.llvmInst.IsVolatile() && !mem.noStoreAllowed(ptr) {
 			old = mem.load(ptr, operands[1].len(r))
 		}
 		if old == nil {
@@ -1227,7 +1227,7 @@ func (r *runner) evaluateCall(fn *function, inst instruction, operands []value, 
 			return r.errorAt(inst, err)
 		}
 		obj := mem.get(dst.index())
-		if mem.hasExternalLoadOrStore(dst) || obj.buffer == nil || uint64(dst.offset())+nBytes > uint64(obj.size) {
+		if mem.noStoreAllowed(dst) || obj.buffer == nil || uint64(dst.offset())+nBytes > uint64(obj.size) {
 			return r.runAtRuntime(fn, inst, locals, mem)
 		}
 		fill, err := operands[2].Uint(r)
@@ -1269,7 +1269,7 @@ func (r *runner) evaluateCall(fn *function, inst instruction, operands []value, 
 			if err != nil {
 				return r.errorAt(inst, err)
 			}
-			if mem.hasExternalStore(src) || mem.hasExternalLoadOrStore(dst) {
+			if mem.hasExternalStore(src) || mem.noStoreAllowed(dst) {
 				// These are the same checks as there are on llvm.Load
 				// and llvm.Store in the interpreter. Copying is
 				// essentially loading from the source array and storing
