@@ -171,10 +171,10 @@ func TestTest(t *testing.T) {
 				}
 			})
 
-			t.Run("CPUProfile", func(t *testing.T) {
+			t.Run("Profiles", func(t *testing.T) {
 				t.Parallel()
 
-				// The profile must name the kept test binary, since the temporary one is removed.
+				// Profiles must name the kept test binary, since the temporary one is removed.
 				if (runtime.GOOS != "darwin" && runtime.GOOS != "linux") || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
 					t.Skip("CPU profiles need darwin or linux on amd64 or arm64")
 				}
@@ -185,18 +185,29 @@ func TestTest(t *testing.T) {
 				out := ioLogger(t, &wg)
 				defer out.Close()
 
+				// Keep 64 MB live so the heap profile, sampled every 512 KB, has samples.
 				dir := t.TempDir()
-				binary := filepath.Join(dir, "pass.test")
+				for name, content := range map[string]string{
+					"go.mod":        "module example.com/profiles\n\ngo 1.25.0\n",
+					"alloc_test.go": "package profiles\n\nimport \"testing\"\n\nvar sink [][]byte\n\nfunc TestAlloc(t *testing.T) {\n\tfor i := 0; i < 1<<16; i++ {\n\t\tsink = append(sink, make([]byte, 1024))\n\t}\n}\n",
+				} {
+					if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				binary := filepath.Join(dir, "profiles.test")
 				opts := targ.opts
+				opts.Directory = dir
 				opts.TestConfig.CPUProfile = filepath.Join(dir, "cpu.out")
-				passed, err := Test("github.com/tinygo-org/tinygo/tests/testing/pass", false, out, out, &opts, binary)
+				opts.TestConfig.MemProfile = filepath.Join(dir, "mem.out")
+				passed, err := Test(".", false, out, out, &opts, binary)
 				if err != nil {
 					t.Fatalf("test error: %v", err)
 				}
 				if !passed {
 					t.Fatal("test failed")
 				}
-				for _, path := range []string{opts.TestConfig.CPUProfile} {
+				for _, path := range []string{opts.TestConfig.CPUProfile, opts.TestConfig.MemProfile} {
 					f, err := os.Open(path)
 					if err != nil {
 						t.Fatal(err)

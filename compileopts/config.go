@@ -869,5 +869,6 @@ type TestConfig struct {
 	BenchMem          bool
 	Shuffle           string
 	CPUProfile        string
+	MemProfile        string
 	Timeout           time.Duration
 }

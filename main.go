@@ -287,6 +287,20 @@ func Test(pkgName string, standardPackage bool, stdout, stderr io.Writer, option
 	if err != nil {
 		return false, err
 	}
+	if options.TestConfig.MemProfile != "" {
+		options.Tags = append(slices.Clone(options.Tags), "tinygo.memprofile")
+		if config.GOARCH() == "wasm" {
+			options.MemProfileStacks = true
+		}
+		if options.GC == "" && config.GC() == "boehm" {
+			// Boehm has no hook to sample allocations.
+			options.GC = "precise"
+		}
+		config, err = builder.NewConfig(options)
+		if err != nil {
+			return false, err
+		}
+	}
 
 	testConfig := &options.TestConfig
 
@@ -322,19 +336,20 @@ func Test(pkgName string, standardPackage bool, stdout, stderr io.Writer, option
 	if testConfig.Shuffle != "" {
 		flags = append(flags, "-test.shuffle="+testConfig.Shuffle)
 	}
-	if testConfig.CPUProfile != "" {
-		// The test binary runs in the package directory (cmd.Dir below), but
-		// go test writes the profile where it was invoked, so a relative path
-		// has to be made absolute here rather than left to the binary.
-		cpuprofile := testConfig.CPUProfile
-		if !filepath.IsAbs(cpuprofile) {
-			wd, err := os.Getwd()
-			if err != nil {
-				return false, err
-			}
-			cpuprofile = filepath.Join(wd, cpuprofile)
+	// The test binary runs in the package directory (cmd.Dir below), but
+	// go test writes profiles where it was invoked, so make the paths absolute.
+	for _, profile := range []struct{ flag, path string }{
+		{"-test.cpuprofile=", testConfig.CPUProfile},
+		{"-test.memprofile=", testConfig.MemProfile},
+	} {
+		if profile.path == "" {
+			continue
 		}
-		flags = append(flags, "-test.cpuprofile="+cpuprofile)
+		path, err := filepath.Abs(profile.path)
+		if err != nil {
+			return false, err
+		}
+		flags = append(flags, profile.flag+path)
 	}
 	if testConfig.Timeout != 0 {
 		flags = append(flags, "-test.timeout="+testConfig.Timeout.String())
@@ -378,7 +393,8 @@ func Test(pkgName string, standardPackage bool, stdout, stderr io.Writer, option
 	var importPath string
 	_, err = buildAndRunTo(pkgName, buildOutpath, config, output, flags, nil, 0, func(cmd *exec.Cmd, result *builder.BuildResult) error {
 		importPath = strings.TrimSuffix(result.ImportPath, ".test")
-		if (testConfig.CompileOnly || outpath != "" || testConfig.CPUProfile != "") && result.Binary != "" {
+		profiling := testConfig.CPUProfile != "" || testConfig.MemProfile != ""
+		if (testConfig.CompileOnly || outpath != "" || profiling) && result.Binary != "" {
 			// Write test binary to the specified file name.
 			// An empty result.Binary means a .o, .bc or .ll file was already written.
 			if outpath == "" {
@@ -393,7 +409,7 @@ func Test(pkgName string, standardPackage bool, stdout, stderr io.Writer, option
 			if result.KeepsLTO {
 				writeDSYM(outpath, filepath.Dir(result.Executable))
 			}
-			if testConfig.CPUProfile != "" && cmd.Path == result.Binary {
+			if profiling && cmd.Path == result.Binary {
 				// Profiles record the path of the binary that ran, and the
 				// temporary one is gone by the time pprof reads them.
 				kept, err := filepath.Abs(outpath)
@@ -2127,6 +2143,7 @@ func main() {
 		flag.BoolVar(&testConfig.BenchMem, "benchmem", false, "show memory stats for benchmarks")
 		flag.StringVar(&testConfig.Shuffle, "shuffle", "", "shuffle the order the tests and benchmarks run")
 		flag.StringVar(&testConfig.CPUProfile, "cpuprofile", "", "write a CPU profile to the named file")
+		flag.StringVar(&testConfig.MemProfile, "memprofile", "", "write a heap profile to the named file")
 		flag.DurationVar(&testConfig.Timeout, "timeout", 0, "panic the test binary after duration `d`; unset leaves the timeout disabled, unlike go test")
 	}
 
@@ -2331,6 +2348,10 @@ func main() {
 			// go test refuses this: the packages run concurrently and would
 			// overwrite one profile file.
 			fmt.Println("cannot use -cpuprofile flag with multiple packages")
+			os.Exit(1)
+		}
+		if testConfig.MemProfile != "" && len(explicitPkgNames) > 1 {
+			fmt.Println("cannot use -memprofile flag with multiple packages")
 			os.Exit(1)
 		}
 
