@@ -175,7 +175,7 @@ func Run(mod llvm.Module, timeout time.Duration, maxLoopIterations int, debug bo
 		if obj.buffer == nil {
 			continue
 		}
-		if obj.constant {
+		if obj.flags&objectConstant != 0 {
 			continue // constant buffers can't have been modified
 		}
 		initializer, err := obj.buffer.toLLVMValue(obj.llvmGlobal.GlobalValueType(), &mem)
@@ -282,7 +282,7 @@ func RunFunc(fn llvm.Value, timeout time.Duration, maxLoopIterations int, debug 
 		if obj.buffer == nil {
 			continue
 		}
-		if obj.constant {
+		if obj.flags&objectConstant != 0 {
 			continue // constant, so can't have been modified
 		}
 		initializer, err := obj.buffer.toLLVMValue(obj.llvmGlobal.GlobalValueType(), &mem)
@@ -331,9 +331,7 @@ func (r *runner) markExternalLoad(llvmValue llvm.Value) error {
 		return err
 	}
 	for index, obj := range mem.objects {
-		if obj.marked > r.objects[index].marked {
-			r.objects[index].marked = obj.marked
-		}
+		r.objects[index].flags |= obj.flags & (objectExternalLoad | objectExternalStore)
 	}
 	return nil
 }
