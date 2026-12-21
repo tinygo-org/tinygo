@@ -2183,3 +2183,25 @@ func TestTinyGoEmbeddedMethods(t *testing.T) {
 		t.Errorf("f(o) = %d, want 2", v)
 	}
 }
+
+func TestTinyValueEqualNestedInterface(t *testing.T) {
+	type S struct {
+		A any
+		B int
+	}
+	tests := []struct {
+		v, u any
+		eq   bool
+	}{
+		{S{A: 1, B: 2}, S{A: 3, B: 2}, false},
+		{S{A: 1, B: 2}, S{A: 1, B: 2}, true},
+		{[2]any{"x", 1}, [2]any{"y", 1}, false},
+		{[2]any{"x", 1}, [2]any{"x", 1}, true},
+	}
+	for _, tt := range tests {
+		v, u := ValueOf(tt.v), ValueOf(tt.u)
+		if got := v.Equal(u); got != tt.eq {
+			t.Errorf("%v.Equal(%v) = %t, want %t", v, u, got, tt.eq)
+		}
+	}
+}
