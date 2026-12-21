@@ -62,8 +62,6 @@ smoketest-examples: | build/smoke
 	# test all examples (except pwm)
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=pga2350             examples/echo
 	@$(MD5SUM) $(SMOKE_OUT).hex
-	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=pca10040            examples/adc
-	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=pca10040            examples/blinky2
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=pca10040            examples/button
@@ -534,12 +532,8 @@ ifneq ($(XTENSA), 0)
 	@$(MD5SUM) $(SMOKE_OUT).bin
 	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=xiao-esp32c5      	examples/pwm
 	@$(MD5SUM) $(SMOKE_OUT).bin
-	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=xiao-esp32c5      	examples/adc
-	@$(MD5SUM) $(SMOKE_OUT).bin
 	# xiao-esp32c6
 	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=xiao-esp32c6      	examples/blinky1
-	@$(MD5SUM) $(SMOKE_OUT).bin
-	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=xiao-esp32c6   		examples/adc
 	@$(MD5SUM) $(SMOKE_OUT).bin
 	# waveshare-esp32c6-lcd-1.47
 	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=waveshare-esp32c6-lcd-1.47 examples/machinetest
@@ -560,8 +554,6 @@ ifneq ($(XTENSA), 0)
 	# xiao-esp32s3
 	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=xiao-esp32s3   		examples/pwm
 	@$(MD5SUM) $(SMOKE_OUT).bin
-	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=xiao-esp32s3   		examples/adc
-	@$(MD5SUM) $(SMOKE_OUT).bin
 	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=xiao-esp32s3 -tags=usbotg examples/echo
 	@$(MD5SUM) $(SMOKE_OUT).bin
 	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=xiao-esp32s3 -tags=usbotg examples/usb-storage
@@ -573,8 +565,6 @@ ifneq ($(XTENSA), 0)
 	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=xiao-esp32s3 -tags=usbotg -scheduler=cores examples/usb-storage
 	@$(MD5SUM) $(SMOKE_OUT).bin
 	# esp32s3-supermini
-	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=esp32s3-supermini   	examples/adc
-	@$(MD5SUM) $(SMOKE_OUT).bin
 	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=feather-esp32s3-tft examples/blinky1
 	@$(MD5SUM) $(SMOKE_OUT).bin
 endif
@@ -602,8 +592,6 @@ smoketest-riscv: SMOKE_OUT = build/smoke/riscv
 smoketest-riscv: | build/smoke
 	# esp32c3-supermini
 	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=esp32c3-supermini   	examples/pwm
-	@$(MD5SUM) $(SMOKE_OUT).bin
-	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=esp32c3-supermini   	examples/adc
 	@$(MD5SUM) $(SMOKE_OUT).bin
 
 	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=qtpy-esp32c3        examples/machinetest

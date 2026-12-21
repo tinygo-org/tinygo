@@ -3,6 +3,7 @@ package main
 // Each example names the build tags a target must provide to build it. The
 // tool builds each example on one target per parent target.
 var (
+	adc        = example("examples/adc", "machine.adc")
 	blinky1    = example("examples/blinky1", "machine.gpio")
 	deepsleep  = example("examples/deepsleep", "machine.deepsleep")
 	echo       = example("examples/echo", "machine.uart")
@@ -21,6 +22,12 @@ var (
 
 // Targets that rules name.
 var (
+	atsamd51g19a = target("atsamd51g19a")
+	atsamd51j19a = target("atsamd51j19a")
+	attiny85     = target("attiny85")
+	stm32h7      = target("stm32h7")
+	teensy40     = target("teensy40")
+	teensy41     = target("teensy41")
 	atsamd51j20a = target("atsamd51j20a")
 	atsamd51p19a = target("atsamd51p19a")
 	atsamd51p20a = target("atsamd51p20a")
@@ -101,6 +108,23 @@ func rules(r *ruleSet) {
 	r.noExample("machine.spi_tx", "selects the SPI Tx implementation that examples/mcp3008 builds")
 
 	// Known failures
+	r.skip(adc, atmega1284p, "atmega1284p defines no machine.ADC2")
+	r.skip(adc, atmega328pb, "atmega328pb defines no machine.ADC2")
+	r.skip(adc, atsamd21e18a, "gemma-m0 defines no machine.ADC2")
+	r.skip(adc, atsamd51g19a, "itsybitsy-m4 defines no machine.ADC2")
+	r.skip(adc, atsamd51j19a, "feather-m4 defines no machine.ADC2")
+	r.skip(adc, atsamd51j20a, "pyportal defines no machine.ADC2")
+	r.skip(adc, atsamd51p20a, "grandcentral-m4 defines no machine.ADC2")
+	r.skip(adc, atsame51j19a, "feather-m4-can defines no machine.ADC2")
+	r.skip(adc, atsame54p20a, "atsame54-xpro defines no machine.ADC2")
+	r.skip(adc, attiny85, "digispark defines no machine.ADC2")
+	r.skip(adc, esp32, "adafruit-esp32-feather-v2 defines no machine.ADC2")
+	r.skip(adc, nrf52840, "bluemicro840 defines no machine.ADC2")
+	r.skip(adc, stm32f4, "feather-stm32f405 defines no machine.ADC2")
+	r.skip(adc, stm32g0, "amken-trio defines no machine.ADC2")
+	r.skip(adc, stm32h7, "nucleo-h753zi defines no machine.ADC2")
+	r.skip(adc, teensy40, "teensy40 defines no machine.ADC2")
+	r.skip(adc, teensy41, "teensy41 defines no machine.ADC2")
 	r.skip(pwm, atmega328pb, "examples/pwm has no file for atmega328pb")
 	r.skip(pwm, atsamd21e18a, "examples/pwm has no file for gemma-m0")
 	r.skip(pwm, atsamd21g18a, "examples/pwm has no file for arduino-m0")
