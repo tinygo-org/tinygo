@@ -43,13 +43,21 @@ type object struct {
 	llvmGlobal     llvm.Value
 	llvmType       llvm.Type // must match llvmGlobal.GlobalValueType() if both are set, may be unset if llvmGlobal is set
 	llvmLayoutType llvm.Type // LLVM type based on runtime.alloc layout parameter, if available
-	globalName     string    // name, if not yet created (not guaranteed to be the final name)
 	buffer         value     // buffer with value as given by interp, nil if external
-	size           uint32    // must match buffer.len(), if available
+	globalName     string    // name, if not yet created (not guaranteed to be the final name)
 	align          int       // alignment of the object (may be 0 if unknown)
-	constant       bool      // true if this is a constant global
-	marked         uint8     // 0 means unmarked, 1 means external read, 2 means external write
+	size           uint32    // must match buffer.len(), if available
+	flags          objectFlags
 }
+
+// objectFlags holds the properties and external marks of an object.
+type objectFlags uint8
+
+const (
+	objectConstant      objectFlags = 1 << iota // constant global
+	objectExternalLoad                          // runtime code may read the object
+	objectExternalStore                         // runtime code may write the object
+)
 
 // clone() returns a cloned version of this object, for when an object needs to
 // be written to for example.
@@ -144,7 +152,7 @@ func (mv *memoryView) revert() {
 // that would mean the external read (done at runtime) reads from a state that
 // would not exist had the whole initialization been done at runtime.
 func (mv *memoryView) markExternalLoad(llvmValue llvm.Value) error {
-	return mv.markExternal(llvmValue, 1)
+	return mv.markExternal(llvmValue, objectExternalLoad)
 }
 
 // markExternalStore marks the given LLVM value as having an external write.
@@ -152,12 +160,12 @@ func (mv *memoryView) markExternalLoad(llvmValue llvm.Value) error {
 // that would happen in a different order than if all initialization were
 // happening at runtime.
 func (mv *memoryView) markExternalStore(llvmValue llvm.Value) error {
-	return mv.markExternal(llvmValue, 2)
+	return mv.markExternal(llvmValue, objectExternalLoad|objectExternalStore)
 }
 
 // markExternal is a helper for markExternalLoad and markExternalStore, and
 // should not be called directly.
-func (mv *memoryView) markExternal(llvmValue llvm.Value, mark uint8) error {
+func (mv *memoryView) markExternal(llvmValue llvm.Value, mark objectFlags) error {
 	if llvmValue.IsUndef() || llvmValue.IsNull() {
 		// Null and undef definitely don't contain (valid) pointers.
 		return nil
@@ -170,17 +178,16 @@ func (mv *memoryView) markExternal(llvmValue llvm.Value, mark uint8) error {
 	if !llvmValue.IsAGlobalValue().IsNil() {
 		objectIndex := mv.r.getValue(llvmValue).(pointerValue).index()
 		obj := mv.get(objectIndex)
-		if obj.marked < mark {
+		if obj.flags&mark != mark {
 			obj = obj.clone()
-			obj.marked = mark
+			obj.flags |= mark
 			if mv.objects == nil {
 				mv.objects = make(map[uint32]object)
 			}
 			mv.objects[objectIndex] = obj
 			if !llvmValue.IsAGlobalVariable().IsNil() {
-				// Using mark '2' (which means read/write access) because
-				// even from an object that is only read from, the resulting
-				// loaded pointer can be written to.
+				// Mark read and write access, because a pointer loaded from
+				// an object that is only read can be written through.
 				if obj.buffer != nil {
 					// The LLVM initializer is only updated after interp has
 					// finished, so walk the current value of the object.
@@ -189,7 +196,7 @@ func (mv *memoryView) markExternal(llvmValue llvm.Value, mark uint8) error {
 						return err
 					}
 				} else if initializer := llvmValue.Initializer(); !initializer.IsNil() {
-					err := mv.markExternal(initializer, 2)
+					err := mv.markExternal(initializer, objectExternalLoad|objectExternalStore)
 					if err != nil {
 						return err
 					}
@@ -216,9 +223,9 @@ func (mv *memoryView) markExternal(llvmValue llvm.Value, mark uint8) error {
 						}
 						numOperands := inst.OperandsCount()
 						for i := range numOperands {
-							// Using mark '2' (which means read/write access)
-							// because this might be a store instruction.
-							err := mv.markExternal(inst.Operand(i), 2)
+							// Mark read and write access, because this might
+							// be a store instruction.
+							err := mv.markExternal(inst.Operand(i), objectExternalLoad|objectExternalStore)
 							if err != nil {
 								return err
 							}
@@ -298,14 +305,14 @@ func (mv *memoryView) markExternalPointers(v value) error {
 func (mv *memoryView) markExternalObject(index uint32) error {
 	obj := mv.get(index)
 	if !obj.llvmGlobal.IsNil() {
-		return mv.markExternal(obj.llvmGlobal, 2)
+		return mv.markExternal(obj.llvmGlobal, objectExternalLoad|objectExternalStore)
 	}
-	if obj.marked >= 2 {
+	if obj.flags&objectExternalStore != 0 {
 		return nil
 	}
 	// This is a heap object that does not have an LLVM global yet.
 	obj = obj.clone()
-	obj.marked = 2
+	obj.flags |= objectExternalLoad | objectExternalStore
 	if mv.objects == nil {
 		mv.objects = make(map[uint32]object)
 	}
@@ -321,7 +328,7 @@ func (mv *memoryView) markExternalObject(index uint32) error {
 // from the object or store to it without affecting the behavior of the program.
 func (mv *memoryView) hasExternalLoadOrStore(v pointerValue) bool {
 	obj := mv.get(v.index())
-	return obj.marked >= 1
+	return obj.flags&(objectExternalLoad|objectExternalStore) != 0
 }
 
 // hasExternalStore returns true if this object has an external store. If this
@@ -330,7 +337,7 @@ func (mv *memoryView) hasExternalLoadOrStore(v pointerValue) bool {
 // possible for the interpreter to read from the object.
 func (mv *memoryView) hasExternalStore(v pointerValue) bool {
 	obj := mv.get(v.index())
-	return obj.marked >= 2 && !obj.constant
+	return obj.flags&(objectExternalStore|objectConstant) == objectExternalStore
 }
 
 // get returns an object that can only be read from, as it may return an object
@@ -358,7 +365,7 @@ func (mv *memoryView) put(index uint32, obj object) {
 	if checks && mv.get(index).buffer.len(mv.r) != obj.buffer.len(mv.r) {
 		panic("put() with a differently-sized object")
 	}
-	if checks && obj.constant {
+	if checks && obj.flags&objectConstant != 0 {
 		panic("interp: store to a constant")
 	}
 	mv.objects[index] = obj
@@ -1443,7 +1450,9 @@ func (r *runner) getValue(llvmValue llvm.Value) value {
 					buf := r.getValue(initializer)
 					if _, ok := buf.(localValue); !ok {
 						obj.buffer = buf
-						obj.constant = llvmValue.IsGlobalConstant()
+						if llvmValue.IsGlobalConstant() {
+							obj.flags |= objectConstant
+						}
 					}
 				}
 			} else if !llvmValue.IsAFunction().IsNil() {
