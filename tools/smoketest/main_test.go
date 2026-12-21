@@ -134,6 +134,13 @@ func TestSkipRulesMatch(t *testing.T) {
 			t.Errorf("rules.go:%d: no target has parent %s", s.line, s.target.name)
 		}
 	}
+	for _, f := range r.folds {
+		for _, c := range []*targetRef{f.target, f.into} {
+			if !parents[c.file] {
+				t.Errorf("rules.go:%d: no target has parent %s", f.line, c.name)
+			}
+		}
+	}
 }
 
 func TestBuildRulesBuildable(t *testing.T) {

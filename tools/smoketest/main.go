@@ -69,7 +69,25 @@ type ruleSet struct {
 	untested map[string]string // tag to reason
 	skips    []skipRule
 	builds   []buildRule
+	folds    []foldRule
 	err      error
+}
+
+// A foldRule skips the examples on parent target that the plan also builds on
+// parent into.
+type foldRule struct {
+	target *targetRef
+	into   *targetRef
+	reason string
+	line   int
+}
+
+func (r *ruleSet) fold(target, into *targetRef, reason string) {
+	_, _, line, _ := runtime.Caller(1)
+	if r.err == nil && reason == "" {
+		r.err = fmt.Errorf("rules.go:%d: fold of %s needs a reason", line, target.name)
+	}
+	r.folds = append(r.folds, foldRule{target, into, reason, line})
 }
 
 // build adds explicit builds of example, for examples that no tag selects on
@@ -267,6 +285,18 @@ func plan(rules ruleSet, files targetFiles, tags map[string][]string, outDir str
 			seen[parent] = true
 			output := filepath.Join(outDir, "smoke"+outputExt(files, tags, name))
 			builds = append(builds, build{example, name, parent, output, rules.skipFor(example, parent), example.line})
+		}
+	}
+	for _, f := range rules.folds {
+		for i, b := range builds {
+			if b.skip != nil || b.parent != f.target.file {
+				continue
+			}
+			if slices.ContainsFunc(builds, func(other build) bool {
+				return other.example == b.example && other.parent == f.into.file && other.skip == nil
+			}) {
+				builds[i].skip = &skipRule{b.example, f.target, f.reason, f.line}
+			}
 		}
 	}
 	for _, b := range rules.builds {
