@@ -55,6 +55,8 @@ type I2C struct {
 	Bus          *rp.I2C0_Type
 	mode         I2CMode
 	txInProgress bool
+	sda, scl     Pin
+	baud         uint32
 }
 
 var (
@@ -81,6 +83,10 @@ var (
 //	i2c.Tx(addr, w, nil)
 //
 // Performs only a write transfer.
+//
+//	i2c.Tx(addr, nil, nil)
+//
+// Sends only the address, and returns nil if a device acknowledges it.
 func (i2c *I2C) Tx(addr uint16, w, r []byte) error {
 	if i2c.mode != I2CModeController {
 		return errI2CWrongMode
@@ -144,6 +150,7 @@ func (i2c *I2C) Configure(config I2CConfig) error {
 	}
 	config.SDA.Configure(PinConfig{PinI2C})
 	config.SCL.Configure(PinConfig{PinI2C})
+	i2c.sda, i2c.scl = config.SDA, config.SCL
 	return i2c.init(config)
 }
 
@@ -200,6 +207,7 @@ func (i2c *I2C) SetBaudRate(br uint32) error {
 
 	i2c.Bus.IC_SDA_HOLD.ReplaceBits(sdaTxHoldCnt<<rp.I2C0_IC_SDA_HOLD_IC_SDA_TX_HOLD_Pos, rp.I2C0_IC_SDA_HOLD_IC_SDA_TX_HOLD_Msk, 0)
 	i2c.enable()
+	i2c.baud = br
 	return nil
 }
 
@@ -274,9 +282,8 @@ func (i2c *I2C) tx(addr uint8, tx, rx []byte) (err error) {
 	}
 	txlen := len(tx)
 	rxlen := len(rx)
-	// Quick return if possible.
 	if txlen == 0 && rxlen == 0 {
-		return nil
+		return i2c.probe(addr)
 	}
 
 	// Base 4ms for small register pokes.
@@ -422,6 +429,90 @@ func (i2c *I2C) tx(addr uint8, tx, rx []byte) (err error) {
 		}
 	}
 	return err
+}
+
+// probe sends a write address with no data. The I2C peripheral cannot do this,
+// so the pins are driven by software.
+func (i2c *I2C) probe(addr uint8) error {
+	if err := i2c.disable(); err != nil {
+		return err
+	}
+	sda, scl := i2c.sda, i2c.scl
+	halfPeriod := uint64((500_000 + i2c.baud - 1) / i2c.baud)
+
+	sda.setI2CLine(true)
+	scl.setI2CLine(true)
+	waitTicks(halfPeriod)
+
+	var err error
+	if !sda.get() || !scl.get() {
+		err = errI2CBusError
+	} else {
+		sda.setI2CLine(false) // start
+		waitTicks(halfPeriod)
+		scl.setI2CLine(false)
+
+		// 7 address bits, the write bit, and a released bit for the ACK.
+		bits := uint32(addr)<<2 | 1
+		ack := false
+		for mask := uint32(1 << 8); mask != 0 && err == nil; mask >>= 1 {
+			waitTicks(halfPeriod)
+			sda.setI2CLine(bits&mask != 0)
+			waitTicks(halfPeriod)
+			err = releaseSCL(scl)
+			waitTicks(halfPeriod)
+			ack = !sda.get()
+			scl.setI2CLine(false)
+		}
+
+		waitTicks(halfPeriod)
+		sda.setI2CLine(false) // stop
+		waitTicks(halfPeriod)
+		if stopErr := releaseSCL(scl); err == nil {
+			err = stopErr
+		}
+		waitTicks(halfPeriod)
+		sda.setI2CLine(true)
+		waitTicks(halfPeriod)
+
+		if err == nil && !ack {
+			err = errI2CGeneric
+		}
+	}
+
+	sda.setFunc(fnI2C)
+	scl.setFunc(fnI2C)
+	return err
+}
+
+// releaseSCL releases SCL and waits while a device stretches the clock.
+func releaseSCL(scl Pin) error {
+	const timeout_us = 4_000
+	deadline := ticks() + timeout_us
+	scl.setI2CLine(true)
+	for !scl.get() {
+		if ticks() > deadline {
+			return errI2CWriteTimeout
+		}
+	}
+	return nil
+}
+
+// setI2CLine overrides the I2C peripheral to release the line or pull it low.
+func (p Pin) setI2CLine(release bool) {
+	oe := uint32(rp.IO_BANK0_GPIO0_CTRL_OEOVER_ENABLE)
+	if release {
+		oe = rp.IO_BANK0_GPIO0_CTRL_OEOVER_DISABLE
+	}
+	p.ioCtrl().Set(uint32(fnI2C)<<rp.IO_BANK0_GPIO0_CTRL_FUNCSEL_Pos |
+		rp.IO_BANK0_GPIO0_CTRL_OUTOVER_LOW<<rp.IO_BANK0_GPIO0_CTRL_OUTOVER_Pos |
+		oe<<rp.IO_BANK0_GPIO0_CTRL_OEOVER_Pos)
+}
+
+// waitTicks waits for at least n microseconds.
+func waitTicks(n uint64) {
+	for start := ticks(); ticks()-start <= n; {
+	}
 }
 
 // listen sets up for async handling of requests on the I2C bus.
