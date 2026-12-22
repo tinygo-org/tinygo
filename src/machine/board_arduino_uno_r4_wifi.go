@@ -46,6 +46,15 @@ const (
 )
 
 const (
+	ADC0 Pin = A0
+	ADC1 Pin = A1
+	ADC2 Pin = A2
+	ADC3 Pin = A3
+	ADC4 Pin = A4
+	ADC5 Pin = A5
+)
+
+const (
 	PWM_D3_PIN  Pin = D3
 	PWM_D5_PIN  Pin = D5
 	PWM_D6_PIN  Pin = D6

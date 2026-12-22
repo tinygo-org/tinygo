@@ -1,7 +1,7 @@
 {
   "inheritable-only": true,
   "inherits": ["cortex-m4"],
-  "build-tags": ["ra4m1", "machine.uart", "machine.spi", "machine.spi_tx", "machine.i2c", "r7fa4m1ab", "renesas", "machine.device_id"],
+  "build-tags": ["ra4m1", "machine.uart", "machine.spi", "machine.spi_tx", "machine.i2c", "machine.adc", "r7fa4m1ab", "renesas", "machine.device_id"],
   "linkerscript": "targets/ra4m1.ld",
   "openocd-target": "r7fa4m1ab",
   "openocd-transport": "swd",
