@@ -84,3 +84,11 @@ func iterateType(t reflect.Type) {
 	for range t.Methods() {
 	}
 }
+
+type valueLookup interface {
+	MethodByName(string) reflect.Value
+}
+
+func invokedMethodByName(v valueLookup) reflect.Value {
+	return v.MethodByName("Keep")
+}

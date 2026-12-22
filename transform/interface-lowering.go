@@ -643,6 +643,9 @@ type reflectionUsage struct {
 	methods     bool
 	methodNames map[string]struct{} // nil selects all exported methods
 	makeFunc    bool
+	// makeFuncNames lists the methods reflect.Value may bind by constant name.
+	// When nil, MakeFunc may be used with any function type.
+	makeFuncNames map[string]struct{}
 }
 
 type interfaceLoweringStage bool
@@ -658,7 +661,7 @@ func analyzeReflection(mod llvm.Module, stage interfaceLoweringStage) reflection
 	defer targetData.Dispose()
 	uintptrType := ctx.IntType(targetData.PointerSize() * 8)
 	ptrType := llvm.PointerType(ctx.Int8Type(), 0)
-	usage := reflectionUsage{methodNames: make(map[string]struct{})}
+	usage := reflectionUsage{methodNames: make(map[string]struct{}), makeFuncNames: make(map[string]struct{})}
 
 	var work []llvm.Value
 	seen := make(map[llvm.Value]struct{})
@@ -718,6 +721,15 @@ func analyzeReflection(mod llvm.Module, stage interfaceLoweringStage) reflection
 			attrs := llvmutil.ReadFunctionUsageAttributes(v)
 			if _, ok := attrs["tinygo-reflect-makefunc"]; ok || v.Name() == "reflect.MakeFunc" {
 				usage.makeFunc = true
+				usage.makeFuncNames = nil
+			}
+			if value, ok := attrs["tinygo-reflect-makefunc-names"]; ok {
+				usage.makeFunc = true
+				if usage.makeFuncNames != nil {
+					for _, name := range strings.Fields(value) {
+						usage.makeFuncNames[name] = struct{}{}
+					}
+				}
 			}
 			if _, ok := attrs["tinygo-reflect-method"]; ok {
 				usage.methods = true
@@ -930,8 +942,37 @@ func pruneUnusedReflectMakeFunc(mod llvm.Module) {
 	p.internalizeFunctionsWithPrefix("reflect/makefunc:")
 }
 
+// boundMethodTypes returns the types of the methods with the given names,
+// without their receivers, such as "func:{basic:int}{}": the types of the
+// method values reflect.Value can bind for them. It reads them from the names
+// of the method set signature globals, "reflect/types.signature:<name>:<type>".
+func boundMethodTypes(mod llvm.Module, names map[string]struct{}) map[string]struct{} {
+	sigs := make(map[string]struct{})
+	for global := mod.FirstGlobal(); !global.IsNil(); global = llvm.NextGlobal(global) {
+		rest, ok := strings.CutPrefix(global.Name(), "reflect/types.signature:")
+		if !ok {
+			continue
+		}
+		name, sig, ok := strings.Cut(rest, ":")
+		if !ok {
+			continue
+		}
+		if _, ok := names[name]; ok {
+			sigs[sig] = struct{}{}
+		}
+	}
+	return sigs
+}
+
 func (p *lowerInterfacesPass) createReflectMakeFuncLinks(typeNames []string) {
-	used := analyzeReflection(p.mod, afterInterfaceLowering).makeFunc
+	usage := analyzeReflection(p.mod, afterInterfaceLowering)
+	used := usage.makeFunc
+	// If reflect.Value only binds methods selected by constant names, only
+	// the types of those method values need an adapter.
+	var keep map[string]struct{}
+	if used && usage.makeFuncNames != nil {
+		keep = boundMethodTypes(p.mod, usage.makeFuncNames)
+	}
 
 	typesGlobal := p.mod.NamedGlobal("internal/reflectlite.makeFuncTypes")
 	adaptersGlobal := p.mod.NamedGlobal("internal/reflectlite.makeFuncAdapters")
@@ -964,6 +1005,11 @@ func (p *lowerInterfacesPass) createReflectMakeFuncLinks(typeNames []string) {
 		typ := p.types[name]
 		if typ.makeFuncAdapter.IsNil() || typ.makeFuncAdapter.IsNull() {
 			panic("missing reflect MakeFunc adapter for " + name)
+		}
+		if keep != nil {
+			if _, ok := keep[name]; !ok {
+				continue
+			}
 		}
 		typeCodes = append(typeCodes, typ.typecode)
 		adapters = append(adapters, llvm.ConstIntToPtr(typ.makeFuncAdapter, p.ptrType))

@@ -1,6 +1,8 @@
 package transform
 
 import (
+	"maps"
+	"slices"
 	"testing"
 
 	"github.com/tinygo-org/tinygo/compileopts"
@@ -416,6 +418,107 @@ func TestUsesReflectStructOf(t *testing.T) {
 			p := lowerInterfacesPass{mod: mod}
 			if got := p.usesReflectStructOf(); got != tc.want {
 				t.Errorf("usesReflectStructOf() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestReflectMakeFuncNames(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		funcs map[string]map[string]string // function name -> attributes
+		want  []string                     // adapter types to keep, nil for all
+		used  bool
+	}{
+		{
+			name: "none",
+		},
+		{
+			name:  "one name",
+			funcs: map[string]map[string]string{"f": {"tinygo-reflect-makefunc-names": "Add"}},
+			want:  []string{"func:{basic:int}{basic:int}", "func:{basic:string}{basic:string}"},
+			used:  true,
+		},
+		{
+			name: "merged names",
+			funcs: map[string]map[string]string{
+				"f": {"tinygo-reflect-makefunc-names": "Name"},
+				"g": {"tinygo-reflect-makefunc-names": "Other"},
+			},
+			want: []string{"func:{}{basic:string}", "func:{}{}"},
+			used: true,
+		},
+		{
+			name:  "unexported name",
+			funcs: map[string]map[string]string{"f": {"tinygo-reflect-makefunc-names": ""}},
+			want:  []string{},
+			used:  true,
+		},
+		{
+			name: "any method",
+			funcs: map[string]map[string]string{
+				"f": {"tinygo-reflect-makefunc-names": "Add"},
+				"g": {"tinygo-reflect-makefunc": ""},
+			},
+			used: true,
+		},
+		{
+			name: "MakeFunc",
+			funcs: map[string]map[string]string{
+				"f":                {"tinygo-reflect-makefunc-names": "Add"},
+				"reflect.MakeFunc": {},
+			},
+			used: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := llvm.NewContext()
+			defer ctx.Dispose()
+			mod := ctx.NewModule("reflect-makefunc-names")
+			defer mod.Dispose()
+			builder := ctx.NewBuilder()
+			defer builder.Dispose()
+			for name, attrs := range tc.funcs {
+				fn := llvm.AddFunction(mod, name, llvm.FunctionType(ctx.VoidType(), nil, false))
+				for kind, value := range attrs {
+					fn.AddFunctionAttr(ctx.CreateStringAttribute(kind, value))
+				}
+				builder.SetInsertPointAtEnd(ctx.AddBasicBlock(fn, "entry"))
+				builder.CreateRetVoid()
+			}
+			for _, name := range []string{
+				"Add:func:{basic:int}{basic:int}",
+				"Add:func:{basic:string}{basic:string}",
+				"Name:func:{}{basic:string}",
+				"Other:func:{}{}",
+				"Unused:func:{basic:string}{basic:bool}",
+			} {
+				signature := llvm.AddGlobal(mod, ctx.Int8Type(), "reflect/types.signature:"+name)
+				signature.SetInitializer(llvm.ConstNull(ctx.Int8Type()))
+				signature.SetLinkage(llvm.LinkOnceODRLinkage)
+			}
+
+			usage := analyzeReflection(mod, afterInterfaceLowering)
+			if usage.makeFunc != tc.used {
+				t.Errorf("MakeFunc used = %v, want %v", usage.makeFunc, tc.used)
+			}
+			if !tc.used {
+				return
+			}
+			if tc.want == nil {
+				if usage.makeFuncNames != nil {
+					t.Errorf("method names = %v, want all", usage.makeFuncNames)
+				}
+				return
+			}
+			if usage.makeFuncNames == nil {
+				t.Fatal("method names = all, want a list")
+			}
+			got := slices.Sorted(maps.Keys(boundMethodTypes(mod, usage.makeFuncNames)))
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("adapter types = %q, want %q", got, tc.want)
 			}
 		})
 	}

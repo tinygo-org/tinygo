@@ -1143,28 +1143,33 @@ func TestReflectMethodRetentionMarkers(t *testing.T) {
 	}
 	defer mod.Dispose()
 
+	// makeFunc is the bound-method adapter marker: "all" for any function
+	// type, "names" for the methods named, or "" when the lookup cannot bind
+	// a method (reflect.Type returns method functions, not method values).
 	for _, tc := range []struct {
-		name  string
-		names string
-		all   bool
+		name     string
+		names    string
+		all      bool
+		makeFunc string
 	}{
-		{"constantValue", "Keep", false},
-		{"constantType", "Keep", false},
-		{"multipleNames", "Keep Other", false},
-		{"invalidName", "", false},
-		{"unexportedName", "", false},
-		{"dynamicValue", "", true},
-		{"dynamicType", "", true},
-		{"indexedValue", "", true},
-		{"indexedType", "", true},
-		{"invokedMethod", "", true},
-		{"promotedMethodByName", "Keep", false},
-		{"boundValue", "", true},
-		{"escapedValue", "", true},
-		{"escapedType", "", true},
-		{"methodExpression", "", true},
-		{"iterateValue", "", true},
-		{"iterateType", "", true},
+		{"constantValue", "Keep", false, "names"},
+		{"constantType", "Keep", false, ""},
+		{"multipleNames", "Keep Other", false, "names"},
+		{"invalidName", "", false, "names"},
+		{"unexportedName", "", false, "names"},
+		{"dynamicValue", "", true, "all"},
+		{"dynamicType", "", true, ""},
+		{"indexedValue", "", true, "all"},
+		{"indexedType", "", true, ""},
+		{"invokedMethod", "", true, "all"},
+		{"promotedMethodByName", "Keep", false, ""},
+		{"invokedMethodByName", "Keep", false, "names"},
+		{"boundValue", "", true, "all"},
+		{"escapedValue", "", true, "all"},
+		{"escapedType", "", true, ""},
+		{"methodExpression", "", true, "all"},
+		{"iterateValue", "", true, "all"},
+		{"iterateType", "", true, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fn := mod.NamedFunction("main." + tc.name)
@@ -1179,8 +1184,15 @@ func TestReflectMethodRetentionMarkers(t *testing.T) {
 			if !tc.all && names.IsNil() {
 				t.Fatal("missing constant-name marker")
 			}
-			if fn.GetStringAttributeAtIndex(-1, "tinygo-reflect-makefunc").IsNil() {
-				t.Error("missing bound-method adapter marker")
+			makeFuncAll := fn.GetStringAttributeAtIndex(-1, "tinygo-reflect-makefunc")
+			makeFuncNames := fn.GetStringAttributeAtIndex(-1, "tinygo-reflect-makefunc-names")
+			if got, want := !makeFuncAll.IsNil(), tc.makeFunc == "all"; got != want {
+				t.Errorf("bound-method adapter marker = %v, want %v", got, want)
+			}
+			if got, want := !makeFuncNames.IsNil(), tc.makeFunc == "names"; got != want {
+				t.Errorf("bound-method name marker = %v, want %v", got, want)
+			} else if got && makeFuncNames.GetStringValue() != tc.names {
+				t.Errorf("bound method names = %q, want %q", makeFuncNames.GetStringValue(), tc.names)
 			}
 			if !names.IsNil() {
 				if got := names.GetStringValue(); got != tc.names {
@@ -1216,7 +1228,7 @@ func TestReflectMethodRetentionMarkers(t *testing.T) {
 			continue
 		}
 		wrappers++
-		for _, kind := range []string{"tinygo-reflect-method", "tinygo-reflect-method-names", "tinygo-reflect-makefunc"} {
+		for _, kind := range []string{"tinygo-reflect-method", "tinygo-reflect-method-names", "tinygo-reflect-makefunc", "tinygo-reflect-makefunc-names"} {
 			if !fn.GetStringAttributeAtIndex(-1, kind).IsNil() {
 				t.Errorf("reflection wrapper %s has %s", fn.Name(), kind)
 			}

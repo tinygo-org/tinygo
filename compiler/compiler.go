@@ -2287,31 +2287,46 @@ func (b *builder) markReflectMethodUseFor(call *ssa.CallCommon, target llvm.Valu
 	if b.fn.Pkg == nil && b.fn.Signature.Recv() != nil && b.fn.Object() == method {
 		return
 	}
-	target.AddFunctionAttr(b.ctx.CreateStringAttribute("tinygo-reflect-makefunc", ""))
+	// Only reflect.Value binds methods, which it does with MakeFunc.
+	// reflect.Type returns the method function itself.
+	bindsMethods := b.canBindReflectMethod(method)
 	switch method.Name() {
 	case "MethodByName":
 		if len(call.Args) == 0 {
 			break
 		}
 		if name, ok := call.Args[len(call.Args)-1].(*ssa.Const); ok && name.Value.Kind() == constant.String {
-			var names []string
-			if attr := target.GetStringAttributeAtIndex(-1, "tinygo-reflect-method-names"); !attr.IsNil() {
-				names = strings.Fields(attr.GetStringValue())
-			}
 			methodName := constant.StringVal(name.Value)
 			if isReflectMethodLookup(methodName) {
 				break
 			}
-			if token.IsIdentifier(methodName) && token.IsExported(methodName) {
-				names = append(names, methodName)
+			b.addReflectMethodName(target, "tinygo-reflect-method-names", methodName)
+			if bindsMethods {
+				b.addReflectMethodName(target, "tinygo-reflect-makefunc-names", methodName)
 			}
-			sort.Strings(names)
-			names = slices.Compact(names)
-			target.AddFunctionAttr(b.ctx.CreateStringAttribute("tinygo-reflect-method-names", strings.Join(names, " ")))
 			return
 		}
 	}
+	if bindsMethods {
+		target.AddFunctionAttr(b.ctx.CreateStringAttribute("tinygo-reflect-makefunc", ""))
+	}
 	target.AddFunctionAttr(b.ctx.CreateStringAttribute("tinygo-reflect-method", ""))
+}
+
+// addReflectMethodName adds name to the space-separated list in attribute
+// kind of target. The attribute is set even if name is not exported, so that
+// the lookup is still recorded.
+func (b *builder) addReflectMethodName(target llvm.Value, kind, name string) {
+	var names []string
+	if attr := target.GetStringAttributeAtIndex(-1, kind); !attr.IsNil() {
+		names = strings.Fields(attr.GetStringValue())
+	}
+	if token.IsIdentifier(name) && token.IsExported(name) {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	names = slices.Compact(names)
+	target.AddFunctionAttr(b.ctx.CreateStringAttribute(kind, strings.Join(names, " ")))
 }
 
 // isReflectMethodLookup reports whether name is a reflect method that looks up
@@ -2326,17 +2341,34 @@ func isReflectMethodLookup(name string) bool {
 }
 
 func (b *builder) canInvokeReflectMethod(method *types.Func) bool {
+	return b.reflectTypeHasMethod("Type", method) || b.reflectTypeHasMethod("Value", method)
+}
+
+// canBindReflectMethod reports whether a call to method may return a bound
+// method value, which reflect creates with MakeFunc. Only methods of
+// reflect.Value do that.
+func (b *builder) canBindReflectMethod(method *types.Func) bool {
+	if method.Pkg().Path() != "reflect" {
+		// An interface method that reflect.Value may implement.
+		return b.reflectTypeHasMethod("Value", method)
+	}
+	recv := method.Type().(*types.Signature).Recv()
+	if recv == nil {
+		return false
+	}
+	named, ok := types.Unalias(recv.Type()).(*types.Named)
+	return !ok || named.Obj().Name() != "Type"
+}
+
+// reflectTypeHasMethod reports whether reflect.<typeName> has a method with
+// the same name and signature as method.
+func (b *builder) reflectTypeHasMethod(typeName string, method *types.Func) bool {
 	pkg := b.program.ImportedPackage("reflect")
 	if pkg == nil {
 		return false
 	}
-	for _, name := range []string{"Type", "Value"} {
-		obj, _, _ := types.LookupFieldOrMethod(pkg.Pkg.Scope().Lookup(name).Type(), false, pkg.Pkg, method.Name())
-		if obj != nil && types.Identical(obj.Type(), method.Type()) {
-			return true
-		}
-	}
-	return false
+	obj, _, _ := types.LookupFieldOrMethod(pkg.Pkg.Scope().Lookup(typeName).Type(), false, pkg.Pkg, method.Name())
+	return obj != nil && types.Identical(obj.Type(), method.Type())
 }
 
 func (b *builder) markReflectFunctionValue(fn *ssa.Function, value llvm.Value) {
