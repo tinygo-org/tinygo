@@ -662,6 +662,31 @@ func TestSliceOfRuntimeConstruction(t *testing.T) {
 	}
 }
 
+func TestStructOfFieldPanicOrder(t *testing.T) {
+	intType := reflect.TypeFor[int]()
+	for _, tc := range []struct {
+		name   string
+		fields []reflect.StructField
+		want   string
+	}{
+		{"empty name before nil type", []reflect.StructField{{}}, "reflect.StructOf: field 0 has no name"},
+		{"invalid name before nil type", []reflect.StructField{{Name: "1"}}, "reflect.StructOf: field 0 has invalid name"},
+		{"nil type before PkgPath", []reflect.StructField{{Name: "a"}}, "reflect.StructOf: field 0 has no type"},
+		{"nil type before next field", []reflect.StructField{{Name: "A"}, {Name: "1"}}, "reflect.StructOf: field 0 has no type"},
+		{"PkgPath before next field", []reflect.StructField{{Name: "a", Type: intType}, {Name: "1"}}, `reflect.StructOf: field "a" is unexported but missing PkgPath`},
+		{"Unicode name", []reflect.StructField{{Name: "É٣", Type: intType}, {Name: "É-", Type: intType}}, "reflect.StructOf: field 1 has invalid name"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			defer func() {
+				if got := recover(); got != tc.want {
+					t.Errorf("StructOf panicked with %v, want %s", got, tc.want)
+				}
+			}()
+			reflect.StructOf(tc.fields)
+		})
+	}
+}
+
 func TestStructOfLongTags(t *testing.T) {
 	uint64Type := reflect.TypeFor[uint64]()
 	for _, length := range []int{0, 1, 127, 128, 255, 256, 16383, 16384} {
