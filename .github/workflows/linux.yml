@@ -342,6 +342,9 @@ jobs:
       - name: Check golden IR files are up to date
         if: matrix.shard == 'host'
         run: make ASSERT=1 golden-check
+      - name: Check the imports of the example programs
+        if: matrix.shard == 'host'
+        run: make ASSERT=1 tinygo example-imports-check TINYGO="$PWD/build/tinygo"
       - name: Check Go code formatting after device generation
         if: matrix.shard == 'host'
         run: make fmt-check
