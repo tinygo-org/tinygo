@@ -351,7 +351,7 @@ func TestPruneUnusedReflectMakeFunc(t *testing.T) {
 			}
 
 			restoreRoots := suspendIndirectABIRoots(mod)
-			err = pruneDeadCodeBeforeInterfaceLowering(mod)
+			_, err = pruneDeadCodeBeforeInterfaceLowering(mod)
 			restoreRoots()
 			if err != nil {
 				t.Fatal(err)

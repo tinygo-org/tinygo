@@ -127,6 +127,12 @@ type lowerInterfacesPass struct {
 // before LLVM can work on them. This is done so that a few cleanup passes can
 // run before assigning the final type codes.
 func LowerInterfaces(mod llvm.Module, config *compileopts.Config) error {
+	return lowerInterfaces(mod, config, true)
+}
+
+// lowerInterfaces is LowerInterfaces for a module that was already analyzed.
+// reflectMethods is false when no reflect method lookup is reachable.
+func lowerInterfaces(mod llvm.Module, config *compileopts.Config, reflectMethods bool) error {
 	ctx := mod.Context()
 	targetData := llvm.NewTargetData(mod.DataLayout())
 	defer targetData.Dispose()
@@ -151,11 +157,11 @@ func LowerInterfaces(mod llvm.Module, config *compileopts.Config) error {
 		p.difiles = make(map[string]llvm.Metadata)
 	}
 
-	return p.run()
+	return p.run(reflectMethods)
 }
 
 // run runs the pass itself.
-func (p *lowerInterfacesPass) run() error {
+func (p *lowerInterfacesPass) run(reflectMethods bool) error {
 	if p.dibuilder != nil {
 		p.dibuilder.CreateCompileUnit(llvm.DICompileUnit{
 			Language:  0xb, // DW_LANG_C99 (0xc, off-by-one?)
@@ -166,7 +172,7 @@ func (p *lowerInterfacesPass) run() error {
 		})
 	}
 
-	if err := p.pruneUnusedMethodMetadata(); err != nil {
+	if err := p.pruneUnusedMethodMetadata(reflectMethods); err != nil {
 		return err
 	}
 
@@ -552,13 +558,14 @@ func (p *lowerInterfacesPass) run() error {
 		}
 	}
 
-	p.createReflectMakeFuncLinks(typeNames)
+	// The changes since the analysis cannot make reflect.MakeFunc reachable.
+	p.createReflectMakeFuncLinks(typeNames, usage.makeFunc)
 
 	return nil
 }
 
-func (p *lowerInterfacesPass) pruneUnusedMethodMetadata() error {
-	if analyzeReflection(p.mod, beforeInterfaceLowering).methods {
+func (p *lowerInterfacesPass) pruneUnusedMethodMetadata(reflectMethods bool) error {
+	if reflectMethods && analyzeReflection(p.mod, beforeInterfaceLowering).methods {
 		return nil
 	}
 
@@ -906,10 +913,13 @@ func (p *lowerInterfacesPass) createReflectCallLinks(typeNames []string) {
 	}
 }
 
-func pruneUnusedReflectMakeFunc(mod llvm.Module) {
+// pruneUnusedReflectMakeFunc removes the reflect.MakeFunc adapters if they are
+// not reachable. It returns the reflection usage before the removal.
+func pruneUnusedReflectMakeFunc(mod llvm.Module) reflectionUsage {
 	p := lowerInterfacesPass{mod: mod}
-	if analyzeReflection(mod, beforeInterfaceLowering).makeFunc {
-		return
+	usage := analyzeReflection(mod, beforeInterfaceLowering)
+	if usage.makeFunc {
+		return usage
 	}
 
 	for global := mod.FirstGlobal(); !global.IsNil(); global = llvm.NextGlobal(global) {
@@ -928,10 +938,11 @@ func pruneUnusedReflectMakeFunc(mod llvm.Module) {
 	}
 	p.eraseGlobalsWithPrefix("reflect/dynamicmethod.link:")
 	p.internalizeFunctionsWithPrefix("reflect/makefunc:")
+	return usage
 }
 
-func (p *lowerInterfacesPass) createReflectMakeFuncLinks(typeNames []string) {
-	used := analyzeReflection(p.mod, afterInterfaceLowering).makeFunc
+func (p *lowerInterfacesPass) createReflectMakeFuncLinks(typeNames []string, makeFunc bool) {
+	used := makeFunc && analyzeReflection(p.mod, afterInterfaceLowering).makeFunc
 
 	typesGlobal := p.mod.NamedGlobal("internal/reflectlite.makeFuncTypes")
 	adaptersGlobal := p.mod.NamedGlobal("internal/reflectlite.makeFuncAdapters")
