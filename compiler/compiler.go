@@ -110,6 +110,7 @@ type context struct {
 	asyncifyReplays             map[llvm.Type]llvm.Value
 	functionABIs                map[functionABIKey]functionABI
 	astComments                 map[string]astGlobalInfo
+	fileLinknames               map[*ast.File]map[string][]*ast.Comment
 	cgoImportDynamic            map[string]string // //go:cgo_import_dynamic local name -> remote symbol
 	embedGlobals                map[string][]*loader.EmbedFile
 	memCmpByType                typeutil.Map
@@ -141,6 +142,7 @@ func newContext(moduleName string, machine llvm.TargetMachine, config *Config, d
 		asyncifyReplays:  map[llvm.Type]llvm.Value{},
 		functionABIs:     map[functionABIKey]functionABI{},
 		astComments:      map[string]astGlobalInfo{},
+		fileLinknames:    map[*ast.File]map[string][]*ast.Comment{},
 		cgoImportDynamic: map[string]string{},
 		memCmpStructs:    map[string]*memCmpStruct{},
 	}

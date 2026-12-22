@@ -556,22 +556,7 @@ func (c *context) parsePragmas(info *functionInfo, f *ssa.Function) {
 	}
 	if !hasFunctionLinkname {
 		if file := c.fileForFunc(f); file != nil {
-			for _, group := range file.Comments {
-				// Skip the function's own doc comment — already handled above.
-				if decl != nil && group == decl.Doc {
-					continue
-				}
-				for _, comment := range group.List {
-					if !strings.HasPrefix(comment.Text, "//go:linkname ") {
-						continue
-					}
-					parts := strings.Fields(comment.Text)
-					if len(parts) != 3 || parts[1] != f.Name() {
-						continue
-					}
-					pragmas = append(pragmas, comment)
-				}
-			}
+			pragmas = append(pragmas, c.linknamesInFile(file)[f.Name()]...)
 		}
 	}
 
@@ -1039,6 +1024,27 @@ func (c *context) fileForFunc(f *ssa.Function) *ast.File {
 		}
 	}
 	return nil
+}
+
+// linknamesInFile returns the //go:linkname directives in file, indexed by the
+// local name.
+func (c *context) linknamesInFile(file *ast.File) map[string][]*ast.Comment {
+	if linknames, ok := c.fileLinknames[file]; ok {
+		return linknames
+	}
+	linknames := make(map[string][]*ast.Comment)
+	for _, group := range file.Comments {
+		for _, comment := range group.List {
+			if !strings.HasPrefix(comment.Text, "//go:linkname ") {
+				continue
+			}
+			if parts := strings.Fields(comment.Text); len(parts) == 3 {
+				linknames[parts[1]] = append(linknames[parts[1]], comment)
+			}
+		}
+	}
+	c.fileLinknames[file] = linknames
+	return linknames
 }
 
 // loadASTComments loads comments from the AST that cannot be read on demand
