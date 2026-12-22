@@ -1,4 +1,4 @@
-//go:build rp2040 || nrf || (sam && !atsam3x)
+//go:build rp2040 || nrf || (sam && !atsam3x) || ra4m1
 
 package machine
 
