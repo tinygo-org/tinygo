@@ -22,7 +22,7 @@ require (
 	golang.org/x/tools v0.52.0
 	gopkg.in/yaml.v2 v2.4.0
 	tinygo.org/x/espflasher v0.10.0
-	tinygo.org/x/go-llvm v0.0.0-20261202091647-e97b59c556b6
+	tinygo.org/x/go-llvm v0.0.0-20261222032906-60c21d5dd39d
 )
 
 require (
