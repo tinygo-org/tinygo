@@ -322,6 +322,7 @@ func TestGetListOfPackages(t *testing.T) {
 var wasip3WasmtimeFlags = []string{"--wasm", "component-model", "-Sp3", "-Wcomponent-model-async", "-Wcomponent-model-threading"}
 
 func TestWASIWorkingDirectory(t *testing.T) {
+	t.Parallel()
 	for _, target := range []string{"wasip1", "wasip2", "wasip3"} {
 		t.Run(target, func(t *testing.T) {
 			var wasmtimeFlags []string
@@ -379,6 +380,7 @@ func TestWASIWorkingDirectory(t *testing.T) {
 }
 
 func TestWASIComponentWorkingDirectory(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("cross-target tests disabled")
 	}
