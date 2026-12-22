@@ -1881,7 +1881,7 @@ func (dac DAC) Configure(config DACConfig) {
 	}
 
 	// enable
-	sam.DAC.CTRLB.Set(sam.DAC_CTRLB_EOEN | sam.DAC_CTRLB_REFSEL_AVCC)
+	sam.DAC.CTRLB.Set(sam.DAC_CTRLB_EOEN | sam.DAC_CTRLB_REFSEL_AVCC<<sam.DAC_CTRLB_REFSEL_Pos)
 	sam.DAC.CTRLA.Set(sam.DAC_CTRLA_ENABLE)
 }
 
