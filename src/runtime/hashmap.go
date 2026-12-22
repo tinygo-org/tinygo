@@ -6,7 +6,6 @@ package runtime
 //     https://golang.org/src/runtime/map.go
 
 import (
-	"internal/reflectlite"
 	"tinygo"
 	"unsafe"
 )
@@ -737,14 +736,6 @@ func hashmapStringDelete(m *hashmap, key string) {
 }
 
 // Hashmap with interface keys (for everything else).
-
-// This is a method that is intentionally unexported in the reflect package. It
-// is identical to the Interface() method call, except it doesn't check whether
-// a field is exported and thus allows circumventing the type system.
-// The hash function needs it as it also needs to hash unexported struct fields.
-//
-//go:linkname valueInterfaceUnsafe internal/reflectlite.valueInterfaceUnsafe
-func valueInterfaceUnsafe(v reflectlite.Value) any
 
 func hashmapNopHash(ptr unsafe.Pointer, size uintptr, seed uintptr) uint32 {
 	return 0
