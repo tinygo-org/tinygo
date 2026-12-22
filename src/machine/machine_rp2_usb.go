@@ -12,12 +12,25 @@ import (
 const NumberOfUSBEndpoints = 8
 
 var (
+	bootloaderPending bool
+
 	sendOnEP0DATADONE struct {
 		offset int
 		data   []byte
 		pid    uint32
 	}
 )
+
+//go:linkname scheduleBootloader machine/usb/cdc.scheduleBootloader
+func scheduleBootloader() {
+	clearEP0InBufferStatus()
+	bootloaderPending = true
+}
+
+//go:linkname cancelBootloader machine/usb/cdc.cancelBootloader
+func cancelBootloader() {
+	bootloaderPending = false
+}
 
 func initEndpoint(ep, config uint32) {
 	val := uint32(usbEpControlEnable) | uint32(usbEpControlInterruptPerBuff)
