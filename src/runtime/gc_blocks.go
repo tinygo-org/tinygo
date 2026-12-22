@@ -958,9 +958,9 @@ func scanConservative(addr, len uintptr) {
 	}
 }
 
+// markCurrentGoroutineStack keeps the current stack and its task alive. With
+// the precise GC, markLiveStack scans the live part.
 func markCurrentGoroutineStack(sp uintptr) {
-	// This could be optimized by only marking the stack area that's currently
-	// in use.
 	markRoot(0, sp)
 }
 
@@ -977,8 +977,12 @@ func markLiveStack(sp uintptr) {
 	if isOnHeap(sp) {
 		last := blockFromAddr(sp).findHead()
 		end := last.address() + bytesPerBlock - unsafe.Sizeof(objHeader{})
-		if end > sp {
-			scanConservative(sp, end-sp)
+		start := sp - task.StackSpillBelowSP
+		if base := last.findStart().address(); start < base {
+			start = base
+		}
+		if end > start {
+			scanConservative(start, end-start)
 		}
 	}
 }
@@ -1002,7 +1006,8 @@ func finishMark() {
 			// It skips the length calculation.
 			if obj.layout.isStack() {
 				// A goroutine stack, of which only parts are roots.
-				stackReached(uintptr(unsafe.Pointer(obj)))
+				header := uintptr(unsafe.Pointer(obj))
+				stackReached(blockFromAddr(header).findStart().address(), header)
 			}
 			continue
 		}

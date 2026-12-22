@@ -30,9 +30,11 @@ func Pause() {
 // This may only be called from the scheduler.
 func (t *Task) Resume() {
 	currentTask = t
+	t.state.running = true
 	t.gcData.swap()
 	t.state.resume()
 	t.gcData.swap()
+	t.state.running = false
 	currentTask = nil
 	t.releaseStack()
 }

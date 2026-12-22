@@ -1,4 +1,4 @@
-//go:build scheduler.asyncify && !(gc.conservative || gc.precise)
+//go:build (scheduler.asyncify || scheduler.tasks || scheduler.cores) && !(gc.conservative || gc.precise)
 
 package task
 
@@ -13,4 +13,4 @@ func stackLayout() unsafe.Pointer { return gclayout.Conservative.AsPtr() }
 func stackBodySize(size uintptr) uintptr { return size }
 
 // StackReached is never called, since the GC scans each stack as a whole object.
-func StackReached(header uintptr) {}
+func StackReached(start, header uintptr) {}

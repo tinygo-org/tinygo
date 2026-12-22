@@ -856,6 +856,37 @@ func TestInitAllDWARF(t *testing.T) {
 	}
 }
 
+// TestStackScan checks that the GC keeps what the live part of a paused
+// goroutine stack references, and that the precise GC ignores dead frames.
+func TestStackScan(t *testing.T) {
+	t.Parallel()
+	for _, target := range []string{"", "cortex-m-qemu", "riscv-qemu"} {
+		target := target
+		if *testTarget != "" && target != *testTarget {
+			continue
+		}
+		if target != "" && testing.Short() {
+			continue
+		}
+		if target == "" && runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+			continue
+		}
+		for _, gc := range []string{"precise", "conservative"} {
+			gc := gc
+			t.Run(target+"/"+gc, func(t *testing.T) {
+				t.Parallel()
+				options := optionsFromTarget(target, sema)
+				options.GC = gc
+				options.Tags = append(options.Tags, "runtime_asserts")
+				if target == "" {
+					options.Scheduler = "tasks"
+				}
+				runTest("stackscan/", options, t, nil, nil)
+			})
+		}
+	}
+}
+
 func TestRetiredStack(t *testing.T) {
 	t.Parallel()
 	for _, target := range []string{"", "riscv-qemu"} {
