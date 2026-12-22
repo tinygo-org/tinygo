@@ -30,6 +30,12 @@ func HardFault_Handler() {
 	spValid := !fault.Bus().ImpreciseDataBusError()
 
 	print("fatal error: ")
+	if task.HasStackLimit && fault&(1<<20) != 0 {
+		// UFSR.STKOF. The CPU may not have pushed a frame, so do not read it.
+		// See Armv8-M Architecture Reference Manual section B3.21, rule RZLZG.
+		println("stack overflow")
+		abort()
+	}
 	if spValid && uintptr(unsafe.Pointer(sp)) < 0x20000000 {
 		print("stack overflow? ")
 	}
