@@ -1325,6 +1325,9 @@ func (c *context) createPackage(irbuilder llvm.Builder, pkg *ssa.Package) {
 				// that case.
 				continue
 			}
+			if isInitFunc(member) {
+				b.llvmFn.SetLinkage(llvm.InternalLinkage)
+			}
 			b.createFunction()
 		case *ssa.Type:
 			if types.IsInterface(member.Type()) {
@@ -1975,6 +1978,11 @@ func (b *builder) createFunction() {
 	}
 }
 
+// isInitFunc reports whether fn is an init#N function of a package.
+func isInitFunc(fn *ssa.Function) bool {
+	return fn.Parent() == nil && strings.HasPrefix(fn.Name(), "init#")
+}
+
 // initFuncCalls returns the init#N calls of the go/ssa package initializer.
 // They must be the last instructions before its return.
 func (b *builder) initFuncCalls() []*ssa.Call {
@@ -1986,7 +1994,7 @@ func (b *builder) initFuncCalls() []*ssa.Call {
 				continue
 			}
 			callee := call.Call.StaticCallee()
-			if callee != nil && callee.Parent() == nil && callee.Pkg == b.fn.Pkg && strings.HasPrefix(callee.Name(), "init#") {
+			if callee != nil && callee.Pkg == b.fn.Pkg && isInitFunc(callee) {
 				calls = append(calls, call)
 			}
 		}
