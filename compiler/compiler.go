@@ -3115,11 +3115,11 @@ func (b *builder) createFunctionCall(instr *ssa.CallCommon) (llvm.Value, error) 
 		case name == "device.AsmFull" || name == "device/arm.AsmFull" || name == "device/arm64.AsmFull" || name == "device/avr.AsmFull" || name == "device/riscv.AsmFull":
 			return b.createInlineAsmFull(instr)
 		case strings.HasPrefix(name, "device/arm.SVCall"):
-			return b.emitSVCall(instr.Args, getPos(instr))
+			return b.emitSVCall(instr.Args, getPos(instr), "r", 3)
 		case armEventInstructions[name] != "":
 			return b.emitARMEvent(armEventInstructions[name]), nil
 		case strings.HasPrefix(name, "device/arm64.SVCall"):
-			return b.emitSV64Call(instr.Args, getPos(instr))
+			return b.emitSVCall(instr.Args, getPos(instr), "x", 7)
 		case strings.HasPrefix(name, "(device/riscv.CSR)."):
 			return b.emitCSROperation(instr)
 		case strings.HasPrefix(name, "runtime/volatile.") || strings.HasPrefix(name, "(*runtime/volatile."):
