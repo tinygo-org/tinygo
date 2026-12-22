@@ -104,7 +104,7 @@ func TestDynamicTypeIDByte(t *testing.T) {
 	if unsafe.Alignof(uint16(0)) < 2 {
 		t.Skip("no type ID field on this target")
 	}
-	st := reflectlite.StructOf([]reflectlite.StructField{{Name: "X", Type: reflectlite.TypeOf(0)}})
+	st := reflectlite.StructOf([]reflectlite.StructField{{Name: "X", Type: reflectlite.TypeOf(0)}}, func(string) bool { return true })
 	// Pointers to st are tagged up to 3 levels, so the fourth is allocated.
 	ptr := st
 	for range 4 {

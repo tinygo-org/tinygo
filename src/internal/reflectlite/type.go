@@ -4,7 +4,6 @@ import (
 	"internal/gclayout"
 	"internal/itoa"
 	"sync/atomic"
-	"unicode"
 	"unsafe"
 )
 
@@ -2092,7 +2091,8 @@ func ArrayOf(n int, t Type) Type {
 	return loadOrStoreCachedType(lookupKey, &typ.RawType)
 }
 
-func StructOf(fields []StructField) Type {
+// StructOf panics if validName returns false for a field name.
+func StructOf(fields []StructField, validName func(string) bool) Type {
 	if uint(len(fields)) > uint(^uint16(0)) {
 		panic("reflect.StructOf: too many fields")
 	}
@@ -2109,7 +2109,7 @@ func StructOf(fields []StructField) Type {
 		if field.Name == "" {
 			panic("reflect.StructOf: field " + itoa.Itoa(i) + " has no name")
 		}
-		if !isValidFieldName(field.Name) {
+		if !validName(field.Name) {
 			panic("reflect.StructOf: field " + itoa.Itoa(i) + " has invalid name")
 		}
 		if field.Type == nil {
@@ -2292,18 +2292,6 @@ func StructOf(fields []StructField) Type {
 	dynamic.layout, dynamic.layoutData = makeStructGCLayout(rawFields, size)
 	dynamic.ptrTo = (*RawType)(unsafe.Add(unsafe.Pointer(&dynamic.RawType), 1))
 	return loadOrStoreHashCache(&structLookupCache, hash, match, &dynamic.RawType).(*RawType)
-}
-
-func isValidFieldName(name string) bool {
-	for i, r := range name {
-		if i == 0 && !(r == '_' || unicode.IsLetter(r)) {
-			return false
-		}
-		if !(r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r)) {
-			return false
-		}
-	}
-	return name != ""
 }
 
 func appendUvarint(buf []byte, value uintptr) []byte {
