@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 )
 
@@ -201,6 +202,15 @@ func CallGraph(f *elf.File, callsIndirectFunction []string) (map[string][]*CallN
 		}
 	}
 
+	// The assembler resolves a call to a function in its own section, so
+	// direct self-calls have no relocation and must be found in the code.
+	if f.Machine == elf.EM_ARM {
+		err := addSelfCalls(f, symbolList)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	// Set fixed frame size information, depending on the architecture.
 	switch f.Machine {
 	case elf.EM_ARM:
@@ -261,6 +271,70 @@ func CallGraph(f *elf.File, callsIndirectFunction []string) (map[string][]*CallN
 	}
 
 	return symbolNames, nil
+}
+
+// addSelfCalls adds an edge from each function to itself when its code
+// contains a Thumb BL to its own start.
+func addSelfCalls(f *elf.File, symbolList []*CallNode) error {
+	sectionData := make(map[*elf.Section][]byte)
+	for _, node := range symbolList {
+		if node.Size < 4 {
+			continue
+		}
+		var section *elf.Section
+		for _, s := range f.Sections {
+			if s.Type == elf.SHT_PROGBITS && s.Flags&elf.SHF_EXECINSTR != 0 && node.Address >= s.Addr && node.Address+node.Size <= s.Addr+s.Size {
+				section = s
+				break
+			}
+		}
+		if section == nil {
+			continue
+		}
+		data, ok := sectionData[section]
+		if !ok {
+			var err error
+			data, err = section.Data()
+			if err != nil {
+				return err
+			}
+			sectionData[section] = data
+		}
+		code := data[node.Address-section.Addr:][:node.Size]
+		if hasThumbSelfCall(code, node.Address) && !slices.Contains(node.Children, node) {
+			node.Children = append(node.Children, node)
+		}
+	}
+	return nil
+}
+
+// hasThumbSelfCall reports whether code, loaded at addr, contains a BL to addr.
+// Every halfword is checked so literal pools cannot hide a call.
+func hasThumbSelfCall(code []byte, addr uint64) bool {
+	for i := 0; i+4 <= len(code); i += 2 {
+		hw1 := binary.LittleEndian.Uint16(code[i:])
+		hw2 := binary.LittleEndian.Uint16(code[i+2:])
+		if target, ok := thumbBLTarget(hw1, hw2, addr+uint64(i)); ok && target == addr {
+			return true
+		}
+	}
+	return false
+}
+
+// thumbBLTarget decodes a Thumb BL instruction at pc and returns its target.
+// See the ARMv7-M Architecture Reference Manual, section A7.7.18, encoding T1.
+func thumbBLTarget(hw1, hw2 uint16, pc uint64) (uint64, bool) {
+	if hw1&0xf800 != 0xf000 || hw2&0xd000 != 0xd000 {
+		return 0, false
+	}
+	s := uint32(hw1>>10) & 1
+	j1 := uint32(hw2>>13) & 1
+	j2 := uint32(hw2>>11) & 1
+	i1 := ^(j1 ^ s) & 1
+	i2 := ^(j2 ^ s) & 1
+	imm := s<<24 | i1<<23 | i2<<22 | uint32(hw1&0x3ff)<<12 | uint32(hw2&0x7ff)<<1
+	offset := int64(int32(imm<<7) >> 7)
+	return uint64(int64(pc) + 4 + offset), true
 }
 
 // findSymbol determines in which symbol the given address lies.
