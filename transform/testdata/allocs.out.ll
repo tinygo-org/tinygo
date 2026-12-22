@@ -607,6 +607,73 @@ exit:                                             ; preds = %loop
   ret void
 }
 
+define void @testWriteOnlySlotLoop(i1 %cond) {
+entry:
+  %stackalloc = alloca [4 x i8], align 4
+  %slot = alloca ptr, align 4
+  br label %loop
+
+loop:                                             ; preds = %loop, %entry
+  store [4 x i8] zeroinitializer, ptr %stackalloc, align 4
+  store ptr %stackalloc, ptr %slot, align 4
+  br i1 %cond, label %loop, label %exit
+
+exit:                                             ; preds = %loop
+  ret void
+}
+
+define void @testWriteOnlySlotCalleeLoop(i1 %cond) {
+entry:
+  %stackalloc = alloca [4 x i8], align 4
+  br label %loop
+
+loop:                                             ; preds = %loop, %entry
+  store [4 x i8] zeroinitializer, ptr %stackalloc, align 4
+  call void @storeInWriteOnlySlot(ptr %stackalloc)
+  br i1 %cond, label %loop, label %exit
+
+exit:                                             ; preds = %loop
+  ret void
+}
+
+define internal void @storeInWriteOnlySlot(ptr %p) {
+  %slot = alloca { ptr, i32 }, align 4
+  %field = getelementptr inbounds { ptr, i32 }, ptr %slot, i32 0, i32 0
+  store ptr %p, ptr %field, align 4
+  ret void
+}
+
+define void @testReadSlotLoop(i1 %cond) {
+entry:
+  %slot = alloca ptr, align 4
+  br label %loop
+
+loop:                                             ; preds = %loop, %entry
+  %alloc = call align 4 ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  store ptr %alloc, ptr %slot, align 4
+  %p = load ptr, ptr %slot, align 4
+  store i32 5, ptr %p, align 4
+  br i1 %cond, label %loop, label %exit
+
+exit:                                             ; preds = %loop
+  ret void
+}
+
+define i1 @testAtomicAddress() {
+  %stackalloc = alloca [4 x i8], align 4
+  store [4 x i8] zeroinitializer, ptr %stackalloc, align 4
+  %old = atomicrmw add ptr %stackalloc, i32 5 seq_cst, align 4
+  %pair = cmpxchg ptr %stackalloc, i32 5, i32 6 seq_cst seq_cst, align 4
+  %ok = extractvalue { i32, i1 } %pair, 1
+  ret i1 %ok
+}
+
+define void @testAtomicValue(ptr %dst) {
+  %alloc = call align 4 ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  %old = atomicrmw xchg ptr %dst, ptr %alloc seq_cst, align 4
+  ret void
+}
+
 declare ptr @escapeIntPtr(ptr)
 
 declare ptr @noescapeIntPtr(ptr captures(none))
