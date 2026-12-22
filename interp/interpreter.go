@@ -691,8 +691,9 @@ func (r *runner) isAliasObject(ptr pointerValue) bool {
 func (r *runner) objectAlign(mem *memoryView, ptr pointerValue) int {
 	obj := mem.get(ptr.index())
 	if !obj.llvmGlobal.IsNil() {
-		if !obj.llvmGlobal.IsAGlobalAlias().IsNil() {
-			// An alias has no alignment, and its definition is not known here.
+		if obj.llvmGlobal.IsAGlobalVariable().IsNil() {
+			// An alias has no alignment. A function address can have low bits set,
+			// such as the Thumb bit.
 			return 1
 		}
 		if align := obj.llvmGlobal.Alignment(); align != 0 {
