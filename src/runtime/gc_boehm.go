@@ -585,9 +585,6 @@ func libgc_gcollect()
 //export GC_get_prof_stats
 func libgc_get_prof_stats(*libgc_prof_stats, uintptr) uintptr
 
-//export GC_set_push_other_roots
-func libgc_set_push_other_roots(unsafe.Pointer)
-
 type libgc_prof_stats struct {
 	heapsize_full             uintptr
 	free_bytes_full           uintptr

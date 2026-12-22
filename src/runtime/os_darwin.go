@@ -78,14 +78,8 @@ func fcntl(fd int32, cmd int32, arg int32) (ret int32, errno int32) {
 	return
 }
 
-//export tinygo_syscall
-func call_syscall(fn, a1, a2, a3 uintptr) int32
-
 //export tinygo_syscallX
 func call_syscallX(fn, a1, a2, a3 uintptr) uintptr
-
-//export tinygo_syscall6
-func call_syscall6(fn, a1, a2, a3, a4, a5, a6 uintptr) int32
 
 //export tinygo_syscall6X
 func call_syscall6X(fn, a1, a2, a3, a4, a5, a6 uintptr) uintptr
@@ -95,9 +89,8 @@ func call_syscall6X(fn, a1, a2, a3, a4, a5, a6 uintptr) uintptr
 // rawsyscalln. All the old wrappers now have Go bodies that call these and then
 // interpret the result (errno, errnoX, errnoPtr). Because the callers decide
 // how to check for errors, we must:
-//   - always return the full register-width result (use call_syscallX /
-//     call_syscall6X which return uintptr, not call_syscall / call_syscall6
-//     which truncate to int32), and
+//   - always return the full register-width result (call_syscallX and
+//     call_syscall6X return uintptr), and
 //   - always read errno so that the Go wrappers have the value available when
 //     the error condition is met.
 

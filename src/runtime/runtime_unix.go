@@ -14,9 +14,6 @@ import (
 //export write
 func libc_write(fd int32, buf unsafe.Pointer, count uint) int
 
-//export usleep
-func usleep(usec uint) int
-
 //export pause
 func pause() int32
 
