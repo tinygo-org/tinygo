@@ -422,10 +422,10 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 		r.skipPackage("io/fs")
 	}
 	if opts.mode == modeFull && !opts.bench && hosted && !wasi {
-		r.includePackage("./tests/escapeallocs")
+		r.includePackage("./testdata/escapeallocs")
 	}
 	if !opts.bench && (wasip1 || ((wasip2 || wasip3) && opts.mode == modeFast)) {
-		r.includePackage("./tests/runtime_wasi")
+		r.includePackage("./testdata/runtime_wasi")
 	}
 	if hosted && !opts.bench {
 		r.includePackage("machine")

@@ -69,7 +69,7 @@ func TestTest(t *testing.T) {
 				defer out.Close()
 
 				opts := targ.opts
-				passed, err := Test("github.com/tinygo-org/tinygo/tests/stringcompare", false, out, out, &opts, "")
+				passed, err := Test("github.com/tinygo-org/tinygo/testdata/stringcompare", false, out, out, &opts, "")
 				if err != nil {
 					t.Errorf("test error: %v", err)
 				}
@@ -90,7 +90,7 @@ func TestTest(t *testing.T) {
 				defer out.Close()
 
 				opts := targ.opts
-				passed, err := Test("github.com/tinygo-org/tinygo/tests/testing/pass", false, out, out, &opts, "")
+				passed, err := Test("github.com/tinygo-org/tinygo/testdata/testing/pass", false, out, out, &opts, "")
 				if err != nil {
 					t.Errorf("test error: %v", err)
 				}
@@ -111,7 +111,7 @@ func TestTest(t *testing.T) {
 				defer out.Close()
 
 				opts := targ.opts
-				passed, err := Test("github.com/tinygo-org/tinygo/tests/testing/fail", false, out, out, &opts, "")
+				passed, err := Test("github.com/tinygo-org/tinygo/testdata/testing/fail", false, out, out, &opts, "")
 				if err != nil {
 					t.Errorf("test error: %v", err)
 				}
@@ -138,7 +138,7 @@ func TestTest(t *testing.T) {
 
 				var output bytes.Buffer
 				opts := targ.opts
-				passed, err := Test("github.com/tinygo-org/tinygo/tests/testing/nothing", false, io.MultiWriter(&output, out), out, &opts, "")
+				passed, err := Test("github.com/tinygo-org/tinygo/testdata/testing/nothing", false, io.MultiWriter(&output, out), out, &opts, "")
 				if err != nil {
 					t.Errorf("test error: %v", err)
 				}
@@ -162,7 +162,7 @@ func TestTest(t *testing.T) {
 				defer out.Close()
 
 				opts := targ.opts
-				passed, err := Test("github.com/tinygo-org/tinygo/tests/testing/builderr", false, out, out, &opts, "")
+				passed, err := Test("github.com/tinygo-org/tinygo/testdata/testing/builderr", false, out, out, &opts, "")
 				if err == nil {
 					t.Error("test did not error")
 				}
@@ -272,27 +272,27 @@ func TestGetListOfPackages(t *testing.T) {
 		expectesError bool
 	}{
 		{
-			pkgs: []string{"./tests/testing/recurse/..."},
+			pkgs: []string{"./testdata/testing/recurse/..."},
 			expectedPkgs: []string{
-				"github.com/tinygo-org/tinygo/tests/testing/recurse",
-				"github.com/tinygo-org/tinygo/tests/testing/recurse/subdir",
+				"github.com/tinygo-org/tinygo/testdata/testing/recurse",
+				"github.com/tinygo-org/tinygo/testdata/testing/recurse/subdir",
 			},
 		},
 		{
-			pkgs: []string{"./tests/testing/pass"},
+			pkgs: []string{"./testdata/testing/pass"},
 			expectedPkgs: []string{
-				"github.com/tinygo-org/tinygo/tests/testing/pass",
+				"github.com/tinygo-org/tinygo/testdata/testing/pass",
 			},
 		},
 		{
-			pkgs: []string{"fmt", "./tests/testing/pass"},
+			pkgs: []string{"fmt", "./testdata/testing/pass"},
 			expectedPkgs: []string{
 				"fmt",
-				"github.com/tinygo-org/tinygo/tests/testing/pass",
+				"github.com/tinygo-org/tinygo/testdata/testing/pass",
 			},
 		},
 		{
-			pkgs:          []string{"./tests/testing"},
+			pkgs:          []string{"./testdata/testing"},
 			expectesError: true,
 		},
 	}
