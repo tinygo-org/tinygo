@@ -1,5 +1,7 @@
 package main
 
+import "runtime"
+
 // Test that aggregates passed by pointer keep value semantics.
 
 type key [33]byte
@@ -94,6 +96,33 @@ func viaInterface(i keyer, k key) key {
 	return i.apply(k, 2)
 }
 
+type summer interface {
+	sum(k key) int
+}
+
+type pointers struct {
+	a, b *[4]int
+}
+
+var sink *[4]int
+
+// The receiver may only be reachable from the interface value, which is not
+// used after the call.
+//
+//export aggregateExportedSum
+func (p pointers) sum(k key) int {
+	runtime.GC()
+	for i := 0; i < 500; i++ {
+		sink = &[4]int{-1, -1, -1, -1} // reuse freed memory
+	}
+	return p.a[1] + p.b[1] + int(k[0])
+}
+
+//go:noinline
+func newSummer(n int) summer {
+	return pointers{&[4]int{n, n, n, n}, &[4]int{n, n, n, n}}
+}
+
 type blob [250]int32
 
 //go:noinline
@@ -179,6 +208,8 @@ func main() {
 
 	apply := keyer(exported{add: 1}).apply
 	println("method value:", apply(a, 3)[3], a[3])
+
+	println("receiver:", newSummer(3).sum(a))
 
 	sums := make(chan int32)
 	go func() {

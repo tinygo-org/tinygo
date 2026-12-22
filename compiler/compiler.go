@@ -3245,7 +3245,7 @@ func (b *builder) createFunctionCall(instr *ssa.CallCommon) (llvm.Value, error) 
 			params[i] = b.getValuePointer(value)
 			continue
 		}
-		ptr, size := b.createTemporaryAlloca(param.llvmType, "")
+		ptr, size := b.createAggregateTemporary(param.llvmType)
 		b.storeValue(ptr, value)
 		temporaries = append(temporaries, valueStorage{ptr: ptr, size: size, temporary: true})
 		params[i] = ptr
@@ -3284,6 +3284,18 @@ func (b *builder) createFunctionCall(instr *ssa.CallCommon) (llvm.Value, error) 
 	call := b.createInvoke(calleeType, callee, params, "", instr)
 	b.finishCall(callee, call, params, indirectArgs, llvm.Value{}, temporaries)
 	return call, nil
+}
+
+// createAggregateTemporary creates a stack slot for an aggregate that is passed
+// by pointer.
+func (b *builder) createAggregateTemporary(t llvm.Type) (ptr, size llvm.Value) {
+	ptr, size = b.createTemporaryAlloca(t, "")
+	if b.NeedsStackObjects && typeHasPointers(t) {
+		// Otherwise the slot may be promoted to locals, which the GC can't
+		// scan, once the callee is inlined.
+		b.trackPointer(ptr)
+	}
+	return ptr, size
 }
 
 // finishCall marks the params at the indirect indexes of a function value call
@@ -5015,7 +5027,7 @@ func (b *builder) createUnOp(unop *ssa.UnOp) (llvm.Value, error) {
 			}
 			if user := temporaryUser(unop); user != nil && b.isIndirectAggregate(valueType) && b.fitsStackSlot(valueType) {
 				// Copy now, as *x may change before the user runs.
-				ptr, size := b.createTemporaryAlloca(valueType, "")
+				ptr, size := b.createAggregateTemporary(valueType)
 				b.copyIndirectAggregate(ptr, x, valueType)
 				b.temporaries[user] = append(b.temporaries[user], valueStorage{ptr: ptr, size: size, temporary: true})
 				return ptr, nil
