@@ -309,6 +309,7 @@ func TestBuild(t *testing.T) {
 		"map_bigkey.go",
 		"math.go",
 		"mathbits.go",
+		"memstats.go",
 		"oldgo/",
 		"print.go",
 		"promoted.go",
