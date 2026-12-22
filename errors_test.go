@@ -15,6 +15,7 @@ import (
 
 // Test the error messages of the TinyGo compiler.
 func TestErrors(t *testing.T) {
+	t.Parallel()
 	// TODO: nicely formatted error messages for:
 	//   - duplicate symbols in ld.lld (currently only prints bitcode file)
 	type errorTest struct {

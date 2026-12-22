@@ -74,6 +74,7 @@ func main() {
 // flight need a second core to keep running, so only the cores scheduler runs
 // them.
 func TestTimerStress(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("skipping timer stress tests in short mode")
 	}
@@ -113,6 +114,7 @@ func TestTimerStress(t *testing.T) {
 		}
 		for _, program := range cfgPrograms {
 			t.Run(c.name+"/"+program, func(t *testing.T) {
+				t.Parallel()
 				options := optionsFromTarget(c.target, sema)
 				options.Scheduler = c.scheduler
 				if c.target == "riscv-qemu" && program == "timer_stop_reset_stress.go" {
