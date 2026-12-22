@@ -167,16 +167,12 @@ func (mv *memoryView) markExternalStore(llvmValue llvm.Value) error {
 // markExternal is a helper for markExternalLoad and markExternalStore, and
 // should not be called directly.
 func (mv *memoryView) markExternal(llvmValue llvm.Value, mark objectFlags) error {
-	if llvmValue.IsUndef() || llvmValue.IsNull() {
-		// Null and undef definitely don't contain (valid) pointers.
-		return nil
-	}
-	if !llvmValue.IsAInstruction().IsNil() || !llvmValue.IsAArgument().IsNil() {
+	switch kind := llvmValue.ValueKind(); kind {
+	case llvm.UndefValueValueKind, llvm.PoisonValueValueKind, llvm.ConstantPointerNullValueKind, llvm.ConstantAggregateZeroValueKind, llvm.ConstantIntValueKind:
+		// These definitely don't contain (valid) pointers.
+	case llvm.InstructionValueKind, llvm.ArgumentValueKind:
 		// These are considered external by default, there is nothing to mark.
-		return nil
-	}
-
-	if !llvmValue.IsAGlobalValue().IsNil() {
+	case llvm.FunctionValueKind, llvm.GlobalAliasValueKind, llvm.GlobalIFuncValueKind, llvm.GlobalVariableValueKind:
 		objectIndex := mv.r.getValue(llvmValue).(pointerValue).index()
 		obj := mv.get(objectIndex)
 		if obj.flags&mark != mark {
@@ -186,7 +182,7 @@ func (mv *memoryView) markExternal(llvmValue llvm.Value, mark objectFlags) error
 				mv.objects = make(map[uint32]object)
 			}
 			mv.objects[objectIndex] = obj
-			if !llvmValue.IsAGlobalVariable().IsNil() {
+			if kind == llvm.GlobalVariableValueKind {
 				// Mark read and write access, because a pointer loaded from
 				// an object that is only read can be written through.
 				if obj.buffer != nil {
@@ -235,7 +231,7 @@ func (mv *memoryView) markExternal(llvmValue llvm.Value, mark objectFlags) error
 				}
 			}
 		}
-	} else if !llvmValue.IsAConstantExpr().IsNil() {
+	case llvm.ConstantExprValueKind:
 		switch llvmValue.Opcode() {
 		case llvm.IntToPtr, llvm.PtrToInt, llvm.BitCast, llvm.GetElementPtr:
 			err := mv.markExternal(llvmValue.Operand(0), mark)
@@ -255,10 +251,13 @@ func (mv *memoryView) markExternal(llvmValue llvm.Value, mark objectFlags) error
 		default:
 			return fmt.Errorf("interp: unknown constant expression '%s'", instructionNameMap[llvmValue.Opcode()])
 		}
-	} else if !llvmValue.IsAInlineAsm().IsNil() {
+	case llvm.InlineAsmValueKind:
 		// Inline assembly can modify globals but only exported globals. Let's
 		// hope the author knows what they're doing.
-	} else {
+	default:
+		if llvmValue.IsNull() {
+			return nil
+		}
 		llvmType := llvmValue.Type()
 		switch llvmType.TypeKind() {
 		case llvm.IntegerTypeKind, llvm.FloatTypeKind, llvm.DoubleTypeKind:
@@ -1224,13 +1223,14 @@ func (v *rawValue) set(llvmValue llvm.Value, r *runner) bool {
 		// A zero value is common so check that first.
 		return true
 	}
-	if !llvmValue.IsAGlobalValue().IsNil() {
+	switch llvmValue.ValueKind() {
+	case llvm.FunctionValueKind, llvm.GlobalAliasValueKind, llvm.GlobalIFuncValueKind, llvm.GlobalVariableValueKind:
 		ptr, err := r.getValue(llvmValue).asPointer(r)
 		if err != nil {
 			panic(err)
 		}
 		v.write(r, 0, rawPointerValue(r, ptr))
-	} else if !llvmValue.IsAConstantExpr().IsNil() {
+	case llvm.ConstantExprValueKind:
 		switch llvmValue.Opcode() {
 		case llvm.BitCast:
 			return v.set(llvmValue.Operand(0), r)
@@ -1328,24 +1328,24 @@ func (v *rawValue) set(llvmValue llvm.Value, r *runner) bool {
 			println()
 			panic("unknown constant expr")
 		}
-	} else if llvmValue.IsUndef() {
+	case llvm.UndefValueValueKind, llvm.PoisonValueValueKind:
 		// Let undef be zero, by lack of an explicit 'undef' marker.
-	} else {
-		if checks && llvmValue.IsAConstant().IsNil() {
-			panic("expected a constant")
-		}
+	case llvm.ArgumentValueKind, llvm.BasicBlockValueKind, llvm.InlineAsmValueKind, llvm.InstructionValueKind, llvm.MetadataAsValueValueKind:
+		panic("expected a constant")
+	default:
 		llvmType := llvmValue.Type()
 		switch llvmType.TypeKind() {
 		case llvm.IntegerTypeKind:
-			if llvmType.IntTypeWidth() == 128 {
+			width := llvmType.IntTypeWidth()
+			if width == 128 {
 				constUint128(llvmValue).putBytes(r, v.buf[:16])
 				break
 			}
-			if llvmType.IntTypeWidth() > 64 {
+			if width > 64 {
 				return false
 			}
 			n := llvmValue.ZExtValue()
-			switch llvmValue.Type().IntTypeWidth() {
+			switch width {
 			case 64:
 				var buf [8]byte
 				r.byteOrder.PutUint64(buf[:], n)
@@ -1456,7 +1456,8 @@ func (r *runner) getValue(llvmValue llvm.Value) value {
 	if checks && llvmValue.IsNil() {
 		panic("nil llvmValue")
 	}
-	if !llvmValue.IsAGlobalValue().IsNil() {
+	switch kind := llvmValue.ValueKind(); kind {
+	case llvm.FunctionValueKind, llvm.GlobalAliasValueKind, llvm.GlobalIFuncValueKind, llvm.GlobalVariableValueKind:
 		index, ok := r.globals[llvmValue]
 		if !ok {
 			obj := object{
@@ -1465,7 +1466,7 @@ func (r *runner) getValue(llvmValue llvm.Value) value {
 			index = len(r.objects)
 			r.globals[llvmValue] = index
 			r.objects = append(r.objects, obj)
-			if !llvmValue.IsAGlobalVariable().IsNil() {
+			if kind == llvm.GlobalVariableValueKind {
 				obj.size = uint32(r.targetData.TypeAllocSize(llvmValue.GlobalValueType()))
 				linkage := llvmValue.Linkage()
 				if linkage == llvm.LinkOnceODRLinkage || linkage == llvm.WeakODRLinkage || linkage == llvm.AvailableExternallyLinkage {
@@ -1481,7 +1482,7 @@ func (r *runner) getValue(llvmValue llvm.Value) value {
 						}
 					}
 				}
-			} else if !llvmValue.IsAFunction().IsNil() {
+			} else if kind == llvm.FunctionValueKind {
 				// OK
 			} else {
 				panic("interp: unknown global value")
@@ -1492,41 +1493,39 @@ func (r *runner) getValue(llvmValue llvm.Value) value {
 			r.objects[index] = obj
 		}
 		return newPointerValue(r, index, 0)
-	} else if !llvmValue.IsAConstant().IsNil() {
-		if !llvmValue.IsAConstantInt().IsNil() {
-			if width := llvmValue.Type().IntTypeWidth(); width == 128 {
-				return literalValue{constUint128(llvmValue)}
-			} else if width > 64 {
-				return localValue{llvmValue}
-			}
-			n := llvmValue.ZExtValue()
-			switch llvmValue.Type().IntTypeWidth() {
-			case 64:
-				return literalValue{n}
-			case 32:
-				return literalValue{uint32(n)}
-			case 16:
-				return literalValue{uint16(n)}
-			case 8, 1:
-				return literalValue{uint8(n)}
-			default:
-				panic("unknown integer size")
-			}
+	case llvm.ConstantIntValueKind:
+		width := llvmValue.Type().IntTypeWidth()
+		if width == 128 {
+			return literalValue{constUint128(llvmValue)}
+		} else if width > 64 {
+			return localValue{llvmValue}
 		}
+		n := llvmValue.ZExtValue()
+		switch width {
+		case 64:
+			return literalValue{n}
+		case 32:
+			return literalValue{uint32(n)}
+		case 16:
+			return literalValue{uint16(n)}
+		case 8, 1:
+			return literalValue{uint8(n)}
+		default:
+			panic("unknown integer size")
+		}
+	case llvm.InstructionValueKind, llvm.ArgumentValueKind, llvm.InlineAsmValueKind:
+		return localValue{llvmValue}
+	case llvm.BasicBlockValueKind, llvm.MetadataAsValueValueKind:
+		llvmValue.Dump()
+		println()
+		panic("unknown value")
+	default:
 		size := r.targetData.TypeAllocSize(llvmValue.Type())
 		v := newRawValue(uint32(size))
 		if !v.set(llvmValue, r) {
 			return localValue{llvmValue}
 		}
 		return v
-	} else if !llvmValue.IsAInstruction().IsNil() || !llvmValue.IsAArgument().IsNil() {
-		return localValue{llvmValue}
-	} else if !llvmValue.IsAInlineAsm().IsNil() {
-		return localValue{llvmValue}
-	} else {
-		llvmValue.Dump()
-		println()
-		panic("unknown value")
 	}
 }
 
