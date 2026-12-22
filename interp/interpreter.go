@@ -1318,6 +1318,54 @@ func (r *runner) evaluateCall(fn *function, inst instruction, operands []value, 
 				return r.runAtRuntime(fn, inst, locals, mem)
 			}
 		}
+	case callFn.name == "memcmp":
+		// Compare two byte strings.
+		nBytes, err := operands[3].Uint(r)
+		if err != nil {
+			return r.errorAt(inst, err)
+		}
+		var cmp uint64
+		if nBytes != 0 {
+			lhs, err := operands[1].asPointer(r)
+			if err != nil {
+				return r.errorAt(inst, err)
+			}
+			rhs, err := operands[2].asPointer(r)
+			if err != nil {
+				return r.errorAt(inst, err)
+			}
+			if mem.hasExternalStore(lhs) || mem.hasExternalStore(rhs) {
+				return r.runAtRuntime(fn, inst, locals, mem)
+			}
+			lhsObj := mem.get(lhs.index())
+			rhsObj := mem.get(rhs.index())
+			if lhsObj.buffer == nil || rhsObj.buffer == nil {
+				return r.runAtRuntime(fn, inst, locals, mem)
+			}
+			if uint64(lhs.offset())+nBytes > uint64(lhsObj.size) || uint64(rhs.offset())+nBytes > uint64(rhsObj.size) {
+				return r.runAtRuntime(fn, inst, locals, mem)
+			}
+			lhsData, ok := lhsObj.buffer.asRawValue(r).slice(r, lhs.offset(), lhs.offset()+uint32(nBytes))
+			if !ok {
+				return r.runAtRuntime(fn, inst, locals, mem)
+			}
+			rhsData, ok := rhsObj.buffer.asRawValue(r).slice(r, rhs.offset(), rhs.offset()+uint32(nBytes))
+			if !ok {
+				return r.runAtRuntime(fn, inst, locals, mem)
+			}
+			if !slices.Equal(lhsData.pointers, rhsData.pointers) {
+				// We could try to handle this case, but it would be extremely difficult.
+				return r.runAtRuntime(fn, inst, locals, mem)
+			}
+			for i, l := range lhsData.buf {
+				r := rhsData.buf[i]
+				if l != r {
+					cmp = uint64(int64(l) - int64(r))
+					break
+				}
+			}
+		}
+		locals[inst.localIndex] = makeLiteralInt(cmp, inst.llvmInst.Type().IntTypeWidth())
 	case callFn.name == "runtime.typeAssert":
 		// This function must be implemented manually as it is normally
 		// implemented by the interface lowering pass.

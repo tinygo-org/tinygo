@@ -22,6 +22,21 @@ const deferExtraRegs = 0
 
 const callInstSize = 1 // unknown and irrelevant (llvm.returnaddress doesn't work), so make something up
 
+// hasFastUnaligned indicates whether the target has instructions for unaligned load/store.
+const hasFastUnaligned = true
+
+// preferStaticAligned indicates that the runtime should prefer unaligned load/store instructions over unaligned instructions.
+const preferStaticAligned = true
+
+// preferDynamicAligned indicates that the runtime should attempt to align loads/stores even if they will use an unaligned instruction.
+const preferDynamicAligned = true
+
+// isBigEndian indicates whether the CPU is big-endian.
+const isBigEndian = false
+
+// hasFastReverseBytes indicates whether bits.ReverseBytes is fast.
+const hasFastReverseBytes = false
+
 //go:extern __heap_base
 var heapStartSymbol [0]byte
 
