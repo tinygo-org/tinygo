@@ -300,7 +300,7 @@ lookup.throw:                                     ; preds = %typeassert.ok
 
 declare void @runtime.lookupPanic(ptr) #4
 
-declare void @main.hugeTuple(ptr dereferenceable_or_null(264), ptr) #0
+declare void @main.hugeTuple(ptr captures(none) dereferenceable_or_null(264), ptr) #0
 
 ; Function Attrs: nounwind
 define hidden ptr @main.extractHugeTuple(ptr %context) unnamed_addr #1 {
@@ -322,7 +322,7 @@ entry:
 declare void @llvm.memcpy.p0.p0.i32(ptr noalias writeonly captures(none), ptr noalias readonly captures(none), i32, i1 immarg) #5
 
 ; Function Attrs: nounwind
-define hidden ptr @"(main.hugePointers).first"(ptr readonly dereferenceable_or_null(260) %h, ptr %context) unnamed_addr #1 {
+define hidden ptr @"(main.hugePointers).first"(ptr readonly captures(none) dereferenceable_or_null(260) %h, ptr %context) unnamed_addr #1 {
 entry:
   %stackalloc = alloca i8, align 1
   %h1 = call align 4 dereferenceable(260) ptr @runtime.alloc(i32 260, ptr nonnull inttoptr (i32 67 to ptr), ptr undef) #6
@@ -334,7 +334,7 @@ entry:
 }
 
 ; Function Attrs: nounwind
-define hidden { ptr, ptr } @main.boundHuge(ptr readonly dereferenceable_or_null(260) %h, ptr %context) unnamed_addr #1 {
+define hidden { ptr, ptr } @main.boundHuge(ptr readonly captures(none) dereferenceable_or_null(260) %h, ptr %context) unnamed_addr #1 {
 entry:
   %stackalloc = alloca i8, align 1
   %0 = call align 4 dereferenceable(260) ptr @runtime.alloc(i32 260, ptr nonnull inttoptr (i32 67 to ptr), ptr undef) #6
