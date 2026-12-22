@@ -3,11 +3,11 @@
 .PHONY: testchdir
 testchdir:
 	# test 'build' command with{,out} -C argument
-	$(TINYGO) build -C tests/testing/chdir chdir.go && rm tests/testing/chdir/chdir
-	$(TINYGO) build ./tests/testing/chdir/chdir.go && rm chdir
+	$(TINYGO) build -C testdata/testing/chdir chdir.go && rm testdata/testing/chdir/chdir
+	$(TINYGO) build ./testdata/testing/chdir/chdir.go && rm chdir
 	# test 'run' command with{,out} -C argument
-	EXPECT_DIR=$(PWD)/tests/testing/chdir $(TINYGO) run -C tests/testing/chdir chdir.go
-	EXPECT_DIR=$(PWD) $(TINYGO) run ./tests/testing/chdir/chdir.go
+	EXPECT_DIR=$(PWD)/testdata/testing/chdir $(TINYGO) run -C testdata/testing/chdir chdir.go
+	EXPECT_DIR=$(PWD) $(TINYGO) run ./testdata/testing/chdir/chdir.go
 
 SMOKETEST_SUBTARGETS = \
 	smoketest-selftest \
@@ -45,11 +45,11 @@ smoketest-selftest: | build/smoke
 	$(TINYGO) version
 	$(TINYGO) targets > /dev/null
 	# regression test for #2892
-	cd tests/testing/recurse && ($(TINYGO) test ./... > recurse.log && cat recurse.log && test $$(wc -l < recurse.log) = 2 && rm recurse.log)
+	cd testdata/testing/recurse && ($(TINYGO) test ./... > recurse.log && cat recurse.log && test $$(wc -l < recurse.log) = 2 && rm recurse.log)
 	# compile-only platform-independent examples
-	cd tests/text/template/smoke && $(TINYGO) test -c && rm -f smoke.test
+	cd testdata/text/template/smoke && $(TINYGO) test -c && rm -f smoke.test
 	# regression test for #2563
-	cd tests/os/smoke && $(TINYGO) test -c -target=pybadge && rm smoke.test
+	cd testdata/os/smoke && $(TINYGO) test -c -target=pybadge && rm smoke.test
 
 smoketest-examples: SMOKE_OUT = build/smoke/examples
 smoketest-examples: | build/smoke
@@ -1032,7 +1032,7 @@ smoketest-host: testchdir | build/smoke
 	$(TINYGO) version
 	$(TINYGO) targets > /dev/null
 	# regression test for #2892
-	cd tests/testing/recurse && ($(TINYGO) test ./... > recurse.log && cat recurse.log && test $$(wc -l < recurse.log) = 2 && rm recurse.log)
+	cd testdata/testing/recurse && ($(TINYGO) test ./... > recurse.log && cat recurse.log && test $$(wc -l < recurse.log) = 2 && rm recurse.log)
 ifneq ($(OS),Windows_NT)
 	# TODO: this does not yet work on Windows. Somehow, unused functions are
 	# not garbage collected.

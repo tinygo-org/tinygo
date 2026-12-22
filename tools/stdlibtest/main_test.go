@@ -86,7 +86,7 @@ func TestInvalidRules(t *testing.T) {
 		func(r *ruleSet) { r.skipTest("math/rand", "[") },
 		func(r *ruleSet) { r.stackSizeMB("math/rand", 0) },
 		func(r *ruleSet) { r.skipPackage("crypto/.../aes") },
-		func(r *ruleSet) { r.includePackage("./tests/...") },
+		func(r *ruleSet) { r.includePackage("./testdata/...") },
 	} {
 		var rules ruleSet
 		add(&rules)
@@ -122,7 +122,7 @@ func TestSuiteSelection(t *testing.T) {
 		opts options
 		want []string
 	}{
-		{"WASIp2 fast", options{mode: modeFast}, []string{"./tests/runtime_wasi", "os"}},
+		{"WASIp2 fast", options{mode: modeFast}, []string{"./testdata/runtime_wasi", "os"}},
 		{"WASIp2 slow", options{mode: modeSlow}, []string{"compress/bzip2"}},
 		{"WASIp2 bench", options{mode: modeFast, bench: true}, []string{"os"}},
 	} {
@@ -166,7 +166,7 @@ func TestWASIHostExclusion(t *testing.T) {
 func TestSuiteShards(t *testing.T) {
 	var rules ruleSet
 	rules.skipPackage("archive/zip")
-	rules.includePackage("./tests/runtime_wasi")
+	rules.includePackage("./testdata/runtime_wasi")
 	rules.stackSizeMB("fmt", 1)
 	rules.skipTest("time", `^TestTimerGC$`)
 	packages := []string{"time", "fmt", "bytes", "archive/zip", "errors", "fmt"}
@@ -174,7 +174,7 @@ func TestSuiteShards(t *testing.T) {
 		shard int
 		want  []string
 	}{
-		{1, []string{"./tests/runtime_wasi", "errors", "time -skip=^TestTimerGC$"}},
+		{1, []string{"./testdata/runtime_wasi", "errors", "time -skip=^TestTimerGC$"}},
 		{2, []string{"bytes", "fmt -stack-size=1MB"}},
 	} {
 		plans, err := planSuite(packages, rules, options{mode: modeFull, shard: tc.shard, shardCount: 2})

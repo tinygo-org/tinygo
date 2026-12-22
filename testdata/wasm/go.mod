@@ -1,4 +1,4 @@
-module github.com/tinygo-org/tinygo/tests/wasm
+module github.com/tinygo-org/tinygo/testdata/wasm
 
 go 1.24
 
