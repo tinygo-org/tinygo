@@ -1,0 +1,6 @@
+{
+	"inherits": ["esp32"],
+	"build-tags": ["m5stick_c_plus2", "machine.psram"],
+	"ldflags": ["--defsym=__psram_size=2M"],
+	"serial-port": ["1a86:55d4"]
+}
