@@ -362,15 +362,19 @@ func usbSetConfiguration(setup usb.Setup) bool {
 	usbSetInterface = 0
 	isEndpointHalt = false
 	if config != 0 {
-		USBDev.InitEndpointComplete = true
-		for _, h := range usbResetHandler {
-			if h != nil {
-				h()
-			}
-		}
+		usbStartConfiguration()
 	}
 	SendZlp()
 	return true
+}
+
+func usbStartConfiguration() {
+	USBDev.InitEndpointComplete = true
+	for _, h := range usbResetHandler {
+		if h != nil {
+			h()
+		}
+	}
 }
 
 func usbStopConfiguration() {
