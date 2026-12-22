@@ -21,9 +21,9 @@ declare void @runtime.trackPointer(ptr readonly captures(none), ptr, ptr) #0
 define internal void @"main.init$vars"(ptr %context) unnamed_addr #1 {
 entry:
   %stackalloc = alloca i8, align 1
-  %0 = call ptr @runtime.hashmapMakeGeneric(i32 3, i32 0, i32 0, ptr nonnull @"runtime.hashmapType:struct{uint8; uint8; uint8}:struct{}", ptr null, ptr nonnull @runtime.hash32, ptr null, ptr nonnull @runtime.memCompareBytes, ptr undef) #3
+  %0 = call ptr @runtime.hashmapMakeGeneric(i32 3, i32 0, i32 0, ptr nonnull @"runtime.hashmapType:struct{uint8; uint8; uint8}:struct{}", ptr null, ptr nonnull @runtime.hash32, ptr null, ptr nonnull @runtime.memEqualBytes, ptr undef) #3
   call void @runtime.trackPointer(ptr %0, ptr nonnull %stackalloc, ptr undef) #3
-  %1 = call ptr @runtime.hashmapMakeGeneric(i32 768, i32 0, i32 0, ptr nonnull @"runtime.hashmapType:[16][16]struct{uint8; uint8; uint8}:struct{}", ptr null, ptr nonnull @runtime.hash32, ptr null, ptr nonnull @runtime.memCompareBytes, ptr undef) #3
+  %1 = call ptr @runtime.hashmapMakeGeneric(i32 768, i32 0, i32 0, ptr nonnull @"runtime.hashmapType:[16][16]struct{uint8; uint8; uint8}:struct{}", ptr null, ptr nonnull @runtime.hash32, ptr null, ptr nonnull @runtime.memEqualBytes, ptr undef) #3
   call void @runtime.trackPointer(ptr %1, ptr nonnull %stackalloc, ptr undef) #3
   %2 = call ptr @runtime.hashmapMakeGeneric(i32 12, i32 0, i32 0, ptr nonnull @"runtime.hashmapType:struct{float32; float32; float32}:struct{}", ptr null, ptr nonnull @_tinygo_array_hash_f32, ptr null, ptr nonnull @_tinygo_array_cmp_f32, ptr undef) #3
   call void @runtime.trackPointer(ptr %2, ptr nonnull %stackalloc, ptr undef) #3
@@ -33,16 +33,16 @@ entry:
   call void @runtime.trackPointer(ptr %4, ptr nonnull %stackalloc, ptr undef) #3
   %5 = call ptr @runtime.hashmapMakeGeneric(i32 56, i32 0, i32 0, ptr nonnull @"runtime.hashmapType:struct{[5]interface{}; [16]byte}:struct{}", ptr null, ptr nonnull @"_tinygo_hash_56{0:[5]itf}", ptr null, ptr nonnull @"_tinygo_cmp_56{0:[5]itf}", ptr undef) #3
   call void @runtime.trackPointer(ptr %5, ptr nonnull %stackalloc, ptr undef) #3
-  %6 = call ptr @runtime.hashmapMakeGeneric(i32 0, i32 0, i32 0, ptr nonnull @"runtime.hashmapType:struct{}:struct{}", ptr null, ptr nonnull @runtime.hash32, ptr null, ptr nonnull @runtime.memCompareBytes, ptr undef) #3
+  %6 = call ptr @runtime.hashmapMakeGeneric(i32 0, i32 0, i32 0, ptr nonnull @"runtime.hashmapType:struct{}:struct{}", ptr null, ptr nonnull @runtime.hash32, ptr null, ptr nonnull @runtime.memEqualBytes, ptr undef) #3
   call void @runtime.trackPointer(ptr %6, ptr nonnull %stackalloc, ptr undef) #3
-  %7 = call ptr @runtime.hashmapMakeGeneric(i32 4, i32 0, i32 0, ptr nonnull @"runtime.hashmapType:struct{float32}:struct{}", ptr null, ptr nonnull @runtime.hashmapNopHash, ptr null, ptr nonnull @runtime.memCompareNop, ptr undef) #3
+  %7 = call ptr @runtime.hashmapMakeGeneric(i32 4, i32 0, i32 0, ptr nonnull @"runtime.hashmapType:struct{float32}:struct{}", ptr null, ptr nonnull @runtime.hashmapNopHash, ptr null, ptr nonnull @runtime.memEqualNop, ptr undef) #3
   call void @runtime.trackPointer(ptr %7, ptr nonnull %stackalloc, ptr undef) #3
   ret void
 }
 
 declare i32 @runtime.hash32(ptr, i32, i32, ptr) #0
 
-declare i1 @runtime.memCompareBytes(ptr, ptr, i32, ptr) #0
+declare i1 @runtime.memEqualBytes(ptr, ptr, i32, ptr) #0
 
 declare ptr @runtime.hashmapMakeGeneric(i32, i32, i32, ptr, ptr, ptr, ptr, ptr, ptr) #0
 
@@ -77,7 +77,7 @@ loop:                                             ; preds = %next, %entry
   %offset = phi i32 [ 0, %entry ], [ %offset.next, %next ]
   %x.elem = getelementptr inbounds nuw i8, ptr %x, i32 %offset
   %y.elem = getelementptr inbounds nuw i8, ptr %y, i32 %offset
-  %eq.elem = call i1 @runtime.memCompareFloat32(ptr dereferenceable(4) %x.elem, ptr dereferenceable(4) %y.elem, i32 4, ptr undef) #3
+  %eq.elem = call i1 @runtime.memEqualFloat32(ptr dereferenceable(4) %x.elem, ptr dereferenceable(4) %y.elem, i32 4, ptr undef) #3
   br i1 %eq.elem, label %next, label %ret
 
 next:                                             ; preds = %loop
@@ -89,7 +89,7 @@ ret:                                              ; preds = %next, %loop
   ret i1 %eq.elem
 }
 
-declare i1 @runtime.memCompareFloat32(ptr dereferenceable_or_null(4), ptr dereferenceable_or_null(4), i32, ptr) #0
+declare i1 @runtime.memEqualFloat32(ptr dereferenceable_or_null(4), ptr dereferenceable_or_null(4), i32, ptr) #0
 
 ; Function Attrs: nounwind
 define linkonce_odr i32 @"_tinygo_hash_88{0:16{0:f32,8:f64},16:64{0:b,8:[8]b,16:str,24:itf,32:f32,40:[2]f64,56:itf},80:str}"(ptr readonly captures(none) %key, i32 %size, i32 %seed, ptr %context) unnamed_addr #1 {
@@ -185,7 +185,7 @@ define linkonce_odr i1 @"_tinygo_cmp_88{0:16{0:f32,8:f64},16:64{0:b,8:[8]b,16:st
 2:                                                ; preds = %1
   %x.field4 = getelementptr inbounds nuw i8, ptr %x, i32 80
   %y.field5 = getelementptr inbounds nuw i8, ptr %y, i32 80
-  %field.eq6 = call i1 @runtime.memCompareString(ptr dereferenceable(8) %x.field4, ptr dereferenceable(8) %y.field5, i32 8, ptr undef) #3
+  %field.eq6 = call i1 @runtime.memEqualString(ptr dereferenceable(8) %x.field4, ptr dereferenceable(8) %y.field5, i32 8, ptr undef) #3
   br label %return
 
 return:                                           ; preds = %2, %1, %0
@@ -195,13 +195,13 @@ return:                                           ; preds = %2, %1, %0
 
 ; Function Attrs: nounwind
 define linkonce_odr i1 @"_tinygo_cmp_16{0:f32,8:f64}"(ptr readonly captures(none) %x, ptr readonly captures(none) %y, i32 %size, ptr %context) unnamed_addr #1 {
-  %field.eq = call i1 @runtime.memCompareFloat32(ptr dereferenceable(4) %x, ptr dereferenceable(4) %y, i32 4, ptr undef) #3
+  %field.eq = call i1 @runtime.memEqualFloat32(ptr dereferenceable(4) %x, ptr dereferenceable(4) %y, i32 4, ptr undef) #3
   br i1 %field.eq, label %1, label %return
 
 1:                                                ; preds = %0
   %x.field1 = getelementptr inbounds nuw i8, ptr %x, i32 8
   %y.field2 = getelementptr inbounds nuw i8, ptr %y, i32 8
-  %field.eq3 = call i1 @runtime.memCompareFloat64(ptr dereferenceable(8) %x.field1, ptr dereferenceable(8) %y.field2, i32 8, ptr undef) #3
+  %field.eq3 = call i1 @runtime.memEqualFloat64(ptr dereferenceable(8) %x.field1, ptr dereferenceable(8) %y.field2, i32 8, ptr undef) #3
   br label %return
 
 return:                                           ; preds = %1, %0
@@ -209,35 +209,35 @@ return:                                           ; preds = %1, %0
   ret i1 %eq
 }
 
-declare i1 @runtime.memCompareFloat64(ptr dereferenceable_or_null(8), ptr dereferenceable_or_null(8), i32, ptr) #0
+declare i1 @runtime.memEqualFloat64(ptr dereferenceable_or_null(8), ptr dereferenceable_or_null(8), i32, ptr) #0
 
 ; Function Attrs: nounwind
 define linkonce_odr i1 @"_tinygo_cmp_64{0:b,8:[8]b,16:str,24:itf,32:f32,40:[2]f64,56:itf}"(ptr readonly captures(none) %x, ptr readonly captures(none) %y, i32 %size, ptr %context) unnamed_addr #1 {
-  %field.eq = call i1 @runtime.memCompareBytes(ptr dereferenceable(1) %x, ptr dereferenceable(1) %y, i32 1, ptr undef) #3
+  %field.eq = call i1 @runtime.memEqualBytes(ptr dereferenceable(1) %x, ptr dereferenceable(1) %y, i32 1, ptr undef) #3
   br i1 %field.eq, label %1, label %return
 
 1:                                                ; preds = %0
   %x.field1 = getelementptr inbounds nuw i8, ptr %x, i32 8
   %y.field2 = getelementptr inbounds nuw i8, ptr %y, i32 8
-  %field.eq3 = call i1 @runtime.memCompareBytes(ptr dereferenceable(8) %x.field1, ptr dereferenceable(8) %y.field2, i32 8, ptr undef) #3
+  %field.eq3 = call i1 @runtime.memEqualBytes(ptr dereferenceable(8) %x.field1, ptr dereferenceable(8) %y.field2, i32 8, ptr undef) #3
   br i1 %field.eq3, label %2, label %return
 
 2:                                                ; preds = %1
   %x.field4 = getelementptr inbounds nuw i8, ptr %x, i32 16
   %y.field5 = getelementptr inbounds nuw i8, ptr %y, i32 16
-  %field.eq6 = call i1 @runtime.memCompareString(ptr dereferenceable(8) %x.field4, ptr dereferenceable(8) %y.field5, i32 8, ptr undef) #3
+  %field.eq6 = call i1 @runtime.memEqualString(ptr dereferenceable(8) %x.field4, ptr dereferenceable(8) %y.field5, i32 8, ptr undef) #3
   br i1 %field.eq6, label %3, label %return
 
 3:                                                ; preds = %2
   %x.field7 = getelementptr inbounds nuw i8, ptr %x, i32 24
   %y.field8 = getelementptr inbounds nuw i8, ptr %y, i32 24
-  %field.eq9 = call i1 @runtime.memCompareInterface(ptr dereferenceable(8) %x.field7, ptr dereferenceable(8) %y.field8, i32 8, ptr undef) #3
+  %field.eq9 = call i1 @runtime.memEqualInterface(ptr dereferenceable(8) %x.field7, ptr dereferenceable(8) %y.field8, i32 8, ptr undef) #3
   br i1 %field.eq9, label %4, label %return
 
 4:                                                ; preds = %3
   %x.field10 = getelementptr inbounds nuw i8, ptr %x, i32 32
   %y.field11 = getelementptr inbounds nuw i8, ptr %y, i32 32
-  %field.eq12 = call i1 @runtime.memCompareFloat32(ptr dereferenceable(4) %x.field10, ptr dereferenceable(4) %y.field11, i32 4, ptr undef) #3
+  %field.eq12 = call i1 @runtime.memEqualFloat32(ptr dereferenceable(4) %x.field10, ptr dereferenceable(4) %y.field11, i32 4, ptr undef) #3
   br i1 %field.eq12, label %5, label %return
 
 5:                                                ; preds = %4
@@ -249,7 +249,7 @@ define linkonce_odr i1 @"_tinygo_cmp_64{0:b,8:[8]b,16:str,24:itf,32:f32,40:[2]f6
 6:                                                ; preds = %5
   %x.field16 = getelementptr inbounds nuw i8, ptr %x, i32 56
   %y.field17 = getelementptr inbounds nuw i8, ptr %y, i32 56
-  %field.eq18 = call i1 @runtime.memCompareInterface(ptr dereferenceable(8) %x.field16, ptr dereferenceable(8) %y.field17, i32 8, ptr undef) #3
+  %field.eq18 = call i1 @runtime.memEqualInterface(ptr dereferenceable(8) %x.field16, ptr dereferenceable(8) %y.field17, i32 8, ptr undef) #3
   br label %return
 
 return:                                           ; preds = %6, %5, %4, %3, %2, %1, %0
@@ -257,9 +257,9 @@ return:                                           ; preds = %6, %5, %4, %3, %2, 
   ret i1 %eq
 }
 
-declare i1 @runtime.memCompareString(ptr dereferenceable_or_null(8), ptr dereferenceable_or_null(8), i32, ptr) #0
+declare i1 @runtime.memEqualString(ptr dereferenceable_or_null(8), ptr dereferenceable_or_null(8), i32, ptr) #0
 
-declare i1 @runtime.memCompareInterface(ptr dereferenceable_or_null(8), ptr dereferenceable_or_null(8), i32, ptr) #0
+declare i1 @runtime.memEqualInterface(ptr dereferenceable_or_null(8), ptr dereferenceable_or_null(8), i32, ptr) #0
 
 ; Function Attrs: nounwind
 define linkonce_odr i1 @_tinygo_array_cmp_f64(ptr readonly captures(none) %x, ptr readonly captures(none) %y, i32 range(i32 8, 2147483641) %size, ptr %context) unnamed_addr #1 {
@@ -270,7 +270,7 @@ loop:                                             ; preds = %next, %entry
   %offset = phi i32 [ 0, %entry ], [ %offset.next, %next ]
   %x.elem = getelementptr inbounds nuw i8, ptr %x, i32 %offset
   %y.elem = getelementptr inbounds nuw i8, ptr %y, i32 %offset
-  %eq.elem = call i1 @runtime.memCompareFloat64(ptr dereferenceable(8) %x.elem, ptr dereferenceable(8) %y.elem, i32 8, ptr undef) #3
+  %eq.elem = call i1 @runtime.memEqualFloat64(ptr dereferenceable(8) %x.elem, ptr dereferenceable(8) %y.elem, i32 8, ptr undef) #3
   br i1 %eq.elem, label %next, label %ret
 
 next:                                             ; preds = %loop
@@ -323,7 +323,7 @@ loop:                                             ; preds = %next, %entry
   %offset = phi i32 [ 0, %entry ], [ %offset.next, %next ]
   %x.elem = getelementptr inbounds nuw i8, ptr %x, i32 %offset
   %y.elem = getelementptr inbounds nuw i8, ptr %y, i32 %offset
-  %eq.elem = call i1 @runtime.memCompareInterface(ptr dereferenceable(8) %x.elem, ptr dereferenceable(8) %y.elem, i32 8, ptr undef) #3
+  %eq.elem = call i1 @runtime.memEqualInterface(ptr dereferenceable(8) %x.elem, ptr dereferenceable(8) %y.elem, i32 8, ptr undef) #3
   br i1 %eq.elem, label %next, label %ret
 
 next:                                             ; preds = %loop
@@ -337,7 +337,7 @@ ret:                                              ; preds = %next, %loop
 
 declare i32 @runtime.hashmapNopHash(ptr, i32, i32, ptr) #0
 
-declare i1 @runtime.memCompareNop(ptr, ptr, i32, ptr) #0
+declare i1 @runtime.memEqualNop(ptr, ptr, i32, ptr) #0
 
 ; Function Attrs: nounwind
 define hidden void @main.init(ptr %0) unnamed_addr #1 {
@@ -368,7 +368,7 @@ deref.next:                                       ; preds = %entry
   br i1 %1, label %deref.throw, label %deref.next1
 
 deref.next1:                                      ; preds = %deref.next
-  %2 = call i1 @runtime.memCompareBytes(ptr dereferenceable(768) %x, ptr dereferenceable(768) %y, i32 768, ptr undef) #3
+  %2 = call i1 @runtime.memEqualBytes(ptr dereferenceable(768) %x, ptr dereferenceable(768) %y, i32 768, ptr undef) #3
   ret i1 %2
 
 deref.throw:                                      ; preds = %deref.next, %entry

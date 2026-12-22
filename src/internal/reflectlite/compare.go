@@ -29,19 +29,19 @@ func (t *RawType) hashmapEqualSlow(x, y unsafe.Pointer, n uintptr) bool {
 
 func (t *RawType) equal(x, y unsafe.Pointer) bool {
 	if t.isBinary() {
-		return memCompareBytes(x, y, t.Size())
+		return memEqualBytes(x, y, t.Size())
 	}
 	switch t.Kind() {
 	case Float32:
-		return memCompareFloat32(x, y, 4)
+		return memEqualFloat32(x, y, 4)
 	case Float64:
-		return memCompareFloat64(x, y, 8)
+		return memEqualFloat64(x, y, 8)
 	case Complex64:
 		return *(*complex64)(x) == *(*complex64)(y)
 	case Complex128:
 		return *(*complex128)(x) == *(*complex128)(y)
 	case String:
-		return memCompareString(x, y, unsafe.Sizeof(""))
+		return memEqualString(x, y, unsafe.Sizeof(""))
 	case Array:
 		len := t.Len()
 		if len > 0 {
@@ -74,7 +74,7 @@ func (t *RawType) equal(x, y unsafe.Pointer) bool {
 		}
 		return true
 	case Interface:
-		return memCompareInterface(x, y, unsafe.Sizeof(any(nil)))
+		return memEqualInterface(x, y, unsafe.Sizeof(any(nil)))
 	}
 	panicUncomparable()
 	return false
@@ -82,19 +82,19 @@ func (t *RawType) equal(x, y unsafe.Pointer) bool {
 
 func (t *RawType) reflectEqual(x, y unsafe.Pointer) bool {
 	if t.isBinary() {
-		return memCompareBytes(x, y, t.Size())
+		return memEqualBytes(x, y, t.Size())
 	}
 	switch t.Kind() {
 	case Float32:
-		return memCompareFloat32(x, y, 4)
+		return memEqualFloat32(x, y, 4)
 	case Float64:
-		return memCompareFloat64(x, y, 8)
+		return memEqualFloat64(x, y, 8)
 	case Complex64:
 		return *(*complex64)(x) == *(*complex64)(y)
 	case Complex128:
 		return *(*complex128)(x) == *(*complex128)(y)
 	case String:
-		return memCompareString(x, y, unsafe.Sizeof(""))
+		return memEqualString(x, y, unsafe.Sizeof(""))
 	case Array:
 		len := t.Len()
 		if len > 0 {
@@ -156,20 +156,20 @@ func reflectPanicUncomparable(t *RawType) {
 //go:linkname panicUncomparable runtime.panicUncomparable
 func panicUncomparable()
 
-//go:linkname memCompareBytes runtime.memCompareBytes
-func memCompareBytes(x, y unsafe.Pointer, size uintptr) bool
+//go:linkname memEqualBytes runtime.memEqualBytes
+func memEqualBytes(x, y unsafe.Pointer, size uintptr) bool
 
-//go:linkname memCompareFloat32 runtime.memCompareFloat32
-func memCompareFloat32(x, y unsafe.Pointer, size uintptr) bool
+//go:linkname memEqualFloat32 runtime.memEqualFloat32
+func memEqualFloat32(x, y unsafe.Pointer, size uintptr) bool
 
-//go:linkname memCompareFloat64 runtime.memCompareFloat64
-func memCompareFloat64(x, y unsafe.Pointer, size uintptr) bool
+//go:linkname memEqualFloat64 runtime.memEqualFloat64
+func memEqualFloat64(x, y unsafe.Pointer, size uintptr) bool
 
-//go:linkname memCompareString runtime.memCompareString
-func memCompareString(x, y unsafe.Pointer, size uintptr) bool
+//go:linkname memEqualString runtime.memEqualString
+func memEqualString(x, y unsafe.Pointer, size uintptr) bool
 
-//go:linkname memCompareInterface runtime.memCompareInterface
-func memCompareInterface(x, y unsafe.Pointer, size uintptr) bool
+//go:linkname memEqualInterface runtime.memEqualInterface
+func memEqualInterface(x, y unsafe.Pointer, size uintptr) bool
 
 //go:linkname hashmapInterfaceHash runtime.hashmapInterfaceHash
 func hashmapInterfaceHash(ptr unsafe.Pointer, size uintptr, seed uintptr) uint32 {

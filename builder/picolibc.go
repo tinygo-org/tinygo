@@ -106,7 +106,6 @@ var picolibcSources = []string{
 	"libc/string/index.c",
 	"libc/string/memccpy.c",
 	"libc/string/memchr.c",
-	"libc/string/memcmp.c",
 	"libc/string/memcpy.c",
 	"libc/string/memmem.c",
 	"libc/string/memmove.c",

@@ -194,7 +194,7 @@ func hashmapClear(m *hashmap) {
 func hashmapKeyEqualAlg(alg tinygo.HashmapAlgorithm) func(x, y unsafe.Pointer, n uintptr) bool {
 	switch alg {
 	case tinygo.HashmapAlgorithmBinary:
-		return memCompareBytes
+		return memEqualBytes
 	case tinygo.HashmapAlgorithmString:
 		return hashmapStringEqual
 	default:
@@ -624,7 +624,7 @@ func hashmapBinaryDelete(m *hashmap, key unsafe.Pointer) {
 }
 
 // Hashmap with compiler-generated key hash/equal functions.
-// Unlike the binary path (which uses hash32/memCompareBytes), these use the
+// Unlike the binary path (which uses hash32/memEqualBytes), these use the
 // type-specific keyHash and keyEqual function pointers stored in the hashmap
 // struct. This is used for composite key types (e.g. structs containing
 // strings) where the compiler generates specialized hash/equal functions.

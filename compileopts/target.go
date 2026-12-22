@@ -680,6 +680,11 @@ func defaultTarget(options *Options) (*TargetSpec, error) {
 		spec.ExtraFiles = append(spec.ExtraFiles, "src/internal/task/task_stack_"+asmGoarch+suffix+".S")
 	}
 
+	switch spec.Libc {
+	case "glibc", "darwin-libSystem":
+		spec.BuildTags = append(spec.BuildTags, "tinygo.libc.external")
+	}
+
 	// Configure the emulator.
 	if options.GOARCH != runtime.GOARCH {
 		// Some educated guesses as to how to invoke helper programs.
