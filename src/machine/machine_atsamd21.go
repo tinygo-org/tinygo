@@ -404,6 +404,25 @@ func (a ADC) Get() uint16 {
 	sam.ADC.INPUTCTRL.SetBits(sam.ADC_INPUTCTRL_MUXNEG_GND << sam.ADC_INPUTCTRL_MUXNEG_Pos)
 	waitADCSync()
 
+	val := adcConvert()
+
+	// scales to 16-bit result
+	switch (sam.ADC.CTRLB.Get() & sam.ADC_CTRLB_RESSEL_Msk) >> sam.ADC_CTRLB_RESSEL_Pos {
+	case sam.ADC_CTRLB_RESSEL_8BIT:
+		val = val << 8
+	case sam.ADC_CTRLB_RESSEL_10BIT:
+		val = val << 6
+	case sam.ADC_CTRLB_RESSEL_16BIT:
+		val = val << 4
+	case sam.ADC_CTRLB_RESSEL_12BIT:
+		val = val << 4
+	}
+	return val
+}
+
+// adcConvert enables the ADC, runs one conversion with the current settings
+// and disables it again.
+func adcConvert() uint16 {
 	// Enable ADC
 	sam.ADC.CTRLA.SetBits(sam.ADC_CTRLA_ENABLE)
 	waitADCSync()
@@ -433,19 +452,63 @@ func (a ADC) Get() uint16 {
 	// Disable ADC
 	sam.ADC.CTRLA.ClearBits(sam.ADC_CTRLA_ENABLE)
 	waitADCSync()
-
-	// scales to 16-bit result
-	switch (sam.ADC.CTRLB.Get() & sam.ADC_CTRLB_RESSEL_Msk) >> sam.ADC_CTRLB_RESSEL_Pos {
-	case sam.ADC_CTRLB_RESSEL_8BIT:
-		val = val << 8
-	case sam.ADC_CTRLB_RESSEL_10BIT:
-		val = val << 6
-	case sam.ADC_CTRLB_RESSEL_16BIT:
-		val = val << 4
-	case sam.ADC_CTRLB_RESSEL_12BIT:
-		val = val << 4
-	}
 	return val
+}
+
+// ReadTemperature returns the internal temperature sensor reading in
+// millicelsius. It uses the factory calibration from the temperature log row.
+func ReadTemperature() int32 {
+	InitADC()
+
+	ctrlb := sam.ADC.CTRLB.Get()
+	refctrl := sam.ADC.REFCTRL.Get()
+	inputctrl := sam.ADC.INPUTCTRL.Get()
+	avgctrl := sam.ADC.AVGCTRL.Get()
+	sampctrl := sam.ADC.SAMPCTRL.Get()
+	vref := sam.SYSCTRL.VREF.Get()
+
+	// The calibration values were measured with INT1V, gain 1x and 12 bits.
+	// SAM D21 datasheet DS40001882, section 37.11.8.2.
+	sam.SYSCTRL.VREF.SetBits(sam.SYSCTRL_VREF_TSEN)
+	waitADCSync()
+	sam.ADC.CTRLB.Set((sam.ADC_CTRLB_PRESCALER_DIV32 << sam.ADC_CTRLB_PRESCALER_Pos) |
+		(sam.ADC_CTRLB_RESSEL_16BIT << sam.ADC_CTRLB_RESSEL_Pos))
+	waitADCSync()
+	sam.ADC.REFCTRL.Set(sam.ADC_REFCTRL_REFSEL_INT1V << sam.ADC_REFCTRL_REFSEL_Pos)
+	sam.ADC.INPUTCTRL.Set((sam.ADC_INPUTCTRL_MUXPOS_TEMP << sam.ADC_INPUTCTRL_MUXPOS_Pos) |
+		(sam.ADC_INPUTCTRL_MUXNEG_GND << sam.ADC_INPUTCTRL_MUXNEG_Pos) |
+		(sam.ADC_INPUTCTRL_GAIN_1X << sam.ADC_INPUTCTRL_GAIN_Pos))
+	waitADCSync()
+	sam.ADC.AVGCTRL.Set((sam.ADC_AVGCTRL_SAMPLENUM_16 << sam.ADC_AVGCTRL_SAMPLENUM_Pos) |
+		(4 << sam.ADC_AVGCTRL_ADJRES_Pos))
+	sam.ADC.SAMPCTRL.Set(0x3f)
+
+	adc := int64(adcConvert())
+
+	sam.ADC.CTRLB.Set(ctrlb)
+	waitADCSync()
+	sam.ADC.REFCTRL.Set(refctrl)
+	sam.ADC.INPUTCTRL.Set(inputctrl)
+	waitADCSync()
+	sam.ADC.AVGCTRL.Set(avgctrl)
+	sam.ADC.SAMPCTRL.Set(sampctrl)
+	sam.SYSCTRL.VREF.Set(vref)
+
+	// NVM Temperature Log Row at 0x806030, datasheet DS40001882.
+	w0 := *(*uint32)(unsafe.Pointer(uintptr(0x00806030)))
+	w1 := *(*uint32)(unsafe.Pointer(uintptr(0x00806034)))
+	tempR := int64(w0&0xff)*1000 + int64((w0>>8)&0xf)*100
+	tempH := int64((w0>>12)&0xff)*1000 + int64((w0>>20)&0xf)*100
+	int1vR := 1000000 - int64(int8(w0>>24))*1000
+	int1vH := 1000000 - int64(int8(w1))*1000
+	vadcR := int64((w1>>8)&0xfff) * int1vR
+	vadcH := int64((w1>>20)&0xfff) * int1vH
+
+	// Coarse value with an ideal 1V reference, then refine the reference
+	// for that temperature and compute again.
+	coarse := tempR + (tempH-tempR)*(adc*1000000-vadcR)/(vadcH-vadcR)
+	int1vM := int1vR + (int1vH-int1vR)*(coarse-tempR)/(tempH-tempR)
+	return int32(tempR + (tempH-tempR)*(adc*int1vM-vadcR)/(vadcH-vadcR))
 }
 
 func (a ADC) getADCChannel() uint8 {
