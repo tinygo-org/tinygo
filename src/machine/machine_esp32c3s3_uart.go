@@ -40,7 +40,7 @@ func initUARTClock(bus *esp.UART_Type, regs registerSet) {
 	bus.SetCLK_CONF_SCLK_DIV_B(0)
 }
 
-func (uart *UART) SetBaudRate(baudRate uint32) {
+func (uart *UART) setBaudRate(baudRate uint32) {
 	clk_div, sclk_div := uartDividers(baudRate)
 	uart.Bus.SetCLKDIV(clk_div >> 4)
 	uart.Bus.SetCLKDIV_FRAG(clk_div & 0xf)
