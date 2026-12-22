@@ -2,8 +2,9 @@
 
 package runtime
 
-// Quad PSRAM on ESP32-D0WD modules such as the WROVER. Order and values follow ESP-IDF
-// components/esp_psram/esp32/esp_psram_impl_quad.c, mode PSRAM_CACHE_F80M_S80M.
+// Quad PSRAM on ESP32-D0WD modules such as the WROVER and on the ESP32-PICO-V3-02.
+// Order and values follow ESP-IDF components/esp_psram/esp32/esp_psram_impl_quad.c,
+// mode PSRAM_CACHE_F80M_S80M.
 
 import (
 	"device/esp"
@@ -13,15 +14,22 @@ import (
 
 const psramAddr = 0x3F800000 // ORIGIN(PSRAM) in targets/esp32.ld, ESP32 TRM v5.8 section 4.3.2.2
 
-// Pins of the D0WD package with the default flash pins.
+// Chip packages, from ESP-IDF soc/esp32/include/soc/efuse_defs.h.
 const (
-	psramCSPin  = 16
-	psramClkPin = 17
-	flashCSPin  = 11
-	spiQPin     = 7
-	spiDPin     = 8
-	spiHDPin    = 9
-	spiWPPin    = 10
+	psramPkgD0WDQ6   = 0
+	psramPkgD0WDQ5   = 1
+	psramPkgPICOV302 = 6
+)
+
+// Pins set by psramSelectPins for the current chip package.
+var (
+	psramCSPin  uint32
+	psramClkPin uint32
+	flashCSPin  uint32
+	spiQPin     uint32
+	spiDPin     uint32
+	spiHDPin    uint32
+	spiWPPin    uint32
 )
 
 // GPIO matrix signals, from ESP-IDF soc/esp32/include/soc/gpio_sig_map.h.
@@ -99,7 +107,7 @@ func initPSRAM() string {
 func psramReasonText(reason uint8) string {
 	switch reason {
 	case psramWrongPackage:
-		return "chip package is not ESP32-D0WD"
+		return "chip package does not support PSRAM"
 	case psramOldChip:
 		return "chip revision is below 3"
 	case psramFlashPins:
@@ -119,19 +127,67 @@ func psramReasonText(reason uint8) string {
 	}
 }
 
+// psramPackage returns the chip package from eFuse. See ESP-IDF hal/esp32/efuse_hal.c.
+func psramPackage() uint32 {
+	return ((esp.EFUSE.BLK0_RDATA3.Get()&esp.EFUSE_BLK0_RDATA3_RD_CHIP_PACKAGE_4BIT_Msk)>>esp.EFUSE_BLK0_RDATA3_RD_CHIP_PACKAGE_4BIT_Pos)<<3 | ((esp.EFUSE.BLK0_RDATA3.Get() & esp.EFUSE_BLK0_RDATA3_RD_CHIP_PACKAGE_Msk) >> esp.EFUSE_BLK0_RDATA3_RD_CHIP_PACKAGE_Pos)
+}
+
+// psramPinUsed reports whether pin is used by PSRAM on the current chip package.
+func psramPinUsed(pin uint32) bool {
+	if psramPackage() == psramPkgPICOV302 {
+		return pin == 9 || pin == 10 || pin == 16 || pin == 17 || pin == 18 || pin == 23
+	}
+	return pin == 9 || pin == 10 || pin == 16 || pin == 17
+}
+
+// psramSelectPins sets the flash and PSRAM pins of the chip package. The PICO-V3-02
+// has its own flash pins and shares the data pins between flash and PSRAM.
+//
+//go:section .iram.psram
+func psramSelectPins(pkg uint32) uint8 {
+	switch pkg {
+	case psramPkgD0WDQ6, psramPkgD0WDQ5:
+		if romFlashPins() != 0 {
+			return psramFlashPins
+		}
+		psramCSPin = 16
+		psramClkPin = 17
+		flashCSPin = 11
+		spiQPin = 7
+		spiDPin = 8
+		spiHDPin = 9
+		spiWPPin = 10
+	case psramPkgPICOV302:
+		// The PICO-V3-02 stores the shared flash and PSRAM data pins in eFuse.
+		// CS and CLK of the PSRAM and the flash WP pin are fixed in the package.
+		r3 := esp.EFUSE.BLK0_RDATA3.Get()
+		r5 := esp.EFUSE.BLK0_RDATA5.Get()
+		psramCSPin = 9
+		psramClkPin = 10
+		flashCSPin = (r5 & esp.EFUSE_BLK0_RDATA5_RD_SPI_PAD_CONFIG_CS0_Msk) >> esp.EFUSE_BLK0_RDATA5_RD_SPI_PAD_CONFIG_CS0_Pos
+		spiQPin = (r5 & esp.EFUSE_BLK0_RDATA5_RD_SPI_PAD_CONFIG_Q_Msk) >> esp.EFUSE_BLK0_RDATA5_RD_SPI_PAD_CONFIG_Q_Pos
+		spiDPin = (r5 & esp.EFUSE_BLK0_RDATA5_RD_SPI_PAD_CONFIG_D_Msk) >> esp.EFUSE_BLK0_RDATA5_RD_SPI_PAD_CONFIG_D_Pos
+		spiHDPin = (r3 & esp.EFUSE_BLK0_RDATA3_RD_SPI_PAD_CONFIG_HD_Msk) >> esp.EFUSE_BLK0_RDATA3_RD_SPI_PAD_CONFIG_HD_Pos
+		spiWPPin = 18
+	default:
+		return psramWrongPackage
+	}
+	return psramOK
+}
+
 //go:section .iram.psram
 func psramStart() uint8 {
 	// Chip package and revision. See ESP-IDF hal/esp32/efuse_hal.c.
-	pkg := ((esp.EFUSE.BLK0_RDATA3.Get()&esp.EFUSE_BLK0_RDATA3_RD_CHIP_PACKAGE_4BIT_Msk)>>esp.EFUSE_BLK0_RDATA3_RD_CHIP_PACKAGE_4BIT_Pos)<<3 | ((esp.EFUSE.BLK0_RDATA3.Get() & esp.EFUSE_BLK0_RDATA3_RD_CHIP_PACKAGE_Msk) >> esp.EFUSE_BLK0_RDATA3_RD_CHIP_PACKAGE_Pos)
-	if pkg > 1 {
+	pkg := psramPackage()
+	if pkg != psramPkgD0WDQ6 && pkg != psramPkgD0WDQ5 && pkg != psramPkgPICOV302 {
 		return psramWrongPackage
 	}
 	if !esp.EFUSE.BLK0_RDATA3.HasBits(esp.EFUSE_BLK0_RDATA3_RD_CHIP_VER_REV1) || !esp.EFUSE.BLK0_RDATA5.HasBits(esp.EFUSE_BLK0_RDATA5_RD_CHIP_VER_REV2) ||
 		esp.APB_CTRL.DATE.Get()>>31 == 0 {
 		return psramOldChip
 	}
-	if romFlashPins() != 0 {
-		return psramFlashPins
+	if reason := psramSelectPins(pkg); reason != psramOK {
+		return reason
 	}
 
 	esp.SPI0.EXT3.Set(1)
@@ -140,7 +196,7 @@ func psramStart() uint8 {
 
 	romMatrixOut(psramClkPin, sigSPICLK, 0, 0)
 
-	psramPins()
+	psramPins(pkg)
 	reason := psramTalk()
 	if reason != psramOK {
 		psramRelease()
@@ -250,7 +306,7 @@ func psramSelectTiming() {
 // psramPins connects flash and PSRAM signals, with SPI0 and SPI1 at 80MHz.
 //
 //go:section .iram.psram
-func psramPins() {
+func psramPins(pkg uint32) {
 	// Wait cycles of the current flash read mode, see ESP-IDF psram_gpio_config.
 	flashWait := uint32(7)
 	if esp.SPI0.CTRL.HasBits(esp.SPI_CTRL_FREAD_QIO) {
@@ -264,8 +320,13 @@ func psramPins() {
 	esp.SPI0.USER1.ReplaceBits(flashWait+matrixWait, esp.SPI_USER1_USR_DUMMY_CYCLELEN_Msk>>esp.SPI_USER1_USR_DUMMY_CYCLELEN_Pos, esp.SPI_USER1_USR_DUMMY_CYCLELEN_Pos)
 	romSPIClock(1, 0)
 	romSPIClock(1, 1)
-	esp.IO_MUX.GPIO6.ReplaceBits(3, esp.IO_MUX_GPIO16_FUN_DRV_Msk>>esp.IO_MUX_GPIO16_FUN_DRV_Pos, esp.IO_MUX_GPIO16_FUN_DRV_Pos)
-	esp.IO_MUX.GPIO17.ReplaceBits(3, esp.IO_MUX_GPIO16_FUN_DRV_Msk>>esp.IO_MUX_GPIO16_FUN_DRV_Pos, esp.IO_MUX_GPIO16_FUN_DRV_Pos)
+	if pkg == psramPkgPICOV302 {
+		esp.IO_MUX.GPIO6.ReplaceBits(3, esp.IO_MUX_GPIO16_FUN_DRV_Msk>>esp.IO_MUX_GPIO16_FUN_DRV_Pos, esp.IO_MUX_GPIO16_FUN_DRV_Pos)
+		esp.IO_MUX.GPIO10.ReplaceBits(3, esp.IO_MUX_GPIO16_FUN_DRV_Msk>>esp.IO_MUX_GPIO16_FUN_DRV_Pos, esp.IO_MUX_GPIO16_FUN_DRV_Pos)
+	} else {
+		esp.IO_MUX.GPIO6.ReplaceBits(3, esp.IO_MUX_GPIO16_FUN_DRV_Msk>>esp.IO_MUX_GPIO16_FUN_DRV_Pos, esp.IO_MUX_GPIO16_FUN_DRV_Pos)
+		esp.IO_MUX.GPIO17.ReplaceBits(3, esp.IO_MUX_GPIO16_FUN_DRV_Msk>>esp.IO_MUX_GPIO16_FUN_DRV_Pos, esp.IO_MUX_GPIO16_FUN_DRV_Pos)
+	}
 	esp.SPI0.USER.SetBits(esp.SPI_USER_USR_DUMMY)
 
 	romMatrixOut(flashCSPin, sigSPICS0, 0, 0)
@@ -284,10 +345,17 @@ func psramPins() {
 	esp.IO_MUX.GPIO11.ReplaceBits(2, esp.IO_MUX_GPIO16_MCU_SEL_Msk>>esp.IO_MUX_GPIO16_MCU_SEL_Pos, esp.IO_MUX_GPIO16_MCU_SEL_Pos)
 	esp.IO_MUX.GPIO16.ReplaceBits(2, esp.IO_MUX_GPIO16_MCU_SEL_Msk>>esp.IO_MUX_GPIO16_MCU_SEL_Pos, esp.IO_MUX_GPIO16_MCU_SEL_Pos)
 	esp.IO_MUX.GPIO17.ReplaceBits(2, esp.IO_MUX_GPIO16_MCU_SEL_Msk>>esp.IO_MUX_GPIO16_MCU_SEL_Pos, esp.IO_MUX_GPIO16_MCU_SEL_Pos)
-	esp.IO_MUX.GPIO7.ReplaceBits(2, esp.IO_MUX_GPIO16_MCU_SEL_Msk>>esp.IO_MUX_GPIO16_MCU_SEL_Pos, esp.IO_MUX_GPIO16_MCU_SEL_Pos)
-	esp.IO_MUX.GPIO8.ReplaceBits(2, esp.IO_MUX_GPIO16_MCU_SEL_Msk>>esp.IO_MUX_GPIO16_MCU_SEL_Pos, esp.IO_MUX_GPIO16_MCU_SEL_Pos)
-	esp.IO_MUX.GPIO9.ReplaceBits(2, esp.IO_MUX_GPIO16_MCU_SEL_Msk>>esp.IO_MUX_GPIO16_MCU_SEL_Pos, esp.IO_MUX_GPIO16_MCU_SEL_Pos)
-	esp.IO_MUX.GPIO10.ReplaceBits(2, esp.IO_MUX_GPIO16_MCU_SEL_Msk>>esp.IO_MUX_GPIO16_MCU_SEL_Pos, esp.IO_MUX_GPIO16_MCU_SEL_Pos)
+	if pkg == psramPkgPICOV302 {
+		esp.IO_MUX.GPIO9.ReplaceBits(2, esp.IO_MUX_GPIO16_MCU_SEL_Msk>>esp.IO_MUX_GPIO16_MCU_SEL_Pos, esp.IO_MUX_GPIO16_MCU_SEL_Pos)
+		esp.IO_MUX.GPIO10.ReplaceBits(2, esp.IO_MUX_GPIO16_MCU_SEL_Msk>>esp.IO_MUX_GPIO16_MCU_SEL_Pos, esp.IO_MUX_GPIO16_MCU_SEL_Pos)
+		esp.IO_MUX.GPIO18.ReplaceBits(2, esp.IO_MUX_GPIO16_MCU_SEL_Msk>>esp.IO_MUX_GPIO16_MCU_SEL_Pos, esp.IO_MUX_GPIO16_MCU_SEL_Pos)
+		esp.IO_MUX.GPIO23.ReplaceBits(2, esp.IO_MUX_GPIO16_MCU_SEL_Msk>>esp.IO_MUX_GPIO16_MCU_SEL_Pos, esp.IO_MUX_GPIO16_MCU_SEL_Pos)
+	} else {
+		esp.IO_MUX.GPIO7.ReplaceBits(2, esp.IO_MUX_GPIO16_MCU_SEL_Msk>>esp.IO_MUX_GPIO16_MCU_SEL_Pos, esp.IO_MUX_GPIO16_MCU_SEL_Pos)
+		esp.IO_MUX.GPIO8.ReplaceBits(2, esp.IO_MUX_GPIO16_MCU_SEL_Msk>>esp.IO_MUX_GPIO16_MCU_SEL_Pos, esp.IO_MUX_GPIO16_MCU_SEL_Pos)
+		esp.IO_MUX.GPIO9.ReplaceBits(2, esp.IO_MUX_GPIO16_MCU_SEL_Msk>>esp.IO_MUX_GPIO16_MCU_SEL_Pos, esp.IO_MUX_GPIO16_MCU_SEL_Pos)
+		esp.IO_MUX.GPIO10.ReplaceBits(2, esp.IO_MUX_GPIO16_MCU_SEL_Msk>>esp.IO_MUX_GPIO16_MCU_SEL_Pos, esp.IO_MUX_GPIO16_MCU_SEL_Pos)
+	}
 }
 
 // psramCacheInit sets the PSRAM read and write commands of the cache.
