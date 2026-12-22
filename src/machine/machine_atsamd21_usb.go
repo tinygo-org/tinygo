@@ -141,9 +141,9 @@ func handleUSBIRQ(intr interrupt.Interrupt) {
 		sam.USB_DEVICE.INTFLAG.Set(sam.USB_DEVICE_INTFLAG_EORST)
 	}
 
-	// Start of frame
-	if (flags & sam.USB_DEVICE_INTFLAG_SOF) > 0 {
-		// if you want to blink LED showing traffic, this would be the place...
+	// Bus suspend
+	if (flags & sam.USB_DEVICE_INTFLAG_SUSPEND) > 0 {
+		bootloaderSuspend()
 	}
 
 	// Endpoint 0 Setup interrupt
@@ -205,6 +205,22 @@ func handleUSBIRQ(intr interrupt.Interrupt) {
 			}
 		}
 	}
+
+	// Start of frame, once per millisecond
+	if (flags & sam.USB_DEVICE_INTFLAG_SOF) > 0 {
+		bootloaderFrame()
+	}
+}
+
+// enableFrameInterrupts only enables SUSPEND because Configure enables SOF.
+func enableFrameInterrupts() {
+	// Clear a suspend flag from before the request.
+	sam.USB_DEVICE.INTFLAG.Set(sam.USB_DEVICE_INTFLAG_SUSPEND)
+	sam.USB_DEVICE.INTENSET.Set(sam.USB_DEVICE_INTENSET_SUSPEND)
+}
+
+func disableFrameInterrupts() {
+	sam.USB_DEVICE.INTENCLR.Set(sam.USB_DEVICE_INTENCLR_SUSPEND)
 }
 
 func initEndpoint(ep, config uint32) {
