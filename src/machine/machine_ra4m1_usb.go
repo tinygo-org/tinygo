@@ -139,9 +139,7 @@ func fifoRead(fifo *volatile.Register16, data []byte) {
 // Configure the USB peripheral. The config is here for compatibility with the UART interface.
 func (dev *USBDevice) Configure(config UARTConfig) {
 	u := renesas.USBFS
-	if usbDeinitEndpoints == nil {
-		usbDeinitEndpoints = usbReleaseDataPipes
-	}
+	usbDeinitEndpoints = usbReleaseDataPipes
 
 	renesas.SYSTEM.PRCR.Set(0xA5<<8 | renesas.SYSTEM_PRCR_PRC0_Msk)
 	renesas.SYSTEM.USBCKCR.Set(1)
