@@ -303,8 +303,25 @@ func RunFunc(fn llvm.Value, timeout time.Duration, maxLoopIterations int, debug 
 	fn.ReplaceAllUsesWith(newFn)
 	fn.EraseFromParentAsFunction()
 	newFn.SetName(fnName)
+	delete(r.functionCache, fn)
+	r.eraseEvaluatedFunctions()
 
 	return nil
+}
+
+// eraseEvaluatedFunctions erases the internal functions that interp evaluated
+// and that nothing calls at run time.
+func (r *runner) eraseEvaluatedFunctions() {
+	for erased := true; erased; {
+		erased = false
+		for fn := range r.functionCache {
+			if fn.Linkage() == llvm.InternalLinkage && fn.FirstUse().IsNil() {
+				delete(r.functionCache, fn)
+				fn.EraseFromParentAsFunction()
+				erased = true
+			}
+		}
+	}
 }
 
 // getFunction returns the compiled version of the given LLVM function. It
