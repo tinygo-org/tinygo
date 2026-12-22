@@ -77,7 +77,7 @@ func (uart *UART) Configure(config UARTConfig) error {
 	uart.txPending = false
 
 	uart.Bus.CLK_CONF.ClearBits(uartCoreClocks)
-	uart.SetBaudRate(config.BaudRate)
+	uart.setBaudRate(config.BaudRate)
 	uart.setFormat(defaultDataBits, defaultStopBit, defaultParity)
 	uart.Bus.SetRS485_CONF_RS485_EN(0)
 	uart.Bus.SetRS485_CONF_RS485TX_RX_EN(0)
@@ -92,6 +92,13 @@ func (uart *UART) Configure(config UARTConfig) error {
 	uart.Bus.CLK_CONF.SetBits(uartCoreClocks)
 	uartSync(uart.Bus)
 	return nil
+}
+
+// SetBaudRate sets the baud rate and syncs it, as CLKDIV only takes effect after
+// REG_UPDATE on the C5, C6, H2 and P4 (ESP32-C6 TRM v1.2, section 27.5.1).
+func (uart *UART) SetBaudRate(baudRate uint32) {
+	uart.setBaudRate(baudRate)
+	uartSync(uart.Bus)
 }
 
 func (uart *UART) SetFormat(dataBits, stopBits int, parity UARTParity) error {
