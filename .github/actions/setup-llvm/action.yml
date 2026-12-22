@@ -44,11 +44,9 @@ runs:
         path: llvm-build
     - name: Install Ninja
       if: steps.cache-llvm-build.outputs.cache-hit != 'true'
-      shell: bash
-      run: |
-        sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
-        sudo apt-get update
-        sudo apt-get install --no-install-recommends ninja-build
+      uses: ./.github/actions/apt-install
+      with:
+        packages: ninja-build
     - name: Build LLVM
       if: steps.cache-llvm-build.outputs.cache-hit != 'true'
       shell: bash

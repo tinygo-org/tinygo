@@ -229,21 +229,20 @@ jobs:
         with:
           fetch-depth: ${{ matrix.shard == 'host' && github.event_name == 'pull_request' && '0' || '1' }}
       - uses: ./.github/actions/submodules
+      - name: Show cpuinfo
+        run: cat /proc/cpuinfo
       - name: Install apt dependencies
-        run: |
-          echo "Show cpuinfo; sometimes useful when troubleshooting"
-          cat /proc/cpuinfo
-          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends \
-              libgcrypt20 \
-              libpixman-1-0 \
-              libsdl2-2.0-0 \
-              libslirp0 \
-              qemu-system-arm \
-              qemu-system-riscv32 \
-              qemu-user \
-              simavr
+        uses: ./.github/actions/apt-install
+        with:
+          packages: >-
+            libgcrypt20
+            libpixman-1-0
+            libsdl2-2.0-0
+            libslirp0
+            qemu-system-arm
+            qemu-system-riscv32
+            qemu-user
+            simavr
       - name: Install Go
         uses: actions/setup-go@v6
         with:
@@ -416,41 +415,18 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
-      - name: Update apt package lists
-        run: |
-          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
-          sudo apt-get update
-      - name: Resolve apt package versions
-        run: |
-          mkdir -p .apt-cache/archives
-          sudo apt-get --print-uris --yes --no-install-recommends install \
-              libgcrypt20 \
-              libpixman-1-0 \
-              libsdl2-2.0-0 \
-              libslirp0 \
-              qemu-system-arm \
-              qemu-system-riscv32 \
-              qemu-user \
-              simavr | tee apt-package-uris.txt
-      - name: Cache apt packages
-        uses: actions/cache@v5
-        with:
-          path: .apt-cache/archives
-          key: apt-debs-noble-${{ hashFiles('apt-package-uris.txt') }}
       - name: Install apt dependencies
-        run: |
-          mkdir -p .apt-cache/archives/partial
-          sudo apt-get \
-              -o Dir::Cache::archives="$GITHUB_WORKSPACE/.apt-cache/archives" \
-              install --no-install-recommends \
-              libgcrypt20 \
-              libpixman-1-0 \
-              libsdl2-2.0-0 \
-              libslirp0 \
-              qemu-system-arm \
-              qemu-system-riscv32 \
-              qemu-user \
-              simavr
+        uses: ./.github/actions/apt-install
+        with:
+          packages: >-
+            libgcrypt20
+            libpixman-1-0
+            libsdl2-2.0-0
+            libslirp0
+            qemu-system-arm
+            qemu-system-riscv32
+            qemu-user
+            simavr
       - name: Install Go
         uses: actions/setup-go@v6
         with:
@@ -501,6 +477,7 @@ jobs:
           - goarch: arm
             toolchain: arm-linux-gnueabihf
             libc: armhf
+            packages: qemu-user g++-arm-linux-gnueabihf libc6-dev-armhf-cross
     # Pull requests skip the arm and arm64 release builds to save runners.
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-22.04-arm # note: use the oldest image available! (see above)
@@ -512,15 +489,9 @@ jobs:
         id: version
         run: ./.github/workflows/tinygo-extract-version.sh | tee -a "$GITHUB_OUTPUT"
       - name: Install apt dependencies
-        run: |
-          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
-          sudo apt-get update
-          if [ -n "${{ matrix.toolchain }}" ]; then
-            sudo apt-get install --no-install-recommends \
-                qemu-user \
-                g++-${{ matrix.toolchain }} \
-                libc6-dev-${{ matrix.libc }}-cross
-          fi
+        uses: ./.github/actions/apt-install
+        with:
+          packages: ninja-build ${{ matrix.packages }}
       - name: Install Go
         uses: actions/setup-go@v6
         with:
@@ -563,8 +534,6 @@ jobs:
           # fetch LLVM source
           rm -rf llvm-project
           make llvm-source
-          # Install build dependencies.
-          sudo apt-get install --no-install-recommends ninja-build
           # build!
           make llvm-build CROSS=${{ matrix.toolchain }}
           # Remove unnecessary object files (to reduce cache size).
@@ -587,7 +556,6 @@ jobs:
       - name: Build Binaryen
         if: steps.cache-binaryen.outputs.cache-hit != 'true'
         run: |
-          sudo apt-get install --no-install-recommends ninja-build
           git submodule update --init lib/binaryen
           make CROSS=${{ matrix.toolchain }} binaryen
       - name: Install fpm
