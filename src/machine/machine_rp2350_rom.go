@@ -526,24 +526,19 @@ func doFlashCommand(tx []byte, rx []byte) error {
 // Flash related code
 const memoryStart = C.XIP_BASE // memory start for purpose of erase
 
-func (f flashBlockDevice) writeAt(p []byte, off int64) (n int, err error) {
+// writePages programs buf at off. off and len(buf) must be multiples of writeBlockSize.
+func (f flashBlockDevice) writePages(buf []byte, off int64) {
 	// rp2350 writes to offset, not actual address
 	// e.g. real address 0x10003000 is written to at
 	// 0x00003000
 	address := writeAddress(off)
-	padded := flashPad(p, int(f.WriteBlockSize()))
-	if len(padded) == 0 {
-		return 0, nil
-	}
 
 	state, multicore := rp2EnterFlashSafeSection()
 	defer rp2ExitFlashSafeSection(state, multicore)
 
 	C.flash_range_write(C.uint32_t(address),
-		(*C.uint8_t)(unsafe.Pointer(&padded[0])),
-		C.ulong(len(padded)))
-
-	return len(padded), nil
+		(*C.uint8_t)(unsafe.Pointer(&buf[0])),
+		C.ulong(len(buf)))
 }
 
 func (f flashBlockDevice) eraseBlocks(start, length int64) error {
