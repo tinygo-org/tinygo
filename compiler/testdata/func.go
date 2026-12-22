@@ -10,3 +10,7 @@ func bar() {
 
 func someFunc(int) {
 }
+
+func init() {
+	bar()
+}

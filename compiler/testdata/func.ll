@@ -15,6 +15,14 @@ entry:
 define hidden void @main.init(ptr %0) unnamed_addr #1 {
 entry:
   call void @"main.init$vars"(ptr undef)
+  call void @"main.init#1"(ptr undef)
+  ret void
+}
+
+; Function Attrs: nounwind
+define internal void @"main.init#1"(ptr %context) unnamed_addr #1 {
+entry:
+  call void @main.bar(ptr undef)
   ret void
 }
 
