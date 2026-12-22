@@ -273,21 +273,22 @@ func optimizeInterfaces(mod llvm.Module, config *compileopts.Config) error {
 	restoreRoots := suspendIndirectABIRoots(mod)
 	defer restoreRoots()
 
-	if err := pruneDeadCodeBeforeInterfaceLowering(mod); err != nil {
+	usage, err := pruneDeadCodeBeforeInterfaceLowering(mod)
+	if err != nil {
 		return err
 	}
-	return LowerInterfaces(mod, config)
+	return lowerInterfaces(mod, config, usage.methods)
 }
 
-func pruneDeadCodeBeforeInterfaceLowering(mod llvm.Module) error {
-	pruneUnusedReflectMakeFunc(mod)
+func pruneDeadCodeBeforeInterfaceLowering(mod llvm.Module) (reflectionUsage, error) {
+	usage := pruneUnusedReflectMakeFunc(mod)
 	options := llvm.NewPassBuilderOptions()
 	defer options.Dispose()
 	if err := mod.RunPasses("globaldce", llvm.TargetMachine{}, options); err != nil {
-		return fmt.Errorf("could not run pre-interface globaldce pass: %w", err)
+		return usage, fmt.Errorf("could not run pre-interface globaldce pass: %w", err)
 	}
 
-	return nil
+	return usage, nil
 }
 
 func pruneRuntimeStartup(mod llvm.Module) error {
