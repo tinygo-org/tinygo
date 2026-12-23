@@ -1052,10 +1052,6 @@ func testCompileImportedPackage(t *testing.T, options *compileopts.Options, file
 	if err != nil {
 		t.Fatal("failed to load target:", err)
 	}
-	return testCompileForTarget(t, options, target, file, importPath, debug)
-}
-
-func testCompileForTarget(t *testing.T, options *compileopts.Options, target *compileopts.TargetSpec, file, importPath string, debug bool) (llvm.Module, []error) {
 	config := &compileopts.Config{
 		Options: options,
 		Target:  target,

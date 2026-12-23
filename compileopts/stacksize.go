@@ -2,9 +2,9 @@ package compileopts
 
 import "fmt"
 
-// CheckStackSize returns an error if size could misalign the stack. The
+// checkStackSize returns an error if size could misalign the stack. The
 // strictest supported targets, such as RISC-V, need 16 bytes.
-func CheckStackSize(size uint64) error {
+func checkStackSize(size uint64) error {
 	if size%16 != 0 {
 		return fmt.Errorf("stack size %d must be a multiple of 16", size)
 	}

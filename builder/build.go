@@ -253,10 +253,6 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 		return nil, fmt.Errorf("unknown libc: %s", config.Target.Libc)
 	}
 
-	if err := compileopts.CheckStackSize(config.StackSize()); err != nil {
-		return nil, err
-	}
-
 	optLevel, speedLevel, sizeLevel := config.OptLevel()
 	compilerConfig := &compiler.Config{
 		Triple:          config.Triple(),
@@ -875,9 +871,6 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 		result.Executable += ".exe"
 	}
 	result.Binary = result.Executable // final file
-	if err := compileopts.CheckStackSize(config.Options.StackSize); err != nil {
-		return nil, err
-	}
 	ldflags := append(config.LDFlags(), "-o", result.Executable)
 
 	if config.Options.BuildMode == "c-shared" {
@@ -1828,7 +1821,7 @@ func modifyStackSizes(executable string, stackSizeLoads []string, stackSizes map
 				// stack size cannot be determined for all goroutines.
 				stackSize += 8
 
-				// Round up to the alignment that CheckStackSize requires.
+				// Round up to the alignment that LoadTarget requires.
 				stackSize = (stackSize + 15) &^ 15
 			default:
 				return fmt.Errorf("unknown architecture: %s", fileHeader.Machine.String())
