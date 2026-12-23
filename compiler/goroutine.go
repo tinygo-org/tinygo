@@ -7,7 +7,6 @@ import (
 	"go/token"
 	"go/types"
 
-	"github.com/tinygo-org/tinygo/compileopts"
 	"github.com/tinygo-org/tinygo/internal/llvmutil"
 	"golang.org/x/tools/go/ssa"
 	"tinygo.org/x/go-llvm"
@@ -135,9 +134,6 @@ func (b *builder) createGo(instr *ssa.Go) {
 		// constant, it can be optimized.
 		if (b.Scheduler == "tasks" || b.Scheduler == "asyncify") && b.DefaultStackSize == 0 {
 			b.addError(instr.Pos(), "default stack size for goroutines is not set")
-		}
-		if err := compileopts.CheckStackSize(b.DefaultStackSize); err != nil {
-			b.addError(instr.Pos(), err.Error())
 		}
 		stackSize = llvm.ConstInt(b.uintptrType, b.DefaultStackSize, false)
 	}
@@ -276,9 +272,6 @@ func (b *builder) createWasmExport() {
 
 		// Create a new goroutine and add it to the runqueue.
 		wrapper := b.createGoroutineStartWrapper(b.llvmFnType, b.llvmFn, "", false, true, pos)
-		if err := compileopts.CheckStackSize(b.DefaultStackSize); err != nil {
-			b.addError(pos, err.Error())
-		}
 		stackSize := llvm.ConstInt(b.uintptrType, b.DefaultStackSize, false)
 		taskStartFnType, taskStartFn := builder.getFunction(b.program.ImportedPackage("internal/task").Members["start"].(*ssa.Function))
 		builder.createCall(taskStartFnType, taskStartFn, []llvm.Value{wrapper, statePtr, stackSize, b.dataPtrUndef}, "")

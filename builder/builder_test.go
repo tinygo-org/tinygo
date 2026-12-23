@@ -47,17 +47,6 @@ func TestBuildErrorReturnsNil(t *testing.T) {
 	}
 }
 
-func TestBuildRejectsMisalignedStackSize(t *testing.T) {
-	config := &compileopts.Config{
-		Options: &compileopts.Options{Semaphore: sema, StackSize: 8196},
-		Target:  &compileopts.TargetSpec{Triple: "thumbv6m-unknown-unknown-eabi"},
-	}
-	_, err := Build("", "", t.TempDir(), config)
-	if err == nil || err.Error() != "stack size 8196 must be a multiple of 16" {
-		t.Fatalf("unexpected error: %v", err)
-	}
-}
-
 func TestNewConfigAcceptsSemaphore(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
