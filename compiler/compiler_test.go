@@ -1158,11 +1158,13 @@ func TestReflectMethodRetentionMarkers(t *testing.T) {
 		{"indexedValue", "", true},
 		{"indexedType", "", true},
 		{"invokedMethod", "", true},
+		{"invokedMethodByName", "Keep", false},
 		{"promotedMethodByName", "Keep", false},
 		{"boundValue", "", true},
 		{"escapedValue", "", true},
 		{"escapedType", "", true},
 		{"methodExpression", "", true},
+		{"typeMethodExpression", "", true},
 		{"iterateValue", "", true},
 		{"iterateType", "", true},
 	} {
@@ -1199,15 +1201,23 @@ func TestReflectMethodRetentionMarkers(t *testing.T) {
 			t.Errorf("shared MethodByName implementation has %s", kind)
 		}
 	}
-	thunk := mod.NamedFunction("(reflect.Value).MethodByName$thunk")
-	if thunk.IsNil() {
-		t.Fatal("missing MethodByName method expression thunk")
-	}
-	if thunk.GetStringAttributeAtIndex(-1, "tinygo-reflect-method").IsNil() {
-		t.Error("MethodByName method expression thunk missing all-method marker")
-	}
-	if thunk.GetStringAttributeAtIndex(-1, "tinygo-reflect-makefunc").IsNil() {
-		t.Error("MethodByName method expression thunk missing bound-method adapter marker")
+	// Function values in package variables call only these functions after interp.
+	for _, name := range []string{
+		"(reflect.Type).MethodByName$bound",
+		"(reflect.Type).MethodByName$thunk",
+		"(reflect.Value).MethodByName$bound",
+		"(reflect.Value).MethodByName$thunk",
+	} {
+		fn := mod.NamedFunction(name)
+		if fn.IsNil() {
+			t.Errorf("missing %s", name)
+			continue
+		}
+		for _, kind := range []string{"tinygo-reflect-method", "tinygo-reflect-makefunc"} {
+			if fn.GetStringAttributeAtIndex(-1, kind).IsNil() {
+				t.Errorf("%s has no %s", name, kind)
+			}
+		}
 	}
 
 	wrappers := 0

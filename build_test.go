@@ -22,52 +22,6 @@ import (
 	"tinygo.org/x/go-llvm"
 )
 
-func TestReflectMethodReferences(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct {
-		name        string
-		declaration string
-		call        string
-	}{
-		{"expression", "var lookup = reflect.Type.MethodByName", `lookup(reflect.TypeOf(target{}), "Kept")`},
-		{"bound", "var lookup = reflect.TypeOf(target{}).MethodByName", `lookup("Kept")`},
-		{"interface", `func lookup(t interface{ MethodByName(string) (reflect.Method, bool) }) (reflect.Method, bool) {
-			return t.MethodByName("Kept")
-		}`, `lookup(reflect.TypeOf(target{}))`},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			source := `package main
-import "reflect"
-type target struct{}
-func (target) Kept() {}
-` + tc.declaration + `
-func main() {
-	method, ok := ` + tc.call + `
-	if !ok || method.Name != "Kept" {
-		panic("indirect method lookup lost metadata")
-	}
-}`
-			path := filepath.Join(t.TempDir(), "main.go")
-			if err := os.WriteFile(path, []byte(source), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			options := optionsFromTarget("", sema)
-			config, err := builder.NewConfig(&options)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var output bytes.Buffer
-			_, err = buildAndRun(path, config, &output, nil, nil, 2*time.Minute, func(cmd *exec.Cmd, result *builder.BuildResult) error {
-				return cmd.Run()
-			})
-			if err != nil {
-				t.Fatalf("indirect method lookup failed: %v\n%s", err, output.String())
-			}
-		})
-	}
-}
-
 func TestReflectMethodExpressionRetention(t *testing.T) {
 	t.Parallel()
 

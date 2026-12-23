@@ -56,6 +56,10 @@ func methodExpression() func(reflect.Value, string) reflect.Value {
 	return reflect.Value.MethodByName
 }
 
+func typeMethodExpression() func(reflect.Type, string) (reflect.Method, bool) {
+	return reflect.Type.MethodByName
+}
+
 func valueMetadata(v reflect.Value) any {
 	return struct{ reflect.Value }{v}
 }
@@ -66,6 +70,10 @@ func invokedMethod(v interface{ Method(int) reflect.Value }) reflect.Value {
 
 type methodLookup interface {
 	MethodByName(string) (reflect.Method, bool)
+}
+
+func invokedMethodByName(v methodLookup) (reflect.Method, bool) {
+	return v.MethodByName("Keep")
 }
 
 type promotedLookup struct{ methodLookup }
