@@ -159,12 +159,7 @@ func (dev *USBDevice) Configure(config UARTConfig) {
 	u.DCPMAXP.Set(usbPacketSize)
 
 	// An event linked twice is only delivered to one slot, so unlink it first.
-	slots := (*[32]volatile.Register32)(unsafe.Pointer(&renesas.ICU.IELSR0))
-	for i := range slots {
-		if slots[i].Get()&renesas.ICU_IELSR_IELS_Msk == usbfsIntEvent {
-			slots[i].Set(0)
-		}
-	}
+	unlinkICUEvent(usbfsIntEvent, usbfsIntEvent)
 	usbIELSR.Set(usbfsIntEvent)
 	intr := interrupt.New(renesas.IRQ_IEL6, handleUSBIRQ)
 	// Below the UART, which has no FIFO. ARMv7-M ARM B1.5.4.
