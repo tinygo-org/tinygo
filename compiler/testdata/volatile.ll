@@ -425,6 +425,7 @@ rundefers.loophead:                               ; preds = %deref.next, %rundef
 rundefers.loop:                                   ; preds = %rundefers.loophead
   %stack.next.gep = getelementptr inbounds nuw i8, ptr %2, i32 4
   %stack.next = load ptr, ptr %stack.next.gep, align 4
+  call void @runtime.trackPointer(ptr %stack.next, ptr nonnull %stackalloc, ptr undef) #8
   store ptr %stack.next, ptr %deferPtr, align 4
   %callback = load i32, ptr %2, align 4
   switch i32 %callback, label %rundefers.default [
@@ -434,6 +435,7 @@ rundefers.loop:                                   ; preds = %rundefers.loophead
 rundefers.callback0:                              ; preds = %rundefers.loop
   %gep = getelementptr inbounds nuw i8, ptr %2, i32 8
   %param = load ptr, ptr %gep, align 4
+  call void @runtime.trackPointer(ptr %param, ptr nonnull %stackalloc, ptr undef) #8
   %3 = icmp eq ptr %param, null
   br i1 %3, label %gep.throw, label %deref.next
 
@@ -470,6 +472,7 @@ rundefers.loophead10:                             ; preds = %deref.next21, %lpad
 rundefers.loop9:                                  ; preds = %rundefers.loophead10
   %stack.next.gep12 = getelementptr inbounds nuw i8, ptr %4, i32 4
   %stack.next13 = load ptr, ptr %stack.next.gep12, align 4
+  call void @runtime.trackPointer(ptr %stack.next13, ptr nonnull %stackalloc, ptr undef) #8
   store ptr %stack.next13, ptr %deferPtr, align 4
   %callback15 = load i32, ptr %4, align 4
   switch i32 %callback15, label %rundefers.default8 [
@@ -479,6 +482,7 @@ rundefers.loop9:                                  ; preds = %rundefers.loophead1
 rundefers.callback016:                            ; preds = %rundefers.loop9
   %gep17 = getelementptr inbounds nuw i8, ptr %4, i32 8
   %param18 = load ptr, ptr %gep17, align 4
+  call void @runtime.trackPointer(ptr %param18, ptr nonnull %stackalloc, ptr undef) #8
   %5 = icmp eq ptr %param18, null
   br i1 %5, label %gep.throw, label %deref.next21
 
@@ -605,6 +609,7 @@ rundefers.loophead:                               ; preds = %deref.next, %rundef
 rundefers.loop:                                   ; preds = %rundefers.loophead
   %stack.next.gep = getelementptr inbounds nuw i8, ptr %1, i32 4
   %stack.next = load ptr, ptr %stack.next.gep, align 4
+  call void @runtime.trackPointer(ptr %stack.next, ptr nonnull %stackalloc, ptr undef) #8
   store ptr %stack.next, ptr %deferPtr, align 4
   %callback = load i32, ptr %1, align 4
   switch i32 %callback, label %rundefers.default [
@@ -614,6 +619,7 @@ rundefers.loop:                                   ; preds = %rundefers.loophead
 rundefers.callback0:                              ; preds = %rundefers.loop
   %gep = getelementptr inbounds nuw i8, ptr %1, i32 8
   %param = load ptr, ptr %gep, align 4
+  call void @runtime.trackPointer(ptr %param, ptr nonnull %stackalloc, ptr undef) #8
   %2 = icmp eq ptr %param, null
   br i1 %2, label %deref.throw, label %deref.next
 
@@ -709,6 +715,7 @@ rundefers.loophead:                               ; preds = %deref.next, %rundef
 rundefers.loop:                                   ; preds = %rundefers.loophead
   %stack.next.gep = getelementptr inbounds nuw i8, ptr %1, i32 4
   %stack.next = load ptr, ptr %stack.next.gep, align 4
+  call void @runtime.trackPointer(ptr %stack.next, ptr nonnull %stackalloc, ptr undef) #8
   store ptr %stack.next, ptr %deferPtr, align 4
   %callback = load i32, ptr %1, align 4
   switch i32 %callback, label %rundefers.default [
@@ -718,6 +725,7 @@ rundefers.loop:                                   ; preds = %rundefers.loophead
 rundefers.callback0:                              ; preds = %rundefers.loop
   %gep = getelementptr inbounds nuw i8, ptr %1, i32 8
   %param = load ptr, ptr %gep, align 4
+  call void @runtime.trackPointer(ptr %param, ptr nonnull %stackalloc, ptr undef) #8
   %2 = icmp eq ptr %param, null
   br i1 %2, label %deref.throw, label %deref.next
 

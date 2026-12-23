@@ -63,6 +63,23 @@ func (s pair) get() int {
 //go:noinline
 func mkGetter() getter { return pair{p: mkv(), n: 1} }
 
+var deferred [3]int
+
+//go:noinline
+func checkDeferred(i int, p *value) {
+	gc()
+	deferred[i] = p.n
+}
+
+// The loop puts the defer records on the heap.
+//
+//go:noinline
+func deferLoop() {
+	for i := 0; i < idx(); i++ {
+		defer checkDeferred(i, mkv())
+	}
+}
+
 func main() {
 	// Field of a type assert that aliases the interface box.
 	p := mkHugeStruct().(hugeStruct).p
@@ -81,4 +98,9 @@ func main() {
 
 	// Value receiver loaded from the box by the inlined $invoke wrapper.
 	println("invoke:", mkGetter().get())
+
+	// Deferred call arguments and the rest of the defer list after the
+	// record is unlinked.
+	deferLoop()
+	println("defer:", deferred[0], deferred[1], deferred[2])
 }
