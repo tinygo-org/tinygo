@@ -318,6 +318,10 @@ smoketest-renesas: | build/smoke
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=arduino-uno-r4-minima examples/temp
 	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=arduino-nano-r4 examples/pininterrupt
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=arduino-uno-r4-wifi examples/pininterrupt
+	@$(MD5SUM) $(SMOKE_OUT).hex
 
 smoketest-nxp: SMOKE_OUT = build/smoke/nxp
 smoketest-nxp: | build/smoke

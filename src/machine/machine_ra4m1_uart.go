@@ -117,13 +117,7 @@ func (uart *UART) Configure(config UARTConfig) error {
 
 	// The bootloader leaves SCI events linked in the ICU. An event linked
 	// twice is only delivered to one slot, so unlink them first.
-	slots := (*[32]volatile.Register32)(unsafe.Pointer(&renesas.ICU.IELSR0))
-	for i := range slots {
-		ev := slots[i].Get() & renesas.ICU_IELSR_IELS_Msk
-		if ev >= uart.event+eventRXI && ev <= uart.event+eventERI {
-			slots[i].Set(0)
-		}
-	}
+	unlinkICUEvent(uart.event+eventRXI, uart.event+eventERI)
 	uart.rxIELSR.Set(uart.event + eventRXI)
 	uart.errIELSR.Set(uart.event + eventERI)
 
