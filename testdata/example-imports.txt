@@ -739,31 +739,6 @@ tinygo
 unicode/utf8
 unsafe
 
-# examples/sleep -target=attiny1616
-device/avr
-errors
-internal/abi
-internal/bytealg
-internal/gclayout
-internal/itoa
-internal/reflectlite
-internal/stringslite
-internal/task
-machine
-math
-math/bits
-runtime
-runtime/cgo
-runtime/interrupt
-runtime/volatile
-sync
-sync/atomic
-syscall
-time
-tinygo
-unicode/utf8
-unsafe
-
 # examples/flash -target=pico
 device/arm
 device/rp
@@ -1108,6 +1083,31 @@ runtime/interrupt
 runtime/volatile
 sync/atomic
 syscall
+tinygo
+unicode/utf8
+unsafe
+
+# examples/machinetest -target=attiny1616
+device/avr
+errors
+internal/abi
+internal/bytealg
+internal/gclayout
+internal/itoa
+internal/reflectlite
+internal/stringslite
+internal/task
+machine
+math
+math/bits
+runtime
+runtime/cgo
+runtime/interrupt
+runtime/volatile
+sync
+sync/atomic
+syscall
+time
 tinygo
 unicode/utf8
 unsafe
