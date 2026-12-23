@@ -2,7 +2,6 @@ package msc
 
 import (
 	"errors"
-	"fmt"
 	"machine"
 	"time"
 )
@@ -131,5 +130,43 @@ func (r *RecorderRecord) String() (string, bool) {
 	case RecorderOpCodeEraseBlocks:
 		opCode = "EraseBlocks"
 	}
-	return fmt.Sprintf("%s: %05d+%02d t:%d | % 0x", opCode, r.Offset, r.Length, r.Time, r.Data), r.valid
+	b := append([]byte(opCode), ": "...)
+	b = appendDecimal(b, r.Offset, 5)
+	b = append(b, '+')
+	b = appendDecimal(b, int64(r.Length), 2)
+	b = append(b, " t:"...)
+	b = appendDecimal(b, r.Time, 1)
+	b = append(b, " | "...)
+	b = appendHex(b, r.Data)
+	return string(b), r.valid
+}
+
+// appendDecimal appends v in decimal, padded with zeros to width characters.
+func appendDecimal(b []byte, v int64, width int) []byte {
+	u := uint64(v)
+	if v < 0 {
+		b = append(b, '-')
+		u = -u
+		width--
+	}
+	var buf [20]byte // enough for the digits of a uint64
+	i := len(buf)
+	for u != 0 || len(buf)-i < width {
+		i--
+		buf[i] = byte('0' + u%10)
+		u /= 10
+	}
+	return append(b, buf[i:]...)
+}
+
+// appendHex appends the bytes of data in hexadecimal, separated by spaces.
+func appendHex(b, data []byte) []byte {
+	const digits = "0123456789abcdef"
+	for i, c := range data {
+		if i != 0 {
+			b = append(b, ' ')
+		}
+		b = append(b, digits[c>>4], digits[c&0xf])
+	}
+	return b
 }

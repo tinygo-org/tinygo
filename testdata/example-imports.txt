@@ -1791,28 +1791,17 @@ unicode/utf8
 unsafe
 
 # examples/usb-storage -target=pico
-cmp
 device/arm
 device/rp
-encoding/binary
 errors
-fmt
 internal/abi
 internal/bytealg
 internal/byteorder
-internal/fmtsort
 internal/gclayout
 internal/itoa
-internal/oserror
-internal/race
 internal/reflectlite
-internal/strconv
 internal/stringslite
 internal/task
-internal/testlog
-io
-io/fs
-iter
 machine
 machine/usb
 machine/usb/cdc
@@ -1823,23 +1812,15 @@ machine/usb/msc/scsi
 machine/watchdog
 math
 math/bits
-os
-path
-reflect
 runtime
 runtime/cgo
 runtime/interrupt
 runtime/volatile
-slices
-sort
-strconv
-strings
 sync
 sync/atomic
 syscall
 time
 tinygo
-unicode
 unicode/utf8
 unsafe
 

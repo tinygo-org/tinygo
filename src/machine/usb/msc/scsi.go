@@ -1,7 +1,7 @@
 package msc
 
 import (
-	"encoding/binary"
+	"internal/byteorder"
 	"machine/usb"
 	"machine/usb/msc/csw"
 	"machine/usb/msc/scsi"
@@ -131,9 +131,9 @@ func (m *msc) scsiCmdReadCapacity(cmd scsi.Cmd) {
 	m.queuedBytes = scsi.ReadCapacityRespLen
 
 	// Last LBA address (big endian)
-	binary.BigEndian.PutUint32(m.buf[:4], m.blockCount-1)
+	byteorder.BEPutUint32(m.buf[:4], m.blockCount-1)
 	// Block size (big endian)
-	binary.BigEndian.PutUint32(m.buf[4:8], m.blockSizeUSB)
+	byteorder.BEPutUint32(m.buf[4:8], m.blockSizeUSB)
 }
 
 func (m *msc) scsiCmdReadFormatCapacity(cmd scsi.Cmd) {
@@ -144,9 +144,9 @@ func (m *msc) scsiCmdReadFormatCapacity(cmd scsi.Cmd) {
 	m.buf[3] = 8 // Capacity list length
 
 	// Number of blocks (big endian)
-	binary.BigEndian.PutUint32(m.buf[4:8], m.blockCount)
+	byteorder.BEPutUint32(m.buf[4:8], m.blockCount)
 	// Block size (24-bit, big endian)
-	binary.BigEndian.PutUint32(m.buf[8:12], m.blockSizeUSB)
+	byteorder.BEPutUint32(m.buf[8:12], m.blockSizeUSB)
 	// Descriptor Type - formatted media
 	m.buf[8] = 2
 }
@@ -239,7 +239,7 @@ func (m *msc) scsiCmdUnmap(cmd scsi.Cmd) {
 	// The parameter list has an 8 byte header and 16 bytes per item. If it's less than 24 bytes it's
 	// not the format we're expecting and we won't be able to decode it. Same for if there isn't a
 	// 8 byte header plus multiples of 16 bytes after that
-	paramLen := binary.BigEndian.Uint16(m.cbw.Data[7:9])
+	paramLen := byteorder.BEUint16(m.cbw.Data[7:9])
 	if paramLen < 24 || (paramLen-8)%16 != 0 {
 		m.sendScsiError(csw.StatusFailed, scsi.SenseIllegalRequest, scsi.SenseCodeInvalidFieldInCDB)
 		return

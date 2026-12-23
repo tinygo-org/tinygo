@@ -1,8 +1,8 @@
 package scsi
 
 import (
-	"encoding/binary"
-	"fmt"
+	"internal/byteorder"
+	"internal/itoa"
 )
 
 type Cmd struct {
@@ -14,23 +14,46 @@ func (c *Cmd) CmdType() CmdType {
 }
 
 func (c *Cmd) BlockCount() uint32 {
-	return uint32(binary.BigEndian.Uint16(c.Data[7:9]))
+	return uint32(byteorder.BEUint16(c.Data[7:9]))
 }
 
 func (c *Cmd) LBA() uint32 {
-	return binary.BigEndian.Uint32(c.Data[2:6])
+	return byteorder.BEUint32(c.Data[2:6])
 }
 
 func (c Cmd) String() string {
 	cmdType := c.CmdType()
-	switch cmdType {
-	case CmdRead:
-		return fmt.Sprintf("%-28s LBA: % 3d, Block Count: %d", cmdType, c.LBA(), c.BlockCount())
-	case CmdWrite:
-		return fmt.Sprintf("%-28s LBA: % 3d, Block Count: %d", cmdType, c.LBA(), c.BlockCount())
-	default:
-		return fmt.Sprintf("%-28s % x", cmdType, c.Data)
+	b := []byte(cmdType.String())
+	for len(b) < 28 {
+		b = append(b, ' ')
 	}
+	switch cmdType {
+	case CmdRead, CmdWrite:
+		lba := itoa.Uitoa(uint(c.LBA()))
+		b = append(b, " LBA:  "...)
+		if len(lba) < 2 {
+			b = append(b, ' ')
+		}
+		b = append(b, lba...)
+		b = append(b, ", Block Count: "...)
+		b = append(b, itoa.Uitoa(uint(c.BlockCount()))...)
+	default:
+		b = append(b, ' ')
+		b = appendHex(b, c.Data)
+	}
+	return string(b)
+}
+
+// appendHex appends the bytes of data in hexadecimal, separated by spaces.
+func appendHex(b, data []byte) []byte {
+	const digits = "0123456789abcdef"
+	for i, c := range data {
+		if i != 0 {
+			b = append(b, ' ')
+		}
+		b = append(b, digits[c>>4], digits[c&0xf])
+	}
+	return b
 }
 
 type CmdType uint8
@@ -83,7 +106,7 @@ func (c CmdType) String() string {
 	case CmdUnmap:
 		return "UNMAP"
 	default:
-		return fmt.Sprintf("Unknown Command (0x%0x)", byte(c))
+		return "Unknown Command (" + itoa.Uitox(uint(c)) + ")"
 	}
 }
 
