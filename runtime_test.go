@@ -131,16 +131,7 @@ func TestTimerStress(t *testing.T) {
 func TestGoexitCrash(t *testing.T) {
 	t.Parallel()
 
-	options := optionsFromTarget("", sema)
-	config, err := builder.NewConfig(&options)
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := builder.Build("testdata/goexit.go", config.DefaultBinaryExtension(), t.TempDir(), config)
-	if err != nil {
-		t.Fatal("failed to build binary:", err)
-	}
-
+	program := buildProgram(t, "testdata/goexit.go", optionsFromTarget("", sema))
 	for _, tc := range []struct {
 		name string
 		want string
@@ -158,7 +149,7 @@ func TestGoexitCrash(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			defer cancel()
-			output, err := exec.CommandContext(ctx, result.Binary, tc.name).CombinedOutput()
+			output, err := exec.CommandContext(ctx, program, tc.name).CombinedOutput()
 			if err == nil {
 				t.Fatal("program unexpectedly exited successfully")
 			}
@@ -349,6 +340,7 @@ func TestStdin(t *testing.T) {
 func TestRuntimeGOROOT(t *testing.T) {
 	t.Parallel()
 
+	program := buildProgram(t, "testdata/runtimegoroot.go", optionsFromTarget("", sema))
 	for _, test := range []struct {
 		name        string
 		environment []string
@@ -358,22 +350,10 @@ func TestRuntimeGOROOT(t *testing.T) {
 		{"empty startup environment", []string{"GOROOT="}, goenv.Get("GOROOT")},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			options := optionsFromTarget(*testTarget, sema)
-			config, err := builder.NewConfig(&options)
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			output := &bytes.Buffer{}
-			_, err = buildAndRun("testdata/runtimegoroot.go", config, output, nil, test.environment, time.Minute, func(cmd *exec.Cmd, _ *builder.BuildResult) error {
-				return cmd.Run()
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			output := runHostProgram(t, program, test.environment)
 			want := test.want + "\n" + test.want + "\n"
-			if output.String() != want {
-				t.Fatalf("unexpected output:\n%s\nwant:\n%s", output.String(), want)
+			if output != want {
+				t.Fatalf("unexpected output:\n%s\nwant:\n%s", output, want)
 			}
 		})
 	}
@@ -382,33 +362,23 @@ func TestRuntimeGOROOT(t *testing.T) {
 func TestRuntimeGODEBUG(t *testing.T) {
 	t.Parallel()
 
+	hook := buildProgram(t, "testdata/runtimegodebug.go", optionsFromTarget("", sema))
+	setting := buildProgram(t, "testdata/runtimegodebugsetting.go", optionsFromTarget("", sema))
 	for _, test := range []struct {
 		name        string
 		program     string
 		environment []string
 		want        string
 	}{
-		{"compiled default", "testdata/runtimegodebug.go", nil, "true \"\"\ntrue \"\"\ntrue \"\"\ntrue \"tarinsecurepath=1\"\ntrue \"\"\ntrue \"\"\n"},
-		{"environment override", "testdata/runtimegodebug.go", []string{"GODEBUG=tarinsecurepath=1"}, "true \"tarinsecurepath=1\"\ntrue \"\"\ntrue \"\"\ntrue \"tarinsecurepath=1\"\ntrue \"\"\ntrue \"\"\n"},
-		{"setting compiled default", "testdata/runtimegodebugsetting.go", nil, "true\nfalse\ntrue\ntrue\n"},
-		{"setting environment override", "testdata/runtimegodebugsetting.go", []string{"GODEBUG=tarinsecurepath=1"}, "false\nfalse\ntrue\ntrue\n"},
+		{"compiled default", hook, nil, "true \"\"\ntrue \"\"\ntrue \"\"\ntrue \"tarinsecurepath=1\"\ntrue \"\"\ntrue \"\"\n"},
+		{"environment override", hook, []string{"GODEBUG=tarinsecurepath=1"}, "true \"tarinsecurepath=1\"\ntrue \"\"\ntrue \"\"\ntrue \"tarinsecurepath=1\"\ntrue \"\"\ntrue \"\"\n"},
+		{"setting compiled default", setting, nil, "true\nfalse\ntrue\ntrue\n"},
+		{"setting environment override", setting, []string{"GODEBUG=tarinsecurepath=1"}, "false\nfalse\ntrue\ntrue\n"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			options := optionsFromTarget(*testTarget, sema)
-			config, err := builder.NewConfig(&options)
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			output := &bytes.Buffer{}
-			_, err = buildAndRun(test.program, config, output, nil, test.environment, time.Minute, func(cmd *exec.Cmd, _ *builder.BuildResult) error {
-				return cmd.Run()
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if output.String() != test.want {
-				t.Fatalf("unexpected output:\n%s\nwant:\n%s", output.String(), test.want)
+			output := runHostProgram(t, test.program, test.environment)
+			if output != test.want {
+				t.Fatalf("unexpected output:\n%s\nwant:\n%s", output, test.want)
 			}
 		})
 	}
@@ -426,4 +396,18 @@ func TestTimerChannelGC(t *testing.T) {
 	// BDWGC is built without GC_THREADS in builder/bdwgc.go.
 	options.Scheduler = "tasks"
 	runTest("timer_gc.go", options, t, nil, nil)
+}
+
+func runHostProgram(t *testing.T, program string, environment []string) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, program)
+	cmd.Env = environment
+	cmd.Stderr = os.Stderr
+	output, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(output)
 }
