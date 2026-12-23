@@ -33,7 +33,7 @@ jobs:
         run: arch -x86_64 /usr/bin/true 2>/dev/null || sudo softwareupdate --install-rosetta --agree-to-license
       - name: Install Dependencies
         run: |
-          HOMEBREW_NO_AUTO_UPDATE=1 brew install qemu binaryen
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install qemu binaryen coreutils
       - name: Checkout
         uses: actions/checkout@v6
       - uses: ./.github/actions/submodules
