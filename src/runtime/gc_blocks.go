@@ -344,12 +344,13 @@ func (b gcBlock) free() {
 
 // objHeader is a structure appended to every heap object to hold metadata.
 type objHeader struct {
+	// layout is zero-sized with -gc=conservative. It comes first so that
+	// it does not add end padding to every heap object.
+	layout gcLayout
+
 	// next links the GC scan list. Manual allocations remain permanently marked
 	// and use the otherwise invalid value 1 as an until-free marker.
 	next uintptr
-
-	// layout holds the layout bitmap used to find pointers in the object.
-	layout gcLayout
 }
 
 // freeRange is a node on the outer list of range lengths.
