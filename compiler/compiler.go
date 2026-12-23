@@ -207,6 +207,7 @@ type builder struct {
 	info               *functionInfo
 	locals             map[ssa.Value]llvm.Value // local variables
 	indirectValues     map[ssa.Value]llvm.Value
+	temporaries        map[ssa.Instruction][]valueStorage // stack slots to end after the instruction
 	indirectReturn     llvm.Value
 	keepAlive          []llvm.Value // indirect storage loaded by the current instruction
 	blockInfo          []blockInfo
@@ -257,6 +258,7 @@ func newBuilder(c *context, irbuilder llvm.Builder, f *ssa.Function) *builder {
 		info:           c.getFunctionInfo(f),
 		locals:         make(map[ssa.Value]llvm.Value),
 		indirectValues: make(map[ssa.Value]llvm.Value),
+		temporaries:    make(map[ssa.Instruction][]valueStorage),
 		dilocals:       make(map[*types.Var]llvm.Metadata),
 		debugSlots:     make(map[*types.Var]llvm.Value),
 	}
@@ -1908,6 +1910,9 @@ func (b *builder) createFunction() {
 				}
 			}
 			b.createInstruction(instr)
+			for _, storage := range b.temporaries[instr] {
+				b.endValueStorage(storage)
+			}
 		}
 		if b.fn.Name() == "init" && len(block.Instrs) == 0 {
 			b.CreateRetVoid()
@@ -2597,7 +2602,8 @@ func (b *builder) createIndirectStorage(typ llvm.Type, name string) llvm.Value {
 
 func (b *builder) copyIndirectAggregate(dst, src llvm.Value, typ llvm.Type) {
 	size := llvm.ConstInt(b.uintptrType, b.targetData.TypeAllocSize(typ), false)
-	b.createMemCopy("memcpy", dst, src, size)
+	call := b.createMemCopy("memcpy", dst, src, size)
+	b.addMemCopyAlignment(call, typ)
 }
 
 func (b *builder) storeValue(dst llvm.Value, value ssa.Value) {
@@ -2827,15 +2833,7 @@ func (b *builder) createBuiltin(argTypes []types.Type, argValues []llvm.Value, c
 		srcBuf := b.CreateExtractValue(src, 0, "copy.srcPtr")
 		// Create a memcpy.
 		call := b.createMemCopy("memmove", dstBuf, srcBuf, size)
-		align := b.targetData.ABITypeAlignment(elemType)
-		if align > 1 {
-			// Apply the type's alignment to the arguments.
-			// LLVM sometimes turns constant-length moves into loads and stores.
-			// It may use this alignment for the created loads and stores.
-			alignAttr := b.ctx.CreateEnumAttribute(llvm.AttributeKindID("align"), uint64(align))
-			call.AddCallSiteAttribute(1, alignAttr)
-			call.AddCallSiteAttribute(2, alignAttr)
-		}
+		b.addMemCopyAlignment(call, elemType)
 		// Extend and return the copied length.
 		if b.targetData.TypeAllocSize(minLen.Type()) < b.targetData.TypeAllocSize(b.intType) {
 			minLen = b.CreateZExt(minLen, b.intType, "copy.n.zext")
@@ -3236,10 +3234,31 @@ func (b *builder) createFunctionCall(instr *ssa.CallCommon) (llvm.Value, error) 
 		abi = b.getInterfaceFunctionABI(instr.Signature())
 		paramOffset = 1
 	}
-	params := b.getCallArguments(instr.Args, abi.params[paramOffset:])
+	params := make([]llvm.Value, len(instr.Args))
+	var indirectArgs []int
+	var temporaries []valueStorage
+	for i, value := range instr.Args {
+		param := abi.params[paramOffset+i]
+		if !param.indirect {
+			params[i] = b.getValue(value, getPos(value))
+			continue
+		}
+		indirectArgs = append(indirectArgs, i)
+		if _, ok := b.indirectValues[value]; ok || !b.fitsStackSlot(param.llvmType) {
+			params[i] = b.getValuePointer(value)
+			continue
+		}
+		ptr, size := b.createAggregateTemporary(param.llvmType)
+		b.storeValue(ptr, value)
+		temporaries = append(temporaries, valueStorage{ptr: ptr, size: size, temporary: true})
+		params[i] = ptr
+	}
 	if instr.IsInvoke() {
 		params = append([]llvm.Value{invokeReceiver}, params...)
 		params = append(params, invokeTypecode)
+		for i := range indirectArgs {
+			indirectArgs[i]++
+		}
 	}
 
 	if !exported {
@@ -3247,7 +3266,11 @@ func (b *builder) createFunctionCall(instr *ssa.CallCommon) (llvm.Value, error) 
 			result := b.createIndirectStorage(abi.resultType, "call.result")
 			params = append([]llvm.Value{result}, params...)
 			params = append(params, context)
-			b.createInvoke(calleeType, callee, params, "", instr)
+			for i := range indirectArgs {
+				indirectArgs[i]++
+			}
+			call := b.createInvoke(calleeType, callee, params, "", instr)
+			b.finishCall(callee, call, params, indirectArgs, result, temporaries)
 			return result, nil
 		}
 		// This function takes a context parameter.
@@ -3261,7 +3284,85 @@ func (b *builder) createFunctionCall(instr *ssa.CallCommon) (llvm.Value, error) 
 		return result, nil
 	}
 
-	return b.createInvoke(calleeType, callee, params, "", instr), nil
+	call := b.createInvoke(calleeType, callee, params, "", instr)
+	b.finishCall(callee, call, params, indirectArgs, llvm.Value{}, temporaries)
+	return call, nil
+}
+
+// createAggregateTemporary creates a stack slot for an aggregate that is passed
+// by pointer.
+func (b *builder) createAggregateTemporary(t llvm.Type) (ptr, size llvm.Value) {
+	ptr, size = b.createTemporaryAlloca(t, "")
+	if b.NeedsStackObjects && typeHasPointers(t) {
+		// Otherwise the slot may be promoted to locals, which the GC can't
+		// scan, once the callee is inlined.
+		b.trackPointer(ptr)
+	}
+	return ptr, size
+}
+
+// finishCall marks the params at the indirect indexes of a function value call
+// as nocapture and readonly, as their definitions are (see paramIsReadonly).
+// The result pointer is written, so it only gets nocapture. It then ends the
+// argument temporaries of the call.
+func (b *builder) finishCall(callee, call llvm.Value, params []llvm.Value, indirect []int, result llvm.Value, temporaries []valueStorage) {
+	if (len(indirect) != 0 || !result.IsNil()) && callee.IsAFunction().IsNil() {
+		readonly := b.ctx.CreateEnumAttribute(llvm.AttributeKindID("readonly"), 0)
+		// An unwind wrapper may take extra leading arguments, so count from the end.
+		counts := make([]int, len(params))
+		operand := call.OperandsCount() - 1
+		for i, param := range params {
+			counts[i] = len(b.expandFormalParamOffsets(param.Type()))
+			operand -= counts[i]
+		}
+		for i, param := range params {
+			if param == result {
+				call.AddCallSiteAttribute(operand+1, b.nocapture)
+			} else if slices.Contains(indirect, i) {
+				call.AddCallSiteAttribute(operand+1, b.nocapture)
+				call.AddCallSiteAttribute(operand+1, readonly)
+			}
+			operand += counts[i]
+		}
+	}
+	for _, storage := range temporaries {
+		b.endValueStorage(storage)
+	}
+}
+
+// fitsStackSlot reports whether a temporary of type t may go on the stack. It
+// matches createIndirectStorage, whose storage OptimizeAllocs keeps on the
+// stack up to maxStackCapAggregateValues values even above MaxStackAlloc.
+func (b *builder) fitsStackSlot(t llvm.Type) bool {
+	return b.targetData.TypeAllocSize(t) <= b.MaxStackAlloc || !aggregateValueCountExceeds(t, maxStackCapAggregateValues)
+}
+
+// temporaryUser returns the only instruction that uses value, if it is in the
+// same block and keeps no pointer to value, so value only needs a stack slot
+// until that instruction is done. A named variable bound to value would outlive
+// the slot in the debug info, so then it returns nil.
+func temporaryUser(value ssa.Value) ssa.Instruction {
+	var user ssa.Instruction
+	for _, referrer := range *value.Referrers() {
+		switch referrer := referrer.(type) {
+		case *ssa.DebugRef:
+			if _, ok := referrer.Object().(*types.Var); ok && !referrer.IsAddr {
+				return nil
+			}
+			continue
+		case *ssa.Call, *ssa.Lookup, *ssa.MapUpdate, *ssa.Send, *ssa.Store:
+		default:
+			return nil
+		}
+		if user != nil && user != referrer {
+			return nil
+		}
+		user = referrer
+	}
+	if user == nil || user.Block() != value.(ssa.Instruction).Block() {
+		return nil
+	}
+	return user
 }
 
 // getValue returns the LLVM value of a constant, function value, global, or
@@ -4926,6 +5027,13 @@ func (b *builder) createUnOp(unop *ssa.UnOp) (llvm.Value, error) {
 			b.createNilCheck(unop.X, x, "deref")
 			if b.canUseDereferencePointer(unop) {
 				return x, nil
+			}
+			if user := temporaryUser(unop); user != nil && b.isIndirectAggregate(valueType) && b.fitsStackSlot(valueType) {
+				// Copy now, as *x may change before the user runs.
+				ptr, size := b.createAggregateTemporary(valueType)
+				b.copyIndirectAggregate(ptr, x, valueType)
+				b.temporaries[user] = append(b.temporaries[user], valueStorage{ptr: ptr, size: size, temporary: true})
+				return ptr, nil
 			}
 			return b.loadFromStorage(x, unop.Type(), ""), nil
 		}
