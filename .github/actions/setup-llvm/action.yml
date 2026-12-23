@@ -14,7 +14,7 @@ runs:
       uses: actions/cache/restore@v5
       id: cache-llvm-source
       with:
-        key: llvm-source-22-linux-ubuntu-24.04-asserts-v1-${{ hashFiles('llvm-version.txt') }}
+        key: llvm-source-22-linux-ubuntu-26.04-asserts-v1-${{ hashFiles('llvm-version.txt') }}
         path: |
           llvm-project/clang/lib/Headers
           llvm-project/clang/include
@@ -40,7 +40,7 @@ runs:
       uses: actions/cache/restore@v5
       id: cache-llvm-build
       with:
-        key: llvm-build-22-linux-ubuntu-24.04-asserts-v1-${{ hashFiles('llvm-version.txt') }}
+        key: llvm-build-22-linux-ubuntu-26.04-asserts-v1-${{ hashFiles('llvm-version.txt') }}
         path: llvm-build
     - name: Install Ninja
       if: steps.cache-llvm-build.outputs.cache-hit != 'true'
