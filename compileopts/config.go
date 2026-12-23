@@ -545,6 +545,8 @@ func (c *Config) LibcCFlags() []string {
 		arch := MuslArchitecture(c.Triple())
 		return []string{
 			"-nostdlibinc",
+			// Silence the GCC install warning, see the glibc case.
+			"-Wno-unknown-warning-option", "-Wno-gcc-install-dir-libstdcxx",
 			"-isystem", filepath.Join(path, "include"),
 			"-isystem", filepath.Join(root, "lib", "musl", "arch", arch),
 			"-isystem", filepath.Join(root, "lib", "musl", "arch", "generic"),
