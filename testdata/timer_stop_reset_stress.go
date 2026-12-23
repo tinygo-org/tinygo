@@ -157,6 +157,7 @@ func tickerStop(seed uint32) {
 	n := tickers
 	ticks := make([]atomic.Int32, n)
 	tk := make([]*time.Ticker, n)
+	idle := make([]chan struct{}, n)
 	done := make(chan struct{})
 	var exited sync.WaitGroup
 	defer exited.Wait()
@@ -164,6 +165,7 @@ func tickerStop(seed uint32) {
 	for i := range tk {
 		i := i
 		tk[i] = time.NewTicker(tickInterval)
+		idle[i] = make(chan struct{})
 		exited.Add(1)
 		go func() {
 			defer exited.Done()
@@ -171,6 +173,7 @@ func tickerStop(seed uint32) {
 				select {
 				case <-tk[i].C:
 					ticks[i].Add(1)
+				case <-idle[i]:
 				case <-done:
 					return
 				}
@@ -188,9 +191,10 @@ func tickerStop(seed uint32) {
 		})
 	}
 	wg.Wait()
-	time.Sleep(5 * time.Millisecond)
 	before := make([]int32, n)
 	for i := range before {
+		// The receiver can still hold a tick from before Stop.
+		idle[i] <- struct{}{}
 		before[i] = ticks[i].Load()
 	}
 	time.Sleep(200 * time.Millisecond)
