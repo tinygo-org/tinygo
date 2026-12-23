@@ -29,25 +29,23 @@ func quote(s string) string {
 			buf = append(buf, lowerhex[s[0]&0xF])
 			continue
 		}
-		buf = appendEscapedRune(buf, r)
+		buf = appendEscapedRune(buf, r, s[:width])
 	}
 	buf = append(buf, quote)
 	return string(buf)
 }
 
-func appendEscapedRune(buf []byte, r rune) []byte {
+func appendEscapedRune(buf []byte, r rune, src string) []byte {
 
 	const quote = '"'
 
-	var runeTmp [utf8.UTFMax]byte
 	if r == rune(quote) || r == '\\' { // always backslashed
 		buf = append(buf, '\\')
 		buf = append(buf, byte(r))
 		return buf
 	}
 	if isPrint(r) {
-		n := utf8.EncodeRune(runeTmp[:], r)
-		buf = append(buf, runeTmp[:n]...)
+		buf = append(buf, src...)
 		return buf
 	}
 	switch r {
@@ -71,9 +69,6 @@ func appendEscapedRune(buf []byte, r rune) []byte {
 			buf = append(buf, `\x`...)
 			buf = append(buf, lowerhex[byte(r)>>4])
 			buf = append(buf, lowerhex[byte(r)&0xF])
-		case !utf8.ValidRune(r):
-			r = 0xFFFD
-			fallthrough
 		case r < 0x10000:
 			buf = append(buf, `\u`...)
 			for s := 12; s >= 0; s -= 4 {
