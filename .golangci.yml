@@ -1,0 +1,191 @@
+version: "2"
+run:
+  modules-download-mode: readonly
+linters:
+  default: all
+  disable:
+    - depguard # not useful for this project
+    - errcheck # most hits are fmt.Fprint, Close on read only files and bytes.Buffer writes
+    - wsl # deprecated
+    - gomodguard # deprecated since v2.12.0; gomodguard_v2 is on via default: all
+    - godot
+    - wsl_v5
+    - noinlineerr # inline error style is acceptable here
+    - err113 # contextual errors need not be package-level sentinels
+    - funlen # long functions acceptable in this codebase
+    - paralleltest # parallelizing these tests is not worth the complexity
+    - testpackage # tests need access to internal types and helpers
+    - lll # allow long URLs and diagnostic references
+    - mnd # target constants, register offsets and LLVM indices are the readable form
+    - goconst # repeated literals are the readable form here, especially in test tables
+    - nlreturn # whitespace preference conflicts with existing style
+    - dupword # duplicated words in comments tolerated for now
+    - exhaustruct # struct field completeness checked later
+    - exhaustruct_v5 # same, under the v2.13 name
+    - gochecknoglobals # package level tables are common in the compiler
+    - godox
+    - godoclint
+    - varnamelen
+    - cyclop # compiler passes keep intentional complexity
+    - gocognit # same reasoning as cyclop
+    - gosec # bit twiddling and exec of toolchain binaries trip its heuristics
+    - nestif # IR lowering mirrors the structure of the instructions it handles
+    - gocyclo # same reasoning as cyclop
+    - maintidx # complexity metrics not useful for comprehensive test suites
+    - wrapcheck # errors from the toolchain are already descriptive
+    - forcetypeassert # SSA and AST node assertions are guaranteed by construction
+    - exhaustive # switches over ELF machines, LLVM opcodes and SSA ops only handle what they need
+    - tagliatelle # JSON tags follow the external formats they decode
+    - musttag # JSON field names match the external formats they decode
+    - noctx # exec.Command of toolchain binaries does not need a context
+    - thelper # test helpers report their own positions
+    - tparallel # same reasoning as paralleltest
+    - funcorder # method order follows the code it implements
+    - ireturn # SSA and LLVM APIs are interface based
+    - perfsprint # fmt.Errorf is the house style for errors
+    - prealloc # not worth the noise outside hot paths
+    - nonamedreturns # named results are used throughout the existing code
+    - nakedret # same reasoning as nonamedreturns
+    - nilnil # analysis.Analyzer Run functions return nil, nil by API contract
+    - errname # existing error names are part of the API
+    - errchkjson # marshalling plain structs cannot fail
+    - dogsled # cgo tests discard most return values by design
+    - dupl # parallel code paths are clearer than shared helpers
+    - embeddedstructfieldcheck # layout follows the existing code
+    - gochecknoinits # init functions register commands and targets
+    - gosmopolitan # cgo tests use non ASCII identifiers on purpose
+    - inamedparam # interface methods follow the existing code
+    - iotamixing # layout follows the existing code
+    - recvcheck # value and pointer receivers are chosen per method
+    - goprintffuncname # helper names follow the existing code
+    - unparam # parameters often mirror call sites in other passes
+    - intrange # loop style tracked later
+    - errorlint # error comparison style tracked later
+    - forbidigo # the CLI prints to stdout by design
+    - predeclared # same reasoning as revive redefines-builtin-id
+    # Style and modernisation linters. These find no bugs, only churn.
+    - copyloopvar # superseded by the forvar analyzer of tinygo fix
+    - decorder
+    - exptostd
+    - grouper
+    - iface
+    - interfacebloat
+    - mirror
+    - tagalign
+    - usestdlibvars
+    - usetesting
+    - whitespace
+  settings:
+    modernize:
+      disable:
+        - rangeint # range over int generates worse code
+    misspell:
+      ignore-rules:
+        - ackward # quoted from the official RP2040 checksum script
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment # struct layout follows readability, not padding
+        - shadow # err shadowing is idiomatic and rarely wrong here
+    gocritic:
+      # Only the checks that look for bugs, not style or performance.
+      enabled-tags:
+        - diagnostic
+      disabled-tags:
+        - style
+        - performance
+        - opinionated
+      disabled-checks:
+        - commentedOutCode # disabled code is kept as documentation
+        - filepathJoin # filepath.Join cleans slashes on every platform
+    revive:
+      # Only the rules that look for bugs, not style.
+      enable-default-rules: false
+      rules:
+        - name: atomic
+        - name: constant-logical-expr
+        - name: datarace
+        - name: defer
+        - name: forbidden-call-in-wg-go
+        - name: identical-branches
+        - name: identical-ifelseif-conditions
+        - name: identical-switch-conditions
+        - name: modifies-value-receiver
+        - name: range-val-address
+        - name: range-val-in-closure
+        - name: struct-tag
+        - name: time-equal
+        - name: unconditional-recursion
+        - name: waitgroup-by-value
+    staticcheck:
+      # The SA bug checks only. S1 simplifications, ST style checks and QF
+      # quick fixes find no bugs.
+      checks:
+        - all
+        - -S1*
+        - -ST*
+        - -QF*
+  exclusions:
+    rules:
+      # The doc comment lists TinyGo pragmas, it is not a directive.
+      - path: ^compiler/symbol\.go$
+        linters:
+          - gocheckcompilerdirectives
+      # These are compile time assertions on cgo constants.
+      - path: ^cgo/libclang\.go$
+        linters:
+          - gocritic
+        text: dupSubExpr
+      # Checks whether a dimIndex bound is a single hex letter.
+      - path: ^tools/gen-device-svd/gen-device-svd\.go$
+        linters:
+          - gocritic
+        text: argOrder
+      # Each slice is freshly allocated, so appending cannot clobber it.
+      - path: ^(main\.go|tools/stdlibtest/main\.go)$
+        linters:
+          - gocritic
+        text: appendAssign
+      # The objects are closed in the loop, the defer covers early returns.
+      # The C strings must live until clang or lld has parsed the arguments.
+      # The port in main is closed when the function returns straight after.
+      - path: ^(builder/ar\.go|builder/tools-builtin\.go|cgo/libclang\.go|main\.go)$
+        linters:
+          - gocritic
+          - revive
+        text: deferInLoop|prefer not to defer inside loops
+      # The loader runs cleanup explicitly before exiting, and in main the
+      # process exit closes the profile file anyway.
+      - path: ^(main|loader/loader)\.go$
+        linters:
+          - gocritic
+        text: exitAfterDefer
+      # ParseUint limits both IDs to 16 bits.
+      - path: ^main\.go$
+        linters:
+          - gocritic
+        text: truncateCmp
+      # inlineDefault is the zero value of inlineType.
+      - path: ^compiler/symbol\.go$
+        linters:
+          - unused
+        text: inlineDefault
+      # Version stamping falls back to (devel) when VCS data is unusable.
+      - path: ^builder/build\.go$
+        linters:
+          - nilerr
+      # The receiver parts are appended after the params are copied.
+      - path: ^transform/interface-lowering\.go$
+        linters:
+          - makezero
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    gofmt:
+      simplify: false # gofmt -s rewrites are style only
+  exclusions:
+    # The src tree is TinyGo's standard library and is linted separately.
+    paths:
+      - ^src/

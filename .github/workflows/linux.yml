@@ -321,6 +321,9 @@ jobs:
       - name: Check Go code formatting
         if: ${{ !cancelled() && matrix.shard == 'host' }}
         run: make fmt-check
+      - name: Run golangci-lint
+        if: matrix.shard == 'host'
+        run: make ASSERT=1 golangci-lint
       - name: Test TinyGo
         if: ${{ !cancelled() }}
         env:

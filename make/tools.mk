@@ -13,6 +13,10 @@ lint: ## Lint source tree
 		| grep '.' \
 		| awk '{print}; END {exit NR>0}'
 
+.PHONY: golangci-lint
+golangci-lint: ## Run golangci-lint with the cgo flags of the LLVM build
+	CGO_CPPFLAGS="$(CGO_CPPFLAGS)" CGO_CXXFLAGS="$(CGO_CXXFLAGS)" CGO_LDFLAGS="$(CGO_LDFLAGS)" $(GO) run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run --build-tags byollvm,llvm22,osusergo
+
 .PHONY: deadcode
 deadcode: ## Report unreachable functions in the compiler
 	# deadcode does not see calls from C, so skip the cgo callbacks and what they call.
