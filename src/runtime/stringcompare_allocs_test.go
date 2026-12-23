@@ -1,6 +1,4 @@
-//go:build tinygo
-
-package stringcompare
+package runtime_test
 
 import (
 	"strconv"

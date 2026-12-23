@@ -59,25 +59,6 @@ func TestTest(t *testing.T) {
 
 			emuCheck(t, targ.opts)
 
-			t.Run("StringComparisons", func(t *testing.T) {
-				t.Parallel()
-
-				var wg sync.WaitGroup
-				defer wg.Wait()
-
-				out := ioLogger(t, &wg)
-				defer out.Close()
-
-				opts := targ.opts
-				passed, err := Test("github.com/tinygo-org/tinygo/testdata/stringcompare", false, out, out, &opts, "")
-				if err != nil {
-					t.Errorf("test error: %v", err)
-				}
-				if !passed {
-					t.Error("test failed")
-				}
-			})
-
 			t.Run("Pass", func(t *testing.T) {
 				t.Parallel()
 
