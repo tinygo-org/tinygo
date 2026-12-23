@@ -10,6 +10,12 @@ import (
 
 const deviceName = renesas.Device
 
+// CPUFrequency returns ICLK, set from the 48 MHz HOCO in runtime_ra4m1.go.
+// The MCU OFS1 setting must select the 48 MHz oscillator frequency.
+func CPUFrequency() uint32 {
+	return 48_000_000
+}
+
 // P0_00 through P5_15 identify the RA4M1 port pins.
 const (
 	P0_00 Pin = 0

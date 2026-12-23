@@ -5,12 +5,11 @@ package runtime
 import (
 	"device/arm"
 	"device/renesas"
+	"machine"
 )
 
-// [initClocks] selects the high-speed on-chip oscillator and sets ICLK to 48 MHz.
-// The MCU OFS1 setting must select the 48 MHz oscillator frequency.
 func sysTickFrequency() uint32 {
-	return 48_000_000
+	return machine.CPUFrequency()
 }
 
 // RA4M1 requires BCK bits 16 to 18 to match PCKB.
