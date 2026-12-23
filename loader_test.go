@@ -648,7 +648,7 @@ func TestFileAccess(t *testing.T) {
 			{"RunWithTmpMount", false, true},
 			{"Test", true, false},
 		} {
-			pkgName := "testdata/stdlib.go"
+			pkgName := "testdata/init_multi.go"
 			if tc.compileTest {
 				pkgName = pkgNameForTest
 			}
