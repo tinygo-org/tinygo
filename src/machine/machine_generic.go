@@ -3,10 +3,9 @@
 package machine
 
 import (
-	"crypto/rand"
 	"errors"
-	"internal/byteorder"
 	"slices"
+	_ "unsafe" // for go:linkname
 )
 
 // Dummy machine package that calls out to external functions.
@@ -373,12 +372,16 @@ var (
 	sercomSPIM7 = &SPI{7}
 )
 
-// GetRNG returns 32 bits of random data from the WASI random source.
+var errNoRNG = errors.New("machine: no random source")
+
+//go:linkname hardwareRand runtime.hardwareRand
+func hardwareRand() (n uint64, ok bool)
+
+// GetRNG returns 32 bits of random data from the random source of the runtime.
 func GetRNG() (uint32, error) {
-	var buf [4]byte
-	_, err := rand.Read(buf[:])
-	if err != nil {
-		return 0, err
+	n, ok := hardwareRand()
+	if !ok {
+		return 0, errNoRNG
 	}
-	return byteorder.LEUint32(buf[:]), nil
+	return uint32(n), nil
 }
