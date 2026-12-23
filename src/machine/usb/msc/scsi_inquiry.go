@@ -1,7 +1,7 @@
 package msc
 
 import (
-	"encoding/binary"
+	"internal/byteorder"
 	"machine/usb/msc/csw"
 	"machine/usb/msc/scsi"
 )
@@ -132,7 +132,7 @@ func (m *msc) scsiEvpdInquiry(cmd scsi.Cmd, pageCode uint8) {
 
 	// byte 0 - Peripheral Qualifier/Peripheral Device Type (0x00 for direct access block device)
 	m.buf[1] = pageCode
-	binary.BigEndian.PutUint16(m.buf[2:4], uint16(pageLength))
+	byteorder.BEPutUint16(m.buf[2:4], uint16(pageLength))
 
 	// Set total bytes to the length of our response
 	m.queuedBytes = uint32(len(m.buf))

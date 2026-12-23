@@ -1,7 +1,7 @@
 package msc
 
 import (
-	"encoding/binary"
+	"internal/byteorder"
 	"machine/usb/msc/csw"
 	"machine/usb/msc/scsi"
 )
@@ -72,9 +72,9 @@ func (m *msc) unmapBlocks(b []byte) (scsi.Sense, scsi.SenseCode, bool) {
 	}
 
 	// Decode the parameter list
-	msgLen := binary.BigEndian.Uint16(b[:2])
+	msgLen := byteorder.BEUint16(b[:2])
 	// Length of the block descriptor portion of the message
-	blockDescLen = binary.BigEndian.Uint16(b[2:4])
+	blockDescLen = byteorder.BEUint16(b[2:4])
 	// Do some sanity checks on the message lengths (max 3 block descriptors to fit in one 64 byte packet)
 	if msgLen < 8 || blockDescLen < 16 || msgLen-blockDescLen != 6 || blockDescLen > (3*16) {
 		return scsi.SenseIllegalRequest, scsi.SenseCodeInvalidFieldInCDB, false
@@ -98,14 +98,14 @@ func (m *msc) unmapBlocks(b []byte) (scsi.Sense, scsi.SenseCode, bool) {
 }
 
 func (m *msc) unmapBlocksFromDescriptor(b []byte, numBlocks uint64) error {
-	blockCount := binary.BigEndian.Uint32(b[8:12])
+	blockCount := byteorder.BEUint32(b[8:12])
 	if blockCount == 0 {
 		// No blocks to unmap. Explicitly not an error per the spec
 		return nil
 	}
 	// This is technically a 64-bit LBA, but we can't address that many bytes
 	// let alone blocks, so we just use the lower 32 bits
-	lba := binary.BigEndian.Uint32(b[4:8])
+	lba := byteorder.BEUint32(b[4:8])
 
 	// Make sure the unmap command doesn't extend past the end of the volume
 	if lba+blockCount > m.blockCount {

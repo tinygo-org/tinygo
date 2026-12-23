@@ -1,7 +1,7 @@
 package msc
 
 import (
-	"encoding/binary"
+	"internal/byteorder"
 	"machine/usb/msc/csw"
 	"machine/usb/msc/scsi"
 )
@@ -17,7 +17,7 @@ type CBW struct {
 }
 
 func (c *CBW) Tag() uint32 {
-	return binary.LittleEndian.Uint32(c.Data[4:8])
+	return byteorder.LEUint32(c.Data[4:8])
 }
 
 func (c *CBW) length() int {
@@ -29,7 +29,7 @@ func (c *CBW) validLength() bool {
 }
 
 func (c *CBW) validSignature() bool {
-	return binary.LittleEndian.Uint32(c.Data[:4]) == Signature
+	return byteorder.LEUint32(c.Data[:4]) == Signature
 }
 
 func (c *CBW) SCSICmd() scsi.Cmd {
@@ -37,7 +37,7 @@ func (c *CBW) SCSICmd() scsi.Cmd {
 }
 
 func (c *CBW) transferLength() uint32 {
-	return binary.LittleEndian.Uint32(c.Data[8:12])
+	return byteorder.LEUint32(c.Data[8:12])
 }
 
 // isIn returns true if the command direction is from the device to the host.
@@ -52,11 +52,11 @@ func (c *CBW) isOut() bool {
 
 func (c *CBW) CSW(status csw.Status, residue uint32, b []byte) {
 	// Signature: "USBS" 53425355h (little endian)
-	binary.LittleEndian.PutUint32(b[:4], csw.Signature)
+	byteorder.LEPutUint32(b[:4], csw.Signature)
 	// Tag: (same as CBW)
 	copy(b[4:8], c.Data[4:8])
 	// Data Residue: (untransferred bytes)
-	binary.LittleEndian.PutUint32(b[8:12], residue)
+	byteorder.LEPutUint32(b[8:12], residue)
 	// Status:
 	b[12] = byte(status)
 }
