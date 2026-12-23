@@ -216,7 +216,7 @@ jobs:
   assert-test-linux:
     # Run all tests that can run on Linux, with LLVM assertions enabled to catch
     # potential bugs.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
@@ -240,7 +240,7 @@ jobs:
             libsdl2-2.0-0
             libslirp0
             qemu-system-arm
-            qemu-system-riscv32
+            qemu-system-riscv
             qemu-user
             simavr
       - name: Install Go
@@ -248,8 +248,12 @@ jobs:
         with:
           go-version: '1.27.1'
           cache: true
-          # The lint modules need their own key, because emulated finishes first and saves its cache.
-          cache-dependency-path: ${{ matrix.shard == 'host' && 'go.sum' || 'go.mod' }}
+          # Jobs that need different modules must not share a cache key.
+          # The first job to finish saves the cache, and later jobs cannot add to it.
+          cache-dependency-path: |
+            go.mod
+            go.sum
+            ${{ matrix.shard == 'host' && 'make/tools.mk' || '' }}
       - name: Install Node.js
         uses: actions/setup-node@v6
         with:
@@ -341,7 +345,7 @@ jobs:
     # Build TinyGo with LLVM assertions enabled and publish it for the jobs
     # below, so that they do not have to build it again. The tarball is not a
     # release file, thus its name does not hold the version.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -351,6 +355,7 @@ jobs:
         with:
           go-version: '1.27.1'
           cache: true
+          cache-dependency-path: go.sum
       - uses: ./.github/actions/setup-llvm
         with:
           # assert-test-linux saves the cache. This job only reads it, so that
@@ -381,7 +386,7 @@ jobs:
 
   assert-stdlib-test-linux:
     # Test the standard library with the assertions build.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     needs: assert-build-linux
     strategy:
       fail-fast: false
@@ -395,6 +400,7 @@ jobs:
         with:
           go-version: '1.27.1'
           cache: true
+          cache-dependency-path: go.sum
       - name: Download TinyGo build
         uses: actions/download-artifact@v8
         with:
@@ -410,7 +416,7 @@ jobs:
   assert-smoketest-linux:
     # The smoke test, the wasm tests, and the baremetal tests, with the
     # assertions build.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     needs: assert-build-linux
     steps:
       - name: Checkout
@@ -424,7 +430,7 @@ jobs:
             libsdl2-2.0-0
             libslirp0
             qemu-system-arm
-            qemu-system-riscv32
+            qemu-system-riscv
             qemu-user
             simavr
       - name: Install Go
@@ -432,6 +438,9 @@ jobs:
         with:
           go-version: '1.27.1'
           cache: true
+          cache-dependency-path: |
+            go.mod
+            testdata/wasm/go.mod
       - name: Install Node.js
         uses: actions/setup-node@v6
         with:
