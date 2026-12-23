@@ -1,0 +1,6 @@
+method values: 3 103
+method expressions: 7 107
+unexported method values: 8 108
+unexported method expressions: 7 107
+promoted method value: 12 11
+promoted method expression: 13 12

@@ -291,6 +291,7 @@ func TestBuild(t *testing.T) {
 		"go1.21.go",
 		"go1.22/",
 		"go1.23/",
+		"go1.27/",
 		"go1.27.go",
 		"goroutine-waves.go",
 		"goroutines.go",
@@ -902,7 +903,7 @@ func runPlatTests(options compileopts.Options, tests []string, t *testing.T) {
 				continue
 			}
 		}
-		if name == "go1.27.go" && goMinor < 27 {
+		if (name == "go1.27.go" || name == "go1.27/") && goMinor < 27 {
 			// Generic methods need Go 1.27.
 			continue
 		}
