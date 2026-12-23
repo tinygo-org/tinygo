@@ -1235,3 +1235,13 @@ func TestPointerToPointerComparable(t *testing.T) {
 		}
 	}
 }
+
+func TestStructTagHexEscapes(t *testing.T) {
+	typ := reflect.TypeOf(struct {
+		A int "\x1d\x1e\x1f\ufdef\U000e000f"
+	}{})
+	want := `struct { A int "\x1d\x1e\x1f\ufdef\U000e000f" }`
+	if got := typ.String(); got != want {
+		t.Errorf("String() = %s, want %s", got, want)
+	}
+}
