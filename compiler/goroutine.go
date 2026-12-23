@@ -136,7 +136,7 @@ func (b *builder) createGo(instr *ssa.Go) {
 		if (b.Scheduler == "tasks" || b.Scheduler == "asyncify") && b.DefaultStackSize == 0 {
 			b.addError(instr.Pos(), "default stack size for goroutines is not set")
 		}
-		if err := compileopts.CheckStackSize(b.Triple, b.DefaultStackSize); err != nil {
+		if err := compileopts.CheckStackSize(b.DefaultStackSize); err != nil {
 			b.addError(instr.Pos(), err.Error())
 		}
 		stackSize = llvm.ConstInt(b.uintptrType, b.DefaultStackSize, false)
@@ -276,7 +276,7 @@ func (b *builder) createWasmExport() {
 
 		// Create a new goroutine and add it to the runqueue.
 		wrapper := b.createGoroutineStartWrapper(b.llvmFnType, b.llvmFn, "", false, true, pos)
-		if err := compileopts.CheckStackSize(b.Triple, b.DefaultStackSize); err != nil {
+		if err := compileopts.CheckStackSize(b.DefaultStackSize); err != nil {
 			b.addError(pos, err.Error())
 		}
 		stackSize := llvm.ConstInt(b.uintptrType, b.DefaultStackSize, false)

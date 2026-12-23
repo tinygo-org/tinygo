@@ -2,7 +2,7 @@ package builder
 
 import (
 	"debug/elf"
-	"fmt"
+	"encoding/binary"
 	"os"
 	"path/filepath"
 	"slices"
@@ -129,18 +129,16 @@ func TestModifyStackSizesAlignment(t *testing.T) {
 		t.Fatal(err)
 	}
 	loads := slices.Repeat([]string{"f"}, len(data)/4)
-	for _, tc := range []struct {
-		size uint64
-		want string
-	}{
-		{400, "<nil>"},
-		{404, "<nil>"},
-		{406, "f: stack size 450 must be a multiple of 8 for thumbv6m-unknown-unknown-eabi"},
-	} {
-		sizes := map[string]functionStackSize{"f": {stackSize: tc.size, stackSizeType: stacksize.Bounded}}
-		err := modifyStackSizes(executable, "thumbv6m-unknown-unknown-eabi", loads, sizes)
-		if got := fmt.Sprint(err); got != tc.want {
-			t.Errorf("modifyStackSizes with size %d = %q, want %q", tc.size, got, tc.want)
-		}
+	sizes := map[string]functionStackSize{"f": {stackSize: 400, stackSizeType: stacksize.Bounded}}
+	if err := modifyStackSizes(executable, loads, sizes); err != nil {
+		t.Fatal(err)
+	}
+	data, _, err = getElfSectionData(executable, ".tinygo_stacksizes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 400 plus 40 bytes of overhead, rounded up.
+	if got := binary.LittleEndian.Uint32(data); got != 448 {
+		t.Errorf("automatic stack size = %d, want 448", got)
 	}
 }
