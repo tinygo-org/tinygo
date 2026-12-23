@@ -23,6 +23,14 @@ define i16 @testArray() {
   ret i16 %val
 }
 
+; Test that an object smaller than a pointer still gets pointer alignment, like
+; on the heap.
+define void @testSmallAlign() {
+  %alloc = call align 1 ptr @runtime.alloc(i32 1, ptr inttoptr (i32 3 to ptr))
+  store i8 5, ptr %alloc
+  ret void
+}
+
 ; Test allocating objects with an unknown alignment.
 define void @testUnknownAlign() {
   %alloc32 = call ptr @runtime.alloc(i32 32, ptr inttoptr (i32 3 to ptr))

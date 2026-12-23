@@ -24,6 +24,13 @@ define i16 @testArray() {
   ret i16 %val
 }
 
+define void @testSmallAlign() {
+  %stackalloc = alloca [1 x i8], align 4
+  store [1 x i8] zeroinitializer, ptr %stackalloc, align 4
+  store i8 5, ptr %stackalloc, align 1
+  ret void
+}
+
 define void @testUnknownAlign() {
   %stackalloc4 = alloca [32 x i8], align 8
   %stackalloc3 = alloca [24 x i8], align 8
