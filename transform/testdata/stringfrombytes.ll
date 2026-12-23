@@ -221,3 +221,78 @@ entry:
   call void @runtime.printunlock()
   ret void
 }
+
+declare void @runtime.slicePanic(ptr)
+
+; A bounds check panic between the conversion and the use never reaches the use.
+define i64 @testBoundsCheck(ptr %p, i64 %len, i64 %cap, i64 %max) {
+entry:
+  %s = call { ptr, i64 } @runtime.stringFromBytes(ptr %p, i64 %len, i64 %cap)
+  %oob = icmp ugt i64 %len, %max
+  br i1 %oob, label %slice.throw, label %slice.next
+
+slice.next:
+  %s.ptr = extractvalue { ptr, i64 } %s, 0
+  %s.len = extractvalue { ptr, i64 } %s, 1
+  %n = call i64 @count(ptr %s.ptr, i64 %s.len)
+  ret i64 %n
+
+slice.throw:
+  call void @runtime.slicePanic(ptr undef)
+  unreachable
+}
+
+; The bytes may change after the bounds check.
+define i64 @testBoundsCheckWriteAfter(ptr %p, i64 %len, i64 %cap, i64 %max) {
+entry:
+  %s = call { ptr, i64 } @runtime.stringFromBytes(ptr %p, i64 %len, i64 %cap)
+  %oob = icmp ugt i64 %len, %max
+  br i1 %oob, label %slice.throw, label %slice.next
+
+slice.next:
+  call void @write()
+  %s.ptr = extractvalue { ptr, i64 } %s, 0
+  %s.len = extractvalue { ptr, i64 } %s, 1
+  %n = call i64 @count(ptr %s.ptr, i64 %s.len)
+  ret i64 %n
+
+slice.throw:
+  call void @runtime.slicePanic(ptr undef)
+  unreachable
+}
+
+; Both targets continue, so the walk stops at the branch.
+define i64 @testBothTargetsLive(ptr %p, i64 %len, i64 %cap, i1 %c) {
+entry:
+  %s = call { ptr, i64 } @runtime.stringFromBytes(ptr %p, i64 %len, i64 %cap)
+  br i1 %c, label %use, label %other
+
+use:
+  %s.ptr = extractvalue { ptr, i64 } %s, 0
+  %s.len = extractvalue { ptr, i64 } %s, 1
+  %n = call i64 @count(ptr %s.ptr, i64 %s.len)
+  ret i64 %n
+
+other:
+  ret i64 0
+}
+
+; The use block has another predecessor that writes the bytes.
+define i64 @testJoinedBlock(ptr %p, i64 %len, i64 %cap, i1 %c) {
+entry:
+  %s = call { ptr, i64 } @runtime.stringFromBytes(ptr %p, i64 %len, i64 %cap)
+  br i1 %c, label %write, label %next
+
+write:
+  call void @write()
+  br label %use
+
+next:
+  br label %use
+
+use:
+  %s.ptr = extractvalue { ptr, i64 } %s, 0
+  %s.len = extractvalue { ptr, i64 } %s, 1
+  %n = call i64 @count(ptr %s.ptr, i64 %s.len)
+  ret i64 %n
+}
