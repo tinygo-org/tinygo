@@ -256,6 +256,12 @@ func TestUsesReflectMakeFunc(t *testing.T) {
 			want: true,
 		},
 		{
+			name: "MakeFunc function value",
+			path: "testdata/reflect-makefunc-used.ll",
+			root: "function value",
+			want: true,
+		},
+		{
 			name: "exported marker",
 			path: "testdata/reflect-makefunc-unused.ll",
 			root: "exported",
@@ -288,7 +294,13 @@ func TestUsesReflectMakeFunc(t *testing.T) {
 			}
 			defer mod.Dispose()
 
-			if tc.root != "" {
+			switch tc.root {
+			case "":
+			case "function value":
+				fn := mod.NamedFunction("used")
+				fn.RemoveStringAttributeAtIndex(-1, "tinygo-reflect-makefunc")
+				fn.SetName("reflect.MakeFunc")
+			default:
 				fn := mod.NamedFunction("unused")
 				llvmutil.AppendToGlobal(mod, "llvm.used", fn)
 				llvmutil.AppendToGlobal(mod, "tinygo.indirect-abi", fn)
