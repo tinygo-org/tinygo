@@ -308,6 +308,36 @@ tinygo
 unicode/utf8
 unsafe
 
+# examples/blinky1 -target=wasm -tags=arduino_uno
+cmp
+errors
+internal/abi
+internal/bytealg
+internal/gclayout
+internal/itoa
+internal/race
+internal/reflectlite
+internal/strconv
+internal/stringslite
+internal/synctest
+internal/task
+iter
+machine
+math
+math/bits
+runtime
+runtime/interrupt
+runtime/volatile
+slices
+sync
+sync/atomic
+syscall
+syscall/js
+time
+tinygo
+unicode/utf8
+unsafe
+
 # examples/blinky2 -target=pca10040
 device/arm
 device/nrf
