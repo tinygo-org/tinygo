@@ -28,6 +28,7 @@ func TestErrors(t *testing.T) {
 		{name: "interp"},
 		{name: "invalidmain"},
 		{name: "invalidname"},
+		{name: "interrupt-alloc", target: "gameboy-advance"},
 		{name: "linker-flashoverflow", target: "cortex-m-qemu"},
 		{name: "linker-ramoverflow", target: "cortex-m-qemu"},
 		{name: "linker-undefined", target: "darwin/arm64"},

@@ -4,11 +4,13 @@ package interrupt
 
 import "errors"
 
+var errInterruptRange = errors.New("interrupt number out of range")
+
 // Enable enables a CPU interrupt. The caller must first map the peripheral to
 // a CPU interrupt line using the interrupt matrix.
 func (i Interrupt) Enable() error {
 	if i.num < firstCPUInt || i.num > lastCPUInt {
-		return errors.New("interrupt number out of range")
+		return errInterruptRange
 	}
 
 	// The enable registers are per core and peripherals are routed to core 0,
