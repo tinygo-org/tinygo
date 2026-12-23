@@ -4,6 +4,7 @@ import (
 	"go/token"
 	"go/types"
 	"strconv"
+	"strings"
 
 	"golang.org/x/tools/go/ssa"
 	"tinygo.org/x/go-llvm"
@@ -453,6 +454,32 @@ func (b *builder) functionMayUnwind(fn *ssa.Function) bool {
 	return b.functionCallProperties(fn)&callMayUnwind != 0
 }
 
+// targetFaultsPanic reports whether the runtime turns a memory fault into a
+// panic, which it does in a signal or exception handler on hosted systems.
+func targetFaultsPanic(config *Config) bool {
+	if config.PanicUnwind != "setjmp" {
+		return false
+	}
+	for _, os := range []string{"-linux", "-macosx", "-windows"} {
+		if strings.Contains(config.Triple, os) {
+			return true
+		}
+	}
+	return false
+}
+
+// accessMayPanic reports whether an access through ptr may panic.
+func (c *context) accessMayPanic(ptr ssa.Value) bool {
+	return needsNilCheck(ptr) || c.accessMayFault(ptr)
+}
+
+// accessMayFault reports whether an access through ptr has no nil check but may
+// still raise a fault that becomes a panic.
+func (c *context) accessMayFault(ptr ssa.Value) bool {
+	convert, ok := ptr.(*ssa.Convert)
+	return ok && c.faultsPanic && convert.X.Type().Underlying() == types.Typ[types.UnsafePointer]
+}
+
 func (c *context) instructionCallProperties(instruction ssa.Instruction) callProperties {
 	switch instruction := instruction.(type) {
 	case *ssa.Alloc, *ssa.Call, *ssa.ChangeInterface, *ssa.ChangeType,
@@ -467,17 +494,22 @@ func (c *context) instructionCallProperties(instruction ssa.Instruction) callPro
 	case *ssa.Select:
 		return callMaySuspend | callMayUnwind
 	case *ssa.FieldAddr:
-		if needsNilCheck(instruction.X) {
+		if c.accessMayPanic(instruction.X) {
 			return callMayUnwind
 		}
 		return 0
 	case *ssa.Store:
-		if needsNilCheck(instruction.Addr) {
+		if c.accessMayPanic(instruction.Addr) {
 			return callMayUnwind
 		}
 		return 0
-	case *ssa.Index, *ssa.IndexAddr:
+	case *ssa.Index:
 		if indexMayPanic(instruction) {
+			return callMayUnwind
+		}
+		return 0
+	case *ssa.IndexAddr:
+		if indexMayPanic(instruction) || c.accessMayFault(instruction.X) {
 			return callMayUnwind
 		}
 		return 0
@@ -500,7 +532,7 @@ func (c *context) instructionCallProperties(instruction ssa.Instruction) callPro
 		if instruction.Op == token.ARROW {
 			properties |= callMaySuspend
 		}
-		if instruction.Op == token.MUL && needsNilCheck(instruction.X) && !c.skipsLoad(instruction) {
+		if instruction.Op == token.MUL && c.accessMayPanic(instruction.X) && !c.skipsLoad(instruction) {
 			properties |= callMayUnwind
 		}
 		return properties
