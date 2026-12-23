@@ -28,7 +28,8 @@ var (
 
 // SetInterrupt sets an interrupt to be executed when a particular pin changes
 // state. The pin should already be configured as an input, including a pull up
-// if no external pull is provided.
+// if no external pull is provided. Calling Configure on the pin later clears
+// ISEL and disables the interrupt.
 //
 // This call will replace a previously set callback on this pin. You can pass a
 // nil func to unset the pin change interrupt. If you do so, the change
