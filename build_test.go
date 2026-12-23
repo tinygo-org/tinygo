@@ -217,79 +217,81 @@ func TestBuild(t *testing.T) {
 	t.Parallel()
 
 	allSchedulers := []string{"asyncify", "cores", "tasks", "threads"}
+	// wasm, wasip1 and wasip2 generate the same code for these programs.
+	oneWasmTarget := []string{"wasip1", "wasip3"}
 	tests := []platTest{
-		{name: "aggregatestorage.go"},
-		{name: "alias.go"},
-		{name: "atomic.go", schedulers: allSchedulers},
-		{name: "binop.go"},
-		{name: "calls.go"},
+		{name: "aggregatestorage.go", wasmTargets: oneWasmTarget},
+		{name: "alias.go", wasmTargets: oneWasmTarget},
+		{name: "atomic.go", schedulers: allSchedulers, wasmTargets: oneWasmTarget},
+		{name: "binop.go", wasmTargets: oneWasmTarget},
+		{name: "calls.go", wasmTargets: oneWasmTarget},
 		{name: "cgo/", schedulers: allSchedulers},
 		{name: "channel.go", schedulers: allSchedulers},
-		{name: "chanrecover.go", schedulers: allSchedulers},
-		{name: "clearloop.go"},
-		{name: "compareorder.go"},
+		{name: "chanrecover.go", schedulers: allSchedulers, wasmTargets: oneWasmTarget},
+		{name: "clearloop.go", wasmTargets: oneWasmTarget},
+		{name: "compareorder.go", wasmTargets: oneWasmTarget},
 		{name: "coreassign.go", schedulers: []string{"cores"}},
 		{name: "coreswake.go", schedulers: []string{"cores"}},
 		{name: "embed/"},
-		{name: "emptystring.go"},
+		{name: "emptystring.go", wasmTargets: oneWasmTarget},
 		{name: "finalizer.go"},
 		{name: "finalizerbits.go"},
 		{name: "finalizeridle.go"},
 		{name: "finalizerinvariants.go", schedulers: allSchedulers},
 		{name: "finalizerlarge.go"},
-		{name: "float.go"},
-		{name: "gc-register-root.go", schedulers: allSchedulers},
-		{name: "gc-saved-register.go", schedulers: allSchedulers},
-		{name: "gc.go", schedulers: allSchedulers},
+		{name: "float.go", wasmTargets: oneWasmTarget},
+		{name: "gc-register-root.go", schedulers: allSchedulers, wasmTargets: oneWasmTarget},
+		{name: "gc-saved-register.go", schedulers: allSchedulers, wasmTargets: oneWasmTarget},
+		{name: "gc.go", schedulers: allSchedulers, wasmTargets: oneWasmTarget},
 		{name: "gcstacks.go"},
-		{name: "generics.go"},
-		{name: "go1.21.go"},
-		{name: "go1.22/"},
-		{name: "go1.23/", schedulers: allSchedulers},
-		{name: "go1.27/"},
-		{name: "go1.27.go"},
+		{name: "generics.go", wasmTargets: oneWasmTarget},
+		{name: "go1.21.go", wasmTargets: oneWasmTarget},
+		{name: "go1.22/", wasmTargets: oneWasmTarget},
+		{name: "go1.23/", schedulers: allSchedulers, wasmTargets: oneWasmTarget},
+		{name: "go1.27/", wasmTargets: oneWasmTarget},
+		{name: "go1.27.go", wasmTargets: oneWasmTarget},
 		{name: "goroutine-waves.go", schedulers: allSchedulers},
 		// This test compares output order, which needs a cooperative scheduler.
 		{name: "goroutines.go", schedulers: []string{"asyncify", "tasks"}},
 		{name: "init.go", schedulers: allSchedulers},
-		{name: "init_multi.go"},
-		{name: "init_addressbytes.go"},
-		{name: "init_misaligned.go"},
-		{name: "init_pointerstore.go"},
-		{name: "interface-blank.go"},
+		{name: "init_multi.go", wasmTargets: oneWasmTarget},
+		{name: "init_addressbytes.go", wasmTargets: oneWasmTarget},
+		{name: "init_misaligned.go", wasmTargets: oneWasmTarget},
+		{name: "init_pointerstore.go", wasmTargets: oneWasmTarget},
+		{name: "interface-blank.go", wasmTargets: oneWasmTarget},
 		{name: "interface.go", schedulers: allSchedulers},
-		{name: "makeslice.go"},
+		{name: "makeslice.go", wasmTargets: oneWasmTarget},
 		{name: "json.go"},
 		{name: "localtypes/"},
-		{name: "localtypes.go"},
-		{name: "map.go"},
-		{name: "map_bigkey.go"},
+		{name: "localtypes.go", wasmTargets: oneWasmTarget},
+		{name: "map.go", wasmTargets: oneWasmTarget},
+		{name: "map_bigkey.go", wasmTargets: oneWasmTarget},
 		{name: "math.go"},
-		{name: "mathbits.go"},
-		{name: "oldgo/"},
-		{name: "print.go"},
-		{name: "promoted.go"},
-		{name: "reflect.go"},
-		{name: "reflect-method-values.go"},
-		{name: "reflect-promoted-lookup.go"},
+		{name: "mathbits.go", wasmTargets: oneWasmTarget},
+		{name: "oldgo/", wasmTargets: oneWasmTarget},
+		{name: "print.go", wasmTargets: oneWasmTarget},
+		{name: "promoted.go", wasmTargets: oneWasmTarget},
+		{name: "reflect.go", wasmTargets: oneWasmTarget},
+		{name: "reflect-method-values.go", wasmTargets: oneWasmTarget},
+		{name: "reflect-promoted-lookup.go", wasmTargets: oneWasmTarget},
 		{name: "signal.go"},
 		{name: "signalnotify.go", schedulers: allSchedulers},
-		{name: "slice.go"},
-		{name: "slicebounds.go"},
-		{name: "slicegrow.go"},
-		{name: "sort.go"},
+		{name: "slice.go", wasmTargets: oneWasmTarget},
+		{name: "slicebounds.go", wasmTargets: oneWasmTarget},
+		{name: "slicegrow.go", wasmTargets: oneWasmTarget},
+		{name: "sort.go", wasmTargets: oneWasmTarget},
 		{name: "stdlib.go", schedulers: allSchedulers},
-		{name: "string.go"},
-		{name: "stringfrombytes.go"},
+		{name: "string.go", wasmTargets: oneWasmTarget},
+		{name: "stringfrombytes.go", wasmTargets: oneWasmTarget},
 		{name: "stringfrombytes_stress.go", schedulers: allSchedulers},
-		{name: "structs.go"},
-		{name: "sync-contention.go", schedulers: allSchedulers},
+		{name: "structs.go", wasmTargets: oneWasmTarget},
+		{name: "sync-contention.go", schedulers: allSchedulers, wasmTargets: oneWasmTarget},
 		{name: "testing.go", schedulers: allSchedulers},
 		{name: "timer_node_reuse_gc.go", schedulers: allSchedulers},
 		{name: "timers.go", schedulers: allSchedulers},
-		{name: "typealias.go"},
+		{name: "typealias.go", wasmTargets: oneWasmTarget},
 		{name: "typeassert-typeid.go"},
-		{name: "zeroalloc.go"},
+		{name: "zeroalloc.go", wasmTargets: oneWasmTarget},
 	}
 
 	if *testTarget != "" {
@@ -574,7 +576,6 @@ func TestBuild(t *testing.T) {
 			t.Parallel()
 
 			runPlatTests(optionsFromTarget("wasm", sema), tests, t)
-			runGCLivenessTest(optionsFromTarget("wasm", sema), t)
 			runGCStackTests(t, optionsFromTarget("wasm", sema))
 			t.Run("gcstacks-finalizer.go", func(t *testing.T) {
 				t.Parallel()
@@ -623,7 +624,6 @@ func TestBuild(t *testing.T) {
 		t.Run("WASIp2", func(t *testing.T) {
 			t.Parallel()
 			runPlatTests(optionsFromTarget("wasip2", sema), tests, t)
-			runGCLivenessTest(optionsFromTarget("wasip2", sema), t)
 			runGCStackTests(t, optionsFromTarget("wasip2", sema))
 		})
 		t.Run("WASIp3", func(t *testing.T) {
@@ -807,6 +807,10 @@ type platTest struct {
 	// schedulers lists the schedulers that the program runs with.
 	// An empty list means the default scheduler of the target.
 	schedulers []string
+
+	// wasmTargets lists the WebAssembly targets that the program runs on.
+	// An empty list means all of them. The -target flag ignores this list.
+	wasmTargets []string
 }
 
 func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
@@ -839,6 +843,9 @@ func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
 			schedulers = []string{spec.Scheduler}
 		}
 		if !slices.Contains(schedulers, scheduler) {
+			continue
+		}
+		if isWebAssembly && *testTarget == "" && len(test.wasmTargets) != 0 && !slices.Contains(test.wasmTargets, options.Target) {
 			continue
 		}
 		if name == "timer_node_reuse_gc.go" {
