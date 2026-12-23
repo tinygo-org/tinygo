@@ -937,11 +937,6 @@ func runPlatTests(options compileopts.Options, tests []string, t *testing.T) {
 				// map keys, overflowing the goroutine stack (384 bytes).
 				continue
 
-			case "gc.go", "gc-register-root.go":
-				// High mark false positive rate, and runtime.GC does not
-				// return. See the finalizerinvariants.go exclusion below.
-				continue
-
 			case "chanrecover.go":
 				// runtime.GC in testdata/chanrecover.go crashes in the AVR stack scanner.
 				continue
@@ -996,13 +991,6 @@ func runPlatTests(options compileopts.Options, tests []string, t *testing.T) {
 				continue
 			}
 		}
-		if options.Target == "simavr" {
-			switch name {
-			case "finalizerinvariants.go":
-				// Skip because runtime.GC does not return. See the gc.go exclusion above.
-				continue
-			}
-		}
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			testOptions := options
@@ -1016,6 +1004,10 @@ func runPlatTests(options compileopts.Options, tests []string, t *testing.T) {
 			}
 			if testOptions.Target == "simavr" && name == "interface-blank.go" {
 				// This test uses an enormous amount of stack space.
+				testOptions.StackSize = 1024
+			}
+			if testOptions.Target == "simavr" && name == "gc.go" {
+				// The inlined test functions use a frame of about 300 bytes.
 				testOptions.StackSize = 1024
 			}
 			if testOptions.Target == "cortex-m-qemu" && name == "reflect-method-values.go" {

@@ -12,10 +12,17 @@ type obj struct {
 
 var churn [32]*obj
 
+// newObj returns its object, so the object cannot move to the stack of many.
+//
+//go:noinline
+func newObj(magic uint32) *obj {
+	return &obj{magic: magic}
+}
+
 //go:noinline
 func many() {
-	a, b, c, d := &obj{magic: 1}, &obj{magic: 2}, &obj{magic: 3}, &obj{magic: 4}
-	e, f, g, h := &obj{magic: 5}, &obj{magic: 6}, &obj{magic: 7}, &obj{magic: 8}
+	a, b, c, d := newObj(1), newObj(2), newObj(3), newObj(4)
+	e, f, g, h := newObj(5), newObj(6), newObj(7), newObj(8)
 	runtime.GC()
 	for i := range churn {
 		churn[i] = &obj{magic: 0xffffffff}
