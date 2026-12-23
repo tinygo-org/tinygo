@@ -103,7 +103,7 @@ var installs = map[string]toolInstall{
 }
 
 func init() {
-	v := strings.Split(llvm.Version, ".")[0]
+	v, _, _ := strings.Cut(llvm.Version, ".")
 	installs["llvm"] = toolInstall{
 		pkgs: map[string]string{"apt": "clang-" + v + " lld-" + v, "dnf": "clang lld", "pacman": "clang lld", "brew": "llvm@" + v + " lld"},
 		url:  "https://github.com/llvm/llvm-project/releases",
