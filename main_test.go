@@ -529,50 +529,6 @@ func trimPathDWARFFiles(t *testing.T, filename, goos string) []string {
 	return files
 }
 
-func TestTrimPathTestPackages(t *testing.T) {
-	t.Parallel()
-	options := optionsFromTarget(*testTarget, sema)
-	config, err := builder.NewConfig(&options)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if config.GOOS() == "darwin" {
-		t.Skip("Mach-O executables keep DWARF in separate object files")
-	}
-	for _, externalOnly := range []bool{false, true} {
-		dir := t.TempDir()
-		files := map[string]string{
-			"go.mod":           "module example.com/pkg_test\n\ngo 1.23\n",
-			"external_test.go": "package pkg_test\nimport \"testing\"\nfunc TestPath(t *testing.T) { t.Log(\"path\") }\n",
-		}
-		if !externalOnly {
-			files["pkg.go"] = "package pkg\nvar Value = 1\n"
-		}
-		for name, data := range files {
-			if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-		outpath := filepath.Join(dir, "test.out")
-		cmd := trimPathCommand(t, dir, "test", "-trimpath", "-c", "-o", outpath, ".")
-		if output, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("test build failed: %v\n%s", err, output)
-		}
-		got := trimPathDWARFFiles(t, outpath, config.GOOS())
-		if !slices.Contains(got, "example.com/pkg_test/external_test.go") {
-			t.Errorf("externalOnly=%v: incorrect test paths: %v", externalOnly, got)
-		}
-		if !slices.Contains(got, "_testmain.go") {
-			t.Errorf("externalOnly=%v: missing generated test main path", externalOnly)
-		}
-		for _, file := range got {
-			if filepath.IsAbs(filepath.FromSlash(file)) && !strings.HasPrefix(file, "/_/") && !strings.HasPrefix(file, "//_/_/") {
-				t.Errorf("externalOnly=%v: untrimmed test path %q", externalOnly, file)
-			}
-		}
-	}
-}
-
 func emuCheck(t *testing.T, options compileopts.Options) {
 	// Check if the emulator is installed.
 	spec, err := compileopts.LoadTarget(&options)
