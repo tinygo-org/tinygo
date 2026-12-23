@@ -96,20 +96,12 @@ jobs:
         with:
           key: ${{ steps.cache-llvm-build.outputs.cache-primary-key }}
           path: llvm-build
-      - name: Get Binaryen revision
-        id: binaryen-revision
-        run: echo "revision=$(git rev-parse HEAD:lib/binaryen)" >> "$GITHUB_OUTPUT"
-      - name: Cache Binaryen
-        uses: actions/cache@v5
-        id: cache-binaryen
+      - uses: ./.github/actions/binaryen
         with:
-          key: binaryen-linux-alpine-v5-${{ steps.binaryen-revision.outputs.revision }}
-          path: build/wasm-opt
-      - name: Build Binaryen
-        if: steps.cache-binaryen.outputs.cache-hit != 'true'
-        run: |
-          apk add cmake samurai python3
-          make binaryen STATIC=1
+          key: linux-alpine-v5
+          build: |
+            apk add cmake samurai python3
+            make binaryen STATIC=1
       - name: Install fpm
         run: |
           gem install --version 4.0.7 public_suffix
@@ -278,24 +270,9 @@ jobs:
       - uses: ./.github/actions/setup-llvm
         with:
           save-cache: ${{ matrix.shard == 'host' }}
-      - name: Get Binaryen revision
-        id: binaryen-revision
-        run: echo "revision=$(git rev-parse HEAD:lib/binaryen)" >> "$GITHUB_OUTPUT"
-      - name: Restore Binaryen
-        uses: actions/cache/restore@v5
-        id: cache-binaryen
+      - uses: ./.github/actions/binaryen
         with:
-          key: binaryen-linux-asserts-v2-${{ steps.binaryen-revision.outputs.revision }}
-          path: build/wasm-opt
-      - name: Build Binaryen
-        if: steps.cache-binaryen.outputs.cache-hit != 'true'
-        run: make binaryen
-      - name: Save Binaryen
-        uses: actions/cache/save@v5
-        if: matrix.shard == 'host' && steps.cache-binaryen.outputs.cache-hit != 'true'
-        with:
-          key: binaryen-linux-asserts-v2-${{ steps.binaryen-revision.outputs.revision }}
-          path: build/wasm-opt
+          key: linux-asserts-v2
       - uses: ./.github/actions/gen-device
       - name: Check commit authors
         if: ${{ !cancelled() && matrix.shard == 'host' && github.event_name == 'pull_request' }}
@@ -364,18 +341,9 @@ jobs:
           # assert-test-linux saves the cache. This job only reads it, so that
           # the two jobs do not write the same key.
           save-cache: "false"
-      - name: Get Binaryen revision
-        id: binaryen-revision
-        run: echo "revision=$(git rev-parse HEAD:lib/binaryen)" >> "$GITHUB_OUTPUT"
-      - name: Restore Binaryen
-        uses: actions/cache/restore@v5
-        id: cache-binaryen
+      - uses: ./.github/actions/binaryen
         with:
-          key: binaryen-linux-asserts-v2-${{ steps.binaryen-revision.outputs.revision }}
-          path: build/wasm-opt
-      - name: Build Binaryen
-        if: steps.cache-binaryen.outputs.cache-hit != 'true'
-        run: make binaryen
+          key: linux-asserts-v2
       - name: Build TinyGo release tarball
         run: |
           make release ASSERT=1 -j4
@@ -556,20 +524,12 @@ jobs:
         with:
           key: ${{ steps.cache-llvm-build.outputs.cache-primary-key }}
           path: llvm-build
-      - name: Get Binaryen revision
-        id: binaryen-revision
-        run: echo "revision=$(git rev-parse HEAD:lib/binaryen)" >> "$GITHUB_OUTPUT"
-      - name: Cache Binaryen
-        uses: actions/cache@v5
-        id: cache-binaryen
+      - uses: ./.github/actions/binaryen
         with:
-          key: binaryen-linux-${{ matrix.goarch }}-v7-${{ steps.binaryen-revision.outputs.revision }}
-          path: build/wasm-opt
-      - name: Build Binaryen
-        if: steps.cache-binaryen.outputs.cache-hit != 'true'
-        run: |
-          git submodule update --init lib/binaryen
-          make CROSS=${{ matrix.toolchain }} binaryen
+          key: linux-${{ matrix.goarch }}-v7
+          build: |
+            git submodule update --init lib/binaryen
+            make CROSS=${{ matrix.toolchain }} binaryen
       - name: Install fpm
         run: |
           sudo gem install --version 4.0.7 public_suffix
