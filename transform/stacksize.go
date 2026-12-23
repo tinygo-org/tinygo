@@ -42,6 +42,10 @@ func CreateStackSizeLoads(mod llvm.Module, config *compileopts.Config) ([]string
 		return nil, nil
 	}
 
+	if err := compileopts.CheckStackSize(config.Triple(), config.StackSize()); err != nil {
+		return nil, err
+	}
+
 	ctx := mod.Context()
 	targetData := llvm.NewTargetData(mod.DataLayout())
 	defer targetData.Dispose()

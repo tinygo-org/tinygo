@@ -793,10 +793,10 @@ func wasip3MoreFibers(t *testing.T, options compileopts.Options) compileopts.Opt
 }
 
 // runGCStackSizeTests runs the stack scanning test with goroutine stack sizes
-// that are not multiples of the block size.
+// that are not multiples of the block size once the object header is added.
 func runGCStackSizeTests(t *testing.T, options compileopts.Options) {
 	t.Helper()
-	for _, size := range []uint64{9001, 16393, 33333, 65545, 100003} {
+	for _, size := range []uint64{9008, 16400, 33328, 65552, 100000} {
 		t.Run(fmt.Sprintf("gcstacks.go-stack-size-%d", size), func(t *testing.T) {
 			t.Parallel()
 			sized := options
