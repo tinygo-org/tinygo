@@ -345,6 +345,9 @@ func usbSetConfiguration(setup usb.Setup) bool {
 
 	usbStopConfiguration()
 	if usbDeinitEndpoints != nil && !usbDeinitEndpoints() {
+		usbConfiguration = 0
+		usbSetInterface = 0
+		isEndpointHalt = false
 		return false
 	}
 	if config != 0 {
