@@ -10,6 +10,11 @@ import (
 
 const deviceName = renesas.Device
 
+// CPUFrequency returns ICLK in hertz.
+//
+//go:linkname CPUFrequency runtime.cpuFrequency
+func CPUFrequency() uint32
+
 // P0_00 through P5_15 identify the RA4M1 port pins.
 const (
 	P0_00 Pin = 0
