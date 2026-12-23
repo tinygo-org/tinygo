@@ -26,6 +26,8 @@ sizediff: $(if $(wildcard $(ESPRADIO)/go.mod),sizediff-espradio)
 	$(TINYGO) build -size short -o $(SIZEDIFF_OUT) -opt=z -target=cortex-m-qemu   examples/size/defer
 	$(TINYGO) build -size short -o $(SIZEDIFF_OUT) -opt=z -target=cortex-m-qemu   examples/size/contains
 	$(TINYGO) build -size short -o $(SIZEDIFF_OUT) -opt=z -target=pico2           examples/size/contains
+	$(TINYGO) build -size short -o $(SIZEDIFF_OUT) -opt=z -target=cortex-m-qemu   examples/size/string-compare
+	$(TINYGO) build -size short -o $(SIZEDIFF_OUT) -opt=2 -target=cortex-m-qemu   examples/size/string-compare
 	$(TINYGO) build -size short -o $(SIZEDIFF_OUT) -opt=z -target=pico2           examples/size/os
 	$(TINYGO) build -size short -o $(SIZEDIFF_OUT) -opt=2 -target=pico2           examples/size/os
 	$(TINYGO) build -size short -o $(SIZEDIFF_OUT) -opt=z -target=pico2           examples/size/timer

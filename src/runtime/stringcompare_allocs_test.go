@@ -54,7 +54,7 @@ func TestComparisonAllocs(t *testing.T) {
 		{"loadLeft", func(a []byte, s string) bool { return loadLeft(a, &s) }, 0},
 		{"sliceRight", func(a []byte, s string) bool { return sliceRight(a, s, len(s)) }, 0},
 		{"sliceLeft", func(a []byte, s string) bool { return sliceLeft(a, s, len(s)) }, 0},
-		{"sliceComputed", func(a []byte, s string) bool { return sliceComputed(a, s, len(s)+1) }, 1},
+		{"sliceComputed", func(a []byte, s string) bool { return sliceComputed(a, s, len(s)+1) }, 0},
 		{"reused", reused, 1},
 		{"afterCall", afterCall, 1},
 	} {
