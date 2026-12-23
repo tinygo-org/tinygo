@@ -135,6 +135,10 @@ func TestGoexitCrash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	result, err := builder.Build("testdata/goexit.go", config.DefaultBinaryExtension(), t.TempDir(), config)
+	if err != nil {
+		t.Fatal("failed to build binary:", err)
+	}
 
 	for _, tc := range []struct {
 		name string
@@ -151,19 +155,14 @@ func TestGoexitCrash(t *testing.T) {
 		{"recover-before-panic-loop", "fatal error: all goroutines are asleep - deadlock!"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			output := &bytes.Buffer{}
-			_, err = buildAndRun("testdata/goexit.go", config, output, []string{tc.name}, nil, time.Minute, func(cmd *exec.Cmd, result *builder.BuildResult) error {
-				cmd.Stdout = nil
-				cmd.Stderr = nil
-				data, err := cmd.CombinedOutput()
-				output.Write(data)
-				return err
-			})
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			output, err := exec.CommandContext(ctx, result.Binary, tc.name).CombinedOutput()
 			if err == nil {
 				t.Fatal("program unexpectedly exited successfully")
 			}
-			if !strings.Contains(output.String(), tc.want) {
-				t.Fatalf("output does not contain %q:\n%s", tc.want, output.String())
+			if !strings.Contains(string(output), tc.want) {
+				t.Fatalf("output does not contain %q:\n%s", tc.want, output)
 			}
 		})
 	}
