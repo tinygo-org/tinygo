@@ -31,7 +31,7 @@ func unhex(b byte) (v rune, ok bool) {
 }
 
 const (
-	lowerhex = "0123456789abcef"
+	lowerhex = "0123456789abcdef"
 )
 
 // unquoteChar decodes the first character or byte in the escaped string
