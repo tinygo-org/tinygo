@@ -2,7 +2,10 @@
 
 package runtime
 
-import "device"
+import (
+	"device"
+	"device/esp"
+)
 
 func exit(code int) {
 	qemuExit(code)
@@ -13,15 +16,7 @@ func abort() {
 }
 
 func qemuExit(code int) {
-	// QEMU semihosting expects a2 = SYS_exit (1) and a3 = the exit code.
-	// AsmFull cannot declare these clobbers, so no Go code may run afterward.
-	device.AsmFull(
-		"mov a3, {code}\n"+
-			"movi a2, 1\n"+
-			"simcall",
-		map[string]any{"code": code},
-	)
-	// This loop ensures the clobbered registers are never used again.
+	esp.QEMUExit(code)
 	for {
 		device.Asm("waiti 0")
 	}
