@@ -81,6 +81,11 @@ func main() {
 
 	println("zero storage:", dst == storageValue{}, src == storageValue{})
 
+	first, last := new([1024]uintptr), new([1024]uintptr)
+	println("zero words:", *first == [1024]uintptr{}, *last == [1024]uintptr{})
+	first[0], last[1023] = 1, 1
+	println("non-zero words:", *first == [1024]uintptr{}, *last == [1024]uintptr{})
+
 	negZero := [8]float64{math.Copysign(0, -1)}
 	nanArr := [8]float64{math.NaN()}
 	println("zero floats:", negZero == [8]float64{}, nanArr == [8]float64{})

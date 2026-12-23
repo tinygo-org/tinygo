@@ -52,6 +52,18 @@ func memIsZeroBytes(x unsafe.Pointer, size uintptr) bool {
 	return true
 }
 
+// memIsZeroWords is memIsZeroBytes for an x and a size that are multiples of
+// the size of a uintptr.
+func memIsZeroWords(x unsafe.Pointer, size uintptr) bool {
+	for size > 0 {
+		size -= unsafe.Sizeof(size)
+		if *(*uintptr)(unsafe.Add(x, size)) != 0 {
+			return false
+		}
+	}
+	return true
+}
+
 //go:nobounds
 func memIsZeroFloat32(x *float32, size uintptr) bool {
 	return *x == 0

@@ -525,8 +525,8 @@ func TestLargeAggregateCompare(t *testing.T) {
 	if ir := mod.NamedFunction("main.compareStorage").String(); !strings.Contains(ir, "@runtime.memCompareBytes(") {
 		t.Errorf("compareStorage does not use memCompareBytes:\n%s", ir)
 	}
-	if ir := mod.NamedFunction("main.compareZeroStorage").String(); !strings.Contains(ir, "@runtime.memIsZeroBytes(") {
-		t.Errorf("compareZeroStorage does not use memIsZeroBytes:\n%s", ir)
+	if ir := mod.NamedFunction("main.compareZeroStorage").String(); !strings.Contains(ir, "@runtime.memIsZeroWords(") {
+		t.Errorf("compareZeroStorage does not use memIsZeroWords:\n%s", ir)
 	}
 	if ir := mod.NamedFunction("main.compareStorageWithBlank").String(); strings.Contains(ir, "i32 16,") {
 		t.Errorf("compareStorageWithBlank compares the blank field:\n%s", ir)

@@ -4,6 +4,8 @@ reset array: true
 reset small array: true
 compare: true 42
 zero storage: true false
+zero words: true true
+non-zero words: false false
 zero floats: true false
 zero mixed: true false
 blank oversized: true false

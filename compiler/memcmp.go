@@ -461,6 +461,10 @@ func (c *context) memIsZeroWithPattern(b llvm.Builder, pattern memCmpPattern, x 
 	fn := c.memIsZeroFunc(pattern)
 
 	size := pattern.size()
+	if isBytePattern(pattern) && align >= c.targetData.TypeAllocSize(c.uintptrType) {
+		// The size of a type is a multiple of its alignment.
+		_, fn = c.getRuntimeFunction("memIsZeroWords")
+	}
 	call := b.CreateCall(fn.GlobalValueType(), fn, []llvm.Value{
 		x,
 		llvm.ConstInt(c.uintptrType, size, false),
@@ -644,9 +648,11 @@ func (c *context) defineMemIsZeroFunc(name string) llvm.Value {
 // isByteComparable reports whether t can be compared with
 // runtime.memCompareBytes.
 func (c *context) isByteComparable(t types.Type) bool {
-	// Get the memory comparison pattern for the type.
-	pattern := c.memCmpPattern(t)
+	return isBytePattern(c.memCmpPattern(t))
+}
 
+// isBytePattern reports whether pattern compares all bytes of a value.
+func isBytePattern(pattern memCmpPattern) bool {
 	if arr, ok := pattern.(memCmpArray); ok {
 		pattern = arr.element
 	}
