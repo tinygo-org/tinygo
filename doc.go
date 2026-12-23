@@ -13,6 +13,7 @@ import (
 	"go/token"
 	"io"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -130,7 +131,7 @@ func loadDocPackage(config *compileopts.Config, path string) (*docPackage, error
 	if listed.Error != nil {
 		return nil, errors.New(listed.Error.Err)
 	}
-	names := append(listed.GoFiles, listed.CgoFiles...)
+	names := slices.Concat(listed.GoFiles, listed.CgoFiles)
 	if len(names) == 0 {
 		return nil, fmt.Errorf("no Go files in package %s", listed.ImportPath)
 	}
@@ -410,7 +411,7 @@ func (p *docPackage) memberDoc(t *doc.Type, name string) bool {
 			}
 			fmt.Fprintf(&p.buf, "type %s %s {\n", t.Name, kind)
 			if field.Doc != nil {
-				for _, line := range strings.Split(strings.TrimSuffix(field.Doc.Text(), "\n"), "\n") {
+				for line := range strings.SplitSeq(strings.TrimSuffix(field.Doc.Text(), "\n"), "\n") {
 					p.buf.WriteString(strings.TrimRight("\t// "+line, " ") + "\n")
 				}
 			}

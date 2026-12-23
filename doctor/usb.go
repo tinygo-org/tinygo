@@ -106,11 +106,11 @@ func udevMatch(pattern, s string) bool {
 // matchesNode reports whether a rule can apply to a node with this subsystem
 // and kernel name.
 func matchesNode(rule, subsystem, kernel string) bool {
-	if m := udevSubsys.FindStringSubmatch(rule); m != nil && !udevMatch(m[1], subsystem) {
+	if m := udevSubsys.FindStringSubmatch(rule); len(m) > 1 && !udevMatch(m[1], subsystem) {
 		return false
 	}
 	m := udevKernel.FindStringSubmatch(rule)
-	return m == nil || udevMatch(m[1], kernel)
+	return len(m) < 2 || udevMatch(m[1], kernel)
 }
 
 // ruleMatches reports whether one udev rule matches the device id. Rules for
@@ -129,9 +129,9 @@ func ruleMatches(rule, id string) bool {
 	if v == nil && p == nil && isDAP {
 		// The openocd rules match the product name, see contrib/60-openocd.rules.
 		n := udevName.FindStringSubmatch(rule)
-		return n != nil && udevMatch(n[1], "cmsis-dap")
+		return len(n) > 1 && udevMatch(n[1], "cmsis-dap")
 	}
-	if v == nil || !udevMatch(v[1], vid) {
+	if len(v) < 2 || !udevMatch(v[1], vid) {
 		return false
 	}
 	return p == nil || pid == "*" || udevMatch(p[1], pid)
@@ -240,17 +240,18 @@ func (d *doctor) checkUdev(target, tool string, ids, dirs []string) {
 	}
 	// The file must sort before 73-seat-late.rules for uaccess to apply.
 	name := "/etc/udev/rules.d/70-tinygo-" + target + ".rules"
-	fix := "printf '%s\\n' \\\n"
+	var fix strings.Builder
+	fix.WriteString("printf '%s\\n' \\\n")
 	for _, r := range udevRule(ids) {
-		fix += "  '" + r + "' \\\n"
+		fix.WriteString("  '" + r + "' \\\n")
 	}
-	fix += "  | sudo tee " + name + " > /dev/null\n" +
-		"sudo udevadm control --reload-rules && sudo udevadm trigger"
+	fix.WriteString("  | sudo tee " + name + " > /dev/null\n" +
+		"sudo udevadm control --reload-rules && sudo udevadm trigger")
 	if file != "" {
-		d.add("udev", Warn, "the rule for "+tool+" device "+id+" in "+file+" does not give you access, reconnect the device after the fix", fix)
+		d.add("udev", Warn, "the rule for "+tool+" device "+id+" in "+file+" does not give you access, reconnect the device after the fix", fix.String())
 		return
 	}
-	d.add("udev", Fail, "no udev rule for "+tool+" device "+strings.Join(ids, ", ")+", reconnect the device after the fix", fix)
+	d.add("udev", Fail, "no udev rule for "+tool+" device "+strings.Join(ids, ", ")+", reconnect the device after the fix", fix.String())
 }
 
 // serialGroup returns the group that owns serial ports, dialout on Debian
