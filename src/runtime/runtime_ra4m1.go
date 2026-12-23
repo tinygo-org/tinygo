@@ -5,11 +5,16 @@ package runtime
 import (
 	"device/arm"
 	"device/renesas"
-	"machine"
 )
 
+// initClocks selects the 48 MHz HOCO for ICLK. The MCU OFS1 setting must match.
+// machine.CPUFrequency links to this function.
+func cpuFrequency() uint32 {
+	return 48_000_000
+}
+
 func sysTickFrequency() uint32 {
-	return machine.CPUFrequency()
+	return cpuFrequency()
 }
 
 // RA4M1 requires BCK bits 16 to 18 to match PCKB.
