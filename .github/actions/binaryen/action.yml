@@ -1,0 +1,34 @@
+name: Set up Binaryen
+description: Restore build/wasm-opt, or build and cache it
+
+inputs:
+  key:
+    description: Cache key prefix for this build configuration
+    required: true
+  build:
+    description: Commands that build build/wasm-opt after a cache miss
+    default: make binaryen
+
+runs:
+  using: composite
+  steps:
+    - name: Get Binaryen revision
+      id: revision
+      shell: sh
+      run: echo "revision=$(git rev-parse HEAD:lib/binaryen)" >> "$GITHUB_OUTPUT"
+    - name: Restore Binaryen
+      id: restore
+      uses: actions/cache/restore@v5
+      with:
+        key: binaryen-${{ inputs.key }}-${{ steps.revision.outputs.revision }}
+        path: build/wasm-opt
+    - name: Build Binaryen
+      if: steps.restore.outputs.cache-hit != 'true'
+      shell: sh
+      run: ${{ inputs.build }}
+    - name: Save Binaryen
+      if: steps.restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v5
+      with:
+        key: ${{ steps.restore.outputs.cache-primary-key }}
+        path: build/wasm-opt
