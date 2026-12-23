@@ -26,23 +26,18 @@ unicode/utf8
 unsafe
 
 # examples/badge-usb-joystick -target=xiao-esp32s3
-cmp
 device
 device/esp
 device/xtensa
-encoding/binary
 errors
 internal/abi
 internal/bytealg
 internal/byteorder
 internal/gclayout
 internal/itoa
-internal/race
 internal/reflectlite
 internal/stringslite
 internal/task
-io
-iter
 machine
 machine/usb
 machine/usb/descriptor
@@ -51,18 +46,15 @@ machine/usb/hid/joystick
 machine/watchdog
 math
 math/bits
-reflect
 runtime
 runtime/cgo
 runtime/interrupt
 runtime/volatile
-slices
 sync
 sync/atomic
 syscall
 time
 tinygo
-unicode
 unicode/utf8
 unsafe
 
@@ -864,7 +856,6 @@ cmp
 device
 device/esp
 device/xtensa
-encoding/binary
 errors
 fmt
 internal/abi

@@ -3,7 +3,7 @@ package joystick
 import (
 	"machine/usb/descriptor"
 
-	"encoding/binary"
+	"internal/byteorder"
 )
 
 type HatDirection uint8
@@ -118,7 +118,7 @@ func (s State) MarshalBinary() ([]byte, error) {
 	for _, v := range s.Axises {
 		c := v.constraint
 		val := fit(v.Value, c.MinIn, c.MaxIn, c.MinOut, c.MaxOut)
-		s.buf = binary.LittleEndian.AppendUint16(s.buf, uint16(val))
+		s.buf = byteorder.LEAppendUint16(s.buf, uint16(val))
 	}
 	return s.buf, nil
 }
