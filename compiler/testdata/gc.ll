@@ -327,7 +327,7 @@ entry:
   %stackalloc = alloca i8, align 1
   %h1 = call align 4 dereferenceable(260) ptr @runtime.alloc(i32 260, ptr nonnull inttoptr (i32 67 to ptr), ptr undef) #6
   call void @runtime.trackPointer(ptr nonnull %h1, ptr nonnull %stackalloc, ptr undef) #6
-  call void @llvm.memcpy.p0.p0.i32(ptr noundef nonnull align 4 dereferenceable(260) %h1, ptr noundef nonnull align 1 dereferenceable(260) %h, i32 260, i1 false)
+  call void @llvm.memcpy.p0.p0.i32(ptr noundef nonnull align 4 dereferenceable(260) %h1, ptr noundef nonnull align 4 dereferenceable(260) %h, i32 260, i1 false)
   %0 = load ptr, ptr %h1, align 4
   call void @runtime.trackPointer(ptr %0, ptr nonnull %stackalloc, ptr undef) #6
   ret ptr %0
@@ -339,7 +339,7 @@ entry:
   %stackalloc = alloca i8, align 1
   %0 = call align 4 dereferenceable(260) ptr @runtime.alloc(i32 260, ptr nonnull inttoptr (i32 67 to ptr), ptr undef) #6
   call void @runtime.trackPointer(ptr nonnull %0, ptr nonnull %stackalloc, ptr undef) #6
-  call void @llvm.memcpy.p0.p0.i32(ptr noundef nonnull align 4 dereferenceable(260) %0, ptr noundef nonnull align 1 dereferenceable(260) %h, i32 260, i1 false)
+  call void @llvm.memcpy.p0.p0.i32(ptr noundef nonnull align 4 dereferenceable(260) %0, ptr noundef nonnull align 4 dereferenceable(260) %h, i32 260, i1 false)
   %1 = insertvalue { ptr, ptr } undef, ptr %0, 0
   %2 = insertvalue { ptr, ptr } %1, ptr @"(main.hugePointers).first$bound", 1
   call void @runtime.trackPointer(ptr nonnull %0, ptr nonnull %stackalloc, ptr undef) #6

@@ -2592,7 +2592,8 @@ func (b *builder) createIndirectStorage(typ llvm.Type, name string) llvm.Value {
 
 func (b *builder) copyIndirectAggregate(dst, src llvm.Value, typ llvm.Type) {
 	size := llvm.ConstInt(b.uintptrType, b.targetData.TypeAllocSize(typ), false)
-	b.createMemCopy("memcpy", dst, src, size)
+	call := b.createMemCopy("memcpy", dst, src, size)
+	b.addMemCopyAlignment(call, typ)
 }
 
 func (b *builder) storeValue(dst llvm.Value, value ssa.Value) {
@@ -2822,15 +2823,7 @@ func (b *builder) createBuiltin(argTypes []types.Type, argValues []llvm.Value, c
 		srcBuf := b.CreateExtractValue(src, 0, "copy.srcPtr")
 		// Create a memcpy.
 		call := b.createMemCopy("memmove", dstBuf, srcBuf, size)
-		align := b.targetData.ABITypeAlignment(elemType)
-		if align > 1 {
-			// Apply the type's alignment to the arguments.
-			// LLVM sometimes turns constant-length moves into loads and stores.
-			// It may use this alignment for the created loads and stores.
-			alignAttr := b.ctx.CreateEnumAttribute(llvm.AttributeKindID("align"), uint64(align))
-			call.AddCallSiteAttribute(1, alignAttr)
-			call.AddCallSiteAttribute(2, alignAttr)
-		}
+		b.addMemCopyAlignment(call, elemType)
 		// Extend and return the copied length.
 		if b.targetData.TypeAllocSize(minLen.Type()) < b.targetData.TypeAllocSize(b.intType) {
 			minLen = b.CreateZExt(minLen, b.intType, "copy.n.zext")

@@ -123,6 +123,45 @@ func newSummer(n int) summer {
 	return pointers{&[4]int{n, n, n, n}, &[4]int{n, n, n, n}}
 }
 
+type pointerRecord struct {
+	n [20]int
+	p *[8]int
+	s string
+}
+
+var garbage [][]int
+
+//go:noinline
+func churn() {
+	runtime.GC()
+	for i := 0; i < 300; i++ {
+		x := make([]int, 4)
+		for j := range x {
+			x[j] = -7
+		}
+		garbage = append(garbage[:0:0], x)
+	}
+	runtime.GC()
+}
+
+//go:noinline
+func newPointerRecord(n int) *pointerRecord {
+	b := []byte("hello")
+	b[0] = byte(n)
+	return &pointerRecord{p: &[8]int{n, n, n, n, n, n, n, n}, s: string(b)}
+}
+
+// The copies must keep their pointers visible to the GC, so they may not be
+// loaded one byte at a time.
+func swapPointerRecords() {
+	var arr [3]pointerRecord
+	arr[1] = *newPointerRecord(90)
+	arr[0] = arr[1]
+	arr[0], arr[1] = arr[1], arr[0]
+	churn()
+	println("pointers:", arr[0].p[0], arr[1].s)
+}
+
 type blob [250]int32
 
 //go:noinline
@@ -210,6 +249,8 @@ func main() {
 	println("method value:", apply(a, 3)[3], a[3])
 
 	println("receiver:", newSummer(3).sum(a))
+
+	swapPointerRecords()
 
 	sums := make(chan int32)
 	go func() {
