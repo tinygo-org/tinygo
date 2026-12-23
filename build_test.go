@@ -216,78 +216,80 @@ func TestEscapeAnalysisAtOptZero(t *testing.T) {
 func TestBuild(t *testing.T) {
 	t.Parallel()
 
-	tests := []string{
-		"aggregatestorage.go",
-		"alias.go",
-		"atomic.go",
-		"binop.go",
-		"calls.go",
-		"cgo/",
-		"channel.go",
-		"chanrecover.go",
-		"clearloop.go",
-		"compareorder.go",
-		"coreassign.go",
-		"coreswake.go",
-		"embed/",
-		"emptystring.go",
-		"finalizer.go",
-		"finalizerbits.go",
-		"finalizeridle.go",
-		"finalizerinvariants.go",
-		"finalizerlarge.go",
-		"float.go",
-		"gc-register-root.go",
-		"gc-saved-register.go",
-		"gc.go",
-		"gcstacks.go",
-		"generics.go",
-		"go1.21.go",
-		"go1.22/",
-		"go1.23/",
-		"go1.27/",
-		"go1.27.go",
-		"goroutine-waves.go",
-		"goroutines.go",
-		"init.go",
-		"init_multi.go",
-		"init_addressbytes.go",
-		"init_misaligned.go",
-		"init_pointerstore.go",
-		"interface-blank.go",
-		"interface.go",
-		"makeslice.go",
-		"json.go",
-		"localtypes/",
-		"localtypes.go",
-		"map.go",
-		"map_bigkey.go",
-		"math.go",
-		"mathbits.go",
-		"oldgo/",
-		"print.go",
-		"promoted.go",
-		"reflect.go",
-		"reflect-method-values.go",
-		"reflect-promoted-lookup.go",
-		"signal.go",
-		"signalnotify.go",
-		"slice.go",
-		"slicebounds.go",
-		"slicegrow.go",
-		"sort.go",
-		"stdlib.go",
-		"string.go",
-		"stringfrombytes.go",
-		"stringfrombytes_stress.go",
-		"structs.go",
-		"sync-contention.go",
-		"testing.go",
-		"timer_node_reuse_gc.go",
-		"timers.go",
-		"typealias.go",
-		"typeassert-typeid.go",
-		"zeroalloc.go",
+	allSchedulers := []string{"asyncify", "cores", "tasks", "threads"}
+	tests := []platTest{
+		{name: "aggregatestorage.go"},
+		{name: "alias.go"},
+		{name: "atomic.go", schedulers: allSchedulers},
+		{name: "binop.go"},
+		{name: "calls.go"},
+		{name: "cgo/", schedulers: allSchedulers},
+		{name: "channel.go", schedulers: allSchedulers},
+		{name: "chanrecover.go", schedulers: allSchedulers},
+		{name: "clearloop.go"},
+		{name: "compareorder.go"},
+		{name: "coreassign.go", schedulers: []string{"cores"}},
+		{name: "coreswake.go", schedulers: []string{"cores"}},
+		{name: "embed/"},
+		{name: "emptystring.go"},
+		{name: "finalizer.go"},
+		{name: "finalizerbits.go"},
+		{name: "finalizeridle.go"},
+		{name: "finalizerinvariants.go", schedulers: allSchedulers},
+		{name: "finalizerlarge.go"},
+		{name: "float.go"},
+		{name: "gc-register-root.go", schedulers: allSchedulers},
+		{name: "gc-saved-register.go", schedulers: allSchedulers},
+		{name: "gc.go", schedulers: allSchedulers},
+		{name: "gcstacks.go"},
+		{name: "generics.go"},
+		{name: "go1.21.go"},
+		{name: "go1.22/"},
+		{name: "go1.23/", schedulers: allSchedulers},
+		{name: "go1.27/"},
+		{name: "go1.27.go"},
+		{name: "goroutine-waves.go", schedulers: allSchedulers},
+		// This test compares output order, which needs a cooperative scheduler.
+		{name: "goroutines.go", schedulers: []string{"asyncify", "tasks"}},
+		{name: "init.go", schedulers: allSchedulers},
+		{name: "init_multi.go"},
+		{name: "init_addressbytes.go"},
+		{name: "init_misaligned.go"},
+		{name: "init_pointerstore.go"},
+		{name: "interface-blank.go"},
+		{name: "interface.go", schedulers: allSchedulers},
+		{name: "makeslice.go"},
+		{name: "json.go"},
+		{name: "localtypes/"},
+		{name: "localtypes.go"},
+		{name: "map.go"},
+		{name: "map_bigkey.go"},
+		{name: "math.go"},
+		{name: "mathbits.go"},
+		{name: "oldgo/"},
+		{name: "print.go"},
+		{name: "promoted.go"},
+		{name: "reflect.go"},
+		{name: "reflect-method-values.go"},
+		{name: "reflect-promoted-lookup.go"},
+		{name: "signal.go"},
+		{name: "signalnotify.go", schedulers: allSchedulers},
+		{name: "slice.go"},
+		{name: "slicebounds.go"},
+		{name: "slicegrow.go"},
+		{name: "sort.go"},
+		{name: "stdlib.go", schedulers: allSchedulers},
+		{name: "string.go"},
+		{name: "stringfrombytes.go"},
+		{name: "stringfrombytes_stress.go", schedulers: allSchedulers},
+		{name: "structs.go"},
+		{name: "sync-contention.go", schedulers: allSchedulers},
+		{name: "testing.go", schedulers: allSchedulers},
+		{name: "timer_node_reuse_gc.go", schedulers: allSchedulers},
+		{name: "timers.go", schedulers: allSchedulers},
+		{name: "typealias.go"},
+		{name: "typeassert-typeid.go"},
+		{name: "zeroalloc.go"},
 	}
 
 	if *testTarget != "" {
@@ -798,7 +800,16 @@ func runGCStackSizeTests(t *testing.T, options compileopts.Options) {
 	}
 }
 
-func runPlatTests(options compileopts.Options, tests []string, t *testing.T) {
+// platTest is a program in testdata that runPlatTests runs.
+type platTest struct {
+	name string
+
+	// schedulers lists the schedulers that the program runs with.
+	// An empty list means the default scheduler of the target.
+	schedulers []string
+}
+
+func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
 	emuCheck(t, options)
 
 	spec, err := compileopts.LoadTarget(&options)
@@ -821,10 +832,13 @@ func runPlatTests(options compileopts.Options, tests []string, t *testing.T) {
 		t.Fatal("could not get version:", goMinor)
 	}
 
-	for _, name := range tests {
-		if name == "goroutines.go" && (scheduler == "threads" || scheduler == "cores") {
-			// This test intentionally checks concurrent scheduling by comparing
-			// output order, so only run it with non-threaded schedulers.
+	for _, test := range tests {
+		name := test.name
+		schedulers := test.schedulers
+		if len(schedulers) == 0 {
+			schedulers = []string{spec.Scheduler}
+		}
+		if !slices.Contains(schedulers, scheduler) {
 			continue
 		}
 		if name == "timer_node_reuse_gc.go" {
@@ -833,10 +847,6 @@ func runPlatTests(options compileopts.Options, tests []string, t *testing.T) {
 			if !isHost && options.Target != "wasip1" && options.Target != "riscv-qemu" {
 				continue
 			}
-		}
-		if (name == "coreassign.go" || name == "coreswake.go") && scheduler != "cores" {
-			// These tests need the cores scheduler.
-			continue
 		}
 		if name == "slicegrow.go" && (isBaremetal || spec.GC == "leaking") {
 			// These targets grow slices to the next power of two.
@@ -864,10 +874,6 @@ func runPlatTests(options compileopts.Options, tests []string, t *testing.T) {
 		if options.Target == "cortex-m-qemu" && name == "gcstacks.go" {
 			// stacksize misses the direct recursion in panicDeep. A local bl has
 			// no relocation.
-			continue
-		}
-		if options.Target == "riscv-qemu" && name == "gcstacks.go" && scheduler == "tasks" {
-			// Other targets cover the tasks scheduler, and this run takes 34 seconds.
 			continue
 		}
 		if options.Target == "simavr" {
