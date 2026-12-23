@@ -196,6 +196,7 @@ func py32USBReset() {
 	py32USB.power.Set(uint8(py32.USB_CR_ENABLE_SUSPEND >> 8))
 	py32USBSuspended = false
 	py32ResetControl()
+	usbStopConfiguration()
 	py32CloseEndpoints()
 	py32USB.index.Set(0)
 	py32USB.ep0CSR.Set(0)
