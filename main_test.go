@@ -256,21 +256,43 @@ func TestTrimPath(t *testing.T) {
 	root := t.TempDir()
 	var binaries [][]byte
 	options := optionsFromTarget(*testTarget, sema)
+	options.TrimPath = true
 	config, err := builder.NewConfig(&options)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	for _, name := range []string{"a", "b"} {
-		dir := filepath.Join(root, name)
+	libraries := goenv.Get("GOCACHE")
+	for _, build := range []struct{ name, cache string }{
+		{"a", "cache"},
+		{"b", "bc"}, // The cache path starts with the module path, see tinygo-org/tinygo#6154.
+	} {
+		dir := filepath.Join(root, build.name)
 		if err := os.CopyFS(dir, os.DirFS(filepath.Join(TESTDATA, "trimpath"))); err != nil {
 			t.Fatal(err)
 		}
 
-		outpath := filepath.Join(root, name+".out")
-		cache := filepath.Join(root, "cache-"+name)
+		outpath := filepath.Join(root, build.name+".out")
 		cmd := trimPathCommand(t, dir, "build", "-trimpath", "-p=4", "-o", outpath, ".")
+		cache := filepath.Join(root, build.cache)
 		cmd.Env = append(cmd.Env, "XDG_CACHE_HOME="+cache, "HOME="+cache, "LocalAppData="+cache, "CGO_CFLAGS=-iquoteinclude -includestdint.h -imacros relative.h")
+		if runtime.GOOS == "darwin" {
+			cache = filepath.Join(cache, "Library", "Caches")
+		}
+		cache = filepath.Join(cache, "tinygo")
+		// Reuse the C libraries, they dominate the build time.
+		// Each build compiles bdwgc, to detect paths that vary between library builds.
+		for _, library := range []string{"compiler-rt", "mingw-w64", "musl", "picolibc", "wasmbuiltins", config.WasiLibcName()} {
+			libraryName := filepath.Base(config.LibraryPath(library))
+			libraryPath := filepath.Join(libraries, libraryName)
+			if _, err := os.Stat(filepath.Join(libraryPath, "lib.a")); err != nil {
+				continue
+			}
+			if err := os.CopyFS(filepath.Join(cache, libraryName), os.DirFS(libraryPath)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		libraries = cache
 		if output, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("build failed: %v\n%s", err, output)
 		}
@@ -289,23 +311,6 @@ func TestTrimPath(t *testing.T) {
 	if !bytes.Equal(binaries[0], binaries[1]) {
 		t.Error("trimmed binaries built in different directories are not identical")
 	}
-	t.Run("cache-prefix-overlap", func(t *testing.T) {
-		dir := filepath.Join(root, "b")
-		cache := filepath.Join(root, "bc")
-		outpath := filepath.Join(root, "b.out")
-		cmd := trimPathCommand(t, dir, "build", "-trimpath", "-p=4", "-o", outpath, ".")
-		cmd.Env = append(cmd.Env, "XDG_CACHE_HOME="+cache, "HOME="+cache, "LocalAppData="+cache)
-		if output, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("build failed: %v\n%s", err, output)
-		}
-		binary, err := os.ReadFile(outpath)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !bytes.Equal(binaries[1], binary) {
-			t.Error("trimmed binary changed when only the cache directory changed")
-		}
-	})
 	if config.GOOS() != "darwin" {
 		files := trimPathDWARFFiles(t, filepath.Join(root, "a.out"), config.GOOS())
 		headerPath := "/_/example.com/dependency@v1.2.3/include/shared.h"
