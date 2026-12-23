@@ -203,6 +203,7 @@ rundefers.loophead:                               ; preds = %rundefers.callback0
 rundefers.loop:                                   ; preds = %rundefers.loophead
   %stack.next.gep = getelementptr inbounds nuw i8, ptr %1, i32 4
   %stack.next = load ptr, ptr %stack.next.gep, align 4
+  call void @runtime.trackPointer(ptr %stack.next, ptr nonnull %stackalloc, ptr undef) #11
   store ptr %stack.next, ptr %deferPtr, align 4
   %callback = load i32, ptr %1, align 4
   switch i32 %callback, label %rundefers.default [
@@ -212,6 +213,7 @@ rundefers.loop:                                   ; preds = %rundefers.loophead
 rundefers.callback0:                              ; preds = %rundefers.loop
   %gep = getelementptr inbounds nuw i8, ptr %1, i32 8
   %param = load ptr, ptr %gep, align 4
+  call void @runtime.trackPointer(ptr %param, ptr nonnull %stackalloc, ptr undef) #11
   %2 = call i8 @main.readLargeValue(ptr %param, ptr undef)
   call void @runtime.clearUnwind(ptr undef) #11
   br label %rundefers.loophead

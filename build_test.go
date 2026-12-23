@@ -595,6 +595,12 @@ func TestBuild(t *testing.T) {
 			options := optionsFromTarget("wasip1", sema)
 			runPlatTests(options, tests, t)
 			runGCLivenessTest(options, t)
+			t.Run("gc-indirect-roots.go-scheduler-none", func(t *testing.T) {
+				t.Parallel()
+				options := options
+				options.Scheduler = "none"
+				runTest("gc-indirect-roots.go", options, t, nil, nil)
+			})
 			runGCStackTests(t, options)
 			runGCStackSizeTests(t, options)
 			t.Run("gcstacks-finalizer.go", func(t *testing.T) {
