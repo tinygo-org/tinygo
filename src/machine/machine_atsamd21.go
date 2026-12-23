@@ -206,21 +206,22 @@ func (p Pin) SetInterrupt(change PinChange, callback func(Pin)) error {
 		extint = uint8(p) % 16
 	}
 
-	if callback == nil {
-		// Disable this pin interrupt (if it was enabled).
-		sam.EIC.INTENCLR.Set(1 << extint)
-		if pinCallbacks[extint] != nil {
-			pinCallbacks[extint] = nil
+	if pinCallbacks[extint] != nil && interruptPins[extint] != p {
+		// Another pin owns this EXTINT channel.
+		if callback == nil {
+			return nil
 		}
+		return ErrNoPinChangeChannel
+	}
+
+	sam.EIC.INTENCLR.Set(1 << extint)
+	if callback == nil {
+		// Route the pin back to PORT so it no longer drives this EXTINT line.
+		p.setPinCfg(p.getPinCfg() & (sam.PORT_PINCFG0_INEN | sam.PORT_PINCFG0_PULLEN))
+		pinCallbacks[extint] = nil
 		return nil
 	}
 
-	if pinCallbacks[extint] != nil {
-		// The pin was already configured.
-		// To properly re-configure a pin, unset it first and set a new
-		// configuration.
-		return ErrNoPinChangeChannel
-	}
 	pinCallbacks[extint] = callback
 	interruptPins[extint] = p
 
@@ -252,9 +253,6 @@ func (p Pin) SetInterrupt(change PinChange, callback func(Pin)) error {
 	pos := (extint % 8) * 4 // bit position in register
 	addr.ReplaceBits(uint32(change), 0xf, pos)
 
-	// Enable external interrupt for this pin.
-	sam.EIC.INTENSET.Set(1 << extint)
-
 	// Set the PMUXEN flag, while keeping the INEN and PULLEN flags (if they
 	// were set before). This avoids clearing the pin pull mode while
 	// configuring the pin interrupt.
@@ -269,8 +267,12 @@ func (p Pin) SetInterrupt(change PinChange, callback func(Pin)) error {
 		p.setPMux(val | (sam.PORT_PMUX0_PMUXE_A << sam.PORT_PMUX0_PMUXE_Pos))
 	}
 
+	// Edges detected while the channel was disabled still set INTFLAG.
+	sam.EIC.INTFLAG.Set(1 << extint)
+	sam.EIC.INTENSET.Set(1 << extint)
+
 	interrupt.New(sam.IRQ_EIC, func(interrupt.Interrupt) {
-		flags := sam.EIC.INTFLAG.Get()
+		flags := sam.EIC.INTFLAG.Get() & sam.EIC.INTENSET.Get()
 		sam.EIC.INTFLAG.Set(flags)      // clear interrupt
 		for i := uint(0); i < 16; i++ { // there are 16 channels
 			if flags&(1<<i) != 0 {
