@@ -42,7 +42,7 @@ func CreateStackSizeLoads(mod llvm.Module, config *compileopts.Config) ([]string
 		return nil, nil
 	}
 
-	if err := compileopts.CheckStackSize(config.Triple(), config.StackSize()); err != nil {
+	if err := compileopts.CheckStackSize(config.StackSize()); err != nil {
 		return nil, err
 	}
 

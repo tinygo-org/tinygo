@@ -41,7 +41,7 @@ func TestCreateStackSizeLoadsMisaligned(t *testing.T) {
 		Options: &compileopts.Options{},
 		Target:  &compileopts.TargetSpec{Triple: "thumbv7m-unknown-unknown-eabi", DefaultStackSize: 1028},
 	})
-	if want := "stack size 1028 must be a multiple of 8 for thumbv7m-unknown-unknown-eabi"; err == nil || err.Error() != want {
+	if want := "stack size 1028 must be a multiple of 16"; err == nil || err.Error() != want {
 		t.Errorf("unexpected error: %v, want %q", err, want)
 	}
 }

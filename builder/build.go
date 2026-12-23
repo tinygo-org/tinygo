@@ -253,7 +253,7 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 		return nil, fmt.Errorf("unknown libc: %s", config.Target.Libc)
 	}
 
-	if err := compileopts.CheckStackSize(config.Triple(), config.StackSize()); err != nil {
+	if err := compileopts.CheckStackSize(config.StackSize()); err != nil {
 		return nil, err
 	}
 
@@ -875,7 +875,7 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 		result.Executable += ".exe"
 	}
 	result.Binary = result.Executable // final file
-	if err := compileopts.CheckStackSize(config.Triple(), config.Options.StackSize); err != nil {
+	if err := compileopts.CheckStackSize(config.Options.StackSize); err != nil {
 		return nil, err
 	}
 	ldflags := append(config.LDFlags(), "-o", result.Executable)
@@ -1097,7 +1097,7 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 			if config.AutomaticStackSize() {
 				// Modify the .tinygo_stacksizes section that contains a stack size
 				// for each goroutine.
-				err = modifyStackSizes(result.Executable, config.Triple(), stackSizeLoads, stackSizes)
+				err = modifyStackSizes(result.Executable, stackSizeLoads, stackSizes)
 				if err != nil {
 					return fmt.Errorf("could not modify stack sizes: %w", err)
 				}
@@ -1778,7 +1778,7 @@ func determineStackSizes(mod llvm.Module, executable string) ([]string, map[stri
 // modifyStackSizes modifies the .tinygo_stacksizes section with the updated
 // stack size information. Before this modification, all stack sizes in the
 // section assume the default stack size (which is relatively big).
-func modifyStackSizes(executable, triple string, stackSizeLoads []string, stackSizes map[string]functionStackSize) error {
+func modifyStackSizes(executable string, stackSizeLoads []string, stackSizes map[string]functionStackSize) error {
 	data, fileHeader, err := getElfSectionData(executable, ".tinygo_stacksizes")
 	if err != nil {
 		return err
@@ -1827,12 +1827,11 @@ func modifyStackSizes(executable, triple string, stackSizeLoads []string, stackS
 				// determined, stack overflow checking is still important as the
 				// stack size cannot be determined for all goroutines.
 				stackSize += 8
+
+				// Round up to the alignment that CheckStackSize requires.
+				stackSize = (stackSize + 15) &^ 15
 			default:
 				return fmt.Errorf("unknown architecture: %s", fileHeader.Machine.String())
-			}
-
-			if err := compileopts.CheckStackSize(triple, uint64(stackSize)); err != nil {
-				return fmt.Errorf("%s: %w", name, err)
 			}
 
 			// Finally write the stack size to the binary.

@@ -53,7 +53,7 @@ func TestBuildRejectsMisalignedStackSize(t *testing.T) {
 		Target:  &compileopts.TargetSpec{Triple: "thumbv6m-unknown-unknown-eabi"},
 	}
 	_, err := Build("", "", t.TempDir(), config)
-	if err == nil || err.Error() != "stack size 8196 must be a multiple of 8 for thumbv6m-unknown-unknown-eabi" {
+	if err == nil || err.Error() != "stack size 8196 must be a multiple of 16" {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
