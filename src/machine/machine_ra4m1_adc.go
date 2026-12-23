@@ -101,6 +101,9 @@ func (a ADC) Get() uint16 {
 // ReadTemperature returns the die temperature in milli-celsius, using the 1.43 V
 // internal reference (1.36 to 1.50 V) for AVCC0. See RA4M1 manual 37.3.1 and 48.7.
 func ReadTemperature() int32 {
+	if renesas.MSTP.MSTPCRD.HasBits(renesas.MSTP_MSTPCRD_MSTPD16_Msk) {
+		InitADC()
+	}
 	adc := renesas.ADC140
 	adc.ADANSA0.Set(0)
 	adc.ADANSA1.Set(0)
