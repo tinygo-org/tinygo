@@ -1133,6 +1133,37 @@ func TestARMEventFunctions(t *testing.T) {
 	}
 }
 
+// LLVM removes the readback checks unless the accesses are volatile.
+func TestPSRAMReadback(t *testing.T) {
+	t.Parallel()
+
+	options := &compileopts.Options{Target: "rp2350b-mini-a"}
+	mod, errs := testCompileImportedPackage(t, options, "basic.go", "runtime", false)
+	if len(errs) != 0 {
+		for _, err := range errs {
+			t.Error(err)
+		}
+		return
+	}
+	defer mod.Dispose()
+
+	fn := mod.NamedFunction("runtime.zeroInitPSRAM")
+	if fn.IsNil() || fn.IsDeclaration() {
+		t.Fatal("runtime.zeroInitPSRAM: no function body")
+	}
+	ir := fn.String()
+	for want, count := range map[string]int{
+		`store volatile i32 1515870810, `:                            1, // 0x5A5A5A5A
+		`store volatile i32 0, `:                                     1,
+		`load volatile i32, .*\n.* = icmp ne i32 %\d+, 1515870810\n`: 1,
+		`load volatile i32, .*\n.* = icmp ne i32 %\d+, 0\n`:          1,
+	} {
+		if got := len(regexp.MustCompile(want).FindAllString(ir, -1)); got != count {
+			t.Errorf("got %d of %q, want %d:\n%s", got, want, count, ir)
+		}
+	}
+}
+
 func TestReflectMethodRetentionMarkers(t *testing.T) {
 	mod, errs := testCompilePackage(t, &compileopts.Options{Target: "wasm"}, "reflect-method-dce.go")
 	if len(errs) != 0 {
