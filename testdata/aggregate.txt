@@ -15,4 +15,5 @@ method: 4 3
 method: 10 3
 method value: 5 4
 receiver: 7
+pointers: 90 Zello
 copies: 20
