@@ -16,6 +16,19 @@ func main() {
 		os.Stdout.Write([]byte("x"))
 	case "println":
 		println("x")
+	case "stdout-replaced":
+		old := os.Stdout
+		os.Stdout = os.Stderr
+		old.Write([]byte("x"))
+	case "stdout-is-pipe":
+		r, w, err := os.Pipe()
+		if err != nil {
+			panic(err)
+		}
+		r.Close()
+		os.Stdout = w
+		_, err = os.Stdout.Write([]byte("x"))
+		report(err)
 	case "notify":
 		signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
 		_, err := os.Stdout.Write([]byte("x"))

@@ -262,6 +262,8 @@ func TestSigpipe(t *testing.T) {
 	}{
 		{"stdout", "signal: broken pipe", ""},
 		{"println", "signal: broken pipe", ""},
+		{"stdout-replaced", "signal: broken pipe", ""},
+		{"stdout-is-pipe", "exit status 0", "EPIPE\nstill running\n"},
 		{"notify", "exit status 0", "EPIPE\nstill running\n"},
 		{"reset", "exit status 0", "EPIPE\nstill running\n"},
 		// SIGPIPE is caught, not ignored, even when inherited as ignored.

@@ -10,10 +10,10 @@ import (
 // sigpipe is implemented in package runtime.
 func sigpipe()
 
-// epipecheck makes a failed write to stdout or stderr end the process with
+// epipecheck makes a failed write to descriptor 1 or 2 end the process with
 // SIGPIPE, as in Go. Other descriptors return EPIPE.
 func epipecheck(file *File, e error) {
-	if (file == Stdout || file == Stderr) && errors.Is(e, syscall.EPIPE) {
+	if errors.Is(e, syscall.EPIPE) && (file.Fd() == 1 || file.Fd() == 2) {
 		sigpipe()
 	}
 }
