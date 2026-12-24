@@ -16,7 +16,7 @@ func main() {
 	preinit()
 
 	// The Tessel bootloader jumps here with interrupts disabled.
-	arm.Asm("cpsie i")
+	arm.EnableInterrupts(0)
 
 	configureClock()
 	arm.SetupSystemTimer(machine.CPUFrequency() / 1000)
