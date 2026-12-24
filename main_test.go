@@ -276,23 +276,7 @@ func TestTrimPath(t *testing.T) {
 		cmd := trimPathCommand(t, dir, "build", "-trimpath", "-p=4", "-o", outpath, ".")
 		cache := filepath.Join(root, build.cache)
 		cmd.Env = append(cmd.Env, "XDG_CACHE_HOME="+cache, "HOME="+cache, "LocalAppData="+cache, "CGO_CFLAGS=-iquoteinclude -includestdint.h -imacros relative.h")
-		if runtime.GOOS == "darwin" {
-			cache = filepath.Join(cache, "Library", "Caches")
-		}
-		cache = filepath.Join(cache, "tinygo")
-		// Reuse the C libraries, they dominate the build time.
-		// Each build compiles bdwgc, to detect paths that vary between library builds.
-		for _, library := range []string{"compiler-rt", "mingw-w64", "musl", "picolibc", "wasmbuiltins", config.WasiLibcName()} {
-			libraryName := filepath.Base(config.LibraryPath(library))
-			libraryPath := filepath.Join(libraries, libraryName)
-			if _, err := os.Stat(filepath.Join(libraryPath, "lib.a")); err != nil {
-				continue
-			}
-			if err := os.CopyFS(filepath.Join(cache, libraryName), os.DirFS(libraryPath)); err != nil {
-				t.Fatal(err)
-			}
-		}
-		libraries = cache
+		libraries = copyCLibraries(t, config, libraries, cache)
 		if output, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("build failed: %v\n%s", err, output)
 		}
@@ -356,6 +340,29 @@ func TestTrimPath(t *testing.T) {
 	}
 }
 
+// copyCLibraries copies the compiled C libraries to a new user cache directory,
+// except bdwgc. It returns the TinyGo cache directory in userCache.
+func copyCLibraries(t *testing.T, config *compileopts.Config, from, userCache string) string {
+	t.Helper()
+	if runtime.GOOS == "darwin" {
+		userCache = filepath.Join(userCache, "Library", "Caches")
+	}
+	cache := filepath.Join(userCache, "tinygo")
+	// Reuse the C libraries, they dominate the build time.
+	// Each build compiles bdwgc, to detect paths that vary between library builds.
+	for _, library := range []string{"compiler-rt", "mingw-w64", "musl", "picolibc", "wasmbuiltins", config.WasiLibcName()} {
+		libraryName := filepath.Base(config.LibraryPath(library))
+		libraryPath := filepath.Join(from, libraryName)
+		if _, err := os.Stat(filepath.Join(libraryPath, "lib.a")); err != nil {
+			continue
+		}
+		if err := os.CopyFS(filepath.Join(cache, libraryName), os.DirFS(libraryPath)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return cache
+}
+
 func TestUntrimmedBuildReproducible(t *testing.T) {
 	t.Parallel()
 	options := optionsFromTarget(*testTarget, sema)
@@ -371,12 +378,12 @@ func TestUntrimmedBuildReproducible(t *testing.T) {
 	if err := os.CopyFS(dir, os.DirFS(filepath.Join(TESTDATA, "trimpath"))); err != nil {
 		t.Fatal(err)
 	}
+	// Only the temporary directories of the two builds differ.
 	cache := filepath.Join(root, "cache")
+	libraries := goenv.Get("GOCACHE")
 	var binaries [][]byte
 	for i := range 2 {
-		if err := os.RemoveAll(cache); err != nil {
-			t.Fatal(err)
-		}
+		libraries = copyCLibraries(t, config, libraries, cache)
 		outpath := filepath.Join(root, fmt.Sprintf("%d.out", i))
 		cmd := trimPathCommand(t, dir, "build", "-p=4", "-o", outpath, ".")
 		cmd.Env = append(cmd.Env, "XDG_CACHE_HOME="+cache, "HOME="+cache, "LocalAppData="+cache)
@@ -388,6 +395,11 @@ func TestUntrimmedBuildReproducible(t *testing.T) {
 			t.Fatal(err)
 		}
 		binaries = append(binaries, binary)
+		used := filepath.Join(root, fmt.Sprintf("cache-%d", i))
+		if err := os.Rename(cache, used); err != nil {
+			t.Fatal(err)
+		}
+		libraries = used + strings.TrimPrefix(libraries, cache)
 	}
 	if !bytes.Equal(binaries[0], binaries[1]) {
 		t.Error("untrimmed binaries built from an empty cache are not identical")
