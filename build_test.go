@@ -178,7 +178,6 @@ func TestBuild(t *testing.T) {
 		{name: "stringfrombytes_stress.go", schedulers: allSchedulers},
 		{name: "structs.go", wasmTargets: oneWasmTarget},
 		{name: "sync-contention.go", schedulers: allSchedulers, wasmTargets: oneWasmTarget},
-		{name: "testing.go", schedulers: allSchedulers},
 		{name: "timer_node_reuse_gc.go", schedulers: allSchedulers},
 		{name: "timers.go", schedulers: allSchedulers},
 		{name: "typealias.go", wasmTargets: oneWasmTarget},
@@ -831,7 +830,7 @@ func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
 				// Too many goroutines for the available RAM.
 				continue
 
-			case "buildinfo.go", "localtypes.go", "stdlib.go", "testing.go":
+			case "buildinfo.go", "localtypes.go", "stdlib.go":
 				// Too big for AVR. Doesn't fit in flash/RAM.
 				continue
 

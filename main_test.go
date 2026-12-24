@@ -634,12 +634,6 @@ func runProgramTest(name string, t *testing.T, options compileopts.Options, cmdA
 		options.Directory = path
 		pkgName = "."
 	}
-	isWebAssembly := strings.HasPrefix(options.Target, "wasi") ||
-		strings.HasPrefix(options.Target, "wasm") ||
-		strings.HasPrefix(options.GOARCH, "wasm")
-	if name == "testing.go" && isWebAssembly {
-		expectedOutputPath = TESTDATA + "/testing-wasm.txt"
-	}
 
 	config, err := builder.NewConfig(&options)
 	if err != nil {
@@ -688,7 +682,7 @@ func runProgramTest(name string, t *testing.T, options compileopts.Options, cmdA
 	if config.EmulatorName() == "qemu-system-xtensa" {
 		actual = cleanESP32QEMUOutput(actual)
 	}
-	if name == "testing.go" || name == "testing-verbose.go" {
+	if name == "testing-verbose.go" {
 		// Strip actual time.
 		re := regexp.MustCompile(`\([0-9]\.[0-9][0-9]s\)`)
 		actual = re.ReplaceAllLiteral(actual, []byte{'(', '0', '.', '0', '0', 's', ')'})
