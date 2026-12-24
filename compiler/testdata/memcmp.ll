@@ -21,9 +21,9 @@ declare void @runtime.trackPointer(ptr readonly captures(none), ptr, ptr) #0
 define internal void @"main.init$vars"(ptr %context) unnamed_addr #1 {
 entry:
   %stackalloc = alloca i8, align 1
-  %0 = call ptr @runtime.hashmapMakeGeneric(i32 3, i32 0, i32 0, ptr nonnull @"runtime.hashmapType:struct{uint8; uint8; uint8}:struct{}", ptr null, ptr nonnull @runtime.hash32, ptr null, ptr nonnull @runtime.memEqualBytes, ptr undef) #3
+  %0 = call ptr @runtime.hashmapMakeGeneric(i32 3, i32 0, i32 0, ptr nonnull @"runtime.hashmapType:struct{uint8; uint8; uint8}:struct{}", ptr null, ptr nonnull @runtime.hashBytes, ptr null, ptr nonnull @runtime.memEqualBytes, ptr undef) #3
   call void @runtime.trackPointer(ptr %0, ptr nonnull %stackalloc, ptr undef) #3
-  %1 = call ptr @runtime.hashmapMakeGeneric(i32 768, i32 0, i32 0, ptr nonnull @"runtime.hashmapType:[16][16]struct{uint8; uint8; uint8}:struct{}", ptr null, ptr nonnull @runtime.hash32, ptr null, ptr nonnull @runtime.memEqualBytes, ptr undef) #3
+  %1 = call ptr @runtime.hashmapMakeGeneric(i32 768, i32 0, i32 0, ptr nonnull @"runtime.hashmapType:[16][16]struct{uint8; uint8; uint8}:struct{}", ptr null, ptr nonnull @runtime.hashBytes, ptr null, ptr nonnull @runtime.memEqualBytes, ptr undef) #3
   call void @runtime.trackPointer(ptr %1, ptr nonnull %stackalloc, ptr undef) #3
   %2 = call ptr @runtime.hashmapMakeGeneric(i32 12, i32 0, i32 0, ptr nonnull @"runtime.hashmapType:struct{float32; float32; float32}:struct{}", ptr null, ptr nonnull @_tinygo_array_hash_f32, ptr null, ptr nonnull @_tinygo_array_cmp_f32, ptr undef) #3
   call void @runtime.trackPointer(ptr %2, ptr nonnull %stackalloc, ptr undef) #3
@@ -33,40 +33,38 @@ entry:
   call void @runtime.trackPointer(ptr %4, ptr nonnull %stackalloc, ptr undef) #3
   %5 = call ptr @runtime.hashmapMakeGeneric(i32 56, i32 0, i32 0, ptr nonnull @"runtime.hashmapType:struct{[5]interface{}; [16]byte}:struct{}", ptr null, ptr nonnull @"_tinygo_hash_56{0:[5]itf}", ptr null, ptr nonnull @"_tinygo_cmp_56{0:[5]itf}", ptr undef) #3
   call void @runtime.trackPointer(ptr %5, ptr nonnull %stackalloc, ptr undef) #3
-  %6 = call ptr @runtime.hashmapMakeGeneric(i32 0, i32 0, i32 0, ptr nonnull @"runtime.hashmapType:struct{}:struct{}", ptr null, ptr nonnull @runtime.hash32, ptr null, ptr nonnull @runtime.memEqualBytes, ptr undef) #3
+  %6 = call ptr @runtime.hashmapMakeGeneric(i32 0, i32 0, i32 0, ptr nonnull @"runtime.hashmapType:struct{}:struct{}", ptr null, ptr nonnull @runtime.hashBytes, ptr null, ptr nonnull @runtime.memEqualBytes, ptr undef) #3
   call void @runtime.trackPointer(ptr %6, ptr nonnull %stackalloc, ptr undef) #3
-  %7 = call ptr @runtime.hashmapMakeGeneric(i32 4, i32 0, i32 0, ptr nonnull @"runtime.hashmapType:struct{float32}:struct{}", ptr null, ptr nonnull @runtime.hashmapNopHash, ptr null, ptr nonnull @runtime.memEqualNop, ptr undef) #3
+  %7 = call ptr @runtime.hashmapMakeGeneric(i32 4, i32 0, i32 0, ptr nonnull @"runtime.hashmapType:struct{float32}:struct{}", ptr null, ptr nonnull @runtime.hashNop, ptr null, ptr nonnull @runtime.memEqualNop, ptr undef) #3
   call void @runtime.trackPointer(ptr %7, ptr nonnull %stackalloc, ptr undef) #3
   ret void
 }
 
-declare i32 @runtime.hash32(ptr, i32, i32, ptr) #0
+declare i32 @runtime.hashBytes(i32, ptr, i32, ptr) #0
 
 declare i1 @runtime.memEqualBytes(ptr, ptr, i32, ptr) #0
 
 declare ptr @runtime.hashmapMakeGeneric(i32, i32, i32, ptr, ptr, ptr, ptr, ptr, ptr) #0
 
 ; Function Attrs: nounwind
-define linkonce_odr i32 @_tinygo_array_hash_f32(ptr readonly captures(none) %key, i32 range(i32 4, 2147483645) %size, i32 %seed, ptr %context) unnamed_addr #1 {
+define linkonce_odr i32 @_tinygo_array_hash_f32(i32 %state, ptr readonly captures(none) %ptr, i32 range(i32 4, 2147483645) %size, ptr %context) unnamed_addr #1 {
 entry:
   br label %loop
 
 loop:                                             ; preds = %loop, %entry
   %offset.prev = phi i32 [ %size, %entry ], [ %offset, %loop ]
-  %hash.prev = phi i32 [ 0, %entry ], [ %hash, %loop ]
+  %state.prev = phi i32 [ %state, %entry ], [ %state.next, %loop ]
   %offset = add nsw i32 %offset.prev, -4
-  %elem = getelementptr inbounds i8, ptr %key, i32 %offset
-  %hash.elem = call i32 @runtime.hashmapFloat32Hash(ptr dereferenceable(4) %elem, i32 4, i32 %seed, ptr undef) #3
-  %hash.prev.mul = mul i32 %hash.prev, 31
-  %hash = xor i32 %hash.prev.mul, %hash.elem
+  %elem = getelementptr inbounds i8, ptr %ptr, i32 %offset
+  %state.next = call i32 @runtime.hashFloat32(i32 %state.prev, ptr dereferenceable(4) %elem, i32 4, ptr undef) #3
   %done = icmp eq i32 %offset, 0
   br i1 %done, label %ret, label %loop
 
 ret:                                              ; preds = %loop
-  ret i32 %hash
+  ret i32 %state.next
 }
 
-declare i32 @runtime.hashmapFloat32Hash(ptr, i32, i32, ptr) #0
+declare i32 @runtime.hashFloat32(i32, ptr, i32, ptr) #0
 
 ; Function Attrs: nounwind
 define linkonce_odr i1 @_tinygo_array_cmp_f32(ptr readonly captures(none) %x, ptr readonly captures(none) %y, i32 range(i32 4, 2147483645) %size, ptr %context) unnamed_addr #1 {
@@ -92,83 +90,63 @@ ret:                                              ; preds = %next, %loop
 declare i1 @runtime.memEqualFloat32(ptr dereferenceable_or_null(4), ptr dereferenceable_or_null(4), i32, ptr) #0
 
 ; Function Attrs: nounwind
-define linkonce_odr i32 @"_tinygo_hash_88{0:16{0:f32,8:f64},16:64{0:b,8:[8]b,16:str,24:itf,32:f32,40:[2]f64,56:itf},80:str}"(ptr readonly captures(none) %key, i32 %size, i32 %seed, ptr %context) unnamed_addr #1 {
-  %field.hash = call i32 @"_tinygo_hash_16{0:f32,8:f64}"(ptr dereferenceable(16) %key, i32 16, i32 %seed, ptr undef)
-  %field.ptr1 = getelementptr inbounds nuw i8, ptr %key, i32 16
-  %field.hash2 = call i32 @"_tinygo_hash_64{0:b,8:[8]b,16:str,24:itf,32:f32,40:[2]f64,56:itf}"(ptr dereferenceable(64) %field.ptr1, i32 64, i32 %seed, ptr undef)
-  %1 = mul i32 %field.hash, 31
-  %2 = xor i32 %1, %field.hash2
-  %field.ptr3 = getelementptr inbounds nuw i8, ptr %key, i32 80
-  %field.hash4 = call i32 @runtime.hashmapStringPtrHash(ptr dereferenceable(8) %field.ptr3, i32 8, i32 %seed, ptr undef) #3
-  %3 = mul i32 %2, 31
-  %4 = xor i32 %3, %field.hash4
-  ret i32 %4
+define linkonce_odr i32 @"_tinygo_hash_88{0:16{0:f32,8:f64},16:64{0:b,8:[8]b,16:str,24:itf,32:f32,40:[2]f64,56:itf},80:str}"(i32 %state, ptr readonly captures(none) %ptr, i32 %size, ptr %context) unnamed_addr #1 {
+  %field.hash = call i32 @"_tinygo_hash_16{0:f32,8:f64}"(i32 %state, ptr dereferenceable(16) %ptr, i32 16, ptr undef)
+  %field.ptr1 = getelementptr inbounds nuw i8, ptr %ptr, i32 16
+  %field.hash2 = call i32 @"_tinygo_hash_64{0:b,8:[8]b,16:str,24:itf,32:f32,40:[2]f64,56:itf}"(i32 %field.hash, ptr dereferenceable(64) %field.ptr1, i32 64, ptr undef)
+  %field.ptr3 = getelementptr inbounds nuw i8, ptr %ptr, i32 80
+  %field.hash4 = call i32 @runtime.hashStringPtr(i32 %field.hash2, ptr dereferenceable(8) %field.ptr3, i32 8, ptr undef) #3
+  ret i32 %field.hash4
 }
 
 ; Function Attrs: nounwind
-define linkonce_odr i32 @"_tinygo_hash_16{0:f32,8:f64}"(ptr readonly captures(none) %key, i32 %size, i32 %seed, ptr %context) unnamed_addr #1 {
-  %field.hash = call i32 @runtime.hashmapFloat32Hash(ptr dereferenceable(4) %key, i32 4, i32 %seed, ptr undef) #3
-  %field.ptr1 = getelementptr inbounds nuw i8, ptr %key, i32 8
-  %field.hash2 = call i32 @runtime.hashmapFloat64Hash(ptr dereferenceable(8) %field.ptr1, i32 8, i32 %seed, ptr undef) #3
-  %1 = mul i32 %field.hash, 31
-  %2 = xor i32 %1, %field.hash2
-  ret i32 %2
+define linkonce_odr i32 @"_tinygo_hash_16{0:f32,8:f64}"(i32 %state, ptr readonly captures(none) %ptr, i32 %size, ptr %context) unnamed_addr #1 {
+  %field.hash = call i32 @runtime.hashFloat32(i32 %state, ptr dereferenceable(4) %ptr, i32 4, ptr undef) #3
+  %field.ptr1 = getelementptr inbounds nuw i8, ptr %ptr, i32 8
+  %field.hash2 = call i32 @runtime.hashFloat64(i32 %field.hash, ptr dereferenceable(8) %field.ptr1, i32 8, ptr undef) #3
+  ret i32 %field.hash2
 }
 
-declare i32 @runtime.hashmapFloat64Hash(ptr, i32, i32, ptr) #0
+declare i32 @runtime.hashFloat64(i32, ptr, i32, ptr) #0
 
 ; Function Attrs: nounwind
-define linkonce_odr i32 @"_tinygo_hash_64{0:b,8:[8]b,16:str,24:itf,32:f32,40:[2]f64,56:itf}"(ptr readonly captures(none) %key, i32 %size, i32 %seed, ptr %context) unnamed_addr #1 {
-  %field.hash = call i32 @runtime.hash32(ptr dereferenceable(1) %key, i32 1, i32 %seed, ptr undef) #3
-  %field.ptr1 = getelementptr inbounds nuw i8, ptr %key, i32 8
-  %field.hash2 = call i32 @runtime.hash32(ptr dereferenceable(8) %field.ptr1, i32 8, i32 %seed, ptr undef) #3
-  %1 = mul i32 %field.hash, 31
-  %2 = xor i32 %1, %field.hash2
-  %field.ptr3 = getelementptr inbounds nuw i8, ptr %key, i32 16
-  %field.hash4 = call i32 @runtime.hashmapStringPtrHash(ptr dereferenceable(8) %field.ptr3, i32 8, i32 %seed, ptr undef) #3
-  %3 = mul i32 %2, 31
-  %4 = xor i32 %3, %field.hash4
-  %field.ptr5 = getelementptr inbounds nuw i8, ptr %key, i32 24
-  %field.hash6 = call i32 @runtime.hashmapInterfaceHash(ptr dereferenceable(8) %field.ptr5, i32 8, i32 %seed, ptr undef) #3
-  %5 = mul i32 %4, 31
-  %6 = xor i32 %5, %field.hash6
-  %field.ptr7 = getelementptr inbounds nuw i8, ptr %key, i32 32
-  %field.hash8 = call i32 @runtime.hashmapFloat32Hash(ptr dereferenceable(4) %field.ptr7, i32 4, i32 %seed, ptr undef) #3
-  %7 = mul i32 %6, 31
-  %8 = xor i32 %7, %field.hash8
-  %field.ptr9 = getelementptr inbounds nuw i8, ptr %key, i32 40
-  %field.hash10 = call i32 @_tinygo_array_hash_f64(ptr dereferenceable(16) %field.ptr9, i32 16, i32 %seed, ptr undef)
-  %9 = mul i32 %8, 31
-  %10 = xor i32 %9, %field.hash10
-  %field.ptr11 = getelementptr inbounds nuw i8, ptr %key, i32 56
-  %field.hash12 = call i32 @runtime.hashmapInterfaceHash(ptr dereferenceable(8) %field.ptr11, i32 8, i32 %seed, ptr undef) #3
-  %11 = mul i32 %10, 31
-  %12 = xor i32 %11, %field.hash12
-  ret i32 %12
+define linkonce_odr i32 @"_tinygo_hash_64{0:b,8:[8]b,16:str,24:itf,32:f32,40:[2]f64,56:itf}"(i32 %state, ptr readonly captures(none) %ptr, i32 %size, ptr %context) unnamed_addr #1 {
+  %field.hash = call i32 @runtime.hashBytes(i32 %state, ptr dereferenceable(1) %ptr, i32 1, ptr undef) #3
+  %field.ptr1 = getelementptr inbounds nuw i8, ptr %ptr, i32 8
+  %field.hash2 = call i32 @runtime.hashBytes(i32 %field.hash, ptr dereferenceable(8) %field.ptr1, i32 8, ptr undef) #3
+  %field.ptr3 = getelementptr inbounds nuw i8, ptr %ptr, i32 16
+  %field.hash4 = call i32 @runtime.hashStringPtr(i32 %field.hash2, ptr dereferenceable(8) %field.ptr3, i32 8, ptr undef) #3
+  %field.ptr5 = getelementptr inbounds nuw i8, ptr %ptr, i32 24
+  %field.hash6 = call i32 @runtime.hashInterface(i32 %field.hash4, ptr dereferenceable(8) %field.ptr5, i32 8, ptr undef) #3
+  %field.ptr7 = getelementptr inbounds nuw i8, ptr %ptr, i32 32
+  %field.hash8 = call i32 @runtime.hashFloat32(i32 %field.hash6, ptr dereferenceable(4) %field.ptr7, i32 4, ptr undef) #3
+  %field.ptr9 = getelementptr inbounds nuw i8, ptr %ptr, i32 40
+  %field.hash10 = call i32 @_tinygo_array_hash_f64(i32 %field.hash8, ptr dereferenceable(16) %field.ptr9, i32 16, ptr undef)
+  %field.ptr11 = getelementptr inbounds nuw i8, ptr %ptr, i32 56
+  %field.hash12 = call i32 @runtime.hashInterface(i32 %field.hash10, ptr dereferenceable(8) %field.ptr11, i32 8, ptr undef) #3
+  ret i32 %field.hash12
 }
 
-declare i32 @runtime.hashmapStringPtrHash(ptr, i32, i32, ptr) #0
+declare i32 @runtime.hashStringPtr(i32, ptr, i32, ptr) #0
 
-declare i32 @runtime.hashmapInterfaceHash(ptr, i32, i32, ptr) #0
+declare i32 @runtime.hashInterface(i32, ptr, i32, ptr) #0
 
 ; Function Attrs: nounwind
-define linkonce_odr i32 @_tinygo_array_hash_f64(ptr readonly captures(none) %key, i32 range(i32 8, 2147483641) %size, i32 %seed, ptr %context) unnamed_addr #1 {
+define linkonce_odr i32 @_tinygo_array_hash_f64(i32 %state, ptr readonly captures(none) %ptr, i32 range(i32 8, 2147483641) %size, ptr %context) unnamed_addr #1 {
 entry:
   br label %loop
 
 loop:                                             ; preds = %loop, %entry
   %offset.prev = phi i32 [ %size, %entry ], [ %offset, %loop ]
-  %hash.prev = phi i32 [ 0, %entry ], [ %hash, %loop ]
+  %state.prev = phi i32 [ %state, %entry ], [ %state.next, %loop ]
   %offset = add nsw i32 %offset.prev, -8
-  %elem = getelementptr inbounds i8, ptr %key, i32 %offset
-  %hash.elem = call i32 @runtime.hashmapFloat64Hash(ptr dereferenceable(8) %elem, i32 8, i32 %seed, ptr undef) #3
-  %hash.prev.mul = mul i32 %hash.prev, 31
-  %hash = xor i32 %hash.prev.mul, %hash.elem
+  %elem = getelementptr inbounds i8, ptr %ptr, i32 %offset
+  %state.next = call i32 @runtime.hashFloat64(i32 %state.prev, ptr dereferenceable(8) %elem, i32 8, ptr undef) #3
   %done = icmp eq i32 %offset, 0
   br i1 %done, label %ret, label %loop
 
 ret:                                              ; preds = %loop
-  ret i32 %hash
+  ret i32 %state.next
 }
 
 ; Function Attrs: nounwind
@@ -283,29 +261,27 @@ ret:                                              ; preds = %next, %loop
 }
 
 ; Function Attrs: nounwind
-define linkonce_odr i32 @"_tinygo_hash_56{0:[5]itf}"(ptr readonly captures(none) %key, i32 %size, i32 %seed, ptr %context) unnamed_addr #1 {
-  %field.hash = call i32 @_tinygo_array_hash_itf(ptr dereferenceable(40) %key, i32 40, i32 %seed, ptr undef)
+define linkonce_odr i32 @"_tinygo_hash_56{0:[5]itf}"(i32 %state, ptr readonly captures(none) %ptr, i32 %size, ptr %context) unnamed_addr #1 {
+  %field.hash = call i32 @_tinygo_array_hash_itf(i32 %state, ptr dereferenceable(40) %ptr, i32 40, ptr undef)
   ret i32 %field.hash
 }
 
 ; Function Attrs: nounwind
-define linkonce_odr i32 @_tinygo_array_hash_itf(ptr readonly captures(none) %key, i32 range(i32 8, 2147483641) %size, i32 %seed, ptr %context) unnamed_addr #1 {
+define linkonce_odr i32 @_tinygo_array_hash_itf(i32 %state, ptr readonly captures(none) %ptr, i32 range(i32 8, 2147483641) %size, ptr %context) unnamed_addr #1 {
 entry:
   br label %loop
 
 loop:                                             ; preds = %loop, %entry
   %offset.prev = phi i32 [ %size, %entry ], [ %offset, %loop ]
-  %hash.prev = phi i32 [ 0, %entry ], [ %hash, %loop ]
+  %state.prev = phi i32 [ %state, %entry ], [ %state.next, %loop ]
   %offset = add nsw i32 %offset.prev, -8
-  %elem = getelementptr inbounds i8, ptr %key, i32 %offset
-  %hash.elem = call i32 @runtime.hashmapInterfaceHash(ptr dereferenceable(8) %elem, i32 8, i32 %seed, ptr undef) #3
-  %hash.prev.mul = mul i32 %hash.prev, 31
-  %hash = xor i32 %hash.prev.mul, %hash.elem
+  %elem = getelementptr inbounds i8, ptr %ptr, i32 %offset
+  %state.next = call i32 @runtime.hashInterface(i32 %state.prev, ptr dereferenceable(8) %elem, i32 8, ptr undef) #3
   %done = icmp eq i32 %offset, 0
   br i1 %done, label %ret, label %loop
 
 ret:                                              ; preds = %loop
-  ret i32 %hash
+  ret i32 %state.next
 }
 
 ; Function Attrs: nounwind
@@ -335,7 +311,7 @@ ret:                                              ; preds = %next, %loop
   ret i1 %eq.elem
 }
 
-declare i32 @runtime.hashmapNopHash(ptr, i32, i32, ptr) #0
+declare i32 @runtime.hashNop(i32, ptr, i32, ptr) #0
 
 declare i1 @runtime.memEqualNop(ptr, ptr, i32, ptr) #0
 

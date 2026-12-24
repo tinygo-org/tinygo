@@ -59,11 +59,15 @@ func xorshiftMult64(x uint64) uint64 {
 }
 
 // This function is used by hash/maphash.
-func memhash(p unsafe.Pointer, seed, s uintptr) uintptr {
-	if unsafe.Sizeof(uintptr(0)) > 4 {
-		return uintptr(hash64(p, s, seed))
+func memhash(p unsafe.Pointer, seed, size uintptr) uintptr {
+	state := hashState(seed)
+	state = hashUintptr(state, size)
+	state = hashBytes(state, p, size)
+	if unsafe.Sizeof(uintptr(0)) <= 4 {
+		return uintptr(hashFinish32(state))
+	} else {
+		return uintptr(hashFinish64(state))
 	}
-	return uintptr(hash32(p, s, seed))
 }
 
 // Function that's called from various packages starting with Go 1.22.

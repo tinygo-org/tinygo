@@ -412,7 +412,7 @@ declare i1 @runtime.typeAssert(ptr, ptr dereferenceable_or_null(1), ptr) #0
 define hidden i8 @main.useLargeMap(ptr readonly dereferenceable_or_null(1025) %key, ptr readonly dereferenceable_or_null(1025) %value, ptr %context) unnamed_addr #1 {
 entry:
   %stackalloc = alloca i8, align 1
-  %0 = call ptr @runtime.hashmapMakeGeneric(i32 1025, i32 1025, i32 1, ptr nonnull @"runtime.hashmapType:[1025]byte:[1025]byte", ptr null, ptr nonnull @runtime.hash32, ptr null, ptr nonnull @runtime.memEqualBytes, ptr undef) #11
+  %0 = call ptr @runtime.hashmapMakeGeneric(i32 1025, i32 1025, i32 1, ptr nonnull @"runtime.hashmapType:[1025]byte:[1025]byte", ptr null, ptr nonnull @runtime.hashBytes, ptr null, ptr nonnull @runtime.memEqualBytes, ptr undef) #11
   call void @runtime.trackPointer(ptr %0, ptr nonnull %stackalloc, ptr undef) #11
   call void @runtime.hashmapBinarySet(ptr %0, ptr %key, ptr %value, ptr undef) #11
   %result = call align 1 dereferenceable(1025) ptr @runtime.alloc(i32 1025, ptr nonnull inttoptr (i32 3 to ptr), ptr undef) #11
@@ -437,7 +437,7 @@ if.then:                                          ; preds = %entry
   ret i8 0
 }
 
-declare i32 @runtime.hash32(ptr, i32, i32, ptr) #0
+declare i32 @runtime.hashBytes(i32, ptr, i32, ptr) #0
 
 declare i1 @runtime.memEqualBytes(ptr, ptr, i32, ptr) #0
 
