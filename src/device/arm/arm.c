@@ -138,3 +138,14 @@ void tinygo_arm_set_basepri(uintptr_t value) {
     );
 }
 #endif
+
+#if defined(__ARM_ARCH_8M_MAIN__) || defined(__ARM_ARCH_8_1M_MAIN__)
+void tinygo_arm_set_psplim(uintptr_t value) {
+    asm volatile(
+        "msr PSPLIM, %0"
+        :
+        : "r"(value)
+        : "memory"
+    );
+}
+#endif

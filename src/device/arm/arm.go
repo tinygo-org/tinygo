@@ -228,6 +228,11 @@ func IPSR() uintptr
 //export tinygo_arm_set_basepri
 func SetBASEPRI(value uintptr)
 
+// SetPSPLIM sets the process stack pointer limit register.
+//
+//export tinygo_arm_set_psplim
+func SetPSPLIM(value uintptr)
+
 // Set up the system timer to generate periodic tick events.
 // This will cause SysTick_Handler to fire once per tick.
 // The cyclecount parameter is a counter value which can range from 0 to
