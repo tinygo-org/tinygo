@@ -658,9 +658,22 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 	}
 
 	// The link job needs only these names, so go/ssa can be freed before it.
-	var initFuncs []string
-	for _, pkg := range lprogram.Sorted() {
-		initFuncs = append(initFuncs, pkg.Pkg.Path()+".init")
+	// We must fix the order such that runtime and its dependencies are initialized first.
+	sortedPkgs := lprogram.Sorted()
+	runtimePkgs := map[string]struct{}{}
+	makeDepSet(lprogram.Packages, runtimePkgs, "runtime")
+	initOrder := make([]string, 0, len(sortedPkgs))
+	for _, pkg := range sortedPkgs {
+		path := pkg.Pkg.Path()
+		if _, ok := runtimePkgs[path]; ok {
+			initOrder = append(initOrder, path)
+		}
+	}
+	for _, pkg := range sortedPkgs {
+		path := pkg.Pkg.Path()
+		if _, ok := runtimePkgs[path]; !ok {
+			initOrder = append(initOrder, path)
+		}
 	}
 	debugInitAll := config.Debug() && !config.Options.SkipDWARF
 	var initAllPos token.Position
@@ -732,8 +745,8 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 				addInitAllDebugInfo(mod, llvmInitFn, irbuilder, initAllPos, config)
 			}
 			ptrType := llvm.PointerType(mod.Context().Int8Type(), 0)
-			for _, name := range initFuncs {
-				pkgInit := mod.NamedFunction(name)
+			for _, name := range initOrder {
+				pkgInit := mod.NamedFunction(name + ".init")
 				if pkgInit.IsNil() {
 					panic("init not found for " + name)
 				}
@@ -1294,6 +1307,27 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 	}
 
 	return result, nil
+}
+
+// makeDepSet adds a package and its dependencies to the set.
+func makeDepSet(pkgs map[string]*loader.Package, set map[string]struct{}, of string) {
+	// Add the package to the set.
+	if _, ok := set[of]; ok {
+		return
+	}
+	set[of] = struct{}{}
+
+	// Find the package.
+	pkg := pkgs[of]
+	if pkg == nil {
+		// This can happen for fake packages like "C".
+		return
+	}
+
+	// Add the package's imports to the set.
+	for _, dep := range pkg.Imports {
+		makeDepSet(pkgs, set, dep)
+	}
 }
 
 func linkOrCopyFile(src, dst string) error {
