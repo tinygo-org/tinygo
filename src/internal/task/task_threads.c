@@ -184,7 +184,7 @@ void* tinygo_task_current(void) {
 }
 
 // Exit the current thread.
-void tinygo_task_exit_thread(void) {
+void tinygo_task_exit_thread(void *context) {
     thread_exiting();
     pthread_exit(NULL);
 }
