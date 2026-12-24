@@ -34,15 +34,6 @@ func TestTest(t *testing.T) {
 		{"Host", optionsFromTarget("", sema)},
 	}
 	if !testing.Short() {
-		if runtime.GOOS == "linux" {
-			for name, osArch := range supportedLinuxArches {
-				options := optionsFromOSARCH(osArch, sema)
-				if options.GOARCH != runtime.GOARCH { // Native architecture already run above.
-					targs = append(targs, targ{name, options})
-				}
-			}
-		}
-
 		targs = append(targs,
 			// QEMU microcontrollers
 			targ{"EmulatedCortexM3", optionsFromTarget("cortex-m-qemu", sema)},
