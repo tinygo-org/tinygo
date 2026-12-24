@@ -42,9 +42,9 @@ RELEASE_TREES = \
 		stdlib string thread time unistd) \
 	lib/nrfx \
 	$(addprefix lib/picolibc/libc/, \
-		ctype include locale machine/xtensa stdio stdlib string) \
+		ctype include locale machine/avr machine/xtensa stdio stdlib string) \
 	$(addprefix lib/picolibc/libm/, \
-		common math) \
+		common ld math math_two) \
 	lib/wasi-libc/dlmalloc/src \
 	$(addprefix lib/wasi-libc/libc-bottom-half/, \
 		cloudlibc headers sources) \
