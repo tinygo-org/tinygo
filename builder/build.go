@@ -106,6 +106,7 @@ type packageAction struct {
 	Imports          map[string]string // map from imported package to action ID hash
 	OptLevel         string            // LLVM optimization level (O0, O1, O2, Os, Oz)
 	UndefinedGlobals []string          // globals that are left as external globals (no initializer)
+	RuntimeDep       bool              // whether runtime depends on the package
 }
 
 // Build performs a single package to executable Go build. It takes in a package
@@ -464,6 +465,7 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 					Imports:          make(map[string]string, len(pkg.Pkg.Imports())),
 					OptLevel:         optLevel,
 					UndefinedGlobals: undefinedGlobals,
+					RuntimeDep:       compiler.IsRuntimeDependency(lprogram.Packages["runtime"].Pkg, pkg.Pkg),
 				}
 				for filePath, hash := range pkg.FileHashes {
 					actionID.FileHashes[pkg.RecordedPath(filePath)] = hex.EncodeToString(hash)

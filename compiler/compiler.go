@@ -2020,6 +2020,21 @@ func (b *builder) initFuncCalls() []*ssa.Call {
 	return calls
 }
 
+// IsRuntimeDependency reports whether pkg is runtime or a package that runtime
+// imports, directly or indirectly.
+func IsRuntimeDependency(runtime, pkg *types.Package) bool {
+	seen := map[*types.Package]bool{}
+	var visit func(*types.Package) bool
+	visit = func(p *types.Package) bool {
+		if seen[p] {
+			return false
+		}
+		seen[p] = true
+		return p == pkg || slices.ContainsFunc(p.Imports(), visit)
+	}
+	return visit(runtime)
+}
+
 // splitInitVars replaces <pkg>.init with a function that calls <pkg>.init$vars,
 // the go/ssa package initializer without its init#N calls, then each init#N.
 // With explicit unwind, <pkg>.init calls the init#N through <pkg>.init$funcs.
@@ -2034,10 +2049,9 @@ func (b *builder) splitInitVars(calls []*ssa.Call) {
 	b.addStandardAttributes(fn)
 	vars.SetLinkage(llvm.InternalLinkage)
 	vars.SetVisibility(llvm.DefaultVisibility)
-	switch b.fn.Pkg.Pkg.Path() {
-	case "runtime", "machine":
-		// initHeap and other functions in package runtime read package variables
-		// before runtime.initAll, so interp must evaluate runtime.init$vars completely.
+	if IsRuntimeDependency(b.runtimePkg, b.fn.Pkg.Pkg) {
+		// Functions in package runtime can use these variables before runtime.initAll,
+		// so interp must evaluate <pkg>.init$vars completely.
 		vars.AddFunctionAttr(b.ctx.CreateStringAttribute("tinygo-noruntime", ""))
 	}
 

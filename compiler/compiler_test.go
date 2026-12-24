@@ -291,6 +291,38 @@ func TestCompiler(t *testing.T) {
 	}
 }
 
+// interp must evaluate the variable initializers of runtime and its
+// dependencies completely. Other packages can initialize variables at run time.
+func TestInitVarsNoRuntime(t *testing.T) {
+	for _, tc := range []struct {
+		pkg  string
+		want bool
+	}{
+		{"runtime", true},
+		{"machine", true},
+		{"internal/reflectlite", true},
+		{"reflect", false},
+		{"main", false},
+	} {
+		t.Run(tc.pkg, func(t *testing.T) {
+			options := &compileopts.Options{Target: "cortex-m-qemu"}
+			mod, errs := testCompileImportedPackage(t, options, "reflect-method-dce.go", strings.TrimPrefix(tc.pkg, "main"), false)
+			if len(errs) != 0 {
+				t.Fatal(errs)
+			}
+			defer mod.Dispose()
+			name := tc.pkg + ".init$vars"
+			fn := mod.NamedFunction(name)
+			if fn.IsNil() {
+				t.Fatalf("%s not found", name)
+			}
+			if got := !fn.GetStringAttributeAtIndex(-1, "tinygo-noruntime").IsNil(); got != tc.want {
+				t.Errorf("%s has tinygo-noruntime: %v, want %v", name, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestWasmExportBasicBlockContext(t *testing.T) {
 	for _, scheduler := range []string{"none", "asyncify"} {
 		t.Run(scheduler, func(t *testing.T) {
