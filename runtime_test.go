@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"io"
 	"os"
 	"os/exec"
 	"runtime"
@@ -242,12 +241,7 @@ func TestSigpipe(t *testing.T) {
 	}
 	t.Parallel()
 
-	options := optionsFromTarget("", sema)
-	config, err := builder.NewConfig(&options)
-	if err != nil {
-		t.Fatal(err)
-	}
-
+	program := buildProgram(t, "testdata/sigpipe.go", optionsFromTarget("", sema))
 	for _, tc := range []struct {
 		name   string
 		state  string
@@ -266,27 +260,24 @@ func TestSigpipe(t *testing.T) {
 			if tc.name == "mask" && runtime.GOOS != "linux" {
 				t.Skip("reads /proc/self/status")
 			}
-			stderr := &bytes.Buffer{}
-			var state *os.ProcessState
-			_, err := buildAndRun("testdata/sigpipe.go", config, io.Discard, nil, nil, time.Minute, func(cmd *exec.Cmd, result *builder.BuildResult) error {
-				r, w, err := os.Pipe()
-				if err != nil {
-					return err
-				}
-				r.Close()
-				defer w.Close()
-				sh := exec.Command("sh", "-c", `trap "" PIPE; exec "$0" "$1"`, result.Binary, tc.name)
-				sh.Stdout = w
-				sh.Stderr = stderr
-				err = sh.Run()
-				state = sh.ProcessState
-				return err
-			})
-			if state == nil {
+			r, w, err := os.Pipe()
+			if err != nil {
 				t.Fatal(err)
 			}
-			if state.String() != tc.state {
-				t.Errorf("got %v, want %s", state, tc.state)
+			r.Close()
+			defer w.Close()
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			stderr := &bytes.Buffer{}
+			sh := exec.CommandContext(ctx, "sh", "-c", `trap "" PIPE; exec "$0" "$1"`, program, tc.name)
+			sh.Stdout = w
+			sh.Stderr = stderr
+			err = sh.Run()
+			if sh.ProcessState == nil {
+				t.Fatal(err)
+			}
+			if state := sh.ProcessState.String(); state != tc.state {
+				t.Errorf("got %s, want %s", state, tc.state)
 			}
 			if stderr.String() != tc.stderr {
 				t.Errorf("got stderr %q, want %q", stderr.String(), tc.stderr)
