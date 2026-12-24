@@ -35,7 +35,7 @@ const MaxTypePointerDepth = 5
 var libVersions = map[string]int{
 	"musl":             3,
 	"bdwgc":            5,
-	"picolibc":         2,
+	"picolibc":         3,
 	"wasmbuiltins":     1,
 	"compiler-rt":      1,
 	"wasi-libc":        3,

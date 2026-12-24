@@ -44,7 +44,7 @@ RELEASE_TREES = \
 	$(addprefix lib/picolibc/libc/, \
 		ctype include locale machine/xtensa stdio stdlib string) \
 	$(addprefix lib/picolibc/libm/, \
-		common math) \
+		common ld math math_two) \
 	lib/wasi-libc/dlmalloc/src \
 	$(addprefix lib/wasi-libc/libc-bottom-half/, \
 		cloudlibc headers sources) \

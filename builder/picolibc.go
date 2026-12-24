@@ -47,6 +47,15 @@ var libPicolibc = Library{
 			// FP exceptions. Clang 24 warns about this (llvm/llvm-project#244073).
 			flags = append(flags, "-Wno-unsequenced-volatile")
 		}
+		if compileopts.CanonicalArchName(target) == "avr" {
+			// Clang cannot allocate a 32-bit or 64-bit integer to the "r" constraint on AVR.
+			flags = append(flags,
+				"-D__OPT_BARRIER_INT_L=\"+m\"",
+				"-D__OPT_BARRIER_INT_UL=\"+m\"",
+				"-D__OPT_BARRIER_INT_LL=\"+m\"",
+				"-D__OPT_BARRIER_INT_ULL=\"+m\"",
+			)
+		}
 		if compileopts.CanonicalArchName(target) == "xtensa" {
 			flags = append(flags,
 				"-I"+filepath.Join(root, "lib/xtensa/include"),
@@ -299,7 +308,6 @@ var picolibcSources = []string{
 	"libm/common/s_expm1.c",
 	"libm/common/s_ilogb.c",
 	"libm/common/s_infinity.c",
-	"libm/common/s_iseqsig.c",
 	"libm/common/s_isinf.c",
 	"libm/common/s_isnan.c",
 	"libm/common/s_issignaling.c",
@@ -337,6 +345,7 @@ var picolibcSources = []string{
 	"libm/common/math_err_may_uflow.c",
 	"libm/common/math_err_check_uflow.c",
 	"libm/common/math_err_check_oflow.c",
+	"libm/common/math_errf_check_oflowf.c",
 	"libm/common/math_errf_divzerof.c",
 	"libm/common/math_errf_invalidf.c",
 	"libm/common/math_errf_may_uflowf.c",
@@ -351,6 +360,8 @@ var picolibcSources = []string{
 	"libm/common/log2_data.c",
 	"libm/common/pow.c",
 	"libm/common/pow_log_data.c",
+
+	"libm/math_two/iseqsig_64.c",
 
 	"libm/math/k_cos.c",
 	"libm/math/k_rem_pio2.c",
