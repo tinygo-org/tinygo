@@ -393,6 +393,22 @@ func TestBuild(t *testing.T) {
 			}
 		})
 
+		// A panic in a finalizer that scheduler=none runs inline must stop the
+		// program. The code that triggered the GC must not recover it.
+		for _, name := range []string{"finalizerpanic.go", "finalizerpanic-alloc.go", "finalizerpanic-recover.go"} {
+			t.Run("scheduler=none-"+name, func(t *testing.T) {
+				t.Parallel()
+				opts := optionsFromTarget("cortex-m-qemu", sema)
+				opts.Scheduler = "none"
+				emuCheck(t, opts)
+				if name == "finalizerpanic-recover.go" {
+					runTestWithConfig(name, t, opts, nil, nil)
+				} else {
+					runCrashTest(name, t, opts)
+				}
+			})
+		}
+
 		t.Run("scheduler=none-uefi", func(t *testing.T) {
 			t.Parallel()
 			opts := optionsFromTarget("uefi-amd64", sema)
