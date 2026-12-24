@@ -12,12 +12,12 @@ SECTIONS
     .text :
     {
         KEEP(*(.vectors))
+        *(.progmem) /* lpm can only read the first 64 KiB */
+        *(.progmem.*)
         KEEP(*(.text.__vector_RESET))
         KEEP(*(.text.main)) /* main must follow the reset handler */
         *(.text)
         *(.text.*)
-        *(.progmem)
-        *(.progmem.*)
         . = ALIGN(16); /* needed with ld.lld for some reasoon */
     }
 
