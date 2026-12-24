@@ -755,40 +755,9 @@ func (spi *SPI) Configure(config SPIConfig) error {
 		config.Frequency = 4e6 // default to 4MHz
 	}
 
-	// Configure the SPI clock. This assumes a peripheral clock of 80MHz.
-	var clockReg uint32
-	if config.Frequency > 40e6 {
-		// Don't use a prescaler, but directly connect to the APB clock. This
-		// results in a SPI clock frequency of 40MHz.
-		clockReg |= esp.SPI_CLOCK_CLK_EQU_SYSCLK
-	} else {
-		// Use a prescaler for frequencies below 40MHz. They will get rounded
-		// down to the next possible frequency (20MHz, 13.3MHz, 10MHz, 8MHz,
-		// 6.7MHz, 5.7MHz, 5MHz, etc).
-		// This code is much simpler than how ESP-IDF configures the frequency,
-		// but should be just as accurate. The only exception is for frequencies
-		// below 4883Hz, which will need special support.
-		if config.Frequency < 4883 {
-			// The current lower limit is 4883Hz.
-			// The hardware supports lower frequencies by setting the h and n
-			// variables, but that's not yet implemented.
-			config.Frequency = 4883
-		}
-		// The prescaler value is 40e6 / config.Frequency, but rounded up so
-		// that the actual frequency is never higher than the frequency
-		// requested in config.Frequency.
-		var (
-			pre uint32 = (40e6 + config.Frequency - 1) / config.Frequency
-			n   uint32 = 2 // this value seems to equal the number of ticks per SPI clock tick
-			h   uint32 = 1 // must be half of n according to the formula in the reference manual
-			l   uint32 = n // must equal n according to the reference manual
-		)
-		clockReg |= (pre - 1) << esp.SPI_CLOCK_CLKDIV_PRE_Pos
-		clockReg |= (n - 1) << esp.SPI_CLOCK_CLKCNT_N_Pos
-		clockReg |= (h - 1) << esp.SPI_CLOCK_CLKCNT_H_Pos
-		clockReg |= (l - 1) << esp.SPI_CLOCK_CLKCNT_L_Pos
+	if err := spi.SetBaudRate(config.Frequency); err != nil {
+		return err
 	}
-	spi.Bus.CLOCK.Set(clockReg)
 
 	// SPI_CTRL_REG controls bit order.
 	var ctrlReg uint32
@@ -837,6 +806,55 @@ func (spi *SPI) Configure(config SPIConfig) error {
 	}
 
 	return nil
+}
+
+// SetBaudRate sets the SPI clock to the fastest rate at or below br, down to
+// 4883Hz. Anything above 40MHz selects 80MHz.
+func (spi *SPI) SetBaudRate(br uint32) error {
+	// Configure the SPI clock. This assumes a peripheral clock of 80MHz.
+	var clockReg uint32
+	if br > 40e6 {
+		// Don't use a prescaler, but directly connect to the APB clock. This
+		// results in a SPI clock frequency of 80MHz.
+		clockReg |= esp.SPI_CLOCK_CLK_EQU_SYSCLK
+	} else {
+		// Use a prescaler for frequencies below 40MHz. They will get rounded
+		// down to the next possible frequency (20MHz, 13.3MHz, 10MHz, 8MHz,
+		// 6.7MHz, 5.7MHz, 5MHz, etc).
+		// This code is much simpler than how ESP-IDF configures the frequency,
+		// but should be just as accurate. The only exception is for frequencies
+		// below 4883Hz, which will need special support.
+		if br < 4883 {
+			// The current lower limit is 4883Hz.
+			// The hardware supports lower frequencies by setting the h and n
+			// variables, but that's not yet implemented.
+			br = 4883
+		}
+		// The prescaler value is 40e6 / br, but rounded up so
+		// that the actual frequency is never higher than the frequency
+		// requested in br.
+		var (
+			pre uint32 = (40e6 + br - 1) / br
+			n   uint32 = 2 // this value seems to equal the number of ticks per SPI clock tick
+			h   uint32 = 1 // must be half of n according to the formula in the reference manual
+			l   uint32 = n // must equal n according to the reference manual
+		)
+		clockReg |= (pre - 1) << esp.SPI_CLOCK_CLKDIV_PRE_Pos
+		clockReg |= (n - 1) << esp.SPI_CLOCK_CLKCNT_N_Pos
+		clockReg |= (h - 1) << esp.SPI_CLOCK_CLKCNT_H_Pos
+		clockReg |= (l - 1) << esp.SPI_CLOCK_CLKCNT_L_Pos
+	}
+	spi.Bus.CLOCK.Set(clockReg)
+	return nil
+}
+
+// GetBaudRate returns the current SPI clock rate.
+func (spi *SPI) GetBaudRate() uint32 {
+	const apbFrequency = 80e6
+	if spi.Bus.GetCLOCK_CLK_EQU_SYSCLK() != 0 {
+		return apbFrequency
+	}
+	return apbFrequency / ((spi.Bus.GetCLOCK_CLKDIV_PRE() + 1) * (spi.Bus.GetCLOCK_CLKCNT_N() + 1))
 }
 
 // Transfer writes/reads a single byte using the SPI interface. If you need to
