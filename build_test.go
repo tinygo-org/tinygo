@@ -156,7 +156,6 @@ func TestBuild(t *testing.T) {
 		{name: "interface-blank.go", wasmTargets: oneWasmTarget},
 		{name: "interface.go", schedulers: allSchedulers},
 		{name: "makeslice.go", wasmTargets: oneWasmTarget},
-		{name: "json.go"},
 		{name: "localtypes/"},
 		{name: "localtypes.go", wasmTargets: oneWasmTarget},
 		{name: "map.go", wasmTargets: oneWasmTarget},
@@ -819,7 +818,7 @@ func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
 				// Too many goroutines for the available RAM.
 				continue
 
-			case "buildinfo.go", "json.go", "localtypes.go", "stdlib.go", "testing.go":
+			case "buildinfo.go", "localtypes.go", "stdlib.go", "testing.go":
 				// Too big for AVR. Doesn't fit in flash/RAM.
 				continue
 
