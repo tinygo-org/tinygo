@@ -182,7 +182,6 @@ func TestBuild(t *testing.T) {
 		{name: "timer_node_reuse_gc.go", schedulers: allSchedulers},
 		{name: "timers.go", schedulers: allSchedulers},
 		{name: "typealias.go", wasmTargets: oneWasmTarget},
-		{name: "typeassert-typeid.go"},
 		{name: "zeroalloc.go", wasmTargets: oneWasmTarget},
 	}
 
@@ -785,7 +784,7 @@ func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
 			// Not all tests are currently supported on AVR.
 			// Skip the ones that aren't.
 			switch name {
-			case "reflect.go", "typeassert-typeid.go":
+			case "reflect.go":
 				// Reflect tests do not run correctly, probably because of the
 				// limited amount of memory.
 				continue

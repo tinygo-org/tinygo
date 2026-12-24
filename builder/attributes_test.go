@@ -30,8 +30,8 @@ func TestStandardAttributes(t *testing.T) {
 				t.Fatal(err)
 			}
 			config := &compileopts.Config{Options: options, Target: target}
-			outpath := filepath.Join(t.TempDir(), "typeassert-typeid.bc")
-			program := filepath.Join(goenv.Get("TINYGOROOT"), "testdata", "typeassert-typeid.go")
+			outpath := filepath.Join(t.TempDir(), "reflect.bc")
+			program := filepath.Join(goenv.Get("TINYGOROOT"), "testdata", "reflect.go")
 			if _, err := Build(program, outpath, t.TempDir(), config); err != nil {
 				t.Fatal(err)
 			}
