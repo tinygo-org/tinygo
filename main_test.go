@@ -611,6 +611,17 @@ func runTest(name string, options compileopts.Options, t *testing.T, cmdArgs, en
 
 func runTestWithConfig(name string, t *testing.T, options compileopts.Options, cmdArgs, environmentVars []string) {
 	t.Helper()
+	runProgramTest(name, t, options, cmdArgs, environmentVars, false)
+}
+
+// runCrashTest is runTestWithConfig for a program that must exit with an error.
+func runCrashTest(name string, t *testing.T, options compileopts.Options) {
+	t.Helper()
+	runProgramTest(name, t, options, nil, nil, true)
+}
+
+func runProgramTest(name string, t *testing.T, options compileopts.Options, cmdArgs, environmentVars []string, wantCrash bool) {
+	t.Helper()
 	// Get the expected output for this test.
 	// Note: not using filepath.Join as it strips the path separator at the end
 	// of the path.
@@ -644,7 +655,18 @@ func runTestWithConfig(name string, t *testing.T, options compileopts.Options, c
 			// https://github.com/buserror/simavr/pull/490
 			cmd.Stdout = stdout
 		}
-		return cmd.Run()
+		err := cmd.Run()
+		if !wantCrash {
+			return err
+		}
+		if err == nil {
+			return errors.New("program unexpectedly exited successfully")
+		}
+		// The exit code is -1 when the timeout stops the program.
+		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok && exitErr.ExitCode() > 0 {
+			return nil
+		}
+		return err
 	})
 	if err != nil {
 		w := &bytes.Buffer{}
