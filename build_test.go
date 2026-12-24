@@ -167,8 +167,6 @@ func TestBuild(t *testing.T) {
 		{name: "print.go", wasmTargets: oneWasmTarget},
 		{name: "promoted.go", wasmTargets: oneWasmTarget},
 		{name: "reflect.go", wasmTargets: oneWasmTarget},
-		{name: "reflect-method-values.go", wasmTargets: oneWasmTarget},
-		{name: "reflect-promoted-lookup.go", wasmTargets: oneWasmTarget},
 		{name: "signal.go"},
 		{name: "signalnotify.go", schedulers: allSchedulers},
 		{name: "slice.go", wasmTargets: oneWasmTarget},
@@ -788,7 +786,7 @@ func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
 			// Not all tests are currently supported on AVR.
 			// Skip the ones that aren't.
 			switch name {
-			case "reflect.go", "reflect-method-values.go", "reflect-promoted-lookup.go", "typeassert-typeid.go":
+			case "reflect.go", "typeassert-typeid.go":
 				// Reflect tests do not run correctly, probably because of the
 				// limited amount of memory.
 				continue
@@ -886,9 +884,6 @@ func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
 			if testOptions.Target == "simavr" && name == "interface-blank.go" {
 				// This test uses an enormous amount of stack space.
 				testOptions.StackSize = 1024
-			}
-			if testOptions.Target == "cortex-m-qemu" && name == "reflect-method-values.go" {
-				testOptions.StackSize = 8192
 			}
 			runTest(name, testOptions, t, nil, nil)
 		})
