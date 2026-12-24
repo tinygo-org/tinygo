@@ -85,6 +85,7 @@ const (
 	MAP_FILE      = 0x0000 // map from file (default)
 	MAP_ANON      = 0x1000 // allocated from memory, swap space
 	MAP_ANONYMOUS = MAP_ANON
+	MAP_POPULATE  = 0x8000 // prefault page tables (Linux value)
 )
 
 func Open(path string, mode int, perm uint32) (fd int, err error) {
