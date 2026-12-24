@@ -227,7 +227,7 @@ func (p Pin) SetInterrupt(change PinChange, callback func(Pin)) error {
 	core := CurrentCore()
 	if callback == nil {
 		// disable current interrupt
-		p.setInterrupt(change, false)
+		p.setInterrupt(PinToggle, false)
 		pinCallbacks[core][p] = nil
 		return nil
 	}
