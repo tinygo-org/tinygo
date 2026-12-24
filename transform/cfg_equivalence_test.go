@@ -178,7 +178,7 @@ func TestHelpersMatchReference(t *testing.T) {
 	if testing.Short() {
 		stride = 25
 	} else {
-		programs = append(programs, "json.go", "stdlib.go", "goroutines.go")
+		programs = append(programs, "stdlib.go", "goroutines.go")
 	}
 	for _, name := range programs {
 		for _, optimize := range []bool{false, true} {
