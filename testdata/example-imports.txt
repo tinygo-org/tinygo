@@ -1286,7 +1286,6 @@ unsafe
 
 # examples/psram -target=pico-plus2
 cmp
-device
 device/arm
 device/rp
 errors
@@ -1412,7 +1411,6 @@ unicode/utf8
 unsafe
 
 # examples/reset -target=pico2
-device
 device/arm
 device/rp
 errors
