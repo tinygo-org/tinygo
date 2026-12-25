@@ -46,6 +46,12 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	r.skipPackage("crypto/internal/upki")
 	// Go 1.28 needs internal/synctest.isInBubble and internal/runtime/atomic.Loadint32.
 	r.skipPackage("internal/synctest")
+	// The OutOfBounds subtests need mmap and mprotect for guard pages.
+	if baremetal || wasip2 {
+		r.skipTest("crypto", `TestChaCha20Poly1305/.*/OutOfBounds`)
+		r.skipTest("crypto/aes", `TestAESBlock/.*/.*/OutOfBounds`)
+		r.skipTest("crypto/des", `TestDESBlock/.*/.*/OutOfBounds`)
+	}
 	if wasi {
 		r.skipTests("io",
 			"TestMultiReaderFlatten",
