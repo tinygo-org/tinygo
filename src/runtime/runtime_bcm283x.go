@@ -68,18 +68,8 @@ func nanosecondsToTicks(ns int64) timeUnit {
 }
 
 func sleepTicks(d timeUnit) {
+	core := currentCPU()
 	end := ticks() + d
-	for ticks() < end {
+	for ticks() < end && !sleepWoken(core) {
 	}
-}
-
-//export bcm283x_return_to_uboot
-func returnToUBoot(code int)
-
-func exit(code int) {
-	returnToUBoot(code)
-}
-
-func abort() {
-	returnToUBoot(1)
 }

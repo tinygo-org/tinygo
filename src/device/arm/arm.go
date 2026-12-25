@@ -221,6 +221,18 @@ func WFI()
 //export tinygo_arm_get_ipsr
 func IPSR() uintptr
 
+// MPIDR returns the multiprocessor affinity register, which identifies the core.
+// The A and R profiles have it from ARMv7. See MPIDR in the ARMv7-A ARM.
+//
+//export tinygo_arm_get_mpidr
+func MPIDR() uintptr
+
+// Yield tells the processor that this core is in a spin loop. It is available
+// on the A and R profiles from ARMv7.
+//
+//export tinygo_arm_yield
+func Yield()
+
 // SetBASEPRI sets the BASEPRI register. The processor does not execute
 // exceptions with a priority value equal to or greater than BASEPRI.
 // BASEPRI exists on ARMv7-M and ARMv8-M Mainline only, ARMv7-M ARM section B1.4.3.

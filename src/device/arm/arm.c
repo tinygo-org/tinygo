@@ -127,6 +127,18 @@ uintptr_t tinygo_arm_get_ipsr() {
 }
 #endif
 
+#if __ARM_ARCH >= 7 && (!defined(__ARM_ARCH_PROFILE) || __ARM_ARCH_PROFILE != 'M')
+uintptr_t tinygo_arm_get_mpidr() {
+    uintptr_t result;
+    asm volatile("mrc p15, 0, %0, c0, c0, 5" : "=r"(result));
+    return result;
+}
+
+void tinygo_arm_yield() {
+    asm volatile("yield" ::: "memory");
+}
+#endif
+
 // ARMv6-M and ARMv8-M Baseline have no BASEPRI, as __set_BASEPRI in CMSIS cmsis_gcc.h.
 #if defined(__ARM_ARCH_7M__) || defined(__ARM_ARCH_7EM__) || defined(__ARM_ARCH_8M_MAIN__) || defined(__ARM_ARCH_8_1M_MAIN__)
 void tinygo_arm_set_basepri(uintptr_t value) {
