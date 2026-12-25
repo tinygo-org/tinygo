@@ -183,6 +183,7 @@ func Monitor(executable, port string, config *compileopts.Config) error {
 		return err
 	}
 	defer tty.Close()
+	flushTTYInput(tty)
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt)
