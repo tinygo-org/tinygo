@@ -1287,7 +1287,7 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 		if err != nil {
 			return nil, err
 		}
-	case "esp32", "esp32-img", "esp32c3", "esp32s3", "esp32c5", "esp32c6", "esp32h2", "esp32p4", "esp8266":
+	case "esp32", "esp32-img", "esp32c3", "esp32s3", "esp32c5", "esp32c6", "esp32h2", "esp32p4", "esp8266", "esp8266-wifi":
 		// Special format for the ESP family of chips (parsed by the ROM
 		// bootloader).
 		result.Binary = filepath.Join(tmpdir, "main"+outext)

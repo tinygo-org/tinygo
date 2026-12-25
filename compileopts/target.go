@@ -59,6 +59,7 @@ type TargetSpec struct {
 	PortReset        string   `json:"flash-1200-bps-reset,omitempty"`
 	SerialPort       []string `json:"serial-port,omitempty"` // serial port IDs in the form "vid:pid"
 	FlashMethod      string   `json:"flash-method,omitempty"`
+	FlashMode        string   `json:"flash-mode,omitempty"`
 	FlashVolume      []string `json:"msd-volume-name,omitempty"`
 	FlashFilename    string   `json:"msd-firmware-name,omitempty"`
 	FirmwareExts     []string `json:"firmware-extensions,omitempty"`
