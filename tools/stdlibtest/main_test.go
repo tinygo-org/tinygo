@@ -153,7 +153,7 @@ func TestWASIHostExclusion(t *testing.T) {
 			t.Fatal(rules.err)
 		}
 		plan := rules.planPackage("html/template")
-		want := []string{`^TestMaxExecDepth$`}
+		want := []string{`^TestNotInterfaceable$`, `^TestMaxExecDepth$`}
 		if host == "windows" {
 			want = append(want, `^TestEmptyTemplateHTML$`)
 		}
