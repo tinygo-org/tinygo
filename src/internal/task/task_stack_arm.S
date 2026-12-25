@@ -3,6 +3,11 @@
 // Only generate .debug_frame, don't generate .eh_frame.
 .cfi_sections .debug_frame
 
+#if defined(__ARM_FP)
+// The LLVM 15 assembler does not enable the FPU for ARMv6.
+.fpu vfpv2
+#endif
+
 .section .text.tinygo_startTask
 .global  tinygo_startTask
 .type    tinygo_startTask, %function
@@ -40,6 +45,10 @@ tinygo_swapTask:
     // r1 = oldStack *uintptr
 
     // Save all callee-saved registers:
+    sub sp, #64
+    #if defined(__ARM_FP)
+    vstmia sp, {d8-d15}
+    #endif
     push {r4-r11, lr}
 
     // Save the current stack pointer in oldStack.
@@ -50,4 +59,9 @@ tinygo_swapTask:
 
     // Load state from new task and branch to the previous position in the
     // program.
-    pop {r4-r11, pc}
+    pop {r4-r11, lr}
+    #if defined(__ARM_FP)
+    vldmia sp, {d8-d15}
+    #endif
+    add sp, #64
+    bx lr
