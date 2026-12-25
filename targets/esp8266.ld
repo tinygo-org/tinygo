@@ -5,13 +5,16 @@ MEMORY
     /* Data RAM. Allows byte access. */
     DRAM  (rw) : ORIGIN = 0x3FFE8000, LENGTH = 80K
     /* Instruction RAM. */
-    IRAM  (x)  : ORIGIN = 0x40100000, LENGTH = 32K
+    IRAM  (x)  : ORIGIN = 0x40100000, LENGTH = 48K
+    /* First MB of flash, mapped by Cache_Read_Enable(0, 0, 0). The image puts
+     * this at flash offset 0x10000, like the eagle.irom0text.bin of the SDK. */
+    IROM  (rx) : ORIGIN = 0x40210000, LENGTH = 1M - 64K
 }
 
 /* The entry point. It is set in the image flashed to the chip, so must be
  * defined.
  */
-ENTRY(main)
+ENTRY(call_start)
 
 SECTIONS
 {
@@ -24,14 +27,13 @@ SECTIONS
         *(.data.*)
     } >DRAM
 
-    /* Constant global variables.
-     * Note that they still need to be loaded in RAM because the ESP8266 doesn't
-     * allow byte access to flash.
+    /* Constant global variables of C code. They stay in RAM because the WiFi
+     * libraries read them while the flash cache is off.
      */
     .rodata : ALIGN(4)
     {
-        *(.rodata)
-        *(.rodata.*)
+        *(EXCLUDE_FILE(*main.o) .rodata EXCLUDE_FILE(*main.o) .rodata.*)
+        *(.rodata2 .rodata2.*)
     } >DRAM
 
     /* Global variables that are mutable and zero-initialized.
@@ -42,19 +44,42 @@ SECTIONS
         _sbss = ABSOLUTE(.);
         *(.bss)
         *(.bss.*)
+        *(COMMON)
         . = ALIGN (4);
         _ebss = ABSOLUTE(.);
     } >DRAM
 
-    /* Constant literals and code. Loaded into IRAM for now. Eventually, most
-     * code should be executed directly from flash.
-     * Note that literals must be before code for the l32r instruction to work.
+    /* Code that must run before the flash cache is on, or while it is off.
+     * Literals stay next to their code so l32r can reach them.
+     */
+    .iram.text : ALIGN(4)
+    {
+        /* VECBASE points here, the start of IRAM is suitably aligned. */
+        KEEP(*(.iram.vectors))
+        *(.iram.literal .iram.text)
+        *(.iram.literal.* .iram.text.*)
+        *(.iram1 .iram1.* .wifi0iram .wifi0iram.*)
+        /* The PHY changes clocks and turns the cache off while it runs, so
+         * ESP8266_RTOS_SDK keeps libphy in IRAM, see linker.lf of the SDK. */
+        *libphy.a:*(.literal .text .literal.* .text.* .literal2 .text2 .literal2.* .text2.*)
+    } >IRAM
+
+    /* All other code runs from flash.
      */
     .text : ALIGN(4)
     {
         *(.literal .text)
         *(.literal.* .text.*)
-    } >IRAM
+        *(.literal2 .text2 .literal2.* .text2.*)
+    } >IROM
+
+    /* Constant global variables of Go code, compiled into main.o. The exception
+     * handler emulates the 8 and 16 bit loads that flash does not allow.
+     */
+    .irom.rodata : ALIGN(4)
+    {
+        *main.o(.rodata .rodata.*)
+    } >IROM
 }
 
 _heap_start = _ebss;
@@ -105,3 +130,12 @@ __umulsidi3   = 0x4000dcf0;
 /* Proprietary ROM function needed for proper clock configuration.
  */
 rom_i2c_writeReg = 0x400072d8;
+
+/* ROM functions the WiFi libraries of ESP8266_RTOS_SDK call.
+ * Source: esp8266.rom.ld of ESP8266_RTOS_SDK and eagle.rom.addr.v6.ld of
+ * ESP8266_NONOS_SDK.
+ */
+Cache_Read_Disable       = 0x400047f0;
+ets_printf               = 0x400024cc;
+ets_update_cpu_frequency = 0x40002f04;
+lldesc_build_chain       = 0x40004f40;
