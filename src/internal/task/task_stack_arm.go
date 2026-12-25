@@ -18,6 +18,9 @@ type calleeSavedRegs struct {
 	r11 uintptr
 
 	pc uintptr
+
+	// d8-d15, unused without an FPU. Not uint64, which would add padding.
+	fp [16]uint32
 }
 
 // archInit runs architecture-specific setup for the goroutine startup.
