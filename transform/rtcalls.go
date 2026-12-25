@@ -104,8 +104,8 @@ func OptimizeStringEqual(mod llvm.Module) {
 }
 
 // OptimizeStringFromBytes removes the copy in runtime.stringFromBytes calls
-// when the string is only read by calls in the same basic block. This
-// optimizes the following pattern:
+// when the string is only read by calls in the same basic block, or after
+// bounds checks that branch to a panic. This optimizes the following pattern:
 //
 //	utf8.RuneCountInString(string(p))
 func OptimizeStringFromBytes(mod llvm.Module) {
@@ -175,10 +175,6 @@ func isTransientReadOnlyPointer(conversion, ptr llvm.Value) bool {
 		if callee.IsAFunction().IsNil() {
 			return false
 		}
-		// Only this block is walked, so a use elsewhere could run after a write.
-		if use.InstructionParent() != block {
-			return false
-		}
 		if !callWritesOnlyLocal(use, callee, source) {
 			return false
 		}
@@ -197,9 +193,22 @@ func isTransientReadOnlyPointer(conversion, ptr llvm.Value) bool {
 
 	// Walk from the conversion to the last use. Any instruction that might
 	// write memory before then could modify the bytes the string refers to.
-	for inst := llvm.NextInstruction(conversion); !inst.IsNil() && len(pending) > 0; inst = llvm.NextInstruction(inst) {
+	// A use the walk does not reach stays pending.
+	visited := map[llvm.BasicBlock]bool{block: true}
+	inst := llvm.NextInstruction(conversion)
+	for !inst.IsNil() && len(pending) > 0 {
 		if pending[inst] {
 			delete(pending, inst)
+			inst = llvm.NextInstruction(inst)
+			continue
+		}
+		if !inst.IsABranchInst().IsNil() {
+			next, ok := onlyLiveSuccessor(inst)
+			if !ok || visited[next] {
+				return false
+			}
+			visited[next] = true
+			inst = next.FirstInstruction()
 			continue
 		}
 		switch inst.InstructionOpcode() {
@@ -230,13 +239,39 @@ func isTransientReadOnlyPointer(conversion, ptr llvm.Value) bool {
 		case llvm.Alloca, llvm.ExtractValue, llvm.InsertValue, llvm.GetElementPtr, llvm.BitCast,
 			llvm.ICmp, llvm.Select, llvm.ZExt, llvm.SExt, llvm.Trunc,
 			llvm.Add, llvm.Sub, llvm.Mul, llvm.And, llvm.Or, llvm.Xor,
-			llvm.Shl, llvm.LShr, llvm.AShr, llvm.Load:
+			llvm.Shl, llvm.LShr, llvm.AShr, llvm.Load, llvm.PHI:
 		default:
 			// Anything else may write, including memcpy, atomics, fences and other calls.
 			return false
 		}
+		inst = llvm.NextInstruction(inst)
 	}
 	return len(pending) == 0
+}
+
+// onlyLiveSuccessor returns the block a branch continues to when every other
+// target ends in unreachable, such as a bounds check panic.
+func onlyLiveSuccessor(br llvm.Value) (llvm.BasicBlock, bool) {
+	var next llvm.BasicBlock
+	for i := 0; i < br.SuccessorsCount(); i++ {
+		succ := br.Successor(i)
+		if !succ.LastInstruction().IsAUnreachableInst().IsNil() {
+			continue
+		}
+		if !next.IsNil() {
+			return llvm.BasicBlock{}, false
+		}
+		next = succ
+	}
+	if next.IsNil() {
+		return llvm.BasicBlock{}, false
+	}
+	// Another predecessor could write the bytes before reaching the use.
+	use := next.AsValue().FirstUse()
+	if use.IsNil() || !use.NextUse().IsNil() || use.User() != br {
+		return llvm.BasicBlock{}, false
+	}
+	return next, true
 }
 
 // isReadOnlyFunction returns whether the function is known not to write any

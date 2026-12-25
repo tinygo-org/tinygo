@@ -192,6 +192,74 @@ entry:
   ret void
 }
 
+declare void @runtime.slicePanic(ptr)
+
+define i64 @testBoundsCheck(ptr %p, i64 %len, i64 %cap, i64 %max) {
+entry:
+  %oob = icmp ugt i64 %len, %max
+  br i1 %oob, label %slice.throw, label %slice.next
+
+slice.next:                                       ; preds = %entry
+  %n = call i64 @count(ptr %p, i64 %len)
+  ret i64 %n
+
+slice.throw:                                      ; preds = %entry
+  call void @runtime.slicePanic(ptr undef)
+  unreachable
+}
+
+define i64 @testBoundsCheckWriteAfter(ptr %p, i64 %len, i64 %cap, i64 %max) {
+entry:
+  %s = call { ptr, i64 } @runtime.stringFromBytes(ptr %p, i64 %len, i64 %cap)
+  %oob = icmp ugt i64 %len, %max
+  br i1 %oob, label %slice.throw, label %slice.next
+
+slice.next:                                       ; preds = %entry
+  call void @write()
+  %s.ptr = extractvalue { ptr, i64 } %s, 0
+  %s.len = extractvalue { ptr, i64 } %s, 1
+  %n = call i64 @count(ptr %s.ptr, i64 %s.len)
+  ret i64 %n
+
+slice.throw:                                      ; preds = %entry
+  call void @runtime.slicePanic(ptr undef)
+  unreachable
+}
+
+define i64 @testBothTargetsLive(ptr %p, i64 %len, i64 %cap, i1 %c) {
+entry:
+  %s = call { ptr, i64 } @runtime.stringFromBytes(ptr %p, i64 %len, i64 %cap)
+  br i1 %c, label %use, label %other
+
+use:                                              ; preds = %entry
+  %s.ptr = extractvalue { ptr, i64 } %s, 0
+  %s.len = extractvalue { ptr, i64 } %s, 1
+  %n = call i64 @count(ptr %s.ptr, i64 %s.len)
+  ret i64 %n
+
+other:                                            ; preds = %entry
+  ret i64 0
+}
+
+define i64 @testJoinedBlock(ptr %p, i64 %len, i64 %cap, i1 %c) {
+entry:
+  %s = call { ptr, i64 } @runtime.stringFromBytes(ptr %p, i64 %len, i64 %cap)
+  br i1 %c, label %write, label %next
+
+write:                                            ; preds = %entry
+  call void @write()
+  br label %use
+
+next:                                             ; preds = %entry
+  br label %use
+
+use:                                              ; preds = %next, %write
+  %s.ptr = extractvalue { ptr, i64 } %s, 0
+  %s.len = extractvalue { ptr, i64 } %s, 1
+  %n = call i64 @count(ptr %s.ptr, i64 %s.len)
+  ret i64 %n
+}
+
 attributes #0 = { memory(argmem: read) }
 attributes #1 = { "tinygo-writes-args-only" }
 attributes #2 = { "tinygo-writes-console-only" }
