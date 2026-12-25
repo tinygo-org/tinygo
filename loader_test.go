@@ -50,26 +50,29 @@ func TestTest(t *testing.T) {
 
 			emuCheck(t, targ.opts)
 
-			t.Run("Pass", func(t *testing.T) {
-				t.Parallel()
+			// The WASI package also checks the working directory.
+			if targ.name == "Host" || targ.name == "WASI" {
+				t.Run("Pass", func(t *testing.T) {
+					t.Parallel()
 
-				// Test a package which builds and passes normally.
+					// Test a package which builds and passes normally.
 
-				var wg sync.WaitGroup
-				defer wg.Wait()
+					var wg sync.WaitGroup
+					defer wg.Wait()
 
-				out := ioLogger(t, &wg)
-				defer out.Close()
+					out := ioLogger(t, &wg)
+					defer out.Close()
 
-				opts := targ.opts
-				passed, err := Test("github.com/tinygo-org/tinygo/testdata/testing/pass", false, out, out, &opts, "")
-				if err != nil {
-					t.Errorf("test error: %v", err)
-				}
-				if !passed {
-					t.Error("test failed")
-				}
-			})
+					opts := targ.opts
+					passed, err := Test("github.com/tinygo-org/tinygo/testdata/testing/pass", false, out, out, &opts, "")
+					if err != nil {
+						t.Errorf("test error: %v", err)
+					}
+					if !passed {
+						t.Error("test failed")
+					}
+				})
+			}
 
 			t.Run("Fail", func(t *testing.T) {
 				t.Parallel()
@@ -82,13 +85,17 @@ func TestTest(t *testing.T) {
 				out := ioLogger(t, &wg)
 				defer out.Close()
 
+				var output bytes.Buffer
 				opts := targ.opts
-				passed, err := Test("github.com/tinygo-org/tinygo/testdata/testing/fail", false, out, out, &opts, "")
+				passed, err := Test("github.com/tinygo-org/tinygo/testdata/testing/fail", false, io.MultiWriter(&output, out), out, &opts, "")
 				if err != nil {
 					t.Errorf("test error: %v", err)
 				}
 				if passed {
 					t.Error("test passed")
+				}
+				if !strings.Contains(output.String(), "--- FAIL: TestFail") {
+					t.Error("missing --- FAIL: TestFail in output")
 				}
 			})
 
