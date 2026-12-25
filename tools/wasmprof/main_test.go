@@ -1,14 +1,41 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/pprof/profile"
+	"github.com/tinygo-org/tinygo/builder"
+	"github.com/tinygo-org/tinygo/compileopts"
+	"github.com/tinygo-org/tinygo/interp"
 )
+
+// This TestMain is necessary because TinyGo may also be invoked to run certain
+// LLVM tools in a separate process. Not capturing these invocations would lead
+// to recursive tests.
+func TestMain(m *testing.M) {
+	if len(os.Args) >= 2 {
+		switch os.Args[1] {
+		case "clang", "ld.lld", "wasm-ld":
+			// Invoke a specific tool.
+			err := builder.RunTool(os.Args[1], os.Args[2:]...)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			os.Exit(0)
+		}
+	}
+
+	// Run normal tests.
+	os.Exit(m.Run())
+}
 
 func TestParseObjdump(t *testing.T) {
 	text := `
@@ -74,15 +101,13 @@ func TestIsTombstone(t *testing.T) {
 }
 
 // TestEndToEnd checks that a hot loop is attributed to the right line. It
-// needs tinygo and wasmtime on PATH.
+// needs wasmtime on PATH.
 func TestEndToEnd(t *testing.T) {
 	if testing.Short() {
 		t.Skip("short mode")
 	}
-	for _, tool := range []string{"tinygo", "wasmtime"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skipf("%s not found", tool)
-		}
+	if _, err := exec.LookPath("wasmtime"); err != nil {
+		t.Skip("wasmtime not found")
 	}
 	dir := t.TempDir()
 	src := `package main
@@ -111,7 +136,21 @@ func main() {
 		return p
 	}
 	mainGo := write("main.go", src)
-	wasm := filepath.Join(dir, "main.wasm")
+	config, err := builder.NewConfig(&compileopts.Options{
+		Target:                  "wasip1",
+		Semaphore:               make(chan struct{}, runtime.GOMAXPROCS(0)),
+		InterpTimeout:           180 * time.Second,
+		InterpMaxLoopIterations: interp.DefaultMaxInterpBlockEntries,
+		Debug:                   true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := builder.Build(mainGo, "", t.TempDir(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wasm := result.Binary
 	prof := filepath.Join(dir, "guest.json")
 	out := filepath.Join(dir, "cpu.pprof")
 	runCmd := func(name string, args ...string) {
@@ -122,7 +161,6 @@ func main() {
 			t.Fatalf("%s %s: %v\n%s", name, strings.Join(args, " "), err, b)
 		}
 	}
-	runCmd("tinygo", "build", "-o", wasm, "-target=wasip1", mainGo)
 	runCmd("wasmtime", "run", "--profile=guest,"+prof+",1ms", wasm)
 	if err := run(wasm, prof, out, "wasmtime", nil, false, false); err != nil {
 		t.Fatal(err)
