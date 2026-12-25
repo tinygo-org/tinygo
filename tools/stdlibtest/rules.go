@@ -40,12 +40,22 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	r.skipPackage("go/types")
 	r.skipPackage("hash/maphash")
 	r.skipPackage("internal/types/errors")
+	r.skipPackage("internal/runtime/maps")
 	// OID encoding and self-signed certificate tests fail.
 	r.skipPackage("crypto/x509")
 	// The tests need os.OpenRoot.
 	r.skipPackage("crypto/internal/upki")
 	// Go 1.28 needs internal/synctest.isInBubble and internal/runtime/atomic.Loadint32.
 	r.skipPackage("internal/synctest")
+	// Go 1.28 adds these tests. TinyGo allocates more than they allow.
+	r.skipTests("crypto/mlkem", "TestAllocations")
+	r.skipTests("encoding/base64", "TestEncodeToStringAllocs")
+	r.skipTests("encoding/json", "TestUnmarshalRepeatedErrorAllocs")
+	r.skipTests("encoding/json/v2", "TestMarshalInterfaceNoCopy")
+	r.skipTests("regexp", "TestFindAllNoMatchAllocs")
+	// Go 1.28 adds these tests. reflect.Value.CanInterface reports true for values that are not in the heap.
+	r.skipTests("html/template", "TestNotInterfaceable")
+	r.skipTests("text/template", "TestPrintNotInterfaceable")
 	// The OutOfBounds subtests need mmap and mprotect for guard pages.
 	if baremetal || wasip2 {
 		r.skipTest("crypto", `TestChaCha20Poly1305/.*/OutOfBounds`)
@@ -650,7 +660,6 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	}
 	// These allocation counts are higher with the block GCs on macOS.
 	if darwin && blockGC {
-		r.skipTests("encoding/json", "TestUnmarshalRepeatedErrorAllocs")
 		r.skipTests("internal/mediatype", "TestAllocs")
 	}
 	// Bubble ownership checks start subprocesses.
