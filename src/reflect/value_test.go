@@ -624,13 +624,30 @@ func TestTinySetFromUnexportedField(t *testing.T) {
 	shouldPanic("unexported field", func() { ValueOf(&dst).Elem().Set(src.Field(0)) })
 	shouldPanic("unexported field", func() { ValueOf(&dstEmbedded).Elem().Set(src.Field(1)) })
 
-	// Elem on an unexported pointer field does not set the RO flags.
-	type ptrField struct{ p *int }
-	n := 42
-	shouldPanic("unexported field", func() { ValueOf(&dst).Elem().Set(ValueOf(ptrField{p: &n}).Field(0).Elem()) })
-	if dst != 0 || dstEmbedded.X != 0 {
-		t.Fatalf("Set copied a value from an unexported field: dst = %d, dstEmbedded = %v", dst, dstEmbedded)
+	// Elem on an unexported pointer field keeps the RO flags, also one Field deeper.
+	type ptrs struct {
+		p *int
+		s *embedded
 	}
+	n := 42
+	e := embedded{X: 8}
+	p := ValueOf(ptrs{p: &n, s: &e})
+	shouldPanic("unexported field", func() { ValueOf(&dst).Elem().Set(p.Field(0).Elem()) })
+	shouldPanic("unexported field", func() { ValueOf(&dst).Elem().Set(p.Field(1).Elem().Field(0)) })
+	shouldPanic("unexported field", func() { p.Field(0).Elem().Set(ValueOf(2)) })
+	shouldPanic("", func() { p.Field(0).Elem().SetInt(1) })
+	shouldPanic("", func() { p.Field(1).Elem().Field(0).SetInt(3) })
+	if p.Field(1).Elem().Field(0).CanSet() {
+		t.Error("CanSet is true for a field read through an unexported pointer field")
+	}
+	if p.Field(1).Elem().Field(0).CanInterface() {
+		t.Error("CanInterface is true for a field read through an unexported pointer field")
+	}
+	if dst != 0 || dstEmbedded.X != 0 || n != 42 || e.X != 8 {
+		t.Fatalf("Set used a value from an unexported field: dst = %d, dstEmbedded = %v, n = %d, e = %v", dst, dstEmbedded, n, e)
+	}
+
+	shouldPanic("zero Value", func() { ValueOf(&dst).Elem().Set(Value{}) })
 
 	// An exported field of an unexported embedded struct can be read, so it can be set from.
 	ValueOf(&dst).Elem().Set(src.Field(1).Field(0))

@@ -909,8 +909,9 @@ func (v Value) Elem() Value {
 		if ptr == nil {
 			return Value{}
 		}
-		// Don't copy RO flags
-		flags := (v.flags & (valueFlagIndirect | valueFlagExported)) | valueFlagIndirect
+		// Like in Go, keep the RO flags: a value read through an unexported
+		// pointer field stays read-only.
+		flags := v.flags&(valueFlagExported|valueFlagRO) | valueFlagIndirect
 		return Value{
 			typecode: v.typecode.elem(),
 			value:    ptr,
@@ -1362,7 +1363,10 @@ func (v Value) Set(x Value) {
 		panic("reflect.Value.Set using unaddressable value")
 	}
 	if v.isRO() {
-		panic("reflect.Value.Set using value obtained using unexported field")
+		panic("reflect: reflect.Value.Set using value obtained using unexported field")
+	}
+	if !x.IsValid() {
+		panic(&ValueError{Method: "reflect.Value.Set", Kind: Invalid})
 	}
 	if !x.isExported() || x.isRO() {
 		panic("reflect: reflect.Value.Set using value obtained using unexported field")
