@@ -63,6 +63,7 @@ func (dev *USBDevice) Detach() {
 
 func handleUSBIRQ(intr interrupt.Interrupt) {
 	status := rp.USBCTRL_REGS.INTS.Get()
+	busReset := status&rp.USBCTRL_REGS_INTS_BUS_RESET != 0
 
 	// Setup packet received
 	if (status & rp.USBCTRL_REGS_INTS_SETUP_REQ) > 0 {
@@ -87,6 +88,10 @@ func handleUSBIRQ(intr interrupt.Interrupt) {
 
 	}
 
+	if busReset {
+		cancelBootloader()
+	}
+
 	// Buffer status, one or more buffers have completed
 	if (status & rp.USBCTRL_REGS_INTS_BUFF_STATUS) > 0 {
 		if sendOnEP0DATADONE.offset > 0 {
@@ -106,6 +111,11 @@ func handleUSBIRQ(intr interrupt.Interrupt) {
 
 		s2 := rp.USBCTRL_REGS.BUFF_STATUS.Get()
 		rp.USBCTRL_REGS.BUFF_STATUS.Set(s2)
+
+		if bootloaderPending && s2&rp.USBCTRL_REGS_BUFF_STATUS_EP0_IN != 0 {
+			cancelBootloader()
+			EnterBootloader()
+		}
 
 		// OUT (PC -> rp2040)
 		for i := 0; i < 16; i++ {
@@ -129,7 +139,7 @@ func handleUSBIRQ(intr interrupt.Interrupt) {
 	}
 
 	// Bus is reset
-	if (status & rp.USBCTRL_REGS_INTS_BUS_RESET) > 0 {
+	if busReset {
 		rp.USBCTRL_REGS.SIE_STATUS.Set(rp.USBCTRL_REGS_SIE_STATUS_BUS_RESET)
 		// While detached the bus stays in SE0, so the workaround would wait forever.
 		// https://github.com/hathach/tinyusb/pull/700
@@ -140,6 +150,10 @@ func handleUSBIRQ(intr interrupt.Interrupt) {
 		rp.USBCTRL_REGS.ADDR_ENDP.Set(0)
 		initEndpoint(0, usb.ENDPOINT_TYPE_CONTROL)
 	}
+}
+
+func clearEP0InBufferStatus() {
+	rp.USBCTRL_REGS.BUFF_STATUS.Set(rp.USBCTRL_REGS_BUFF_STATUS_EP0_IN)
 }
 
 func handleUSBSetAddress(setup usb.Setup) bool {

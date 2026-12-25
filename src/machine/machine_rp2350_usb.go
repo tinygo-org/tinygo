@@ -66,6 +66,7 @@ func (dev *USBDevice) Detach() {
 
 func handleUSBIRQ(intr interrupt.Interrupt) {
 	status := rp.USB.INTS.Get()
+	busReset := status&rp.USB_INTS_BUS_RESET != 0
 
 	// Setup packet received
 	if (status & rp.USB_INTS_SETUP_REQ) > 0 {
@@ -90,6 +91,10 @@ func handleUSBIRQ(intr interrupt.Interrupt) {
 
 	}
 
+	if busReset {
+		cancelBootloader()
+	}
+
 	// Buffer status, one or more buffers have completed
 	if (status & rp.USB_INTS_BUFF_STATUS) > 0 {
 		if sendOnEP0DATADONE.offset > 0 {
@@ -109,6 +114,11 @@ func handleUSBIRQ(intr interrupt.Interrupt) {
 
 		s2 := rp.USB.BUFF_STATUS.Get()
 		rp.USB.BUFF_STATUS.Set(s2)
+
+		if bootloaderPending && s2&rp.USB_BUFF_STATUS_EP0_IN != 0 {
+			cancelBootloader()
+			EnterBootloader()
+		}
 
 		// OUT (PC -> rp2350)
 		for i := 0; i < 16; i++ {
@@ -132,13 +142,17 @@ func handleUSBIRQ(intr interrupt.Interrupt) {
 	}
 
 	// Bus is reset
-	if (status & rp.USB_INTS_BUS_RESET) > 0 {
+	if busReset {
 		rp.USB.SIE_STATUS.Set(rp.USB_SIE_STATUS_BUS_RESET)
 		//fixRP2040UsbDeviceEnumeration()
 
 		rp.USB.ADDR_ENDP.Set(0)
 		initEndpoint(0, usb.ENDPOINT_TYPE_CONTROL)
 	}
+}
+
+func clearEP0InBufferStatus() {
+	rp.USB.BUFF_STATUS.Set(rp.USB_BUFF_STATUS_EP0_IN)
 }
 
 func handleUSBSetAddress(setup usb.Setup) bool {
