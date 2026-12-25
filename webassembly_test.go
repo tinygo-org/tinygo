@@ -15,7 +15,6 @@ import (
 	"github.com/tetratelabs/wazero/api"
 	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 	"github.com/tetratelabs/wazero/sys"
-	"github.com/tinygo-org/tinygo/builder"
 )
 
 // Test WebAssembly files for certain properties.
