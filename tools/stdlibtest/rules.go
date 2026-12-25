@@ -311,6 +311,8 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	}
 
 	if wasip2 {
+		// vendor/golang.org/x/sys/cpu panics with "unknown architecture" during init.
+		r.skipPackage("crypto")
 		r.skipTests("archive/tar", "TestFileInfoHeaderSymlink")
 		r.skipTests("debug/elf", "TestNoSectionOverlaps")
 	}
