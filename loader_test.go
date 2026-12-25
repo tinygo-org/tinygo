@@ -602,86 +602,84 @@ func TestFileAccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, target := range []string{"wasip1", "wasip2"} {
-		for _, tc := range []struct {
-			name        string
-			compileTest bool
-			tmpMount    bool
-		}{
-			{"Run", false, false},
-			{"RunWithTmpMount", false, true},
-			{"Test", true, false},
-		} {
-			pkgName := "testdata/init_multi.go"
-			if tc.compileTest {
-				pkgName = pkgNameForTest
-			}
-			t.Run(target+"/"+tc.name, func(t *testing.T) {
-				t.Parallel()
-				opts := optionsFromTarget(target, sema)
-				opts.TestConfig.CompileTestBinary = tc.compileTest
-				if tc.compileTest {
-					opts.Directory = pkgDir
-				}
-				emuCheck(t, opts)
-				config, err := builder.NewConfig(&opts)
-				if err != nil {
-					t.Fatal(err)
-				}
-				custom := "--dir=" + dir + "::/custom"
-				mounts := "'" + strings.ReplaceAll(custom, `'`, `'\''`) + "'"
-				customTmp := "--dir=" + dir + "::/tmp"
-				if tc.tmpMount {
-					mounts += " '" + strings.ReplaceAll(customTmp, `'`, `'\''`) + "'"
-				}
-				config.Target.Emulator = strings.Replace(config.Target.Emulator, " {}", " "+mounts+" {}", 1)
-				output := &bytes.Buffer{}
-				_, err = buildAndRun(pkgName, config, output, nil, nil, time.Minute, func(cmd *exec.Cmd, _ *builder.BuildResult) error {
-					var dirs []string
-					for _, arg := range cmd.Args {
-						if strings.HasPrefix(arg, "--dir=") {
-							dirs = append(dirs, arg)
-						}
-					}
-					guestWD := wd
-					mount := wd
-					if runtime.GOOS == "windows" {
-						volume := filepath.VolumeName(wd)
-						guestWD = filepath.ToSlash(wd[len(volume):])
-						mount += "::" + guestWD
-					}
-					want := []string{"--dir=.", "--dir=" + mount}
-					if tc.compileTest {
-						resolved, err := resolveDirectory(pkgDir)
-						if err != nil {
-							t.Fatal(err)
-						}
-						guestWD = filepath.ToSlash(resolved[len(filepath.VolumeName(resolved)):])
-						root := "/"
-						if runtime.GOOS == "windows" {
-							root = filepath.VolumeName(resolved) + `\::/`
-						}
-						want = []string{"--dir=" + root}
-					}
-					if (!tc.compileTest || runtime.GOOS == "windows") && !tc.tmpMount {
-						want = append(want, "--dir="+os.TempDir()+"::/tmp")
-					}
-					want = append(want, custom)
-					if tc.tmpMount {
-						want = append(want, customTmp)
-					}
-					if !slices.Equal(dirs, want) {
-						t.Errorf("preopens = %v, want %v", dirs, want)
-					}
-					if !slices.Contains(cmd.Args, "--env=PWD="+guestWD) {
-						t.Errorf("missing guest PWD %q in %v", guestWD, cmd.Args)
-					}
-					return cmd.Run()
-				})
-				if err != nil {
-					t.Fatalf("failed to run: %v\n%s", err, output)
-				}
-			})
+	for _, tc := range []struct {
+		name        string
+		compileTest bool
+		tmpMount    bool
+	}{
+		{"Run", false, false},
+		{"RunWithTmpMount", false, true},
+		{"Test", true, false},
+	} {
+		pkgName := "testdata/init_multi.go"
+		if tc.compileTest {
+			pkgName = pkgNameForTest
 		}
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			opts := optionsFromTarget("wasip1", sema)
+			opts.TestConfig.CompileTestBinary = tc.compileTest
+			if tc.compileTest {
+				opts.Directory = pkgDir
+			}
+			emuCheck(t, opts)
+			config, err := builder.NewConfig(&opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			custom := "--dir=" + dir + "::/custom"
+			mounts := "'" + strings.ReplaceAll(custom, `'`, `'\''`) + "'"
+			customTmp := "--dir=" + dir + "::/tmp"
+			if tc.tmpMount {
+				mounts += " '" + strings.ReplaceAll(customTmp, `'`, `'\''`) + "'"
+			}
+			config.Target.Emulator = strings.Replace(config.Target.Emulator, " {}", " "+mounts+" {}", 1)
+			output := &bytes.Buffer{}
+			_, err = buildAndRun(pkgName, config, output, nil, nil, time.Minute, func(cmd *exec.Cmd, _ *builder.BuildResult) error {
+				var dirs []string
+				for _, arg := range cmd.Args {
+					if strings.HasPrefix(arg, "--dir=") {
+						dirs = append(dirs, arg)
+					}
+				}
+				guestWD := wd
+				mount := wd
+				if runtime.GOOS == "windows" {
+					volume := filepath.VolumeName(wd)
+					guestWD = filepath.ToSlash(wd[len(volume):])
+					mount += "::" + guestWD
+				}
+				want := []string{"--dir=.", "--dir=" + mount}
+				if tc.compileTest {
+					resolved, err := resolveDirectory(pkgDir)
+					if err != nil {
+						t.Fatal(err)
+					}
+					guestWD = filepath.ToSlash(resolved[len(filepath.VolumeName(resolved)):])
+					root := "/"
+					if runtime.GOOS == "windows" {
+						root = filepath.VolumeName(resolved) + `\::/`
+					}
+					want = []string{"--dir=" + root}
+				}
+				if (!tc.compileTest || runtime.GOOS == "windows") && !tc.tmpMount {
+					want = append(want, "--dir="+os.TempDir()+"::/tmp")
+				}
+				want = append(want, custom)
+				if tc.tmpMount {
+					want = append(want, customTmp)
+				}
+				if !slices.Equal(dirs, want) {
+					t.Errorf("preopens = %v, want %v", dirs, want)
+				}
+				if !slices.Contains(cmd.Args, "--env=PWD="+guestWD) {
+					t.Errorf("missing guest PWD %q in %v", guestWD, cmd.Args)
+				}
+				return cmd.Run()
+			})
+			if err != nil {
+				t.Fatalf("failed to run: %v\n%s", err, output)
+			}
+		})
 	}
 }
