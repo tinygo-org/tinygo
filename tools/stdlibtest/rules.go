@@ -42,6 +42,10 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	r.skipPackage("internal/types/errors")
 	// OID encoding and self-signed certificate tests fail.
 	r.skipPackage("crypto/x509")
+	// The tests need os.OpenRoot.
+	r.skipPackage("crypto/internal/upki")
+	// Go 1.28 needs internal/synctest.isInBubble and internal/runtime/atomic.Loadint32.
+	r.skipPackage("internal/synctest")
 	if wasi {
 		r.skipTests("io",
 			"TestMultiReaderFlatten",
