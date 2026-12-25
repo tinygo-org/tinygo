@@ -1,14 +1,14 @@
-// Multicore support code for the BCM2837.
+// Multicore support code for the BCM2836 and BCM2837.
 
 .arm
 
 // Mark cached memory as inner shareable in the U-Boot translation tables, so
 // that caches and exclusive accesses work between cores. Call this in Hyp mode.
 // ARM DDI 0487E.a G5.7.4 (long descriptor memory attributes).
-.section .text.bcm2837_share_memory, "ax"
-.global bcm2837_share_memory
-.type   bcm2837_share_memory, %function
-bcm2837_share_memory:
+.section .text.bcm283x_share_memory, "ax"
+.global bcm283x_share_memory
+.type   bcm283x_share_memory, %function
+bcm283x_share_memory:
     push    {r4, lr}
     mrrc    p15, 4, r0, r1, c2          // HTTBR
     mov     r1, #4                      // level 1 entries, 1 GiB each
@@ -37,12 +37,12 @@ bcm2837_share_memory:
     pop     {r4, pc}
 
 // Start cores 1 to 3 with the MMU settings of core 0.
-.section .text.bcm2837_start_cores, "ax"
-.global bcm2837_start_cores
-.type   bcm2837_start_cores, %function
-bcm2837_start_cores:
+.section .text.bcm283x_start_cores, "ax"
+.global bcm283x_start_cores
+.type   bcm283x_start_cores, %function
+bcm283x_start_cores:
     push    {r4, lr}
-    bl      bcm2837_share_memory
+    bl      bcm283x_share_memory
 
     // The other cores read core_config with their caches off, so clean it.
     ldr     r0, =core_config
