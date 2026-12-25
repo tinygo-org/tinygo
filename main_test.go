@@ -818,16 +818,8 @@ func TestInitAllDWARF(t *testing.T) {
 		t.Skip("test reads ELF DWARF")
 	}
 
-	options := optionsFromTarget("", sema)
-	config, err := builder.NewConfig(&options)
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := builder.Build("testdata/init.go", "", t.TempDir(), config)
-	if err != nil {
-		t.Fatal("failed to build binary:", err)
-	}
-	f, err := elf.Open(result.Binary)
+	program := buildProgram(t, "testdata/init.go", optionsFromTarget("", sema))
+	f, err := elf.Open(program)
 	if err != nil {
 		t.Fatal(err)
 	}

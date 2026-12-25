@@ -170,16 +170,8 @@ func TestGoexitCrash(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			options := optionsFromTarget("wasip1", sema)
 			options.PanicStrategy = tc.panicStrategy
-			config, err := builder.NewConfig(&options)
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			result, err := builder.Build("testdata/goexit.go", ".wasm", t.TempDir(), config)
-			if err != nil {
-				t.Fatal("failed to build binary:", err)
-			}
-			data, err := os.ReadFile(result.Binary)
+			program := buildProgram(t, "testdata/goexit.go", options)
+			data, err := os.ReadFile(program)
 			if err != nil {
 				t.Fatal("failed to read binary:", err)
 			}
@@ -191,7 +183,7 @@ func TestGoexitCrash(t *testing.T) {
 			defer r.Close(ctx)
 			wasi_snapshot_preview1.MustInstantiate(ctx, r)
 			moduleConfig := wazero.NewModuleConfig().
-				WithArgs(result.Binary, tc.arg).
+				WithArgs(program, tc.arg).
 				WithStdout(output).
 				WithStderr(output)
 			_, err = r.InstantiateWithConfig(ctx, data, moduleConfig)

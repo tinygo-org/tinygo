@@ -313,14 +313,7 @@ func TestWASIWorkingDirectory(t *testing.T) {
 			}
 			opts := optionsFromTarget(target, sema)
 			emuCheck(t, opts)
-			config, err := builder.NewConfig(&opts)
-			if err != nil {
-				t.Fatal(err)
-			}
-			result, err := builder.Build(TESTDATA+"/env.go", "wasm", t.TempDir(), config)
-			if err != nil {
-				t.Fatal(err)
-			}
+			program := buildProgram(t, TESTDATA+"/env.go", opts)
 			wd, err := os.Getwd()
 			if err != nil {
 				t.Fatal(err)
@@ -344,7 +337,7 @@ func TestWASIWorkingDirectory(t *testing.T) {
 					args := append([]string{"run"}, wasmtimeFlags...)
 					args = append(args, "--env=ENV1=VALUE1", "--env=ENV2=VALUE2", "--env=EXPECT_CWD="+tc.cwd)
 					args = append(args, tc.args...)
-					args = append(args, result.Binary, "first", "second")
+					args = append(args, program, "first", "second")
 					ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 					defer cancel()
 					output, err := exec.CommandContext(ctx, "wasmtime", args...).CombinedOutput()
@@ -378,15 +371,7 @@ func testWASIComponentWorkingDirectory(t *testing.T, target string, wasmtimeFlag
 	opts := optionsFromTarget(target, sema)
 	opts.Tags = append(opts.Tags, "runtime_asserts")
 	emuCheck(t, opts)
-	config, err := builder.NewConfig(&opts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := t.TempDir()
-	result, err := builder.Build("testdata/wasip2_cwd.go", "wasm", dir, config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	program := buildProgram(t, "testdata/wasip2_cwd.go", opts)
 	wd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -415,7 +400,7 @@ func testWASIComponentWorkingDirectory(t *testing.T, target string, wasmtimeFlag
 			args = append(args, preopens...)
 			args = append(args,
 				"--env=PWD="+tc.pwd, "--env=EXPECT_CWD="+tc.cwd,
-				"--env=EXPECT_UNMAPPED_CWD="+fmt.Sprint(tc.unmapped), result.Binary)
+				"--env=EXPECT_UNMAPPED_CWD="+fmt.Sprint(tc.unmapped), program)
 			output, err := exec.CommandContext(ctx, "wasmtime", args...).CombinedOutput()
 			if err != nil {
 				t.Fatalf("failed to run: %v\n%s", err, output)
