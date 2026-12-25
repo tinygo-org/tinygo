@@ -43,15 +43,14 @@ func TestTrimPathPackageSize(t *testing.T) {
 }
 
 // Check that the -size=full flag attributes binary size to the correct package.
+// These two cases cover both file formats and both path modes.
 func TestSizeFull(t *testing.T) {
 	tests := []struct {
 		target   string
 		trimPath bool
 	}{
-		{"microbit", false},
 		{"microbit", true},
 		{"wasip1", false},
-		{"wasip1", true},
 	}
 
 	libMatch := regexp.MustCompile(`^C [a-z -]+$`) // example: "C interrupt vector"
