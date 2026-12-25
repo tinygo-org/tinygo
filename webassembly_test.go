@@ -35,19 +35,10 @@ func TestWebAssembly(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			tmpdir := t.TempDir()
 			options := optionsFromTarget(tc.target, sema)
 			options.PanicStrategy = tc.panicStrategy
-			config, err := builder.NewConfig(&options)
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			result, err := builder.Build("testdata/trivialpanic.go", ".wasm", tmpdir, config)
-			if err != nil {
-				t.Fatal("failed to build binary:", err)
-			}
-			f, err := os.Open(result.Binary)
+			program := buildProgram(t, "testdata/trivialpanic.go", options)
+			f, err := os.Open(program)
 			if err != nil {
 				t.Fatal("could not open output binary:", err)
 			}
@@ -151,25 +142,17 @@ func TestWasmExport(t *testing.T) {
 			t.Parallel()
 
 			// Build the wasm binary.
-			tmpdir := t.TempDir()
 			options := optionsFromTarget(tc.target, sema)
 			options.BuildMode = tc.buildMode
 			options.Scheduler = tc.scheduler
-			buildConfig, err := builder.NewConfig(&options)
-			if err != nil {
-				t.Fatal(err)
-			}
 			filename := "wasmexport.go"
 			if tc.file != "" {
 				filename = tc.file
 			}
-			result, err := builder.Build("testdata/"+filename, ".wasm", tmpdir, buildConfig)
-			if err != nil {
-				t.Fatal("failed to build binary:", err)
-			}
+			program := buildProgram(t, "testdata/"+filename, options)
 
 			// Read the wasm binary back into memory.
-			data, err := os.ReadFile(result.Binary)
+			data, err := os.ReadFile(program)
 			if err != nil {
 				t.Fatal("could not read wasm binary: ", err)
 			}
@@ -288,15 +271,8 @@ func TestWasmLegacyExport(t *testing.T) {
 	// Build the wasm binary.
 	options := optionsFromTarget("wasip1", sema)
 	options.BuildMode = "wasi-legacy"
-	buildConfig, err := builder.NewConfig(&options)
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := builder.Build("testdata/wasi-legacy.go", ".wasm", t.TempDir(), buildConfig)
-	if err != nil {
-		t.Fatal("failed to build binary:", err)
-	}
-	data, err := os.ReadFile(result.Binary)
+	program := buildProgram(t, "testdata/wasi-legacy.go", options)
+	data, err := os.ReadFile(program)
 	if err != nil {
 		t.Fatal("could not read wasm binary:", err)
 	}
@@ -329,18 +305,10 @@ func TestWasmLegacyExport(t *testing.T) {
 func TestWasmExportHeapInuse(t *testing.T) {
 	t.Parallel()
 
-	tmpdir := t.TempDir()
 	options := optionsFromTarget("wasip1", sema)
 	options.BuildMode = "c-shared"
-	buildConfig, err := builder.NewConfig(&options)
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := builder.Build("testdata/wasmexport-heap.go", ".wasm", tmpdir, buildConfig)
-	if err != nil {
-		t.Fatal("failed to build binary:", err)
-	}
-	data, err := os.ReadFile(result.Binary)
+	program := buildProgram(t, "testdata/wasmexport-heap.go", options)
+	data, err := os.ReadFile(program)
 	if err != nil {
 		t.Fatal("could not read wasm binary: ", err)
 	}
@@ -388,23 +356,14 @@ func TestWasmExportHeapInuse(t *testing.T) {
 func TestWasmFuncOf(t *testing.T) {
 	t.Parallel()
 	// Build the wasm binary.
-	tmpdir := t.TempDir()
-	options := optionsFromTarget("wasm", sema)
-	buildConfig, err := builder.NewConfig(&options)
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := builder.Build("testdata/wasmfunc.go", ".wasm", tmpdir, buildConfig)
-	if err != nil {
-		t.Fatal("failed to build binary:", err)
-	}
+	program := buildProgram(t, "testdata/wasmfunc.go", optionsFromTarget("wasm", sema))
 
 	// Test the resulting binary using NodeJS.
 	output := &bytes.Buffer{}
-	cmd := exec.Command("node", "testdata/wasmfunc.js", result.Binary, buildConfig.BuildMode())
+	cmd := exec.Command("node", "testdata/wasmfunc.js", program)
 	cmd.Stdout = output
 	cmd.Stderr = output
-	err = cmd.Run()
+	err := cmd.Run()
 	if err != nil {
 		t.Error("failed to run node:", err)
 	}
@@ -427,24 +386,16 @@ func TestWasmExportJS(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			// Build the wasm binary.
-			tmpdir := t.TempDir()
 			options := optionsFromTarget("wasm", sema)
 			options.BuildMode = tc.buildMode
-			buildConfig, err := builder.NewConfig(&options)
-			if err != nil {
-				t.Fatal(err)
-			}
-			result, err := builder.Build("testdata/wasmexport-noscheduler.go", ".wasm", tmpdir, buildConfig)
-			if err != nil {
-				t.Fatal("failed to build binary:", err)
-			}
+			program := buildProgram(t, "testdata/wasmexport-noscheduler.go", options)
 
 			// Test the resulting binary using NodeJS.
 			output := &bytes.Buffer{}
-			cmd := exec.Command("node", "testdata/wasmexport.js", result.Binary, buildConfig.BuildMode())
+			cmd := exec.Command("node", "testdata/wasmexport.js", program, tc.name)
 			cmd.Stdout = output
 			cmd.Stderr = output
-			err = cmd.Run()
+			err := cmd.Run()
 			if err != nil {
 				t.Error("failed to run node:", err)
 			}
@@ -456,20 +407,12 @@ func TestWasmExportJS(t *testing.T) {
 func TestWasmExportFinalizersJS(t *testing.T) {
 	t.Parallel()
 
-	tmpdir := t.TempDir()
 	options := optionsFromTarget("wasm", sema)
 	options.BuildMode = "c-shared"
-	buildConfig, err := builder.NewConfig(&options)
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := builder.Build("testdata/wasmexport-finalizer.go", ".wasm", tmpdir, buildConfig)
-	if err != nil {
-		t.Fatal("failed to build binary:", err)
-	}
+	program := buildProgram(t, "testdata/wasmexport-finalizer.go", options)
 
 	output := &bytes.Buffer{}
-	cmd := exec.Command("node", "testdata/wasmexport-finalizer.js", result.Binary)
+	cmd := exec.Command("node", "testdata/wasmexport-finalizer.js", program)
 	cmd.Stdout = output
 	cmd.Stderr = output
 	if err := cmd.Run(); err != nil {
@@ -535,15 +478,8 @@ func TestWASIPanicTraceback(t *testing.T) {
 			options.GlobalValues = map[string]map[string]string{
 				"main": {"mode": test.mode},
 			}
-			config, err := builder.NewConfig(&options)
-			if err != nil {
-				t.Fatal(err)
-			}
-			result, err := builder.Build("testdata/panic-traceback.go", ".wasm", t.TempDir(), config)
-			if err != nil {
-				t.Fatal("failed to build binary:", err)
-			}
-			data, err := os.ReadFile(result.Binary)
+			program := buildProgram(t, "testdata/panic-traceback.go", options)
+			data, err := os.ReadFile(program)
 			if err != nil {
 				t.Fatal("failed to read binary:", err)
 			}
