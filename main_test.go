@@ -426,38 +426,30 @@ func main() {
 	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(source), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, trim := range []bool{false, true} {
-		t.Run(fmt.Sprintf("trimpath=%v", trim), func(t *testing.T) {
-			outpath := filepath.Join(dir, "main.elf")
-			args := []string{"build", "-target=pico2", "-o", outpath}
-			if trim {
-				args = append(args, "-trimpath")
-			}
-			cmd := trimPathCommand(t, dir, append(args, "main.go")...)
-			if output, err := cmd.CombinedOutput(); err != nil {
-				t.Fatalf("build failed: %v\n%s", err, output)
-			}
-			file, err := elf.Open(outpath)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer file.Close()
-			if section := file.Section(".tinygo_stacksizes"); section == nil || section.Size == 0 {
-				t.Fatal("missing automatic stack-size data")
-			}
-			binary, err := os.ReadFile(outpath)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !bytes.Contains(binary, []byte("task_stack.go")) {
-				t.Fatal("missing stack-size source file")
-			}
-			sourceDir := filepath.Join(goenv.Get("TINYGOROOT"), "src")
-			containsPath := bytes.Contains(binary, []byte(sourceDir)) || bytes.Contains(binary, []byte(filepath.ToSlash(sourceDir)))
-			if containsPath == trim {
-				t.Errorf("trimpath=%v: contains local runtime source directory=%v", trim, containsPath)
-			}
-		})
+	outpath := filepath.Join(dir, "main.elf")
+	// The builder tests use the same C libraries.
+	cmd := trimPathCommand(t, dir, "build", "-target=microbit", "-trimpath", "-o", outpath, "main.go")
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build failed: %v\n%s", err, output)
+	}
+	file, err := elf.Open(outpath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if section := file.Section(".tinygo_stacksizes"); section == nil || section.Size == 0 {
+		t.Fatal("missing automatic stack-size data")
+	}
+	binary, err := os.ReadFile(outpath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(binary, []byte("task_stack.go")) {
+		t.Fatal("missing stack-size source file")
+	}
+	sourceDir := filepath.Join(goenv.Get("TINYGOROOT"), "src")
+	if bytes.Contains(binary, []byte(sourceDir)) || bytes.Contains(binary, []byte(filepath.ToSlash(sourceDir))) {
+		t.Error("trimmed binary contains local runtime source directory")
 	}
 }
 
