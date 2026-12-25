@@ -69,7 +69,7 @@ func main() {
 `
 
 // buildSelfRecursiveProgram returns the path of the ELF file.
-func buildSelfRecursiveProgram(t *testing.T, targetName string) string {
+func buildSelfRecursiveProgram(t *testing.T) string {
 	t.Helper()
 	tmpdir := t.TempDir()
 	src := filepath.Join(tmpdir, "main.go")
@@ -77,7 +77,7 @@ func buildSelfRecursiveProgram(t *testing.T, targetName string) string {
 		t.Fatal(err)
 	}
 	options := compileopts.Options{
-		Target:                  targetName,
+		Target:                  "cortex-m-qemu", // TestStandardAttributes uses the same C library.
 		Opt:                     "z",
 		Debug:                   true,
 		Semaphore:               sema,
@@ -98,32 +98,28 @@ func buildSelfRecursiveProgram(t *testing.T, targetName string) string {
 
 // A direct self-call has no relocation, see issue 7453.
 func TestStackSizeSelfRecursion(t *testing.T) {
-	for _, targetName := range []string{"pico", "pico2-w"} {
-		t.Run(targetName, func(t *testing.T) {
-			t.Parallel()
-			f, err := elf.Open(buildSelfRecursiveProgram(t, targetName))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer f.Close()
-			functions, err := stacksize.CallGraph(f, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			nodes := functions["main.recurse"]
-			if len(nodes) != 1 {
-				t.Fatalf("expected one main.recurse, got %d", len(nodes))
-			}
-			if _, sizeType, failedAt := nodes[0].StackSize(); sizeType != stacksize.Recursive || failedAt != nodes[0] {
-				t.Errorf("got %s at %s, want recursive at main.recurse", sizeType, failedAt)
-			}
-		})
+	t.Parallel()
+	f, err := elf.Open(buildSelfRecursiveProgram(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	functions, err := stacksize.CallGraph(f, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodes := functions["main.recurse"]
+	if len(nodes) != 1 {
+		t.Fatalf("expected one main.recurse, got %d", len(nodes))
+	}
+	if _, sizeType, failedAt := nodes[0].StackSize(); sizeType != stacksize.Recursive || failedAt != nodes[0] {
+		t.Errorf("got %s at %s, want recursive at main.recurse", sizeType, failedAt)
 	}
 }
 
 func TestModifyStackSizesAlignment(t *testing.T) {
 	t.Parallel()
-	executable := buildSelfRecursiveProgram(t, "pico")
+	executable := buildSelfRecursiveProgram(t)
 	data, _, err := getElfSectionData(executable, ".tinygo_stacksizes")
 	if err != nil {
 		t.Fatal(err)
