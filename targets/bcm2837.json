@@ -27,7 +27,7 @@
 	"linkerscript": "targets/bcm283x.ld",
 	"extra-files": [
 		"targets/bcm283x.S",
-		"targets/bcm2837.S",
+		"targets/bcm283x_cores.S",
 		"src/internal/task/task_stack_arm.S",
 		"src/runtime/asm_arm.S"
 	],
