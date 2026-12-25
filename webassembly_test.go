@@ -482,6 +482,8 @@ func TestWasmExportFinalizersJS(t *testing.T) {
 func TestWasmExit(t *testing.T) {
 	t.Parallel()
 
+	program := buildProgram(t, "testdata/wasmexit.go", optionsFromTarget("wasm", sema))
+
 	type testCase struct {
 		name   string
 		output string
@@ -497,17 +499,13 @@ func TestWasmExit(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			options := optionsFromTarget("wasm", sema)
-			buildConfig, err := builder.NewConfig(&options)
-			if err != nil {
-				t.Fatal(err)
-			}
-			buildConfig.Target.Emulator = "node testdata/wasmexit.js {}"
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
 			output := &bytes.Buffer{}
-			_, err = buildAndRun("testdata/wasmexit.go", buildConfig, output, []string{tc.name}, nil, time.Minute, func(cmd *exec.Cmd, result *builder.BuildResult) error {
-				return cmd.Run()
-			})
-			if err != nil {
+			cmd := exec.CommandContext(ctx, "node", "testdata/wasmexit.js", program, tc.name)
+			cmd.Stdout = output
+			cmd.Stderr = os.Stderr
+			if err := cmd.Run(); err != nil {
 				t.Error(err)
 			}
 			expected := "wasmexit test: " + tc.name + "\n" + tc.output

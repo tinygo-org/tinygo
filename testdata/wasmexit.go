@@ -2,12 +2,14 @@ package main
 
 import (
 	"os"
+	"syscall/js"
 	"time"
 )
 
 func main() {
-	println("wasmexit test:", os.Args[1])
-	switch os.Args[1] {
+	name := js.Global().Get("process").Get("argv").Index(3).String()
+	println("wasmexit test:", name)
+	switch name {
 	case "normal":
 		return
 	case "exit-0":
