@@ -10,6 +10,23 @@ const deferExtraRegs = 0
 
 const callInstSize = 4 // 8 without relaxation, maybe 4 with relaxation
 
+// hasFastUnaligned indicates whether the target has instructions for unaligned load/store.
+// NOTE: RISC-V technically requires unaligned load/store support somehow, but the reality is much messier.
+const hasFastUnaligned = false
+
+// preferStaticAligned indicates that the runtime should prefer unaligned load/store instructions over unaligned instructions.
+const preferStaticAligned = true
+
+// preferDynamicAligned indicates that the runtime should attempt to align loads/stores even if they will use an unaligned instruction.
+const preferDynamicAligned = false
+
+// isBigEndian indicates whether the CPU is big-endian.
+const isBigEndian = false
+
+// hasFastReverseBytes indicates whether bits.ReverseBytes is fast.
+// TODO: add a check for Zbb extension when we support an applicable chip
+const hasFastReverseBytes = false
+
 // RISC-V has a maximum alignment of 16 bytes (both for RV32 and for RV64).
 // Source: https://riscv.org/wp-content/uploads/2015/01/riscv-calling.pdf
 func align(ptr uintptr) uintptr {

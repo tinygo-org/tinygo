@@ -402,7 +402,7 @@ func calibratePSRAMTiming() (ok bool) {
 		var readData [16]uint32
 		romOpiflashExecCmd(opiSpiNum, opiDtrMode, opiSyncRead, opiCmdBitLen, 0, opiAddrBitLen, opiRdDummy, nil, 0, (*byte)(unsafe.Pointer(&readData[0])), 512, opiCS1Mask, false)
 
-		// At -opt=0, an array compare calls runtime.memCompareBytes in flash.
+		// At -opt=0, an array compare calls runtime.memEqualBytes in flash.
 		success[i] = true
 		for j := range readData {
 			if readData[j] != refData[j] {

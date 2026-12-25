@@ -150,7 +150,7 @@ loop:                                             ; preds = %next, %entry
   %offset = phi i32 [ 0, %entry ], [ %offset.next, %next ]
   %x.elem = getelementptr inbounds nuw i8, ptr %x, i32 %offset
   %y.elem = getelementptr inbounds nuw i8, ptr %y, i32 %offset
-  %eq.elem = call i1 @runtime.memCompareString(ptr dereferenceable(8) %x.elem, ptr dereferenceable(8) %y.elem, i32 8, ptr undef) #4
+  %eq.elem = call i1 @runtime.memEqualString(ptr dereferenceable(8) %x.elem, ptr dereferenceable(8) %y.elem, i32 8, ptr undef) #4
   br i1 %eq.elem, label %next, label %ret
 
 next:                                             ; preds = %loop
@@ -162,7 +162,7 @@ ret:                                              ; preds = %next, %loop
   ret i1 %eq.elem
 }
 
-declare i1 @runtime.memCompareString(ptr dereferenceable_or_null(8), ptr dereferenceable_or_null(8), i32, ptr) #0
+declare i1 @runtime.memEqualString(ptr dereferenceable_or_null(8), ptr dereferenceable_or_null(8), i32, ptr) #0
 
 declare ptr @runtime.hashmapMakeGeneric(i32, i32, i32, ptr, ptr, ptr, ptr, ptr, ptr) #0
 
