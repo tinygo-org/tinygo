@@ -20,12 +20,15 @@
 	],
 	"ldflags": [
 		"--gc-sections",
-		"-z", "max-page-size=4096"
+		"-z", "max-page-size=4096",
+		"--defsym=__num_cores=4"
 	],
 	"serial": "uart",
 	"linkerscript": "targets/bcm283x.ld",
 	"extra-files": [
 		"targets/bcm283x.S",
+		"targets/bcm2837.S",
+		"src/internal/task/task_stack_arm.S",
 		"src/runtime/asm_arm.S"
 	],
 	"gdb": ["gdb-multiarch"]

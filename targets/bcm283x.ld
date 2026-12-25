@@ -57,6 +57,10 @@ SECTIONS
         . = ALIGN(16);
         . += __stack_size;
         _stack_top = .;
+
+        /* System stacks of the other cores. */
+        . += DEFINED(__num_stacks) ? (__num_stacks - 1) * __stack_size : 0;
+        _stacks_end = .;
     } >ram
 
     /DISCARD/ :
@@ -73,10 +77,10 @@ SECTIONS
 }
 
 /* For the memory allocator. */
-_heap_start = ALIGN(_stack_top, 16);
+_heap_start = ALIGN(_stacks_end, 16);
 _heap_end = _heap_start + __heap_size;
 _globals_start = _sdata;
 _globals_end = _ebss;
 
 /* bootelf clears .bss and .stack while the ELF file is still at loadaddr. */
-ASSERT(_stack_top <= 0x01000000, "program overlaps the U-Boot loadaddr 0x1000000")
+ASSERT(_stacks_end <= 0x01000000, "program overlaps the U-Boot loadaddr 0x1000000")
