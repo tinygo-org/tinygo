@@ -159,6 +159,10 @@ func Munmap(b []byte) (err error) {
 	return ENOSYS
 }
 
+func Mprotect(b []byte, prot int) (err error) {
+	return ENOSYS
+}
+
 type Timeval struct {
 	Sec  int64
 	Usec int64
