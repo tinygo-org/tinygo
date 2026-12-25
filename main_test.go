@@ -263,6 +263,7 @@ func TestTrimPath(t *testing.T) {
 	}
 
 	libraries := goenv.Get("GOCACHE")
+	var cacheEnv []string
 	for _, build := range []struct{ name, cache string }{
 		{"a", "cache"},
 		{"b", "bc"}, // The cache path starts with the module path, see tinygo-org/tinygo#6154.
@@ -275,7 +276,9 @@ func TestTrimPath(t *testing.T) {
 		outpath := filepath.Join(root, build.name+".out")
 		cmd := trimPathCommand(t, dir, "build", "-trimpath", "-p=4", "-o", outpath, ".")
 		cache := filepath.Join(root, build.cache)
-		cmd.Env = append(cmd.Env, "XDG_CACHE_HOME="+cache, "HOME="+cache, "LocalAppData="+cache, "CGO_CFLAGS=-iquoteinclude -includestdint.h -imacros relative.h")
+		cacheEnv = []string{"XDG_CACHE_HOME=" + cache, "HOME=" + cache, "LocalAppData=" + cache}
+		cmd.Env = append(cmd.Env, cacheEnv...)
+		cmd.Env = append(cmd.Env, "CGO_CFLAGS=-iquoteinclude -includestdint.h -imacros relative.h")
 		libraries = copyCLibraries(t, config, libraries, cache)
 		if output, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("build failed: %v\n%s", err, output)
@@ -317,7 +320,7 @@ func TestTrimPath(t *testing.T) {
 		}
 	}
 
-	dir := filepath.Join(root, "a")
+	dir := filepath.Join(root, "b")
 	for _, trim := range []bool{false, true} {
 		outpath := filepath.Join(root, "nodebug.out")
 		args := []string{"build", "-no-debug", "-o", outpath}
@@ -325,6 +328,10 @@ func TestTrimPath(t *testing.T) {
 			args = append(args, "-trimpath")
 		}
 		cmd := trimPathCommand(t, dir, append(args, ".")...)
+		if trim {
+			// Reuse the trimmed C libraries.
+			cmd.Env = append(cmd.Env, cacheEnv...)
+		}
 		cmd.Env = append(cmd.Env, "CGO_CFLAGS=-iquoteinclude -includestdint.h -imacros relative.h")
 		if output, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("build failed: %v\n%s", err, output)
