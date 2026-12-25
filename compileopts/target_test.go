@@ -340,6 +340,45 @@ func TestConfigPanicUnwind(t *testing.T) {
 	}
 }
 
+func TestLoadTargetUSBSerial(t *testing.T) {
+	// Custom targets may predate the machine.usbserial tag.
+	custom := filepath.Join(t.TempDir(), "custom.json")
+	if err := os.WriteFile(custom, []byte(`{"inherits":["riscv32"],"build-tags":["esp32c3","esp","machine.uart"]}`), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		target string
+		serial string
+		tags   []string
+		want   string
+	}{
+		{"bluepill", "usb", nil, "-serial=usb is not supported for bluepill"},
+		{"arduino", "usb", nil, "-serial=usb is not supported for arduino"},
+		{"arduino-uno-r4-minima", "usb", nil, "-serial=usb is not supported for arduino-uno-r4-minima"},
+		{"py32f403xc", "usb", []string{"py32f403_usb"}, "-serial=usb is not supported for py32f403xc"},
+		{"bluepill", "", nil, ""},
+		{"arduino-uno-r4-minima", "", nil, ""},
+		{"wasm", "usb", nil, ""},
+		{custom, "usb", nil, ""},
+		{"py32f403xc", "none", []string{"py32f403_usb"}, ""},
+		{"pico", "usb", nil, ""},
+		{"esp32c3-12f", "usb", nil, ""},
+		{"m5stamp-c3", "usb", nil, ""},
+		{"esp32s3-generic", "usb", []string{"usbotg"}, ""},
+		{"arduino-nano-r4", "usb", nil, ""},
+		{"arduino-uno-r4-wifi", "usb", nil, ""},
+	} {
+		_, err := LoadTarget(&Options{Target: tc.target, Serial: tc.serial, Tags: tc.tags})
+		var got string
+		if err != nil {
+			got = err.Error()
+		}
+		if got != tc.want {
+			t.Errorf("LoadTarget(%s, serial=%q, tags=%v) = %q, want %q", tc.target, tc.serial, tc.tags, got, tc.want)
+		}
+	}
+}
+
 func TestLoadTargetLibc(t *testing.T) {
 	tests := []struct {
 		name    string
