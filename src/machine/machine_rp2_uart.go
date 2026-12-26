@@ -57,6 +57,9 @@ func (uart *UART) Configure(config UARTConfig) error {
 	// default to 8-1-N
 	uart.SetFormat(8, 1, ParityNone)
 
+	// Enable both TX and RX FIFOs.
+	uart.Bus.UARTLCR_H.SetBits(rp.UART0_UARTLCR_H_FEN)
+
 	// Enable the UART, both TX and RX
 	settings := uint32(rp.UART0_UARTCR_UARTEN |
 		rp.UART0_UARTCR_RXE |
@@ -99,8 +102,8 @@ func (uart *UART) Configure(config UARTConfig) error {
 	uart.Interrupt.SetPriority(0x80)
 	uart.Interrupt.Enable()
 
-	// Setup interrupt on receive.
-	uart.Bus.UARTIMSC.Set(rp.UART0_UARTIMSC_RXIM)
+	// Enable RX interrupts at the FIFO threshold or after a receive timeout.
+	uart.Bus.UARTIMSC.Set(rp.UART0_UARTIMSC_RXIM | rp.UART0_UARTIMSC_RTIM)
 
 	return nil
 }
