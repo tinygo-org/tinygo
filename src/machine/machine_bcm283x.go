@@ -4,6 +4,7 @@ package machine
 
 import (
 	"device/bcm"
+	"internal/task"
 	"runtime/volatile"
 	"unsafe"
 )
@@ -32,6 +33,9 @@ var gpio = (*gpioRegs)(unsafe.Pointer(uintptr(bcm.PeripheralBase + 0x200000)))
 // https://github.com/raspberrypi/firmware/wiki/Mailbox-property-interface
 const firmwarePinBase = 128
 
+// Protects GPFSEL between cores, because 10 pins share one register.
+var gpfselLock task.PMutex
+
 // Configure sets the pin to input or output. The firmware configures its own
 // pins.
 func (p Pin) Configure(config PinConfig) {
@@ -44,7 +48,9 @@ func (p Pin) Configure(config PinConfig) {
 	}
 	sel := &gpio.GPFSEL[p/10]
 	shift := (uint32(p) % 10) * 3
+	gpfselLock.Lock()
 	sel.Set(sel.Get()&^(0x7<<shift) | fn<<shift)
+	gpfselLock.Unlock()
 }
 
 // Set drives the pin high or low.
