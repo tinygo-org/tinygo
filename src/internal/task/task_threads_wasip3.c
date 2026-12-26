@@ -65,12 +65,14 @@ struct state_pass {
 };
 
 // Initialize the main thread.
-void tinygo_task_init(void *mainTask, pthread_t *thread, int *numCPU, void *context) {
+void tinygo_task_init(void *mainTask, pthread_t *thread, void *context) {
     current_task = mainTask;
     *thread = pthread_self();
+}
 
+int tinygo_task_num_cpu(void) {
     // Threads are cooperative, so there is no parallelism.
-    *numCPU = 1;
+    return 1;
 }
 
 void tinygo_task_exited(void*);

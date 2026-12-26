@@ -50,8 +50,6 @@ type state struct {
 // Goroutine counter, starting at 0 for the main goroutine.
 var goroutineID atomic.Uintptr
 
-var numCPU int32
-
 var mainTask Task
 
 // Queue of tasks (see QueueNext) that currently exist in the program.
@@ -70,7 +68,7 @@ func OnSystemStack() bool {
 func Init(sp uintptr) {
 	mainTask.state.stackTop = mainStackTop(sp)
 	mainTask.state.stackSize = mainStackSize()
-	tinygo_task_init(&mainTask, &mainTask.state.thread, &numCPU)
+	tinygo_task_init(&mainTask, &mainTask.state.thread)
 }
 
 // Return the task struct for the current thread.
@@ -246,7 +244,7 @@ func tinygo_task_stack_top() uintptr {
 // that the 't' parameter won't escape (because it will).
 //
 //go:linkname tinygo_task_init tinygo_task_init
-func tinygo_task_init(t *Task, thread *threadID, numCPU *int32)
+func tinygo_task_init(t *Task, thread *threadID)
 
 // Here same as for tinygo_task_init.
 //
@@ -262,6 +260,9 @@ func tinygo_task_current() unsafe.Pointer
 //export sched_yield
 func sched_yield() int32
 
+//export tinygo_task_num_cpu
+func tinygo_task_num_cpu() int32
+
 func NumCPU() int {
-	return int(numCPU)
+	return int(tinygo_task_num_cpu())
 }

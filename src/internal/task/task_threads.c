@@ -62,8 +62,10 @@ static void thread_exiting(void) {
     tinygo_cpuprof_thread_exit(current_start);
 }
 
+static int numCPU;
+
 // Initialize the main thread.
-void tinygo_task_init(void *mainTask, pthread_t *thread, int *numCPU, void *context) {
+void tinygo_task_init(void *mainTask, pthread_t *thread, void *context) {
     // Make sure the current task pointer is set correctly for the main
     // goroutine as well.
     current_task = mainTask;
@@ -88,7 +90,11 @@ void tinygo_task_init(void *mainTask, pthread_t *thread, int *numCPU, void *cont
         // Fallback in case there is an error.
         num = 1;
     }
-    *numCPU = num;
+    numCPU = num;
+}
+
+int tinygo_task_num_cpu(void) {
+    return numCPU;
 }
 
 void tinygo_task_exited(void*);
