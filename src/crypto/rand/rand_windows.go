@@ -14,6 +14,8 @@ type reader struct {
 
 var errRandom = errors.New("failed to obtain random data from rand_s")
 
+const maxChunk = 1 << 30
+
 func (r *reader) Read(b []byte) (n int, err error) {
 	if len(b) == 0 {
 		return
@@ -25,11 +27,15 @@ func (r *reader) Read(b []byte) (n int, err error) {
 	// See for example: https://github.com/golang/go/issues/33542
 	// For Windows 7 and newer, we might switch to ProcessPrng in the future
 	// (which is a documented function and might be a tiny bit faster).
-	ok := libc_RtlGenRandom(unsafe.Pointer(unsafe.SliceData(b)), uint32(len(b)))
-	if !ok {
-		return 0, errRandom
+	for n < len(b) {
+		// The length parameter is 32 bits, so fill large buffers in chunks.
+		chunk := b[n:][:min(len(b)-n, maxChunk)]
+		if !libc_RtlGenRandom(unsafe.Pointer(unsafe.SliceData(chunk)), uint32(len(chunk))) {
+			return n, errRandom
+		}
+		n += len(chunk)
 	}
-	return len(b), nil
+	return n, nil
 }
 
 // This function is part of advapi32.dll, and is called SystemFunction036 for
