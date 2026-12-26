@@ -26,6 +26,9 @@ func (spi *SPI) Configure(config SPIConfig) error {
 	if mode&spiModeValid == 0 {
 		return ErrInvalidSPIMode
 	}
+	if _, ok := freqToClockDiv(config.Frequency); !ok {
+		return errSPIFrequencyTooLow
+	}
 	enableSPIClock(spi.Bus)
 	if err := spi.configure(config, bus, mode); err != nil {
 		return err
@@ -48,6 +51,26 @@ func (spi *SPI) Configure(config SPIConfig) error {
 		config.CS.outFunc().Set(bus.csOut)
 	}
 	return nil
+}
+
+// SetBaudRate sets the SPI clock to the fastest rate at or below br.
+func (spi *SPI) SetBaudRate(br uint32) error {
+	div, ok := freqToClockDiv(br)
+	if !ok {
+		return errSPIFrequencyTooLow
+	}
+	for spi.Bus.GetCMD_USR() != 0 {
+	}
+	spi.Bus.CLOCK.Set(div)
+	spi.Bus.SetCMD_UPDATE(1)
+	for spi.Bus.GetCMD_UPDATE() != 0 {
+	}
+	return nil
+}
+
+// GetBaudRate returns the current SPI clock rate.
+func (spi *SPI) GetBaudRate() uint32 {
+	return clockDivToFreq(spi.Bus.CLOCK.Get())
 }
 
 // Transfer writes and reads a single byte.
