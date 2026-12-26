@@ -25,6 +25,12 @@ func (receiver exportedLargeReceiver) call(value [64]int32) int32 {
 	return receiver[0] + value[0]
 }
 
+type exportedPointerReceiver struct{}
+
+//export exportedPointerReceiverCall
+func (*exportedPointerReceiver) call(value int32) {
+}
+
 func exerciseExportedAggregateMethods() {
 	var paramMethod interface {
 		call([600]int32, [600]int32) int32
@@ -40,4 +46,7 @@ func exerciseExportedAggregateMethods() {
 		call([64]int32) int32
 	} = exportedLargeReceiver{}
 	receiverMethod.call([64]int32{})
+
+	var pointerMethod interface{ call(int32) } = &exportedPointerReceiver{}
+	pointerMethod.call(0)
 }

@@ -218,6 +218,7 @@ func TestCompiler(t *testing.T) {
 		{"arm.go", "cortex-m-qemu", ""},
 		{"inlineasm.go", "cortex-m-qemu", ""},
 		{"inlineasm-riscv.go", "riscv-qemu", ""},
+		{"cabi.go", "maixbit", ""},
 	}
 	if goMinor >= 27 {
 		tests = append(tests, testCase{"go1.27.go", "", ""})
@@ -781,6 +782,9 @@ func TestAggregateExportedInterfaceABI(t *testing.T) {
 			}
 			if markedWrappers != 2 {
 				t.Errorf("found %d exported interface ABI markers, want 2", markedWrappers)
+			}
+			if mod.NamedFunction("exportedPointerReceiverCall$invoke").IsNil() {
+				t.Error("exported method with a pointer receiver has no wrapper")
 			}
 			if err := ValidateWasmFunctionParameters(mod); err == nil {
 				t.Error("missing oversized WebAssembly signature error")

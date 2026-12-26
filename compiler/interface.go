@@ -1983,8 +1983,8 @@ func (b *builder) createInterfaceTypeAssert(intf *types.Interface, actualType ll
 // getInterfaceInvokeWrapper returns a wrapper for the given method so it can be
 // invoked from an interface. The wrapper takes in a pointer to the underlying
 // value, dereferences or unpacks it if necessary, and calls the real method.
-// If the method to wrap has a pointer receiver, no wrapping is necessary and
-// the function is returned directly.
+// If the method to wrap has a pointer receiver and is not exported, no wrapping
+// is necessary and the function is returned directly.
 func (c *context) getInterfaceInvokeWrapper(fn *ssa.Function, llvmFnType llvm.Type, llvmFn llvm.Value) llvm.Value {
 	wrapperName := llvmFn.Name() + "$invoke"
 	wrapper := c.mod.NamedFunction(wrapperName)
@@ -2053,7 +2053,8 @@ func (c *context) getInterfaceInvokeWrapper(fn *ssa.Function, llvmFnType llvm.Ty
 	}
 
 	// Does this method even need any wrapping?
-	if len(expandedReceiverType) == 1 && receiverType.TypeKind() == llvm.PointerTypeKind {
+	// Exported methods do, so that extendCallIntegers sees the call.
+	if len(expandedReceiverType) == 1 && receiverType.TypeKind() == llvm.PointerTypeKind && !exported {
 		// Nothing to wrap.
 		// Casting a function signature to a different signature and calling it
 		// with a receiver pointer bitcasted to *i8 (as done in calls on an

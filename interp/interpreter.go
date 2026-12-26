@@ -1484,6 +1484,13 @@ func (r *runner) runAtRuntime(fn *function, inst instruction, locals []value, me
 			}
 		}
 		result = r.builder.CreateCall(inst.llvmInst.CalledFunctionType(), llvmFn, args, inst.name)
+		for i := 0; i <= len(args); i++ {
+			for _, name := range []string{"signext", "zeroext"} {
+				if attr := inst.llvmInst.GetCallSiteEnumAttribute(i, llvm.AttributeKindID(name)); !attr.IsNil() {
+					result.AddCallSiteAttribute(i, attr)
+				}
+			}
+		}
 	case llvm.Load:
 		err := mem.markExternalLoad(operands[0])
 		if err != nil {

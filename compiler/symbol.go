@@ -107,6 +107,45 @@ const (
 	allocKindAligned
 )
 
+// integerExtension returns the attribute for a small integer in a C function.
+// See https://github.com/riscv-non-isa/riscv-elf-psabi-doc/blob/master/riscv-cc.adoc#integer-cc
+func integerExtension(typ types.Type) string {
+	if basic, ok := typ.Underlying().(*types.Basic); ok {
+		switch basic.Kind() {
+		case types.Bool, types.Uint8, types.Uint16:
+			return "zeroext"
+		case types.Int8, types.Int16, types.Int32, types.Uint32:
+			// Unsigned 32-bit integers are sign-extended too.
+			return "signext"
+		}
+	}
+	return ""
+}
+
+// extendCallIntegers copies the integerExtension attributes to all calls. LLVM
+// ignores those of the function if linking changes its signature.
+func (c *context) extendCallIntegers() {
+	if c.archFamily() != "riscv64" {
+		return
+	}
+	for fn := c.mod.FirstFunction(); !fn.IsNil(); fn = llvm.NextFunction(fn) {
+		for i := 0; i <= fn.ParamsCount(); i++ {
+			for _, name := range []string{"signext", "zeroext"} {
+				attr := fn.GetEnumAttributeAtIndex(i, llvm.AttributeKindID(name))
+				if attr.IsNil() {
+					continue
+				}
+				for use := fn.FirstUse(); !use.IsNil(); use = use.NextUse() {
+					call := use.User()
+					if !call.IsACallInst().IsNil() && call.CalledValue() == fn {
+						call.AddCallSiteAttribute(i, attr)
+					}
+				}
+			}
+		}
+	}
+}
+
 // getFunction returns the LLVM function for the given *ssa.Function, creating
 // it if needed. It can later be filled with context.createFunction().
 func (c *context) getFunction(fn *ssa.Function) (llvm.Type, llvm.Value) {
@@ -123,6 +162,7 @@ func (c *context) getFunction(fn *ssa.Function) (llvm.Type, llvm.Value) {
 	retType := abi.resultType
 
 	var paramInfos []paramInfo
+	extensions := map[int]string{} // integerExtension by attribute index
 	if abi.indirectResult {
 		paramInfos = append(paramInfos, paramInfo{
 			llvmType: c.dataPtrType,
@@ -140,6 +180,7 @@ func (c *context) getFunction(fn *ssa.Function) (llvm.Type, llvm.Value) {
 				flags:    paramIsGoParam | paramIsReadonly | paramIsIndirect,
 			})
 		} else {
+			extensions[len(paramInfos)+1] = integerExtension(param.Type())
 			paramInfos = append(paramInfos, c.expandDirectFormalParamType(abi.params[i].llvmType, param.Name(), param.Type())...)
 		}
 	}
@@ -189,6 +230,17 @@ func (c *context) getFunction(fn *ssa.Function) (llvm.Type, llvm.Value) {
 		llvmFn.AddFunctionAttr(c.ctx.CreateStringAttribute(llvmutil.WritesConsoleOnlyAttrName, ""))
 	}
 	c.addStandardDeclaredAttributes(llvmFn)
+	// LLVM rejects these attributes on some of its intrinsics.
+	if c.archFamily() == "riscv64" && info.isExported() && !strings.HasPrefix(info.linkName, "llvm.") {
+		if results := fn.Signature.Results(); results.Len() == 1 {
+			extensions[0] = integerExtension(results.At(0).Type())
+		}
+		for i, name := range extensions {
+			if name != "" {
+				llvmFn.AddAttributeAtIndex(i, c.ctx.CreateEnumAttribute(llvm.AttributeKindID(name), 0))
+			}
+		}
+	}
 
 	dereferenceableOrNullKind := llvm.AttributeKindID("dereferenceable_or_null")
 	for i, paramInfo := range paramInfos {

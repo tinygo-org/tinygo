@@ -171,3 +171,7 @@ void *callCalloc(size_t nmemb, size_t size);
 int callocOverflowReturnsNull(void);
 void clobberStack(void);
 int *returnArgument(int *p);
+typedef struct {
+	int a;
+} smallStruct;
+long addTruncated(int n, long long wide, smallStruct s);
