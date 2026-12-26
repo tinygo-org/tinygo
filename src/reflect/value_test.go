@@ -790,6 +790,16 @@ func TestTinyZero(t *testing.T) {
 	}
 }
 
+func TestTinyZeroAlign(t *testing.T) {
+	for _, value := range []any{struct{ a, b int }{}, [2]int64{}, complex128(0)} {
+		typ := TypeOf(value)
+		zero := Zero(typ).Interface()
+		if p := (*[2]uintptr)(unsafe.Pointer(&zero))[1]; p%uintptr(typ.Align()) != 0 {
+			t.Errorf("Zero(%v) data at %#x is not aligned to %d", typ, p, typ.Align())
+		}
+	}
+}
+
 func addrDecode(body any) {
 	vbody := ValueOf(body)
 	ptr := vbody.Elem()

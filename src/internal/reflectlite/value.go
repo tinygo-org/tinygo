@@ -1756,15 +1756,7 @@ func SliceAt(typ Type, p unsafe.Pointer, n int) Value {
 	}
 }
 
-var zerobuffer unsafe.Pointer
-
 const zerobufferLen = 32
-
-func init() {
-	// 32 characters of zero bytes
-	zerobufferStr := "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
-	zerobuffer = unsafe.Pointer(unsafe.StringData(zerobufferStr))
-}
 
 func Zero(typ Type) Value {
 	size := typ.Size()
@@ -1777,9 +1769,12 @@ func Zero(typ Type) Value {
 	}
 
 	if size <= zerobufferLen {
+		// the compiler puts a boxed constant in read-only memory, see emitPointerPack.
+		// uint64 has the largest alignment of any type.
+		_, value := decomposeInterface([zerobufferLen / 8]uint64{})
 		return Value{
 			typecode: typ.(*RawType),
-			value:    unsafe.Pointer(zerobuffer),
+			value:    value,
 			flags:    valueFlagExported,
 		}
 	}
