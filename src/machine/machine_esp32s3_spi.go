@@ -216,6 +216,11 @@ func (spi *SPI) Configure(config SPIConfig) error {
 	// Configure SPI bus clock using ESP32-C3 algorithm for better accuracy
 	bus.CLOCK.Set(freqToClockDiv(config.Frequency))
 
+	// Sync config registers so CK_IDLE_EDGE takes effect before CS asserts (ESP32-S3 TRM section 29.4).
+	bus.SetCMD_UPDATE(1)
+	for bus.GetCMD_UPDATE() != 0 {
+	}
+
 	return nil
 }
 
