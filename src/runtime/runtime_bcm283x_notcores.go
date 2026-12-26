@@ -1,4 +1,4 @@
-//go:build (bcm2835 || bcm2836 || bcm2837) && !scheduler.cores
+//go:build (bcm2711 || bcm2835 || bcm2836 || bcm2837) && !scheduler.cores
 
 package runtime
 

@@ -1,6 +1,6 @@
-//go:build bcm2835 || bcm2836 || bcm2837
+//go:build bcm2711 || bcm2835 || bcm2836 || bcm2837
 
-// Package bcm gives access to the VideoCore mailbox of the BCM2835, BCM2836 and BCM2837.
+// Package bcm gives access to the VideoCore mailbox of the BCM2711, BCM2835, BCM2836 and BCM2837.
 package bcm
 
 import (
