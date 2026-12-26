@@ -5,7 +5,7 @@ const GOARCH = "mips"
 // The bitness of the CPU (e.g. 8, 32, 64).
 const TargetBits = 32
 
-const deferExtraRegs = 0
+const deferExtraRegs = 1 // the frame pointer
 
 const callInstSize = 8 // "jal someFunc" is 4 bytes, plus a MIPS delay slot
 

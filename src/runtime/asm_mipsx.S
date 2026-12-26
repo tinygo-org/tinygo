@@ -40,5 +40,6 @@ tinygo_longjmp:
     // case because that's the defer frame pointer.
     lw $sp, 0($a0) // jumpSP
     lw $a1, 4($a0) // jumpPC
+    lw $fp, 8($a0) // frame pointer
     jr $a1
     nop

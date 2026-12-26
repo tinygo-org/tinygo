@@ -41,6 +41,11 @@ tinygo_longjmp:
     // Note: the code we jump to assumes r0 is set to a non-zero value if we
     // jump from here (which is conveniently already the case).
 
+#ifdef __thumb__
+    ldr r7, [r0, #8] // frame pointer
+#else
+    ldr r11, [r0, #8] // frame pointer
+#endif
     ldm r0, {r0, r1}
     mov sp, r0 // jumpSP
     mov pc, r1 // jumpPC
