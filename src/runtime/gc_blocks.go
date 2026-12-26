@@ -31,8 +31,8 @@ package runtime
 // Moss.
 
 import (
+	"internal/abi"
 	"internal/gclayout"
-	"internal/reflectlite"
 	"internal/task"
 	"runtime/interrupt"
 	"unsafe"
@@ -1437,13 +1437,13 @@ var count4LUT = [16]uint8{
 func SetFinalizer(obj any, finalizer any) {
 	// Validate the arguments up front, like the standard library does, so misuse
 	// fails fast at registration instead of corrupting state when the finalizer
-	// is later invoked. reflectlite cannot inspect a func's signature, so the
+	// is later invoked. abi.KindOf cannot inspect a func's signature, so the
 	// exact func(*T) match is not checked; the closure ABI is uniform for any
 	// single pointer argument, which is why callFinalizer can reinterpret it.
-	if reflectlite.ValueOf(obj).Kind() != reflectlite.Pointer {
+	if abi.KindOf(obj) != abi.Pointer {
 		runtimeFatal("runtime.SetFinalizer: first argument is not a pointer")
 	}
-	if finalizer != nil && reflectlite.ValueOf(finalizer).Kind() != reflectlite.Func {
+	if finalizer != nil && abi.KindOf(finalizer) != abi.Func {
 		runtimeFatal("runtime.SetFinalizer: second argument is not a function")
 	}
 
