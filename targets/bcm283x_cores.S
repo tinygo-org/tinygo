@@ -1,4 +1,4 @@
-// Multicore support code for the BCM2836 and BCM2837.
+// Multicore support code for the BCM2711, BCM2836 and BCM2837.
 
 .arm
 
@@ -36,12 +36,14 @@ bcm283x_share_memory:
     isb
     pop     {r4, pc}
 
-// Start cores 1 to 3 with the MMU settings of core 0.
+// Start cores 1 to 3 with the MMU settings of core 0. r0 is the address of the
+// ARM local peripherals.
 .section .text.bcm283x_start_cores, "ax"
 .global bcm283x_start_cores
 .type   bcm283x_start_cores, %function
 bcm283x_start_cores:
-    push    {r4, lr}
+    push    {r4, r5, r6, lr}
+    mov     r5, r0
     bl      bcm283x_share_memory
 
     // The other cores read core_config with their caches off, so clean it.
@@ -57,14 +59,14 @@ bcm283x_start_cores:
 
     // The firmware parks each core until its mailbox 3 holds an address.
     // Quad-A7 control rev 3.4, section 3.3 and chapter 4.
-    ldr     r0, =0x4000009c             // core 1 mailbox 3 write-set
+    add     r0, r5, #0x9c               // core 1 mailbox 3 write-set
     ldr     r1, =core_start
     str     r1, [r0]
     str     r1, [r0, #0x10]
     str     r1, [r0, #0x20]
     dsb
     sev
-    pop     {r4, pc}
+    pop     {r4, r5, r6, pc}
 
 .section .text.core_start, "ax"
 .type   core_start, %function
