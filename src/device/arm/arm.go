@@ -233,6 +233,11 @@ func MPIDR() uintptr
 //export tinygo_arm_yield
 func Yield()
 
+// CPSR returns the Current Program Status Register on ARMv6/v7 A/R profiles.
+//
+//export tinygo_arm_get_cpsr
+func CPSR() uintptr
+
 // SetBASEPRI sets the BASEPRI register. The processor does not execute
 // exceptions with a priority value equal to or greater than BASEPRI.
 // BASEPRI exists on ARMv7-M and ARMv8-M Mainline only, ARMv7-M ARM section B1.4.3.

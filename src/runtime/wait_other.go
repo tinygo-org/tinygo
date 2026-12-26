@@ -1,4 +1,4 @@
-//go:build !tinygo.riscv && !cortexm && !(linux && !baremetal && !tinygo.wasm && !nintendoswitch) && !darwin && (!wasip1 || wasip3) && !uefi
+//go:build !tinygo.riscv && !cortexm && !cortexr && !(baremetal && (avr || xtensa) && !qemu && platformhooks) && !(linux && !baremetal && !tinygo.wasm && !nintendoswitch) && !darwin && (!wasip1 || wasip3) && !uefi
 
 package runtime
 

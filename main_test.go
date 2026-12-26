@@ -143,6 +143,11 @@ func TestPrepareFlashCommand(t *testing.T) {
 			want:    []string{"flasher", binary},
 		},
 		{
+			name:    "target directory",
+			command: "sh {targetdir}/flash.sh {hex}",
+			want:    []string{"sh", "/board dir/flash.sh", binary},
+		},
+		{
 			name:    "unclosed quote before port lookup",
 			command: `flasher "{port}`,
 			err:     "could not parse flash command",
@@ -154,7 +159,7 @@ func TestPrepareFlashCommand(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			target := &compileopts.TargetSpec{FlashCommand: tc.command}
+			target := &compileopts.TargetSpec{FlashCommand: tc.command, TargetDir: "/board dir"}
 			got, gotPort, err := prepareFlashCommand(target, ".hex", binary, tc.port)
 			if tc.err != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.err) {

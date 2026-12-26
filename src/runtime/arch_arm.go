@@ -1,4 +1,4 @@
-//go:build (arm && !baremetal && !tinygo.wasm) || (arm && arm7tdmi) || (arm && (bcm2711 || bcm2835 || bcm2836 || bcm2837))
+//go:build (arm && !baremetal && !tinygo.wasm) || (arm && arm7tdmi) || (arm && (bcm2711 || bcm2835 || bcm2836 || bcm2837)) || (baremetal && arm && !cortexm && !tinygo.riscv && !avr && !xtensa && !qemu && platformhooks)
 
 package runtime
 

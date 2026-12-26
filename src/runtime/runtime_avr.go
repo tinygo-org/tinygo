@@ -1,4 +1,4 @@
-//go:build avr && !avrtiny
+//go:build avr && !avrtiny && !platformhooks
 
 package runtime
 
