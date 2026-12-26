@@ -599,6 +599,14 @@ func TestBuild(t *testing.T) {
 			emuCheck(t, options)
 			runTest("cgo/", options, t, nil, nil)
 		})
+		for _, target := range []string{"linux/386", "linux/amd64", "linux/arm64", "riscv-qemu"} {
+			t.Run("cgo-framepointer-"+target, func(t *testing.T) {
+				t.Parallel()
+				options := optionsFromTarget(target, sema)
+				emuCheck(t, options)
+				runTest("cgo-framepointer/", options, t, nil, nil)
+			})
+		}
 		t.Run("glibc", func(t *testing.T) {
 			// Link against the system glibc, dynamically, instead of the
 			// musl that TinyGo builds. This needs the glibc development
