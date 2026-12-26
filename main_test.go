@@ -91,11 +91,12 @@ func TestBuildOutputDirectoryWithFirmwareSuffix(t *testing.T) {
 }
 
 var supportedLinuxArches = map[string]string{
-	"AMD64Linux": "linux/amd64",
-	"X86Linux":   "linux/386",
-	"ARMLinux":   "linux/arm/6",
-	"ARM64Linux": "linux/arm64",
-	"MIPSLinux":  "linux/mips/hardfloat",
+	"AMD64Linux":   "linux/amd64",
+	"X86Linux":     "linux/386",
+	"ARMLinux":     "linux/arm/6",
+	"ARM64Linux":   "linux/arm64",
+	"MIPSLinux":    "linux/mips/hardfloat",
+	"RISCV64Linux": "linux/riscv64",
 }
 
 var sema = make(chan struct{}, runtime.NumCPU())

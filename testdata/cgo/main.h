@@ -173,6 +173,7 @@ void *callCalloc(size_t nmemb, size_t size);
 int callocOverflowReturnsNull(void);
 void clobberStack(void);
 int *returnArgument(int *p);
+int stackAligned(void);
 typedef struct {
 	int a;
 } smallStruct;

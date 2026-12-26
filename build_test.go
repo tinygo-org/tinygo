@@ -462,7 +462,16 @@ func TestBuild(t *testing.T) {
 			emuCheck(t, options)
 			runTest("cgo/", options, t, nil, nil)
 		})
-		for _, target := range []string{"cortex-m-qemu", "linux/386", "linux/amd64", "linux/arm/6", "linux/arm64", "linux/mips/hardfloat", "riscv-qemu"} {
+		t.Run("RISCV64Linux-scheduler=tasks", func(t *testing.T) {
+			// The other Linux tests use the threads scheduler.
+			t.Parallel()
+			options := optionsFromOSARCH("linux/riscv64", sema)
+			options.Scheduler = "tasks"
+			emuCheck(t, options)
+			runTest("cgo/", options, t, nil, nil)
+			runTest("goroutines.go", options, t, nil, nil)
+		})
+		for _, target := range []string{"cortex-m-qemu", "linux/386", "linux/amd64", "linux/arm/6", "linux/arm64", "linux/mips/hardfloat", "linux/riscv64", "riscv-qemu"} {
 			t.Run("cgo-framepointer-"+target, func(t *testing.T) {
 				t.Parallel()
 				options := optionsFromTarget(target, sema)

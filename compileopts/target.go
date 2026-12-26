@@ -508,6 +508,13 @@ func defaultTarget(options *Options) (*TargetSpec, error) {
 		default:
 			return nil, fmt.Errorf("invalid GOMIPS=%s: must be hardfloat or softfloat", options.GOMIPS)
 		}
+	case "riscv64":
+		// This matches GORISCV64=rva20u64, the default in Go.
+		llvmarch = "riscv64"
+		spec.CPU = "generic-rv64"
+		spec.ABI = "lp64d"
+		spec.Arch = "rv64gc"
+		spec.Features = "+64bit,+a,+c,+d,+f,+m,+relax,+zaamo,+zalrsc,+zcd,+zicsr,+zifencei,+zmmul"
 	case "wasm":
 		return nil, fmt.Errorf("GOARCH=wasm but GOOS is unset. Please set GOOS to js, wasip1, wasip2, or wasip3.")
 	default:
@@ -676,7 +683,11 @@ func defaultTarget(options *Options) (*TargetSpec, error) {
 		if options.GOARCH == "mips" || options.GOARCH == "mipsle" {
 			asmGoarch = "mipsx"
 		}
-		spec.ExtraFiles = append(spec.ExtraFiles, "src/runtime/asm_"+asmGoarch+suffix+".S")
+		runtimeAsmGoarch := asmGoarch
+		if options.GOARCH == "riscv64" {
+			runtimeAsmGoarch = "riscv" // shared with baremetal RISC-V
+		}
+		spec.ExtraFiles = append(spec.ExtraFiles, "src/runtime/asm_"+runtimeAsmGoarch+suffix+".S")
 		spec.ExtraFiles = append(spec.ExtraFiles, "src/internal/task/task_stack_"+asmGoarch+suffix+".S")
 	}
 
@@ -703,6 +714,8 @@ func defaultTarget(options *Options) (*TargetSpec, error) {
 				spec.Emulator = "qemu-mips {}"
 			case "mipsle":
 				spec.Emulator = "qemu-mipsel {}"
+			case "riscv64":
+				spec.Emulator = "qemu-riscv64 {}"
 			}
 		}
 	}

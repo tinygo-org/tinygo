@@ -218,6 +218,7 @@ func TestClangAttributes(t *testing.T) {
 		{GOOS: "linux", GOARCH: "mipsle", GOMIPS: "hardfloat"},
 		{GOOS: "linux", GOARCH: "mips", GOMIPS: "softfloat"},
 		{GOOS: "linux", GOARCH: "mipsle", GOMIPS: "softfloat"},
+		{GOOS: "linux", GOARCH: "riscv64"},
 		{GOOS: "darwin", GOARCH: "amd64"},
 		{GOOS: "darwin", GOARCH: "arm64"},
 		{GOOS: "windows", GOARCH: "386"},

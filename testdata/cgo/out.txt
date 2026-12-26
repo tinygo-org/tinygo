@@ -85,6 +85,7 @@ malloc zero: ok
 calloc overflow: true
 returned pointer: 111 222 false
 truncated integers: 11 20 24
+goroutine stack aligned: true
 EINVAL: true
 EAGAIN: true
 copied string: foobar
