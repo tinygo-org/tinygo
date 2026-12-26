@@ -94,6 +94,11 @@ func (spi *SPI) configure(config SPIConfig, bus spiBus, mode spiMode) error {
 
 	spi.Bus.CLOCK.Set(freqToClockDiv(config.Frequency))
 
+	// Sync config registers so CK_IDLE_EDGE takes effect before CS asserts (ESP32-P4 TRM section 33.4).
+	spi.Bus.SetCMD_UPDATE(1)
+	for spi.Bus.GetCMD_UPDATE() != 0 {
+	}
+
 	return nil
 }
 
