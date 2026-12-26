@@ -63,50 +63,44 @@ func (m spiMode) csSetup() uint32 {
 	return m.idleEdge() ^ m.outEdge()
 }
 
-// freqToClockDiv computes the SPI bus clock divider register value.
-// spiClockFreq is the SPI source clock of each chip.
-func freqToClockDiv(hz uint32) uint32 {
-	if hz >= spiClockFreq { // maximum frequency
-		return 1 << 31
-	}
-	if hz < (spiClockFreq / (16 * 64)) { // minimum frequency
-		return 15<<18 | 63<<12 | 31<<6 | 63 // pre=15, n=63
-	}
+var errSPIFrequencyTooLow = errors.New("spi: frequency too low")
 
-	// Iterate all 16 prescaler options looking for an exact match
-	// or the smallest error.
-	var bestPre, bestN, bestErr uint32
-	bestN = 1
-	bestErr = 0xffffffff
-	q := uint32(float32(spiClockFreq)/float32(hz) + float32(0.5))
-	for p := uint32(0); p < 16; p++ {
-		n := q/(p+1) - 1
-		if n < 1 { // prescaler became too large, stop enum
-			break
+// freqToClockDiv returns the SPI_CLOCK_REG value for the fastest SCK at or
+// below hz, from spiClockFreq / ((N+1) * (PRE+1)), ESP32-C3 TRM section 27.7.
+func freqToClockDiv(hz uint32) (uint32, bool) {
+	if hz >= spiClockFreq {
+		return 1 << 31, true // SPI_CLK_EQU_SYSCLK
+	}
+	var best, bestPre, bestN uint32
+	for pre := uint32(1); pre <= 16; pre++ {
+		// n is N+1, at least 2 so SCK has a high and a low phase.
+		n := spiClockFreq / pre / hz
+		if (spiClockFreq/pre)%hz != 0 {
+			n++
 		}
-		if n > 63 { // prescaler too small, skip to next
+		if n < 2 {
+			n = 2
+		}
+		if n > 64 {
 			continue
 		}
-
-		freq := spiClockFreq / ((p + 1) * (n + 1))
-		if freq == hz { // exact match
-			return p<<18 | n<<12 | (n/2)<<6 | n
-		}
-
-		var err uint32
-		if freq < hz {
-			err = hz - freq
-		} else {
-			err = freq - hz
-		}
-		if err < bestErr {
-			bestErr = err
-			bestPre = p
-			bestN = n
+		if f := spiClockFreq / (pre * n); f > best {
+			best, bestPre, bestN = f, pre, n
 		}
 	}
+	if best == 0 {
+		return 0, false
+	}
+	n := bestN - 1
+	return (bestPre-1)<<18 | n<<12 | ((n+1)/2-1)<<6 | n, true
+}
 
-	return bestPre<<18 | bestN<<12 | (bestN/2)<<6 | bestN
+// clockDivToFreq returns the SCK frequency of a SPI_CLOCK_REG value.
+func clockDivToFreq(v uint32) uint32 {
+	if v&(1<<31) != 0 {
+		return spiClockFreq
+	}
+	return spiClockFreq / ((v>>18&0xf + 1) * (v>>12&0x3f + 1))
 }
 
 // spiTxFillBuffer writes data from w into the 16-word (64-byte) SPI

@@ -59,6 +59,9 @@ func (spi *SPI) Configure(config SPIConfig) error {
 	if config.Frequency == 0 {
 		config.Frequency = SPI_DEFAULT_FREQUENCY
 	}
+	if _, ok := freqToClockDiv(config.Frequency); !ok {
+		return errSPIFrequencyTooLow
+	}
 
 	// Default CS to NoPin so that an unset CS field (zero value = GPIO0)
 	// does not accidentally configure GPIO0 as the chip select output.
@@ -213,8 +216,9 @@ func (spi *SPI) Configure(config SPIConfig) error {
 	bus.SetUSER_CS_HOLD(1)
 	bus.SetUSER1_CS_HOLD_TIME(1)
 
-	// Configure SPI bus clock using ESP32-C3 algorithm for better accuracy
-	bus.CLOCK.Set(freqToClockDiv(config.Frequency))
+	// Configure SPI bus clock
+	div, _ := freqToClockDiv(config.Frequency)
+	bus.CLOCK.Set(div)
 
 	// Sync config registers so CK_IDLE_EDGE takes effect before CS asserts (ESP32-S3 TRM section 29.4).
 	bus.SetCMD_UPDATE(1)
