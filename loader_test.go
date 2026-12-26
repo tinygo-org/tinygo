@@ -19,7 +19,6 @@ import (
 	"github.com/google/pprof/profile"
 	"github.com/tinygo-org/tinygo/builder"
 	"github.com/tinygo-org/tinygo/compileopts"
-	"tinygo.org/x/go-llvm"
 )
 
 func TestTest(t *testing.T) {
@@ -300,71 +299,43 @@ func TestGetListOfPackages(t *testing.T) {
 // Flags that wasmtime needs to run a wasip3 component.
 var wasip3WasmtimeFlags = []string{"--wasm", "component-model", "-Sp3", "-Wcomponent-model-async", "-Wcomponent-model-threading"}
 
-func TestWASIWorkingDirectory(t *testing.T) {
-	t.Parallel()
-	for _, target := range []string{"wasip1", "wasip2", "wasip3"} {
-		t.Run(target, func(t *testing.T) {
-			var wasmtimeFlags []string
-			if target == "wasip3" {
-				if llvm.VersionMajor < 23 {
-					t.Skipf("wasip3 requires LLVM 23 or newer, have %s", llvm.Version)
-				}
-				wasmtimeFlags = wasip3WasmtimeFlags
-			}
-			opts := optionsFromTarget(target, sema)
-			emuCheck(t, opts)
-			program := buildProgram(t, TESTDATA+"/env.go", opts)
-			wd, err := os.Getwd()
+func testWASIWorkingDirectory(t *testing.T, target string, wasmtimeFlags []string) {
+	opts := optionsFromTarget(target, sema)
+	emuCheck(t, opts)
+	program := buildProgram(t, TESTDATA+"/env.go", opts)
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	preopen := "--dir=" + wd + "::/workspace"
+	for _, tc := range []struct {
+		name string
+		cwd  string
+		args []string
+	}{
+		{"NoPreopens", "", nil},
+		{"FirstPreopen", "/workspace", []string{preopen, "--env=EXPECT_FILE=testdata/filesystem.txt"}},
+		{"PWD", "/workspace/testdata", []string{preopen, "--env=PWD=/workspace/testdata", "--env=EXPECT_FILE=filesystem.txt"}},
+		{"RelativePWD", "/workspace/testdata", []string{preopen, "--env=PWD=workspace/testdata", "--env=EXPECT_FILE=filesystem.txt"}},
+		{"NormalizedPWD", "/workspace/testdata", []string{preopen, "--env=PWD=/workspace/../workspace/testdata", "--env=EXPECT_FILE=filesystem.txt"}},
+		{"TrailingSlash", "/workspace/testdata/", []string{preopen, "--env=PWD=/workspace/testdata/", "--env=EXPECT_FILE=filesystem.txt"}},
+		{"UnmappedPWD", "/no-access", []string{"--env=PWD=/no-access", "--env=EXPECT_FILE_FAILURE=missing"}},
+		{"UnmappedPWDWithPreopen", "/no-access", []string{preopen, "--env=PWD=/no-access", "--env=EXPECT_FILE_FAILURE=missing"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := append([]string{"run"}, wasmtimeFlags...)
+			args = append(args, "--env=ENV1=VALUE1", "--env=ENV2=VALUE2", "--env=EXPECT_CWD="+tc.cwd)
+			args = append(args, tc.args...)
+			args = append(args, program, "first", "second")
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			output, err := exec.CommandContext(ctx, "wasmtime", args...).CombinedOutput()
 			if err != nil {
-				t.Fatal(err)
+				t.Fatalf("failed to run: %v\n%s", err, output)
 			}
-			preopen := "--dir=" + wd + "::/workspace"
-			for _, tc := range []struct {
-				name string
-				cwd  string
-				args []string
-			}{
-				{"NoPreopens", "", nil},
-				{"FirstPreopen", "/workspace", []string{preopen, "--env=EXPECT_FILE=testdata/filesystem.txt"}},
-				{"PWD", "/workspace/testdata", []string{preopen, "--env=PWD=/workspace/testdata", "--env=EXPECT_FILE=filesystem.txt"}},
-				{"RelativePWD", "/workspace/testdata", []string{preopen, "--env=PWD=workspace/testdata", "--env=EXPECT_FILE=filesystem.txt"}},
-				{"NormalizedPWD", "/workspace/testdata", []string{preopen, "--env=PWD=/workspace/../workspace/testdata", "--env=EXPECT_FILE=filesystem.txt"}},
-				{"TrailingSlash", "/workspace/testdata/", []string{preopen, "--env=PWD=/workspace/testdata/", "--env=EXPECT_FILE=filesystem.txt"}},
-				{"UnmappedPWD", "/no-access", []string{"--env=PWD=/no-access", "--env=EXPECT_FILE_FAILURE=missing"}},
-				{"UnmappedPWDWithPreopen", "/no-access", []string{preopen, "--env=PWD=/no-access", "--env=EXPECT_FILE_FAILURE=missing"}},
-			} {
-				t.Run(tc.name, func(t *testing.T) {
-					args := append([]string{"run"}, wasmtimeFlags...)
-					args = append(args, "--env=ENV1=VALUE1", "--env=ENV2=VALUE2", "--env=EXPECT_CWD="+tc.cwd)
-					args = append(args, tc.args...)
-					args = append(args, program, "first", "second")
-					ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-					defer cancel()
-					output, err := exec.CommandContext(ctx, "wasmtime", args...).CombinedOutput()
-					if err != nil {
-						t.Fatalf("failed to run: %v\n%s", err, output)
-					}
-					checkOutput(t, TESTDATA+"/env.txt", output)
-				})
-			}
+			checkOutput(t, TESTDATA+"/env.txt", output)
 		})
 	}
-}
-
-func TestWASIComponentWorkingDirectory(t *testing.T) {
-	t.Parallel()
-	if testing.Short() {
-		t.Skip("cross-target tests disabled")
-	}
-	t.Run("wasip2", func(t *testing.T) {
-		testWASIComponentWorkingDirectory(t, "wasip2", nil)
-	})
-	t.Run("wasip3", func(t *testing.T) {
-		if llvm.VersionMajor < 23 {
-			t.Skipf("wasip3 requires LLVM 23 or newer, have %s", llvm.Version)
-		}
-		testWASIComponentWorkingDirectory(t, "wasip3", wasip3WasmtimeFlags)
-	})
 }
 
 func testWASIComponentWorkingDirectory(t *testing.T, target string, wasmtimeFlags []string) {
