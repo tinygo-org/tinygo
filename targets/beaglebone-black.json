@@ -1,0 +1,4 @@
+{
+	"inherits": ["am335x"],
+	"build-tags": ["beaglebone_black"]
+}
