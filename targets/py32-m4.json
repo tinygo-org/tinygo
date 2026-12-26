@@ -6,6 +6,12 @@
     "scheduler": "none",
     "gc": "none",
     "build-tags": [
-        "py32"
-    ]
+        "py32",
+        "machine.watchdog"
+    ],
+    "int-globals": {
+        "machine/watchdog": {
+            "lsiFrequency": 40000
+        }
+    }
 }
