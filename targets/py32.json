@@ -6,6 +6,7 @@
     "scheduler": "none",
     "gc": "none",
     "build-tags": [
-        "py32"
+        "py32",
+        "machine.watchdog"
     ]
 }
