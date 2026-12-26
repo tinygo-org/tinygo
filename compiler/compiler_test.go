@@ -379,6 +379,25 @@ func TestCGoGlobalOrder(t *testing.T) {
 	}
 }
 
+func TestGlobalOrder(t *testing.T) {
+	mod, errs := testCompilePackage(t, &compileopts.Options{Target: "wasm"}, "global-order")
+	if len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	defer mod.Dispose()
+	var names []string
+	for global := mod.FirstGlobal(); !global.IsNil(); global = llvm.NextGlobal(global) {
+		if strings.HasPrefix(global.Name(), "main.") || global.Name() == "unicode.Upper" {
+			names = append(names, global.Name())
+		}
+	}
+	// Sorted by alignment and then by name, not by first use in the source files.
+	want := []string{"main.mInt64", "main.bInt32", "unicode.Upper", "main.aByte", "main.zByte"}
+	if !slices.Equal(names, want) {
+		t.Errorf("globals are not in the expected order:\ngot:  %v\nwant: %v", names, want)
+	}
+}
+
 func TestCGoPragmas(t *testing.T) {
 	mod, errs := testCompilePackage(t, &compileopts.Options{Target: "wasm"}, "cgo-pragmas.go")
 	if len(errs) != 0 {
