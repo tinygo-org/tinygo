@@ -750,6 +750,7 @@ func prepareFlashCommand(target *compileopts.TargetSpec, fileExt, binary, port s
 	}
 	fileToken := "{" + fileExt[1:] + "}"
 	for i, arg := range args {
+		arg = strings.ReplaceAll(arg, "{targetdir}", target.TargetDir)
 		arg = strings.ReplaceAll(arg, fileToken, binary)
 		args[i] = strings.ReplaceAll(arg, "{port}", port)
 	}
@@ -2511,10 +2512,16 @@ func main() {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
+		overlayPath, err := loader.GetBoardOverlay(config, cachedGOROOT)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 		if *flagJSON {
 			json, _ := json.MarshalIndent(struct {
 				Target     *compileopts.TargetSpec `json:"target"`
 				GOROOT     string                  `json:"goroot"`
+				Overlay    string                  `json:"overlay,omitempty"`
 				GOOS       string                  `json:"goos"`
 				GOARCH     string                  `json:"goarch"`
 				GOARM      string                  `json:"goarm"`
@@ -2526,6 +2533,7 @@ func main() {
 			}{
 				Target:     config.Target,
 				GOROOT:     cachedGOROOT,
+				Overlay:    overlayPath,
 				GOOS:       config.GOOS(),
 				GOARCH:     config.GOARCH(),
 				GOARM:      config.GOARM(),
@@ -2544,6 +2552,9 @@ func main() {
 			fmt.Printf("garbage collector: %s\n", config.GC())
 			fmt.Printf("scheduler:         %s\n", config.Scheduler())
 			fmt.Printf("cached GOROOT:     %s\n", cachedGOROOT)
+			if overlayPath != "" {
+				fmt.Printf("overlay:           %s\n", overlayPath)
+			}
 		}
 	case "doc":
 		config, err := builder.NewConfig(options)

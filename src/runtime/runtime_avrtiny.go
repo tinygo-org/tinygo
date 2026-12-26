@@ -1,4 +1,4 @@
-//go:build avrtiny
+//go:build avrtiny && !platformhooks
 
 // Runtime for the newer AVRs introduced since around 2016 that work quite
 // different from older AVRs like the atmega328p or even the attiny85.

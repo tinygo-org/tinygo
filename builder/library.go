@@ -146,6 +146,11 @@ func (l *Library) load(config *compileopts.Config, tmpdir string) (job *compileJ
 	case "arm":
 		if strings.Split(target, "-")[2] == "linux" {
 			args = append(args, "-fno-unwind-tables", "-fno-asynchronous-unwind-tables")
+		} else if strings.HasSuffix(target, "hf") {
+			args = append(args, "-fshort-enums", "-fomit-frame-pointer", "-mfloat-abi=hard", "-marm", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables")
+			if strings.HasPrefix(target, "armv7r") {
+				args = append(args, "-mfpu=vfpv3-d16")
+			}
 		} else {
 			args = append(args, "-fshort-enums", "-fomit-frame-pointer", "-mfloat-abi=soft", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables")
 		}

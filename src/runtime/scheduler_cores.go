@@ -62,10 +62,13 @@ func assignCore(core int) {
 // This function is called on the first core in the system. It will wake up the
 // other cores when ready.
 func run() {
+	platformInit0()
 	initRand()
 	initHeap()
 
 	go func() {
+		platformInit1()
+
 		// Package initializers are currently run single-threaded.
 		// This might help with registering interrupts and such.
 		initAll()

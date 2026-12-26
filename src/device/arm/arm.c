@@ -41,6 +41,12 @@ uintptr_t DisableInterrupts() {
     );
     return mask;
 }
+
+uintptr_t tinygo_arm_get_cpsr() {
+    uintptr_t cpsr;
+    asm volatile("mrs %0, cpsr" : "=r"(cpsr));
+    return cpsr;
+}
 #endif
 
 // The memory clobber makes each barrier a compiler barrier too, as __DSB,

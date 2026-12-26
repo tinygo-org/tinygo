@@ -1,4 +1,4 @@
-//go:build bcm2711 || bcm2835 || bcm2836 || bcm2837
+//go:build bcm2711 || bcm2835 || bcm2836 || bcm2837 || (baremetal && arm && !cortexm && !cortexr && !tinygo.riscv && !avr && !xtensa && !qemu && platformhooks)
 
 package interrupt
 
