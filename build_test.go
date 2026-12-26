@@ -626,7 +626,7 @@ func TestESP32QEMU(t *testing.T) {
 	if !regexp.MustCompile(`(?m)^esp32\s`).Match(machines) {
 		t.Skip("qemu-system-xtensa does not support the ESP32 machine")
 	}
-	for _, name := range []string{"print.go", "recover.go"} {
+	for _, name := range []string{"flash-unaligned.go", "print.go", "recover.go"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			runTest(name, options, t, nil, nil)
