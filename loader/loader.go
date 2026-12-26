@@ -132,8 +132,15 @@ type EmbedFile struct {
 // Load loads the given package with all dependencies (including the runtime
 // package). Call .Parse() afterwards to parse all Go files (including CGo
 // processing, if necessary).
+// If config.Options.GoFiles is set, those files are loaded instead of inputPkg.
+// Like go build, go list treats them as a single package named
+// command-line-arguments.
 func Load(config *compileopts.Config, inputPkg string, typeChecker types.Config) (*Program, error) {
-	return load(config, []string{inputPkg}, typeChecker, false, nil)
+	inputs := []string{inputPkg}
+	if len(config.Options.GoFiles) != 0 {
+		inputs = config.Options.GoFiles
+	}
+	return load(config, inputs, typeChecker, false, nil)
 }
 
 func load(config *compileopts.Config, inputs []string, typeChecker types.Config, analysis bool, overlay map[string][]byte) (*Program, error) {
