@@ -585,6 +585,15 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 		"TestRWMutex",
 		"TestSemaphore",
 	)
+	// These tests check the per-P stripes of the gc Counter.
+	r.skipTests("sync",
+		"TestAllocCounters",
+		"TestAllocCountersGrow",
+		"TestStripeGrow",
+		"TestStripeShardsOnDistinctCacheLines",
+	)
+	// Go 1.28 adds this test. It needs the gc scheduler to hand off the P to the writer.
+	r.skipTests("sync", "TestRWMutexWriterHandoff")
 	if baremetal || windows || wasip2 {
 		r.skipTests("sync", "TestMutexMisuse")
 	}
