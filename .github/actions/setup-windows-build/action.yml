@@ -18,7 +18,7 @@ outputs:
 runs:
   using: composite
   steps:
-    - uses: MinoruSekine/setup-scoop@v4
+    - uses: ./.github/actions/setup-scoop
     - name: Install Dependencies
       # Only PowerShell gets scoop's exit status, see https://github.com/ScoopInstaller/Scoop/issues/3936
       shell: pwsh
