@@ -4,6 +4,7 @@ package machine
 
 import (
 	"device/renesas"
+	"errors"
 	"runtime/volatile"
 	"unsafe"
 )
@@ -20,10 +21,9 @@ const spiSPDCR_SPBYT = 0x40
 
 // RSPCK must not exceed 16 MHz (R01UH0887 table 48.36 note 4), so the
 // fastest setting at 48 MHz PCLKA is 12 MHz.
-const (
-	spiMaxFrequency = 12_000_000
-	spiMinFrequency = (spiClockFrequency + 2*256*8 - 1) / (2 * 256 * 8)
-)
+const spiMaxFrequency = 12_000_000
+
+var errSPIFrequencyTooLow = errors.New("spi: frequency too low")
 
 // SPIConfig is used to configure the SPI bus.
 type SPIConfig struct {
@@ -117,7 +117,10 @@ func (spi *SPI) Configure(config SPIConfig) error {
 		return ErrInvalidInputPin
 	}
 
-	spbr, brdv := spiBitRate(config.Frequency)
+	spbr, brdv, ok := spiBitRate(config.Frequency)
+	if !ok {
+		return errSPIFrequencyTooLow
+	}
 
 	// Init sequence from ArduinoCore-renesas 1.6.0 libraries/SPI/SPI.cpp
 	// configSpi and R01UH0887 figure 31.32.
@@ -155,27 +158,27 @@ func (spi *SPI) Configure(config SPIConfig) error {
 }
 
 // spiBitRate returns the SPBR and BRDV values for the fastest rate at or
-// below br (R01UH0887 section 31.2.6).
-func spiBitRate(br uint32) (spbr uint8, brdv uint8) {
+// below br (R01UH0887 section 31.2.6). It fails below PCLKA / 4096.
+func spiBitRate(br uint32) (spbr uint8, brdv uint8, ok bool) {
 	if br > spiMaxFrequency {
 		br = spiMaxFrequency
-	}
-	if br < spiMinFrequency {
-		br = spiMinFrequency
 	}
 	for brdv = 0; brdv <= 3; brdv++ {
 		div := 2 * br << brdv
 		n := (spiClockFrequency + div - 1) / div
 		if n <= 256 {
-			return uint8(n - 1), brdv
+			return uint8(n - 1), brdv, true
 		}
 	}
-	return 255, 3
+	return 0, 0, false
 }
 
 // SetBaudRate sets the SPI clock to the fastest rate at or below br.
 func (spi *SPI) SetBaudRate(br uint32) error {
-	spbr, brdv := spiBitRate(br)
+	spbr, brdv, ok := spiBitRate(br)
+	if !ok {
+		return errSPIFrequencyTooLow
+	}
 	bus := spi.Bus
 
 	// SPBR and BRDV can only be written while SPE is 0 (R01UH0887 section 31.2.6).
