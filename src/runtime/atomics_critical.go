@@ -6,6 +6,8 @@
 package runtime
 
 import (
+	"runtime/interrupt"
+	"runtime/volatile"
 	"unsafe"
 )
 
@@ -187,6 +189,19 @@ func __atomic_or_fetch_2(ptr *uint16, value uint16, ordering uintptr) uint16 {
 
 //export __atomic_load_4
 func __atomic_load_4(ptr *uint32, ordering uintptr) uint32 {
+	if rp2040CoresAtomicFastPath {
+		lockAtomics := func() interrupt.State {
+			mask := interrupt.Disable()
+			for (*volatile.Register32)(unsafe.Pointer(rp2040AtomicsSpinlockAddress)).Get() == 0 {
+			}
+			atomicsSpinlockBarrier()
+			return mask
+		}
+		mask := lockAtomics()
+		value := *ptr
+		unlockAtomics(mask)
+		return value
+	}
 	// The LLVM docs for this say that there is a val argument after the pointer.
 	// That is a typo, and the GCC docs omit it.
 	mask := lockAtomics()
@@ -197,6 +212,19 @@ func __atomic_load_4(ptr *uint32, ordering uintptr) uint32 {
 
 //export __atomic_store_4
 func __atomic_store_4(ptr *uint32, val uint32, ordering uintptr) {
+	if rp2040CoresAtomicFastPath {
+		lockAtomics := func() interrupt.State {
+			mask := interrupt.Disable()
+			for (*volatile.Register32)(unsafe.Pointer(rp2040AtomicsSpinlockAddress)).Get() == 0 {
+			}
+			atomicsSpinlockBarrier()
+			return mask
+		}
+		mask := lockAtomics()
+		*ptr = val
+		unlockAtomics(mask)
+		return
+	}
 	mask := lockAtomics()
 	*ptr = val
 	unlockAtomics(mask)
@@ -253,18 +281,63 @@ func doAtomicAdd32(ptr *uint32, value uint32) (old, new uint32) {
 
 //export __atomic_fetch_add_4
 func __atomic_fetch_add_4(ptr *uint32, value uint32, ordering uintptr) uint32 {
+	if rp2040CoresAtomicFastPath {
+		lockAtomics := func() interrupt.State {
+			mask := interrupt.Disable()
+			for (*volatile.Register32)(unsafe.Pointer(rp2040AtomicsSpinlockAddress)).Get() == 0 {
+			}
+			atomicsSpinlockBarrier()
+			return mask
+		}
+		mask := lockAtomics()
+		old := *ptr
+		new := old + value
+		*ptr = new
+		unlockAtomics(mask)
+		return old
+	}
 	old, _ := doAtomicAdd32(ptr, value)
 	return old
 }
 
 //export __sync_fetch_and_add_4
 func __sync_fetch_and_add_4(ptr *uint32, value uint32) uint32 {
+	if rp2040CoresAtomicFastPath {
+		lockAtomics := func() interrupt.State {
+			mask := interrupt.Disable()
+			for (*volatile.Register32)(unsafe.Pointer(rp2040AtomicsSpinlockAddress)).Get() == 0 {
+			}
+			atomicsSpinlockBarrier()
+			return mask
+		}
+		mask := lockAtomics()
+		old := *ptr
+		new := old + value
+		*ptr = new
+		unlockAtomics(mask)
+		return old
+	}
 	old, _ := doAtomicAdd32(ptr, value)
 	return old
 }
 
 //export __atomic_add_fetch_4
 func __atomic_add_fetch_4(ptr *uint32, value uint32, ordering uintptr) uint32 {
+	if rp2040CoresAtomicFastPath {
+		lockAtomics := func() interrupt.State {
+			mask := interrupt.Disable()
+			for (*volatile.Register32)(unsafe.Pointer(rp2040AtomicsSpinlockAddress)).Get() == 0 {
+			}
+			atomicsSpinlockBarrier()
+			return mask
+		}
+		mask := lockAtomics()
+		old := *ptr
+		new := old + value
+		*ptr = new
+		unlockAtomics(mask)
+		return new
+	}
 	_, new := doAtomicAdd32(ptr, value)
 	return new
 }
