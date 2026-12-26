@@ -159,6 +159,8 @@ void printf_single_int(char *format, int arg);
 
 int set_errno(int err);
 
+int localYear(void);
+
 void *makeMallocChain(void);
 void clobberMalloc(void);
 int mallocChainValue(void *ptr);

@@ -2,6 +2,7 @@
 #include "main.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 
 #if defined(CXX_CONSTANT) || !defined(SHARED_CONSTANT)
 #error incorrect C flags
@@ -81,6 +82,15 @@ double doSqrt(double x) {
 
 void printf_single_int(char *format, int arg) {
 	printf(format, arg);
+}
+
+int localYear(void) {
+#ifdef __linux__
+	time_t t = 400 * 86400;
+	return localtime(&t)->tm_year + 1900;
+#else
+	return 1971; // baremetal and WASI have no localtime
+#endif
 }
 
 int set_errno(int err) {

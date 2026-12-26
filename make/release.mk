@@ -38,8 +38,8 @@ RELEASE_TREES = \
 	lib/musl/include \
 	$(addprefix lib/musl/src/, \
 		conf ctype env errno exit fcntl include internal legacy linux \
-		locale malloc math misc mman multibyte process sched signal stdio \
-		stdlib string thread time unistd) \
+		locale malloc math misc mman multibyte process sched select signal \
+		stat stdio stdlib string thread time unistd) \
 	lib/nrfx \
 	$(addprefix lib/picolibc/libc/, \
 		ctype include locale machine/aarch64/machine machine/aarch64/sys \
