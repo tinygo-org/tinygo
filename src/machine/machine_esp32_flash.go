@@ -83,12 +83,19 @@ func initFlash() {
 func (f flashBlockDevice) writeAt(p []byte, off int64) (n int, err error) {
 	initFlash()
 	address := uintptr(writeAddress(off))
-	padded := flashPad(p, int(f.WriteBlockSize()))
 	buf := unsafe.Slice((*byte)(unsafe.Pointer(&flashBuf[0])), len(flashBuf)*4)
 
-	for n < len(padded) {
-		chunk := copy(buf, padded[n:])
-		if runFlashCall(&romSpiflashWrite, address+uintptr(n), uintptr(unsafe.Pointer(&flashBuf[0])), uintptr(chunk)) != 0 {
+	for n < len(p) {
+		// The ROM needs a 4 byte aligned address and length, see esp-idf
+		// components/esp_rom/include/esp_rom_spiflash.h. Writing 0xff changes nothing.
+		for i := range buf {
+			buf[i] = 0xff
+		}
+		start := address + uintptr(n)
+		pad := start % writeBlockSize
+		chunk := copy(buf[pad:], p[n:])
+		size := (pad + uintptr(chunk) + writeBlockSize - 1) &^ (writeBlockSize - 1)
+		if runFlashCall(&romSpiflashWrite, start-pad, uintptr(unsafe.Pointer(&flashBuf[0])), size) != 0 {
 			return n, errFlashCannotWriteData
 		}
 		n += chunk
