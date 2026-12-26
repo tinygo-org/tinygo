@@ -45,11 +45,11 @@ type RWMutex struct {
 	// uncontended operation, a base of -rwMutexMaxReaders means a writer has
 	// the lock or is trying to get the lock. In the second case, readers must
 	// wait until the writer hands them the lock.
-	readers task.Futex
+	readers task.Int32
 
 	// The number of readers a waiting writer is still owed. Readers that
 	// arrive later queue on readerSem, so they cannot starve the writer.
-	readerWait task.Futex
+	readerWait task.Int32
 
 	// Hand-offs. Unlock releases one permit for each queued reader, and the
 	// last reader to leave releases one permit to the waiting writer.
@@ -71,12 +71,11 @@ func (rw *RWMutex) Lock() {
 
 	// Signal to readers that they can't lock this mutex anymore, and count the
 	// readers that hold it now. Later readers queue on readerSem instead.
-	n := uint32(rwMutexMaxReaders)
-	r := int32(rw.readers.Add(-n)) + rwMutexMaxReaders
+	r := rw.readers.Add(-rwMutexMaxReaders) + rwMutexMaxReaders
 
 	// Wait for those readers. The last one to leave hands the lock over
 	// through writerSem.
-	if r != 0 && int32(rw.readerWait.Add(uint32(r))) != 0 {
+	if r != 0 && rw.readerWait.Add(r) != 0 {
 		rw.writerSem.acquire()
 	}
 }
@@ -89,7 +88,7 @@ func (rw *RWMutex) Lock() {
 // arrange for another goroutine to [RWMutex.RUnlock] ([RWMutex.Unlock]) it.
 func (rw *RWMutex) Unlock() {
 	// Signal that new readers can lock this mutex.
-	r := int32(rw.readers.Add(rwMutexMaxReaders))
+	r := rw.readers.Add(rwMutexMaxReaders)
 	if r >= rwMutexMaxReaders {
 		runtimeFatal("sync: Unlock of unlocked RWMutex")
 	}
@@ -115,8 +114,7 @@ func (rw *RWMutex) TryLock() bool {
 		return false
 	}
 	// Have write lock, now check for active readers
-	n := uint32(rwMutexMaxReaders)
-	if !rw.readers.CompareAndSwap(0, -n) {
+	if !rw.readers.CompareAndSwap(0, -rwMutexMaxReaders) {
 		// Active readers, give up write lock
 		rw.writerLock.Unlock()
 		return false
@@ -131,7 +129,7 @@ func (rw *RWMutex) TryLock() bool {
 // documentation on the [RWMutex] type.
 func (rw *RWMutex) RLock() {
 	// Add us as a reader.
-	if int32(rw.readers.Add(1)) < 0 {
+	if rw.readers.Add(1) < 0 {
 		// A writer holds the lock or waits for one, so queue up. Unlock hands
 		// over a permit, which the next writer cannot take back.
 		rw.readerSem.acquire()
@@ -144,8 +142,7 @@ func (rw *RWMutex) RLock() {
 // on entry to RUnlock.
 func (rw *RWMutex) RUnlock() {
 	// Remove us as a reader.
-	one := uint32(1)
-	if readers := int32(rw.readers.Add(-one)); readers < 0 {
+	if readers := rw.readers.Add(-1); readers < 0 {
 		rw.rUnlockSlow(readers)
 	}
 }
@@ -159,7 +156,7 @@ func (rw *RWMutex) rUnlockSlow(readers int32) {
 
 	// A writer waits for the readers it found when it arrived. Hand the lock
 	// over if we are the last of them.
-	if int32(rw.readerWait.Add(^uint32(0))) == 0 {
+	if rw.readerWait.Add(-1) == 0 {
 		rw.writerSem.release(1)
 	}
 }
