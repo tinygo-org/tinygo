@@ -805,7 +805,7 @@ func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
 				// limited amount of memory.
 				continue
 
-			case "aggregatestorage.go", "stringfrombytes_stress.go", "sync-contention.go", "goroutine-waves.go":
+			case "aggregatestorage.go", "stringfrombytes_stress.go", "sync-contention.go", "goroutine-waves.go", "gc.go", "chanrecover.go":
 				// Needs more RAM than AVR has.
 				continue
 
@@ -816,15 +816,6 @@ func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
 			case "map_bigkey.go":
 				// Compiler generates many large stack temporaries for [256]byte
 				// map keys, overflowing the goroutine stack (384 bytes).
-				continue
-
-			case "gc.go", "gc-register-root.go":
-				// High mark false positive rate, and runtime.GC does not
-				// return. See the finalizerinvariants.go exclusion below.
-				continue
-
-			case "chanrecover.go":
-				// runtime.GC in testdata/chanrecover.go crashes in the AVR stack scanner.
 				continue
 
 			case "gcstacks.go":
@@ -877,13 +868,6 @@ func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
 				continue
 			}
 		}
-		if options.Target == "simavr" {
-			switch name {
-			case "finalizerinvariants.go":
-				// Skip because runtime.GC does not return. See the gc.go exclusion above.
-				continue
-			}
-		}
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			testOptions := options
@@ -895,8 +879,8 @@ func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
 				// These tests exceed simavr's default 384-byte goroutine stack.
 				testOptions.StackSize = 512
 			}
-			if testOptions.Target == "simavr" && name == "interface-blank.go" {
-				// This test uses an enormous amount of stack space.
+			if testOptions.Target == "simavr" && (name == "interface-blank.go" || name == "gc-register-root.go") {
+				// These tests use an enormous amount of stack space.
 				testOptions.StackSize = 1024
 			}
 			runTest(name, testOptions, t, nil, nil)
