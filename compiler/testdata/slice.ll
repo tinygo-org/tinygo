@@ -433,7 +433,7 @@ entry:
 
 if.then:                                          ; preds = %entry
   %1 = icmp samesign ule i32 %p.len, %p.cap
-  call void @llvm.assume(i1 %1)
+  call void @llvm.assume(i1 %1), !tinygo.lencap !0
   %slice.highmax = icmp samesign ult i32 %p.cap, 4
   br i1 %slice.highmax, label %slice.throw, label %slice.next
 
@@ -485,3 +485,5 @@ attributes #4 = { nocallback nocreateundeforpoison nofree nosync nounwind specul
 attributes #5 = { nocallback nofree nounwind willreturn memory(argmem: readwrite) }
 attributes #6 = { nocallback nofree nosync nounwind willreturn memory(inaccessiblemem: write) }
 attributes #7 = { nounwind }
+
+!0 = !{}
