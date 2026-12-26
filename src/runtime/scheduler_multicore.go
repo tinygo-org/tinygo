@@ -193,7 +193,7 @@ func sleep(duration int64) {
 		return
 	}
 
-	delay := nanosecondsToTicks(duration)
+	delay := nanosecondsToSleepTicks(duration)
 	now := ticks()
 	const maxTime = timeUnit(1<<63 - 1)
 	wakeup := maxTime

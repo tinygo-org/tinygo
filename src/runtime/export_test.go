@@ -1,5 +1,17 @@
 package runtime
 
+func NanosecondsToTicksRoundUp(ns int64) int64 {
+	return int64(nanosecondsToTicksRoundUp(ns))
+}
+
+func NanosecondsToSleepTicks(ns int64) int64 {
+	return int64(nanosecondsToSleepTicks(ns))
+}
+
+func TicksToNanoseconds(ticks int64) int64 {
+	return ticksToNanoseconds(timeUnit(ticks))
+}
+
 // HeapTimer and TimerHeap expose the timer heap to the runtime_test package.
 type HeapTimer = timer
 

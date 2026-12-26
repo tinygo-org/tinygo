@@ -307,7 +307,7 @@ func sleep(duration int64) {
 	if synctestSleep(duration) {
 		return
 	}
-	addSleepTask(task.Current(), nanosecondsToTicks(duration))
+	addSleepTask(task.Current(), nanosecondsToSleepTicks(duration))
 	task.Pause()
 }
 
