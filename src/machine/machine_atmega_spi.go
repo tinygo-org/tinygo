@@ -4,6 +4,7 @@ package machine
 
 import (
 	"device/avr"
+	"errors"
 	"runtime/volatile"
 	"unsafe"
 )
@@ -80,6 +81,10 @@ func (s *SPI) Configure(config SPIConfig) error {
 	if config.Frequency == 0 {
 		config.Frequency = 4000000
 	}
+	x2, spr, ok := spiRate(config.Frequency)
+	if !ok {
+		return errSPIFrequencyTooLow
+	}
 
 	// Default all port configuration bits to 0 for simplicity
 	s.spcr.Set(0)
@@ -96,26 +101,7 @@ func (s *SPI) Configure(config SPIConfig) error {
 	// slave mode.
 	s.cs.Configure(PinConfig{Mode: PinOutput})
 
-	frequencyDivider := CPUFrequency() / config.Frequency
-
-	switch {
-	case frequencyDivider >= 128:
-		s.spcr.SetBits(s.spcrR0 | s.spcrR1)
-	case frequencyDivider >= 64:
-		s.spcr.SetBits(s.spcrR1)
-	case frequencyDivider >= 32:
-		s.spcr.SetBits(s.spcrR1)
-		s.spsr.SetBits(s.spsrI2X)
-	case frequencyDivider >= 16:
-		s.spcr.SetBits(s.spcrR0)
-	case frequencyDivider >= 8:
-		s.spcr.SetBits(s.spcrR0)
-		s.spsr.SetBits(s.spsrI2X)
-	case frequencyDivider >= 4:
-		// The clock is already set to all 0's.
-	default: // defaults to fastest which is /2
-		s.spsr.SetBits(s.spsrI2X)
-	}
+	s.setRate(x2, spr)
 
 	switch config.Mode {
 	case Mode1:
@@ -135,6 +121,66 @@ func (s *SPI) Configure(config SPIConfig) error {
 	s.spcr.SetBits(s.spcrSPE | s.spcrMSTR)
 
 	return nil
+}
+
+var errSPIFrequencyTooLow = errors.New("spi: frequency too low")
+
+// spiRate returns the SPI2X and SPR bits for the fastest SCK at or below hz.
+// SCK is fosc / (2 << i), ATmega328P datasheet table 18-5.
+func spiRate(hz uint32) (x2 bool, spr uint8, ok bool) {
+	f := CPUFrequency()
+	for i := uint8(0); i < 7; i++ {
+		q := f >> (i + 1)
+		if q < hz || q == hz && f&(2<<i-1) == 0 {
+			return i%2 == 0 && i < 6, i / 2, true
+		}
+	}
+	return false, 0, false
+}
+
+func (s *SPI) setRate(x2 bool, spr uint8) {
+	spcr := s.spcr.Get() &^ (s.spcrR0 | s.spcrR1)
+	if spr&1 != 0 {
+		spcr |= s.spcrR0
+	}
+	if spr&2 != 0 {
+		spcr |= s.spcrR1
+	}
+	s.spcr.Set(spcr)
+	if x2 {
+		s.spsr.Set(s.spsrI2X)
+	} else {
+		s.spsr.Set(0)
+	}
+}
+
+// SetBaudRate sets the SPI clock to the fastest rate at or below br.
+func (s *SPI) SetBaudRate(br uint32) error {
+	x2, spr, ok := spiRate(br)
+	if !ok {
+		return errSPIFrequencyTooLow
+	}
+	s.setRate(x2, spr)
+	return nil
+}
+
+// GetBaudRate returns the current SPI clock rate.
+func (s *SPI) GetBaudRate() uint32 {
+	var spr uint8
+	if s.spcr.HasBits(s.spcrR0) {
+		spr |= 1
+	}
+	if s.spcr.HasBits(s.spcrR1) {
+		spr |= 2
+	}
+	shift := 2 + 2*spr
+	if spr == 3 {
+		shift = 7
+	}
+	if s.spsr.HasBits(s.spsrI2X) {
+		shift--
+	}
+	return CPUFrequency() >> shift
 }
 
 // Transfer writes the byte into the register and returns the read content
