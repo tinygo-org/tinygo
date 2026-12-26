@@ -96,6 +96,7 @@ const (
 	MAP_PRIVATE   = 0x02
 	MAP_ANON      = 0x20
 	MAP_ANONYMOUS = MAP_ANON
+	MAP_POPULATE  = 0x8000
 
 	// ../../lib/wasi-libc/sysroot/include/sys/mman.h
 	PROT_NONE  = 0

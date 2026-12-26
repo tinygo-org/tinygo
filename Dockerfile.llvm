@@ -3,7 +3,7 @@
 # tools/llvm-image-tag.sh prints the tag and lists the files that set it.
 
 # tinygo-llvm stage obtains the llvm source for TinyGo
-FROM golang:1.27 AS tinygo-llvm
+FROM golang:1.28rc1 AS tinygo-llvm
 
 RUN apt-get update && \
     apt-get install -y apt-utils make cmake clang-17 ninja-build && \

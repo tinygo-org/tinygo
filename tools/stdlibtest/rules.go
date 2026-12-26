@@ -40,8 +40,28 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	r.skipPackage("go/types")
 	r.skipPackage("hash/maphash")
 	r.skipPackage("internal/types/errors")
+	r.skipPackage("internal/runtime/maps")
 	// OID encoding and self-signed certificate tests fail.
 	r.skipPackage("crypto/x509")
+	// The tests need os.OpenRoot.
+	r.skipPackage("crypto/internal/upki")
+	// Go 1.28 needs internal/synctest.isInBubble and internal/runtime/atomic.Loadint32.
+	r.skipPackage("internal/synctest")
+	// Go 1.28 adds these tests. TinyGo allocates more than they allow.
+	r.skipTests("crypto/mlkem", "TestAllocations")
+	r.skipTests("encoding/base64", "TestEncodeToStringAllocs")
+	r.skipTests("encoding/json", "TestUnmarshalRepeatedErrorAllocs")
+	r.skipTests("encoding/json/v2", "TestMarshalInterfaceNoCopy")
+	r.skipTests("regexp", "TestFindAllNoMatchAllocs")
+	// Go 1.28 adds these tests. reflect.Value.CanInterface reports true for values that are not in the heap.
+	r.skipTests("html/template", "TestNotInterfaceable")
+	r.skipTests("text/template", "TestPrintNotInterfaceable")
+	// The OutOfBounds subtests need mmap and mprotect for guard pages.
+	if baremetal || wasip2 {
+		r.skipTest("crypto", `TestChaCha20Poly1305/.*/OutOfBounds`)
+		r.skipTest("crypto/aes", `TestAESBlock/.*/.*/OutOfBounds`)
+		r.skipTest("crypto/des", `TestDESBlock/.*/.*/OutOfBounds`)
+	}
 	if wasi {
 		r.skipTests("io",
 			"TestMultiReaderFlatten",
@@ -301,6 +321,8 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	}
 
 	if wasip2 {
+		// vendor/golang.org/x/sys/cpu panics with "unknown architecture" during init.
+		r.skipPackage("crypto")
 		r.skipTests("archive/tar", "TestFileInfoHeaderSymlink")
 		r.skipTests("debug/elf", "TestNoSectionOverlaps")
 	}
@@ -563,6 +585,15 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 		"TestRWMutex",
 		"TestSemaphore",
 	)
+	// These tests check the per-P stripes of the gc Counter.
+	r.skipTests("sync",
+		"TestAllocCounters",
+		"TestAllocCountersGrow",
+		"TestStripeGrow",
+		"TestStripeShardsOnDistinctCacheLines",
+	)
+	// Go 1.28 adds this test. It needs the gc scheduler to hand off the P to the writer.
+	r.skipTests("sync", "TestRWMutexWriterHandoff")
 	if baremetal || windows || wasip2 {
 		r.skipTests("sync", "TestMutexMisuse")
 	}
@@ -638,7 +669,6 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	}
 	// These allocation counts are higher with the block GCs on macOS.
 	if darwin && blockGC {
-		r.skipTests("encoding/json", "TestUnmarshalRepeatedErrorAllocs")
 		r.skipTests("internal/mediatype", "TestAllocs")
 	}
 	// Bubble ownership checks start subprocesses.

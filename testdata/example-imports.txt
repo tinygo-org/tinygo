@@ -314,9 +314,11 @@ errors
 internal/abi
 internal/bytealg
 internal/gclayout
+internal/goarch
 internal/itoa
 internal/race
 internal/reflectlite
+internal/runtime/atomic
 internal/strconv
 internal/stringslite
 internal/synctest
@@ -1827,8 +1829,10 @@ errors
 internal/abi
 internal/bytealg
 internal/gclayout
+internal/goarch
 internal/itoa
 internal/reflectlite
+internal/runtime/atomic
 internal/strconv
 internal/stringslite
 internal/synctest
