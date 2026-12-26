@@ -172,6 +172,10 @@ func Optimize(mod llvm.Module, config *compileopts.Config) []error {
 		OptimizeStringEqual(mod)
 	}
 
+	if errs := checkInterruptAllocs(mod); len(errs) != 0 {
+		return errs
+	}
+
 	if speedLevel > 0 && config.PanicUnwind() == "asyncify" {
 		AddUnwindAssumptions(mod)
 	}
