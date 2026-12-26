@@ -1,4 +1,4 @@
-//go:build (bcm2836 || bcm2837) && scheduler.cores
+//go:build (bcm2711 || bcm2836 || bcm2837) && scheduler.cores
 
 package runtime
 
@@ -24,7 +24,11 @@ func currentCPU() uint32 {
 // Implemented in targets/bcm283x_cores.S.
 //
 //export bcm283x_start_cores
-func startSecondaryCores()
+func startCores(localBase uintptr)
+
+func startSecondaryCores() {
+	startCores(bcm.LocalBase)
+}
 
 // The function that cores 1 to 3 run, on their own system stack.
 //
