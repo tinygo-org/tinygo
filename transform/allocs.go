@@ -687,14 +687,27 @@ func (a *escapeAnalysis) checkUses(value llvm.Value, allowReturn bool, result *e
 			}
 		case llvm.Load:
 			// Load does not escape.
+		case llvm.AtomicRMW, llvm.AtomicCmpXchg:
+			// Like Load and Store, only the address operand does not escape.
+			for i := 1; i < use.OperandsCount(); i++ {
+				if use.Operand(i) == value {
+					*result = escapeResult{escapeAt: use}
+					return false
+				}
+			}
 		case llvm.Store:
 			// Store only escapes when the value is stored to, not when the
 			// value is stored into another value.
 			if use.Operand(0) == value {
 				// A store into a local object is fine if the object and the
 				// values loaded from it do not escape. Not done in loops, where
-				// an older object could stay reachable through the slot.
-				if slot := localSlot(use); !slot.IsNil() && !a.originInCycle {
+				// the slot can hold an older object, unless nothing loads from
+				// the slot.
+				slot := localSlot(use)
+				if !slot.IsNil() && isWriteOnlyAlloca(slot) {
+					break
+				}
+				if !slot.IsNil() && !a.originInCycle {
 					if !result.merge(a.slotEscapesAt(slot, a.storedBytes(use, slot), allowReturn)) {
 						return false
 					}
@@ -785,6 +798,37 @@ func localSlot(store llvm.Value) llvm.Value {
 		}
 	}
 	return llvm.Value{}
+}
+
+// isWriteOnlyAlloca reports whether slot is an alloca that the code only stores
+// into, such as a stack slot that only debug records describe.
+func isWriteOnlyAlloca(slot llvm.Value) bool {
+	if slot.IsAAllocaInst().IsNil() {
+		return false
+	}
+	var writeOnly func(ptr llvm.Value) bool
+	writeOnly = func(ptr llvm.Value) bool {
+		for use := range llvmutil.Uses(ptr) {
+			switch use.InstructionOpcode() {
+			case llvm.GetElementPtr:
+				if !writeOnly(use) {
+					return false
+				}
+			case llvm.Store:
+				if use.Operand(0) == ptr {
+					return false
+				}
+			case llvm.Call:
+				if !isLifetimeOrMemsetOf(use, ptr) {
+					return false
+				}
+			default:
+				return false
+			}
+		}
+		return true
+	}
+	return writeOnly(slot)
 }
 
 // slotEscapesAt reports whether a value stored in the given bytes of slot can
