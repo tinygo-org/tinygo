@@ -66,6 +66,10 @@ func sleepTicks(d timeUnit) {
 			ticks = 0x7fffff
 		}
 		rtc_sleep(ticks)
+		if hasScheduler {
+			// Recheck runnable tasks and deadlines after an interrupt.
+			return
+		}
 		d -= timeUnit(ticks)
 	}
 }
@@ -134,5 +138,10 @@ func rtc_sleep(ticks uint32) {
 	}
 	for rtc_wakeup.Get() == 0 {
 		waitForEvents()
+		if hasScheduler {
+			nrf.RTC1.INTENCLR.Set(nrf.RTC_INTENSET_COMPARE0)
+			nrf.RTC1.EVENTS_COMPARE[0].Set(0)
+			return
+		}
 	}
 }
