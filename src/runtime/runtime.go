@@ -1,7 +1,7 @@
 package runtime
 
 import (
-	"internal/reflectlite"
+	"internal/abi"
 	"math/bits"
 	"sync/atomic"
 	"unsafe"
@@ -149,7 +149,7 @@ func AddCleanup[T, S any](ptr *T, cleanup func(S), arg S) Cleanup {
 	if ptr == nil {
 		panic("runtime.AddCleanup: ptr is nil")
 	}
-	if argVal := reflectlite.ValueOf(arg); argVal.Kind() == reflectlite.Pointer || argVal.Kind() == reflectlite.UnsafePointer {
+	if kind := abi.KindOf(arg); kind == abi.Pointer || kind == abi.UnsafePointer {
 		if unsafe.Pointer(ptr) == *(*unsafe.Pointer)(unsafe.Pointer(&arg)) {
 			panic("runtime.AddCleanup: ptr is equal to arg, cleanup will never run")
 		}

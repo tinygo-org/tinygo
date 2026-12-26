@@ -19,6 +19,7 @@
 package runtime
 
 import (
+	"internal/abi"
 	"internal/gclayout"
 	"internal/reflectlite"
 	"internal/task"
@@ -262,10 +263,10 @@ func setHeapEnd(newHeapEnd uintptr) {
 
 func SetFinalizer(obj any, finalizer any) {
 	value := reflectlite.ValueOf(obj)
-	if value.Kind() != reflectlite.Pointer {
+	if value.Kind() != abi.Pointer {
 		runtimeFatal("runtime.SetFinalizer: first argument is not a pointer")
 	}
-	if finalizer != nil && reflectlite.ValueOf(finalizer).Kind() != reflectlite.Func {
+	if finalizer != nil && reflectlite.ValueOf(finalizer).Kind() != abi.Func {
 		runtimeFatal("runtime.SetFinalizer: second argument is not a function")
 	}
 	objPtr := (*_interface)(unsafe.Pointer(&obj)).value

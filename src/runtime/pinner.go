@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"internal/abi"
 	"internal/reflectlite"
 	"unsafe"
 )
@@ -27,7 +28,7 @@ func (p *Pinner) Pin(pointer any) {
 	if v.RawType() == nil {
 		runtimePanic(plainError("runtime.Pinner: argument is nil"))
 	}
-	if kind := v.Kind(); kind != reflectlite.Pointer && kind != reflectlite.UnsafePointer {
+	if kind := v.Kind(); kind != abi.Pointer && kind != abi.UnsafePointer {
 		runtimePanic(plainError("runtime.Pinner: argument is not a pointer: " + v.RawType().String()))
 	}
 	if ptr := v.UnsafePointer(); ptr != nil {
