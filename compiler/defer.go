@@ -62,8 +62,7 @@ func (b *builder) deferInitFunc() {
 		// This assumes that the stack pointer doesn't move outside of the
 		// function prologue/epilogue (an invariant maintained by TinyGo but
 		// possibly broken by the C alloca function).
-		// The setjmp-like inline assembly saves the frame pointer, or marks it
-		// as clobbered.
+		// The setjmp-like inline assembly saves the frame pointer.
 		deferFrameType := b.getLLVMRuntimeType("deferFrame")
 		b.deferFrame = b.CreateAlloca(deferFrameType, "deferframe.buf")
 		// The field index must match the DeferPtr field in runtime.deferFrame,
@@ -165,19 +164,26 @@ xorq %rax, %rax
 		// always 4 bytes ahead on ARM. The PC that is stored always points
 		// to the instruction just after the assembly fragment so that
 		// tinygo_longjmp lands at the correct instruction.
+
+		// tinygo_longjmp restores the frame pointer (r7 in Thumb mode, r11 in
+		// ARM mode), as it is reserved when the function keeps one.
+		constraints = "={r0},{r1},~{r1},~{r2},~{r3},~{r4},~{r5},~{r6},~{r8},~{r9},~{r10},~{r12},~{lr},~{q0},~{q1},~{q2},~{q3},~{q4},~{q5},~{q6},~{q7},~{q8},~{q9},~{q10},~{q11},~{q12},~{q13},~{q14},~{q15},~{cpsr},~{memory}"
 		if b.isThumb() {
 			// Instructions are 2 bytes in size.
 			asmString = `
+str r7, [r1, #8]
 movs r0, #0
 mov r2, pc
 str r2, [r1, #4]`
+			constraints += ",~{r11}"
 		} else {
 			// Instructions are 4 bytes in size.
 			asmString = `
+str r11, [r1, #8]
 str pc, [r1, #4]
 movs r0, #0`
+			constraints += ",~{r7}"
 		}
-		constraints = "={r0},{r1},~{r1},~{r2},~{r3},~{r4},~{r5},~{r6},~{r7},~{r8},~{r9},~{r10},~{r11},~{r12},~{lr},~{q0},~{q1},~{q2},~{q3},~{q4},~{q5},~{q6},~{q7},~{q8},~{q9},~{q10},~{q11},~{q12},~{q13},~{q14},~{q15},~{cpsr},~{memory}"
 	case "aarch64":
 		asmString = `
 adr x2, 1f
@@ -215,13 +221,15 @@ ldi r24, 0
 		// $5 defer frame
 		asmString = `
 .set noat
+sw $$fp, 8($$5)
 move $$4, $$zero
 jal 1f
 1:
 addiu $$ra, 8
 sw $$ra, 4($$5)
 .set at`
-		constraints = "={$4},{$5},~{$1},~{$2},~{$3},~{$5},~{$6},~{$7},~{$8},~{$9},~{$10},~{$11},~{$12},~{$13},~{$14},~{$15},~{$16},~{$17},~{$18},~{$19},~{$20},~{$21},~{$22},~{$23},~{$24},~{$25},~{$26},~{$27},~{$28},~{$29},~{$30},~{$31},~{memory}"
+		// The frame pointer ($30) is saved and restored by tinygo_longjmp.
+		constraints = "={$4},{$5},~{$1},~{$2},~{$3},~{$5},~{$6},~{$7},~{$8},~{$9},~{$10},~{$11},~{$12},~{$13},~{$14},~{$15},~{$16},~{$17},~{$18},~{$19},~{$20},~{$21},~{$22},~{$23},~{$24},~{$25},~{$26},~{$27},~{$28},~{$29},~{$31},~{memory}"
 		if !strings.Contains(b.Features, "+soft-float") {
 			// Using floating point registers together with GOMIPS=softfloat
 			// results in a crash: "This value type is not natively supported!"

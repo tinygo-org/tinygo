@@ -13,7 +13,7 @@ const TargetBits = 32
 
 const zeroSizeAllocPtr uintptr = 16 // part of the interrupt vector
 
-const deferExtraRegs = 0
+const deferExtraRegs = 1 // the frame pointer
 
 const callInstSize = 4 // "bl someFunction" is 4 bytes
 
