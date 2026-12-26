@@ -1,0 +1,14 @@
+name: Set up scoop
+description: Install scoop and add it to PATH
+
+runs:
+  using: composite
+  steps:
+    - name: Install scoop
+      shell: pwsh
+      run: |
+        $installer = Join-Path $Env:RUNNER_TEMP 'install.ps1'
+        Invoke-WebRequest https://get.scoop.sh -OutFile $installer -MaximumRetryCount 3 -RetryIntervalSec 30
+        & $installer -RunAsAdmin
+        Join-Path $HOME 'scoop\shims' >> $Env:GITHUB_PATH
+        scoop update
