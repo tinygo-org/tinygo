@@ -49,6 +49,7 @@ tinygo_scanCurrentStack:
 tinygo_longjmp:
     // Note: the code we jump to assumes a0 is non-zero, which is already the
     // case because that's the defer frame pointer.
-    LREG sp, 0(a0)       // jumpSP
-    LREG a1, REGSIZE(a0) // jumpPC
+    LREG sp, 0(a0)         // jumpSP
+    LREG a1, REGSIZE(a0)   // jumpPC
+    LREG s0, 2*REGSIZE(a0) // frame pointer
     jr a1
