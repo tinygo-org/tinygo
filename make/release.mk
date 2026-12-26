@@ -34,7 +34,7 @@ RELEASE_TREES = \
 	$(addprefix lib/mingw-w64/mingw-w64-headers/, \
 		crt defaults/include include) \
 	$(addprefix lib/musl/arch/, \
-		aarch64 arm generic i386 mips x86_64) \
+		aarch64 arm generic i386 mips riscv64 x86_64) \
 	lib/musl/include \
 	$(addprefix lib/musl/src/, \
 		conf ctype env errno exit fcntl include internal legacy linux \

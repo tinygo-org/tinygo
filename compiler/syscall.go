@@ -244,6 +244,35 @@ func (b *builder) createRawSyscall(call *ssa.CallCommon) (llvm.Value, error) {
 		result := b.CreateSelect(isError, negativeResult, resultCode, "")
 		return result, nil
 
+	case b.GOARCH == "riscv64" && b.GOOS == "linux":
+		// Source: syscall(2) man page and musl:
+		// https://git.musl-libc.org/cgit/musl/tree/arch/riscv64/syscall_arch.h
+		args := []llvm.Value{}
+		argTypes := []llvm.Type{}
+		// Constraints will look something like:
+		//   ={a0},0,{a1},{a2},{a7},~{memory}
+		var constraints strings.Builder
+		constraints.WriteString("={a0}")
+		for i, arg := range call.Args[1:] {
+			constraints.WriteString("," + [...]string{
+				"0", // tie to output
+				"{a1}",
+				"{a2}",
+				"{a3}",
+				"{a4}",
+				"{a5}",
+			}[i])
+			llvmValue := b.getValue(arg, getPos(call))
+			args = append(args, llvmValue)
+			argTypes = append(argTypes, llvmValue.Type())
+		}
+		args = append(args, num)
+		argTypes = append(argTypes, b.uintptrType)
+		constraints.WriteString(",{a7},~{memory}") // syscall number
+		fnType := llvm.FunctionType(b.uintptrType, argTypes, false)
+		target := llvm.InlineAsm(fnType, "ecall", constraints.String(), true, false, 0, false)
+		return b.CreateCall(fnType, target, args, ""), nil
+
 	default:
 		return llvm.Value{}, b.makeError(call.Pos(), "unknown GOOS/GOARCH for syscall: "+b.GOOS+"/"+b.GOARCH)
 	}

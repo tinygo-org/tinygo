@@ -1,6 +1,7 @@
 package main
 
 import (
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -94,6 +95,25 @@ func main() {
 
 	testGoInBranches(true)
 	testGoInBranches(false)
+
+	testFloatRegisters()
+}
+
+// Test that float registers are preserved when switching between goroutines.
+func testFloatRegisters() {
+	result := make(chan float64)
+	go func() { result <- addFloats(1) }()
+	println("floats:", int(addFloats(2)), int(<-result))
+}
+
+//go:noinline
+func addFloats(x float64) float64 {
+	a, b, c := x, x*10, x*100
+	for i := 0; i < 5; i++ {
+		runtime.Gosched()
+		a, b, c = b+1, c+1, a+1
+	}
+	return a + b*2 + c*3
 }
 
 var goInBranchesDone = make(chan struct{})

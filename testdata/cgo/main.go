@@ -224,6 +224,12 @@ func main() {
 	// Two calls keep LLVM from propagating a constant.
 	println("truncated integers:", addTruncated(wideInt), addSmall(shortInt), addSmall(shortInt+1))
 
+	aligned := make(chan bool)
+	go func() {
+		aligned <- C.stackAligned() != 0
+	}()
+	println("goroutine stack aligned:", <-aligned)
+
 	// Check that errno is returned from the second return value, and that it
 	// matches the errno value that was just set.
 	_, errno := C.set_errno(C.EINVAL)
