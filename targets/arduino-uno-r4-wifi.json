@@ -3,7 +3,8 @@
     "arduino-uno-r4"
   ],
   "build-tags": [
-    "arduino_uno_r4_wifi"
+    "arduino_uno_r4_wifi",
+    "machine.usbserial"
   ],
   "serial": "uart",
   "flash-command": "bossac --port={port} -U -e -w {bin} -R",
