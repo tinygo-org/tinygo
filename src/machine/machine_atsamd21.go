@@ -1322,6 +1322,8 @@ type SPIConfig struct {
 	Mode      uint8
 }
 
+var errSPIFrequencyTooLow = errors.New("spi: frequency too low")
+
 // Configure is intended to setup the SPI interface.
 func (spi *SPI) Configure(config SPIConfig) error {
 	// Use default pins if not set.
@@ -1334,6 +1336,11 @@ func (spi *SPI) Configure(config SPIConfig) error {
 	// set default frequency
 	if config.Frequency == 0 {
 		config.Frequency = 4000000
+	}
+
+	baud, ok := spiBaud(config.Frequency)
+	if !ok {
+		return errSPIFrequencyTooLow
 	}
 
 	// Determine the input pinout (for SDI).
@@ -1429,12 +1436,7 @@ func (spi *SPI) Configure(config SPIConfig) error {
 		spi.Bus.CTRLA.ClearBits(sam.SERCOM_SPI_CTRLA_CPOL)
 	}
 
-	// Set synch speed for SPI
-	baudRate := CPUFrequency() / (2 * config.Frequency)
-	if baudRate > 0 {
-		baudRate--
-	}
-	spi.Bus.BAUD.Set(uint8(baudRate))
+	spi.Bus.BAUD.Set(baud)
 
 	// Enable SPI port.
 	spi.Bus.CTRLA.SetBits(sam.SERCOM_SPI_CTRLA_ENABLE)
@@ -1442,6 +1444,42 @@ func (spi *SPI) Configure(config SPIConfig) error {
 	}
 
 	return nil
+}
+
+// spiBaud returns the BAUD value for the fastest SCK at or below hz.
+// SCK is fREF / (2 * (BAUD + 1)) with an 8 bit BAUD, DS40001882H table 25-2.
+func spiBaud(hz uint32) (uint8, bool) {
+	ref := CPUFrequency() / 2
+	div := ref / hz
+	if ref%hz != 0 {
+		div++
+	}
+	if div > 256 {
+		return 0, false
+	}
+	return uint8(div - 1), true
+}
+
+// SetBaudRate sets the SPI clock to the fastest rate at or below br.
+func (spi *SPI) SetBaudRate(br uint32) error {
+	baud, ok := spiBaud(br)
+	if !ok {
+		return errSPIFrequencyTooLow
+	}
+	// BAUD can only be written while the SERCOM is disabled, DS40001882H 27.8.3.
+	spi.Bus.CTRLA.ClearBits(sam.SERCOM_SPI_CTRLA_ENABLE)
+	for spi.Bus.SYNCBUSY.HasBits(sam.SERCOM_SPI_SYNCBUSY_ENABLE) {
+	}
+	spi.Bus.BAUD.Set(baud)
+	spi.Bus.CTRLA.SetBits(sam.SERCOM_SPI_CTRLA_ENABLE)
+	for spi.Bus.SYNCBUSY.HasBits(sam.SERCOM_SPI_SYNCBUSY_ENABLE) {
+	}
+	return nil
+}
+
+// GetBaudRate returns the current SPI clock rate.
+func (spi *SPI) GetBaudRate() uint32 {
+	return CPUFrequency() / (2 * (uint32(spi.Bus.BAUD.Get()) + 1))
 }
 
 // Transfer writes/reads a single byte using the SPI interface.
