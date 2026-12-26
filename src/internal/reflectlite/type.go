@@ -1,6 +1,7 @@
 package reflectlite
 
 import (
+	"internal/abi"
 	"internal/gclayout"
 	"internal/itoa"
 	"sync/atomic"
@@ -16,105 +17,40 @@ const (
 	structFieldFlagIsEmbedded
 )
 
-type Kind uint8
+type Kind = abi.Kind
 
-// Copied from reflect/type.go
-// https://golang.org/src/reflect/type.go?s=8302:8316#L217
-// These constants must match basicTypes and the typeKind* constants in
-// compiler/interface.go
 const (
-	Invalid Kind = iota
-	Bool
-	Int
-	Int8
-	Int16
-	Int32
-	Int64
-	Uint
-	Uint8
-	Uint16
-	Uint32
-	Uint64
-	Uintptr
-	Float32
-	Float64
-	Complex64
-	Complex128
-	String
-	UnsafePointer
-	Chan
-	Interface
-	Pointer
-	Slice
-	Array
-	Func
-	Map
-	Struct
+	Invalid       = abi.Invalid
+	Bool          = abi.Bool
+	Int           = abi.Int
+	Int8          = abi.Int8
+	Int16         = abi.Int16
+	Int32         = abi.Int32
+	Int64         = abi.Int64
+	Uint          = abi.Uint
+	Uint8         = abi.Uint8
+	Uint16        = abi.Uint16
+	Uint32        = abi.Uint32
+	Uint64        = abi.Uint64
+	Uintptr       = abi.Uintptr
+	Float32       = abi.Float32
+	Float64       = abi.Float64
+	Complex64     = abi.Complex64
+	Complex128    = abi.Complex128
+	String        = abi.String
+	UnsafePointer = abi.UnsafePointer
+	Chan          = abi.Chan
+	Interface     = abi.Interface
+	Pointer       = abi.Pointer
+	Slice         = abi.Slice
+	Array         = abi.Array
+	Func          = abi.Func
+	Map           = abi.Map
+	Struct        = abi.Struct
 )
 
 // Ptr is the old name for the Pointer kind.
 const Ptr = Pointer
-
-func (k Kind) String() string {
-	switch k {
-	case Invalid:
-		return "invalid"
-	case Bool:
-		return "bool"
-	case Int:
-		return "int"
-	case Int8:
-		return "int8"
-	case Int16:
-		return "int16"
-	case Int32:
-		return "int32"
-	case Int64:
-		return "int64"
-	case Uint:
-		return "uint"
-	case Uint8:
-		return "uint8"
-	case Uint16:
-		return "uint16"
-	case Uint32:
-		return "uint32"
-	case Uint64:
-		return "uint64"
-	case Uintptr:
-		return "uintptr"
-	case Float32:
-		return "float32"
-	case Float64:
-		return "float64"
-	case Complex64:
-		return "complex64"
-	case Complex128:
-		return "complex128"
-	case String:
-		return "string"
-	case UnsafePointer:
-		return "unsafe.Pointer"
-	case Chan:
-		return "chan"
-	case Interface:
-		return "interface"
-	case Pointer:
-		return "ptr"
-	case Slice:
-		return "slice"
-	case Array:
-		return "array"
-	case Func:
-		return "func"
-	case Map:
-		return "map"
-	case Struct:
-		return "struct"
-	default:
-		return "kind" + itoa.Itoa(int(int8(k)))
-	}
-}
 
 // Copied from reflect/type.go
 // https://go.dev/src/reflect/type.go?#L348
@@ -164,10 +100,10 @@ type Type interface {
 
 // Constants for the 'meta' byte.
 const (
-	kindMask       = 31  // mask to apply to the meta byte to get the Kind value
-	flagNamed      = 32  // flag that is set if this is a named type
-	flagComparable = 64  // flag that is set if this type is comparable
-	flagIsBinary   = 128 // flag that is set if this type uses the hashmap binary algorithm
+	kindMask       = abi.KindMask // mask to apply to the meta byte to get the Kind value
+	flagNamed      = 32           // flag that is set if this is a named type
+	flagComparable = 64           // flag that is set if this type is comparable
+	flagIsBinary   = 128          // flag that is set if this type uses the hashmap binary algorithm
 )
 
 // Flag in the numMethod field (uint16) of Pointer and Struct type descriptors,
