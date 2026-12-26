@@ -95,6 +95,7 @@
 package reflect
 
 import (
+	"internal/abi"
 	"internal/reflectlite"
 	"iter"
 	"sync"
@@ -102,39 +103,39 @@ import (
 	"unsafe"
 )
 
-type Kind = reflectlite.Kind
+type Kind = abi.Kind
 
 const (
-	Invalid       Kind = reflectlite.Invalid
-	Bool          Kind = reflectlite.Bool
-	Int           Kind = reflectlite.Int
-	Int8          Kind = reflectlite.Int8
-	Int16         Kind = reflectlite.Int16
-	Int32         Kind = reflectlite.Int32
-	Int64         Kind = reflectlite.Int64
-	Uint          Kind = reflectlite.Uint
-	Uint8         Kind = reflectlite.Uint8
-	Uint16        Kind = reflectlite.Uint16
-	Uint32        Kind = reflectlite.Uint32
-	Uint64        Kind = reflectlite.Uint64
-	Uintptr       Kind = reflectlite.Uintptr
-	Float32       Kind = reflectlite.Float32
-	Float64       Kind = reflectlite.Float64
-	Complex64     Kind = reflectlite.Complex64
-	Complex128    Kind = reflectlite.Complex128
-	Array         Kind = reflectlite.Array
-	Chan          Kind = reflectlite.Chan
-	Func          Kind = reflectlite.Func
-	Interface     Kind = reflectlite.Interface
-	Map           Kind = reflectlite.Map
-	Pointer       Kind = reflectlite.Pointer
-	Slice         Kind = reflectlite.Slice
-	String        Kind = reflectlite.String
-	Struct        Kind = reflectlite.Struct
-	UnsafePointer Kind = reflectlite.UnsafePointer
+	Invalid       Kind = abi.Invalid
+	Bool          Kind = abi.Bool
+	Int           Kind = abi.Int
+	Int8          Kind = abi.Int8
+	Int16         Kind = abi.Int16
+	Int32         Kind = abi.Int32
+	Int64         Kind = abi.Int64
+	Uint          Kind = abi.Uint
+	Uint8         Kind = abi.Uint8
+	Uint16        Kind = abi.Uint16
+	Uint32        Kind = abi.Uint32
+	Uint64        Kind = abi.Uint64
+	Uintptr       Kind = abi.Uintptr
+	Float32       Kind = abi.Float32
+	Float64       Kind = abi.Float64
+	Complex64     Kind = abi.Complex64
+	Complex128    Kind = abi.Complex128
+	Array         Kind = abi.Array
+	Chan          Kind = abi.Chan
+	Func          Kind = abi.Func
+	Interface     Kind = abi.Interface
+	Map           Kind = abi.Map
+	Pointer       Kind = abi.Pointer
+	Slice         Kind = abi.Slice
+	String        Kind = abi.String
+	Struct        Kind = abi.Struct
+	UnsafePointer Kind = abi.UnsafePointer
 )
 
-const Ptr = reflectlite.Ptr
+const Ptr = abi.Pointer
 
 type ChanDir = reflectlite.ChanDir
 
