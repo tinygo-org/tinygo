@@ -516,6 +516,10 @@ func TestBuild(t *testing.T) {
 			t.Run("cgo-realloc", func(t *testing.T) {
 				runTest("cgo-realloc/", options, t, nil, nil)
 			})
+			t.Run("WorkingDirectory", func(t *testing.T) {
+				t.Parallel()
+				testWASIWorkingDirectory(t, "wasip1", nil)
+			})
 
 			// Test that -gc=leaking reuses the stacks of exited goroutines.
 			t.Run("goroutines-leaking", func(t *testing.T) {
@@ -538,6 +542,14 @@ func TestBuild(t *testing.T) {
 			t.Parallel()
 			runPlatTests(optionsFromTarget("wasip2", sema), tests, t)
 			runGCStackTests(t, optionsFromTarget("wasip2", sema))
+			t.Run("WorkingDirectory", func(t *testing.T) {
+				t.Parallel()
+				testWASIWorkingDirectory(t, "wasip2", nil)
+			})
+			t.Run("ComponentWorkingDirectory", func(t *testing.T) {
+				t.Parallel()
+				testWASIComponentWorkingDirectory(t, "wasip2", nil)
+			})
 		})
 		t.Run("WASIp3", func(t *testing.T) {
 			if llvm.VersionMajor < 23 {
@@ -547,6 +559,14 @@ func TestBuild(t *testing.T) {
 			runPlatTests(optionsFromTarget("wasip3", sema), tests, t)
 			runGCLivenessTest(optionsFromTarget("wasip3", sema), t)
 			runGCStackTests(t, optionsFromTarget("wasip3", sema))
+			t.Run("WorkingDirectory", func(t *testing.T) {
+				t.Parallel()
+				testWASIWorkingDirectory(t, "wasip3", wasip3WasmtimeFlags)
+			})
+			t.Run("ComponentWorkingDirectory", func(t *testing.T) {
+				t.Parallel()
+				testWASIComponentWorkingDirectory(t, "wasip3", wasip3WasmtimeFlags)
+			})
 		})
 	}
 
