@@ -1,4 +1,4 @@
-//go:build bcm2835 || bcm2836 || bcm2837
+//go:build bcm2711 || bcm2835 || bcm2836 || bcm2837
 
 package machine
 
