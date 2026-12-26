@@ -7,7 +7,7 @@ package task
 // different goroutine or interrupt happening at the same time.
 
 type atomicIntegerType interface {
-	uintptr | uint32 | uint64
+	uintptr | int32 | uint32 | uint64
 }
 
 type pseudoAtomic[T atomicIntegerType] struct {
@@ -33,6 +33,10 @@ func (x *pseudoAtomic[T]) Swap(new T) (old T) {
 // Uintptr is an atomic uintptr when multithreading is enabled, and a plain old
 // uintptr otherwise.
 type Uintptr = pseudoAtomic[uintptr]
+
+// Int32 is an atomic int32 when multithreading is enabled, and a plain old int32
+// otherwise.
+type Int32 = pseudoAtomic[int32]
 
 // Uint32 is an atomic uint32 when multithreading is enabled, and a plain old
 // uint32 otherwise.
