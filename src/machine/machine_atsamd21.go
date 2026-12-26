@@ -1322,6 +1322,8 @@ type SPIConfig struct {
 	Mode      uint8
 }
 
+var errSPIFrequencyTooLow = errors.New("spi: frequency too low")
+
 // Configure is intended to setup the SPI interface.
 func (spi *SPI) Configure(config SPIConfig) error {
 	// Use default pins if not set.
@@ -1334,6 +1336,17 @@ func (spi *SPI) Configure(config SPIConfig) error {
 	// set default frequency
 	if config.Frequency == 0 {
 		config.Frequency = 4000000
+	}
+
+	// SCK is fREF / (2 * (BAUD + 1)) with an 8 bit BAUD, DS40001882H table 25-2.
+	// Round the divider up so SCK is never above the requested frequency.
+	ref := CPUFrequency() / 2
+	div := ref / config.Frequency
+	if ref%config.Frequency != 0 {
+		div++
+	}
+	if div > 256 {
+		return errSPIFrequencyTooLow
 	}
 
 	// Determine the input pinout (for SDI).
@@ -1429,12 +1442,7 @@ func (spi *SPI) Configure(config SPIConfig) error {
 		spi.Bus.CTRLA.ClearBits(sam.SERCOM_SPI_CTRLA_CPOL)
 	}
 
-	// Set synch speed for SPI
-	baudRate := CPUFrequency() / (2 * config.Frequency)
-	if baudRate > 0 {
-		baudRate--
-	}
-	spi.Bus.BAUD.Set(uint8(baudRate))
+	spi.Bus.BAUD.Set(uint8(div - 1))
 
 	// Enable SPI port.
 	spi.Bus.CTRLA.SetBits(sam.SERCOM_SPI_CTRLA_ENABLE)
