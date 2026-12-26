@@ -181,12 +181,11 @@ jobs:
       fail-fast: false
       matrix:
         # Balanced with the measured build time of each group, so that the
-        # shards finish at about the same time.
+        # shards finish before the stdlib tests.
         group:
           - smoketest-rp2xxx smoketest-selftest smoketest-wasm-sim smoketest-py32
           - smoketest-esp smoketest-riscv smoketest-flags smoketest-renesas
-          - smoketest-examples smoketest-nxp smoketest-pwm-usb smoketest-avr smoketest-bcm
-          - smoketest-samd smoketest-stm32 smoketest-nrf smoketest-wasm
+          - smoketest-examples smoketest-nxp smoketest-pwm-usb smoketest-avr smoketest-bcm smoketest-samd smoketest-stm32 smoketest-nrf smoketest-wasm
     steps:
       - name: Checkout
         uses: actions/checkout@v6
