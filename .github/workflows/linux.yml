@@ -327,7 +327,7 @@ jobs:
       - name: Test TinyGo
         if: ${{ !cancelled() }}
         env:
-          EMULATED_TESTS: '^TestBuild$$/^(EmulatedCortexM3|EmulatedRISCV|AVR|WebAssembly|WASIp1|WASIp2)$$'
+          EMULATED_TESTS: '^TestBuild$$/^(EmulatedCortexM3|EmulatedRISCV|AVR|WebAssembly|WASIp1|WASIp2)$$|^TestTest$$/^Emulated|^Test(Stdin|StackScan|RetiredStack|TimerStress)$$/^(cortex-m|riscv)-qemu$$'
         run: |
           if [ "${{ matrix.shard }}" = "emulated" ]; then
             GOTESTPKGS=. GOTESTFLAGS="-run '$EMULATED_TESTS'" make ASSERT=1 test
