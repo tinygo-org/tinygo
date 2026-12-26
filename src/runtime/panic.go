@@ -195,6 +195,9 @@ func setupDeferFrame(frame *deferFrame, jumpSP unsafe.Pointer) {
 	currentTask := task.Current()
 	frame.Previous = (*deferFrame)(currentTask.DeferFrame)
 	frame.JumpSP = jumpSP
+	if faultsPanic {
+		frame.JumpPC = nil // a fault may come before the first checkpoint
+	}
 	frame.PanicState = 0
 	frame.DeferPtr = nil
 	currentTask.DeferFrame = unsafe.Pointer(frame)

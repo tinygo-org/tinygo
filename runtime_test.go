@@ -190,6 +190,38 @@ func TestRuntimeFatal(t *testing.T) {
 	}
 }
 
+// Test that a memory fault through an unsafe.Pointer does not hang. It is
+// recovered in a called function, and crashes in the deferring function itself.
+func TestUnsafeFault(t *testing.T) {
+	t.Parallel()
+
+	options := optionsFromTarget("", sema)
+	config, err := builder.NewConfig(&options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) (string, error) {
+		output := &bytes.Buffer{}
+		_, err := buildAndRun("testdata/unsafefault.go", config, output, args, nil, time.Minute, func(cmd *exec.Cmd, result *builder.BuildResult) error {
+			cmd.Stdout = nil
+			cmd.Stderr = nil
+			data, err := cmd.CombinedOutput()
+			output.Write(data)
+			return err
+		})
+		return output.String(), err
+	}
+
+	output, err := run()
+	if err != nil || !strings.Contains(output, "recovered: true") {
+		t.Errorf("fault in a call was not recovered: %v\n%s", err, output)
+	}
+	output, err = run("crash")
+	if err == nil || !strings.Contains(output, "panic: ") {
+		t.Errorf("fault without a call did not crash with a message: %v\n%s", err, output)
+	}
+}
+
 // Test that SIGPIPE is handled as in Go. The child inherits SIGPIPE ignored
 // and writes to a pipe without a reader.
 func TestSigpipe(t *testing.T) {
