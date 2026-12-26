@@ -1,7 +1,6 @@
-//go:build nrf || (stm32 && !(stm32f103 || stm32l0x1 || stm32g0 || stm32u0 || stm32f401)) || (sam && atsamd51) || (sam && atsame5x) || esp32 || esp32c3 || esp32c5 || esp32c6 || esp32s3 || tkey || (tinygo.riscv && virt) || rp2350
+//go:build machine.hwrng && !rp2040
 
-// If you update the above build constraint, you'll probably also need to update
-// src/runtime/rand_hwrng.go.
+// The rp2040 ring oscillator RNG is not good enough for crypto.
 
 package rand
 

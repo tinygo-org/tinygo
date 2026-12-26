@@ -1,6 +1,8 @@
 target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
 target triple = "x86_64--linux"
 
+@global = global i8 0
+
 declare { ptr, i64 } @runtime.stringFromBytes(ptr readonly captures(none), i64, i64)
 
 declare void @write()
@@ -70,6 +72,79 @@ entry:
   ret i64 %z
 }
 
+declare void @"runtime.lookupPanic$nopanic"(ptr)
+
+define i64 @testCalleeNoPanic(ptr %p, i64 %len, i64 %cap) {
+entry:
+  %n = call i64 @countNoPanicImpl(ptr %p, i64 %len)
+  ret i64 %n
+}
+
+define i64 @countNoPanicImpl(ptr readonly captures(none) %s, i64 %len) {
+entry:
+  %empty = icmp eq i64 %len, 0
+  br i1 %empty, label %lookup.throw, label %lookup.next
+
+lookup.throw:                                     ; preds = %entry
+  call void @"runtime.lookupPanic$nopanic"(ptr undef)
+  unreachable
+
+lookup.next:                                      ; preds = %entry
+  %c = load i8, ptr %s, align 1
+  %z = zext i8 %c to i64
+  ret i64 %z
+}
+
+declare void @"runtime.slicePanic$nopanic"(ptr)
+
+define i64 @testCalleeNoPanicWrites(ptr %p, i64 %len, i64 %cap) {
+entry:
+  %s = call { ptr, i64 } @runtime.stringFromBytes(ptr %p, i64 %len, i64 %cap)
+  %s.ptr = extractvalue { ptr, i64 } %s, 0
+  %s.len = extractvalue { ptr, i64 } %s, 1
+  %n = call i64 @countNoPanicWritesImpl(ptr %s.ptr, i64 %s.len)
+  ret i64 %n
+}
+
+define i64 @countNoPanicWritesImpl(ptr readonly captures(none) %s, i64 %len) {
+entry:
+  %empty = icmp eq i64 %len, 0
+  br i1 %empty, label %slice.throw, label %slice.next
+
+slice.throw:                                      ; preds = %entry
+  call void @"runtime.slicePanic$nopanic"(ptr undef)
+  unreachable
+
+slice.next:                                       ; preds = %entry
+  store i8 1, ptr @global, align 1
+  %c = load i8, ptr %s, align 1
+  %z = zext i8 %c to i64
+  ret i64 %z
+}
+
+define i64 @testCalleeDefinedSuffix(ptr %p, i64 %len, i64 %cap) {
+entry:
+  %s = call { ptr, i64 } @runtime.stringFromBytes(ptr %p, i64 %len, i64 %cap)
+  %s.ptr = extractvalue { ptr, i64 } %s, 0
+  %s.len = extractvalue { ptr, i64 } %s, 1
+  %n = call i64 @countDefinedSuffixImpl(ptr %s.ptr, i64 %s.len)
+  ret i64 %n
+}
+
+define i64 @countDefinedSuffixImpl(ptr readonly captures(none) %s, i64 %len) {
+entry:
+  call void @"writes$nopanic"(ptr undef)
+  %c = load i8, ptr %s, align 1
+  %z = zext i8 %c to i64
+  ret i64 %z
+}
+
+define void @"writes$nopanic"(ptr %x) {
+entry:
+  store i8 1, ptr @global, align 1
+  ret void
+}
+
 declare i1 @runtime.hashmapStringGet(ptr readonly captures(none), ptr readonly captures(none), i64, ptr captures(none), i64, ptr) #1
 
 define i1 @testMapLookup(ptr %m, ptr %p, i64 %len, i64 %cap) {
@@ -88,5 +163,35 @@ entry:
   ret i1 %ok
 }
 
+declare void @runtime.printlock() #2
+
+declare void @runtime.printunlock() #2
+
+declare void @runtime.printstring(ptr readonly captures(none), i64) #2
+
+declare void @runtime.printitf(ptr, ptr)
+
+define void @testPrint(ptr %p, i64 %len, i64 %cap) {
+entry:
+  call void @runtime.printlock()
+  call void @runtime.printstring(ptr null, i64 2)
+  call void @runtime.printstring(ptr %p, i64 %len)
+  call void @runtime.printunlock()
+  ret void
+}
+
+define void @testPrintItfBetween(ptr %p, i64 %len, i64 %cap, ptr %t, ptr %v) {
+entry:
+  %s = call { ptr, i64 } @runtime.stringFromBytes(ptr %p, i64 %len, i64 %cap)
+  %s.ptr = extractvalue { ptr, i64 } %s, 0
+  %s.len = extractvalue { ptr, i64 } %s, 1
+  call void @runtime.printlock()
+  call void @runtime.printitf(ptr %t, ptr %v)
+  call void @runtime.printstring(ptr %s.ptr, i64 %s.len)
+  call void @runtime.printunlock()
+  ret void
+}
+
 attributes #0 = { memory(argmem: read) }
 attributes #1 = { "tinygo-writes-args-only" }
+attributes #2 = { "tinygo-writes-console-only" }

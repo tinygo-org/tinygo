@@ -3,7 +3,6 @@
 package machine
 
 import (
-	"device/arm"
 	"device/nrf"
 	"errors"
 	"runtime/interrupt"
@@ -474,23 +473,16 @@ func (i2s *I2S) stop() {
 	i2s.releaseHFXO()
 }
 
-// SoftDevice clock calls, from nrf_soc.h in the S140 6.1.1 headers.
-const (
-	sdClockHFCLKRequest   = 0x2C + 22
-	sdClockHFCLKRelease   = 0x2C + 23
-	sdClockHFCLKIsRunning = 0x2C + 24
-)
-
 var i2sHFCLKRunning uint32
 
 // requestHFXO starts the 32 MHz crystal for better MCK accuracy and jitter, as
 // Zephyr does by default (dts/bindings/i2s/nordic,nrf-i2s.yaml line 31).
 func (i2s *I2S) requestHFXO() {
-	if isSoftDeviceEnabled() {
-		arm.SVCall0(sdClockHFCLKRequest)
+	if nrf.IsSoftDeviceEnabled() {
+		nrf.SDClockHFCLKRequest()
 		i2s.hfclkOwned = true
 		for {
-			arm.SVCall1(sdClockHFCLKIsRunning, &i2sHFCLKRunning)
+			nrf.SDClockHFCLKIsRunning(&i2sHFCLKRunning)
 			if i2sHFCLKRunning != 0 {
 				return
 			}
@@ -513,8 +505,8 @@ func (i2s *I2S) releaseHFXO() {
 		return
 	}
 	i2s.hfclkOwned = false
-	if isSoftDeviceEnabled() {
-		arm.SVCall0(sdClockHFCLKRelease)
+	if nrf.IsSoftDeviceEnabled() {
+		nrf.SDClockHFCLKRelease()
 		return
 	}
 	nrf.CLOCK.TASKS_HFCLKSTOP.Set(1)

@@ -233,8 +233,8 @@ const (
 //
 // https://github.com/WebAssembly/wasi-libc/blob/main/libc-bottom-half/headers/public/__struct_timespec.h
 type Timespec struct {
-	Sec  int32
-	Nsec int64
+	Sec  int64
+	Nsec int32
 }
 
 // Unix returns the time stored in ts as seconds plus nanoseconds.
@@ -409,6 +409,12 @@ func Chmod(path string, mode uint32) (err error) {
 	// existing, but we don't honnor the request to modify the file permissions.
 	stat := Stat_t{}
 	return Lstat(path, &stat)
+}
+
+// WASI has no chmod either. Match Go's syscall/fs_wasip1.go.
+func Fchmod(fd int, mode uint32) error {
+	var stat Stat_t
+	return Fstat(fd, &stat)
 }
 
 // WASI has no ownership operations. Match Go's syscall/fs_wasip1.go.

@@ -21,6 +21,7 @@ build tools to be built. Go is of course necessary to build TinyGo itself.
   * Go (1.19+)
   * GNU Make
   * Standard build tools (gcc/clang)
+  * GNU coreutils (on macOS, `brew install coreutils`)
   * git
   * CMake
   * [Ninja](https://ninja-build.org/)

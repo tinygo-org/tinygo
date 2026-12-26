@@ -4,6 +4,7 @@ package transform
 // calls.
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/tinygo-org/tinygo/internal/llvmutil"
@@ -211,9 +212,13 @@ func isTransientReadOnlyPointer(conversion, ptr llvm.Value) bool {
 		// Calls that cannot write the source, such as readonly intrinsics or llvm.dbg.*,
 		// could be accepted. The test corpus showed no benefit on native targets.
 		case llvm.Call:
-			name := inst.CalledValue().Name()
+			callee := inst.CalledValue()
+			name := callee.Name()
 			if name == "runtime.trackPointer" {
 				// Becomes a store to the GC stack slot in MakeGCStackSlots.
+				break
+			}
+			if !callee.IsAFunction().IsNil() && writesConsoleOnly(callee) {
 				break
 			}
 			// Lifetime markers make the source bytes undefined (LangRef, Lifetime
@@ -247,6 +252,9 @@ func isReadOnlyFunction(fn llvm.Value) bool {
 // callWritesOnlyLocal returns whether the call writes only callee-local memory
 // or allocas that do not alias source.
 func callWritesOnlyLocal(call, callee llvm.Value, source pointerOrigin) bool {
+	if writesConsoleOnly(callee) {
+		return true
+	}
 	if !writesArgsOnly(callee) {
 		return writesOnlyLocalMemory(callee, 0)
 	}
@@ -262,6 +270,10 @@ func callWritesOnlyLocal(call, callee llvm.Value, source pointerOrigin) bool {
 		}
 	}
 	return true
+}
+
+func writesConsoleOnly(fn llvm.Value) bool {
+	return !fn.GetStringAttributeAtIndex(-1, llvmutil.WritesConsoleOnlyAttrName).IsNil()
 }
 
 func writesArgsOnly(fn llvm.Value) bool {
@@ -300,6 +312,11 @@ func writesOnlyLocalMemory(fn llvm.Value, depth int) bool {
 					return false
 				}
 				if strings.HasPrefix(callee.Name(), "llvm.lifetime.") || isReadOnlyFunction(callee) {
+					continue
+				}
+				// The optimizer removes each //go:nopanic marker, or
+				// CheckNoPanic fails the build. A marker call never runs.
+				if isNoPanicMarker(callee) {
 					continue
 				}
 				for i := 0; i < callee.ParamsCount(); i++ {
@@ -398,10 +415,8 @@ func (o pointerOrigin) mayAlias(target pointerOrigin) bool {
 		return true
 	}
 	for _, t := range target.allocas {
-		for _, a := range o.allocas {
-			if a == t {
-				return true
-			}
+		if slices.Contains(o.allocas, t) {
+			return true
 		}
 		if o.unknown && allocaEscapes(t, map[llvm.Value]bool{}) {
 			return true

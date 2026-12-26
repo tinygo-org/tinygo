@@ -3,11 +3,11 @@
 .PHONY: testchdir
 testchdir:
 	# test 'build' command with{,out} -C argument
-	$(TINYGO) build -C tests/testing/chdir chdir.go && rm tests/testing/chdir/chdir
-	$(TINYGO) build ./tests/testing/chdir/chdir.go && rm chdir
+	$(TINYGO) build -C testdata/testing/chdir chdir.go && rm testdata/testing/chdir/chdir
+	$(TINYGO) build ./testdata/testing/chdir/chdir.go && rm chdir
 	# test 'run' command with{,out} -C argument
-	EXPECT_DIR=$(PWD)/tests/testing/chdir $(TINYGO) run -C tests/testing/chdir chdir.go
-	EXPECT_DIR=$(PWD) $(TINYGO) run ./tests/testing/chdir/chdir.go
+	EXPECT_DIR=$(PWD)/testdata/testing/chdir $(TINYGO) run -C testdata/testing/chdir chdir.go
+	EXPECT_DIR=$(PWD) $(TINYGO) run ./testdata/testing/chdir/chdir.go
 
 SMOKETEST_SUBTARGETS = \
 	smoketest-selftest \
@@ -23,6 +23,7 @@ SMOKETEST_SUBTARGETS = \
 	smoketest-py32 \
 	smoketest-avr \
 	smoketest-esp \
+	smoketest-bcm \
 	smoketest-riscv \
 	smoketest-wasm \
 	smoketest-flags
@@ -44,11 +45,11 @@ smoketest-selftest: | build/smoke
 	$(TINYGO) version
 	$(TINYGO) targets > /dev/null
 	# regression test for #2892
-	cd tests/testing/recurse && ($(TINYGO) test ./... > recurse.log && cat recurse.log && test $$(wc -l < recurse.log) = 2 && rm recurse.log)
+	cd testdata/testing/recurse && ($(TINYGO) test ./... > recurse.log && cat recurse.log && test $$(wc -l < recurse.log) = 2 && rm recurse.log)
 	# compile-only platform-independent examples
-	cd tests/text/template/smoke && $(TINYGO) test -c && rm -f smoke.test
+	cd testdata/text/template/smoke && $(TINYGO) test -c && rm -f smoke.test
 	# regression test for #2563
-	cd tests/os/smoke && $(TINYGO) test -c -target=pybadge && rm smoke.test
+	cd testdata/os/smoke && $(TINYGO) test -c -target=pybadge && rm smoke.test
 
 smoketest-examples: SMOKE_OUT = build/smoke/examples
 smoketest-examples: | build/smoke
@@ -115,9 +116,17 @@ smoketest-examples: | build/smoke
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=feather-rp2040      examples/device-id
 	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=pico                examples/hwrng
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=pico2               examples/hwrng
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=itsybitsy-m4        examples/hwrng
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=nucleo-l432kc       examples/hwrng
+	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=pico2-ice           examples/blinky1
 	@$(MD5SUM) $(SMOKE_OUT).hex
-	$(TINYGO) build             -o $(SMOKE_OUT).efi -target=uefi-amd64          examples/test
+	$(TINYGO) build             -o $(SMOKE_OUT).efi -target=uefi-amd64          examples/repl
 	@$(MD5SUM) $(SMOKE_OUT).efi
 
 smoketest-wasm-sim: SMOKE_OUT = build/smoke/wasm-sim
@@ -193,6 +202,8 @@ smoketest-nrf: | build/smoke
 smoketest-samd: SMOKE_OUT = build/smoke/samd
 smoketest-samd: | build/smoke
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=itsybitsy-m0        examples/blinky1
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=itsybitsy-m0        examples/i2s-tone
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=feather-m0          examples/blinky1
 	@$(MD5SUM) $(SMOKE_OUT).hex
@@ -270,12 +281,46 @@ smoketest-samd: | build/smoke
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=qtpy                examples/machinetest
 	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=arduino-due         examples/blinky1
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=arduino-due         examples/i2c-scan
+	@$(MD5SUM) $(SMOKE_OUT).hex
 
 smoketest-renesas: SMOKE_OUT = build/smoke/renesas
 smoketest-renesas: | build/smoke
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=arduino-uno-r4-minima examples/blinky1
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=arduino-uno-r4-wifi examples/blinky1
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=arduino-nano-r4 examples/blinky1
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=arduino-uno-r4-minima examples/pwm
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=arduino-uno-r4-wifi examples/pwm
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=arduino-nano-r4 examples/pwm
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=arduino-uno-r4-minima examples/mcp3008
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=arduino-uno-r4-wifi examples/mcp3008
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=arduino-nano-r4 examples/mcp3008
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=arduino-uno-r4-minima examples/i2c-scan
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=arduino-uno-r4-wifi examples/i2c-scan
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=arduino-nano-r4 examples/i2c-scan
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=arduino-uno-r4-minima examples/device-id
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=arduino-uno-r4-minima examples/adc
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=arduino-uno-r4-minima examples/temp
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=arduino-nano-r4 examples/pininterrupt
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=arduino-uno-r4-wifi examples/pininterrupt
 	@$(MD5SUM) $(SMOKE_OUT).hex
 
 smoketest-nxp: SMOKE_OUT = build/smoke/nxp
@@ -285,6 +330,22 @@ smoketest-nxp: | build/smoke
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=teensy40            examples/blinky1
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=teensy36            examples/blinky1
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=teensy36            examples/repl
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=teensy32            examples/blinky1
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=teensy32            examples/repl
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=tessel1             examples/blinky1
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=tessel1             examples/repl
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=tessel1             examples/i2c-scan
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=teensy41            examples/pwm
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=teensy40            examples/pwm
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=p1am-100            examples/blinky1
 	@$(MD5SUM) $(SMOKE_OUT).hex
@@ -300,6 +361,12 @@ smoketest-nxp: | build/smoke
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=arduino-mkrwifi1010 examples/blinky1
 	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=arduino-m0          examples/blinky1
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=arduino-m0          examples/i2c-scan
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=arduino-m0          examples/mcp3008
+	@$(MD5SUM) $(SMOKE_OUT).hex
 
 smoketest-rp2xxx: SMOKE_OUT = build/smoke/rp2xxx
 smoketest-rp2xxx: | build/smoke
@@ -309,7 +376,15 @@ smoketest-rp2xxx: | build/smoke
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=pico -scheduler=cores examples/core-assign
 	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=pico -scheduler=cores examples/machinetest
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=pico -scheduler=cores examples/flash
+	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=pico2 -scheduler=cores examples/core-assign
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=pico2 -scheduler=cores examples/machinetest
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=pico2 -scheduler=cores examples/flash
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=pico-w              examples/blinky1
 	@$(MD5SUM) $(SMOKE_OUT).hex
@@ -458,7 +533,7 @@ ifneq ($(STM32), 0)
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=stm32l0x1           examples/serial
 	@$(MD5SUM) $(SMOKE_OUT).hex
-	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=stm32u031           examples/empty
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=stm32u031           examples/machinetest
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=arduino-uno-q       examples/blinky1
 	@$(MD5SUM) $(SMOKE_OUT).hex
@@ -491,7 +566,23 @@ ifneq ($(PY32), 0)
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=py32f030x8         ./testdata/py32-clock
 	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=py32f001cx4        ./testdata/py32-clock
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=py32f002bx5        ./testdata/py32-clock
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=py32f002cx5        ./testdata/py32-clock
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=py32f032x8         ./testdata/py32-clock
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=py32f040cxb        ./testdata/py32-clock
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=py32l090xb         ./testdata/py32-clock
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=py32f410xb         ./testdata/py32-clock
+	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=py32f403xb         ./testdata/py32-clock
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=py32e407xc         ./testdata/py32-clock
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=py32e407xc         examples/echo
 	@$(MD5SUM) $(SMOKE_OUT).hex
@@ -583,6 +674,10 @@ smoketest-avr: | build/smoke
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=arduino-leonardo    examples/blinky1
 	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=arduino-leonardo    examples/i2c-scan
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=arduino-leonardo    examples/mcp3008
+	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=arduino-uno         examples/pwm
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=arduino-uno         examples/repl
@@ -597,13 +692,15 @@ smoketest-avr: | build/smoke
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=microview           examples/serial
 	@$(MD5SUM) $(SMOKE_OUT).hex
-	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=attiny1616          examples/empty
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=attiny1616          examples/machinetest
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=digispark           examples/blinky1
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=digispark           examples/pwm
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=digispark           examples/mcp3008
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=digispark           examples/i2c-scan
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=digispark -gc=leaking examples/blinky1
 	@$(MD5SUM) $(SMOKE_OUT).hex
@@ -625,11 +722,19 @@ ifneq ($(XTENSA), 0)
 	@$(MD5SUM) $(SMOKE_OUT).bin
 	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=esp32-coreboard-v2  examples/reset
 	@$(MD5SUM) $(SMOKE_OUT).bin
+	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=esp32-coreboard-v2  examples/flash
+	@$(MD5SUM) $(SMOKE_OUT).bin
+	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=esp32-coreboard-v2 -scheduler=cores examples/flash
+	@$(MD5SUM) $(SMOKE_OUT).bin
 	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=esp32c3-generic     examples/reset
 	@$(MD5SUM) $(SMOKE_OUT).bin
 	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=esp32s3-generic     examples/reset
 	@$(MD5SUM) $(SMOKE_OUT).bin
 	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=xiao-esp32c6        examples/reset
+	@$(MD5SUM) $(SMOKE_OUT).bin
+	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=esp32-coreboard-v2  examples/hwrng
+	@$(MD5SUM) $(SMOKE_OUT).bin
+	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=esp32c3-generic     examples/hwrng
 	@$(MD5SUM) $(SMOKE_OUT).bin
 	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=esp32c3-generic     examples/watchdog
 	@$(MD5SUM) $(SMOKE_OUT).bin
@@ -637,6 +742,34 @@ ifneq ($(XTENSA), 0)
 	@$(MD5SUM) $(SMOKE_OUT).bin
 	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=xiao-esp32c6        examples/watchdog
 	@$(MD5SUM) $(SMOKE_OUT).bin
+	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=xiao-esp32c3        examples/deepsleep
+	@$(MD5SUM) $(SMOKE_OUT).bin
+	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=xiao-esp32s3        examples/deepsleep
+	@$(MD5SUM) $(SMOKE_OUT).bin
+	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=xiao-esp32c6        examples/deepsleep
+	@$(MD5SUM) $(SMOKE_OUT).bin
+	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=xiao-esp32c5        examples/deepsleep
+	@$(MD5SUM) $(SMOKE_OUT).bin
+	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=xiao-esp32c3        examples/rmt
+	@$(MD5SUM) $(SMOKE_OUT).bin
+	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=xiao-esp32s3        examples/rmt
+	@$(MD5SUM) $(SMOKE_OUT).bin
+	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=xiao-esp32c6        examples/rmt
+	@$(MD5SUM) $(SMOKE_OUT).bin
+	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=xiao-esp32c5        examples/rmt
+	@$(MD5SUM) $(SMOKE_OUT).bin
+	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=esp32-coreboard-v2  examples/rmt
+	@$(MD5SUM) $(SMOKE_OUT).bin
+	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=esp32-coreboard-v2  examples/deepsleep
+	@$(MD5SUM) $(SMOKE_OUT).bin
+	$(TINYGO) build -size short -o $(SMOKE_OUT).uf2 -target=pico2              examples/deepsleep
+	@$(MD5SUM) $(SMOKE_OUT).uf2
+	$(TINYGO) build -size short -o $(SMOKE_OUT).uf2 -target=pico               examples/deepsleep
+	@$(MD5SUM) $(SMOKE_OUT).uf2
+	$(TINYGO) build -size short -o $(SMOKE_OUT).uf2 -target=xiao-ble           examples/deepsleep
+	@$(MD5SUM) $(SMOKE_OUT).uf2
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=lorae5             examples/deepsleep
+	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=esp32-coreboard-v2  examples/touch
 	@$(MD5SUM) $(SMOKE_OUT).bin
 	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=esp32s3-supermini   examples/touch
@@ -678,6 +811,10 @@ ifneq ($(XTENSA), 0)
 	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target m5stamp-fly         examples/machinetest
 	@$(MD5SUM) $(SMOKE_OUT).bin
 	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target m5stick-c           examples/machinetest
+	@$(MD5SUM) $(SMOKE_OUT).bin
+	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=m5stick-c-plus2 examples/psram
+	@$(MD5SUM) $(SMOKE_OUT).bin
+	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=m5stick-c-plus2 examples/machinetest
 	@$(MD5SUM) $(SMOKE_OUT).bin
 	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target m5paper             examples/machinetest
 	@$(MD5SUM) $(SMOKE_OUT).bin
@@ -762,6 +899,8 @@ ifneq ($(XTENSA), 0)
 	@$(MD5SUM) $(SMOKE_OUT).bin
 	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=xiao-esp32s3 -tags=usbotg examples/hid-joystick
 	@$(MD5SUM) $(SMOKE_OUT).bin
+	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=xiao-esp32s3 -tags=usbotg examples/badge-usb-joystick
+	@$(MD5SUM) $(SMOKE_OUT).bin
 	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=xiao-esp32s3 -tags=usbotg -scheduler=cores examples/usb-storage
 	@$(MD5SUM) $(SMOKE_OUT).bin
 	# esp32s3-supermini
@@ -780,6 +919,33 @@ ifneq ($(XTENSA), 0)
 	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=esp32s3-n16r8-devkit examples/psram
 	@$(MD5SUM) $(SMOKE_OUT).bin
 endif
+
+smoketest-bcm: SMOKE_OUT = build/smoke/bcm
+smoketest-bcm: | build/smoke
+	$(TINYGO) build -size short -o $(SMOKE_OUT).elf -target=raspberrypi-zero-w  examples/blinky1
+	@$(MD5SUM) $(SMOKE_OUT).elf
+	$(TINYGO) build -size short -o $(SMOKE_OUT).elf -target=raspberrypi-zero-w -serial=uart examples/repl
+	@$(MD5SUM) $(SMOKE_OUT).elf
+	$(TINYGO) build -size short -o $(SMOKE_OUT).elf -target=raspberrypi-zero-w  examples/bcm-mailbox
+	@$(MD5SUM) $(SMOKE_OUT).elf
+	$(TINYGO) build -size short -o $(SMOKE_OUT).elf -target=raspberrypi-2b      examples/blinky1
+	@$(MD5SUM) $(SMOKE_OUT).elf
+	$(TINYGO) build -size short -o $(SMOKE_OUT).elf -target=raspberrypi-2b -serial=uart examples/repl
+	@$(MD5SUM) $(SMOKE_OUT).elf
+	$(TINYGO) build -size short -o $(SMOKE_OUT).elf -target=raspberrypi-2b      examples/bcm-mailbox
+	@$(MD5SUM) $(SMOKE_OUT).elf
+	$(TINYGO) build -size short -o $(SMOKE_OUT).elf -target=raspberrypi-3b      examples/blinky1
+	@$(MD5SUM) $(SMOKE_OUT).elf
+	$(TINYGO) build -size short -o $(SMOKE_OUT).elf -target=raspberrypi-3b -serial=uart examples/repl
+	@$(MD5SUM) $(SMOKE_OUT).elf
+	$(TINYGO) build -size short -o $(SMOKE_OUT).elf -target=raspberrypi-3b      examples/bcm-mailbox
+	@$(MD5SUM) $(SMOKE_OUT).elf
+	$(TINYGO) build -size short -o $(SMOKE_OUT).elf -target=raspberrypi-1b      examples/blinky1
+	@$(MD5SUM) $(SMOKE_OUT).elf
+	$(TINYGO) build -size short -o $(SMOKE_OUT).elf -target=raspberrypi-1b -serial=uart examples/repl
+	@$(MD5SUM) $(SMOKE_OUT).elf
+	$(TINYGO) build -size short -o $(SMOKE_OUT).elf -target=raspberrypi-1b      examples/bcm-mailbox
+	@$(MD5SUM) $(SMOKE_OUT).elf
 
 smoketest-riscv: SMOKE_OUT = build/smoke/riscv
 smoketest-riscv: | build/smoke
@@ -878,7 +1044,7 @@ smoketest-host: testchdir | build/smoke
 	$(TINYGO) version
 	$(TINYGO) targets > /dev/null
 	# regression test for #2892
-	cd tests/testing/recurse && ($(TINYGO) test ./... > recurse.log && cat recurse.log && test $$(wc -l < recurse.log) = 2 && rm recurse.log)
+	cd testdata/testing/recurse && ($(TINYGO) test ./... > recurse.log && cat recurse.log && test $$(wc -l < recurse.log) = 2 && rm recurse.log)
 ifneq ($(OS),Windows_NT)
 	# TODO: this does not yet work on Windows. Somehow, unused functions are
 	# not garbage collected.
@@ -942,7 +1108,7 @@ smoketest-quick: smoketest-host | build/smoke
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=maixbit             examples/blinky1
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	# x86-64 with PE/COFF output
-	$(TINYGO) build -size short -o $(SMOKE_OUT).efi -target=uefi-amd64          examples/test
+	$(TINYGO) build -size short -o $(SMOKE_OUT).efi -target=uefi-amd64          examples/repl
 	@$(MD5SUM) $(SMOKE_OUT).efi
 	# aarch64
 	$(TINYGO) build             -o $(SMOKE_OUT).nro -target=nintendoswitch      examples/echo2

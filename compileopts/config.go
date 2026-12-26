@@ -34,7 +34,7 @@ const MaxTypePointerDepth = 5
 // library path in advance in several places).
 var libVersions = map[string]int{
 	"musl":             3,
-	"bdwgc":            4,
+	"bdwgc":            5,
 	"picolibc":         2,
 	"wasmbuiltins":     1,
 	"compiler-rt":      1,
@@ -248,6 +248,12 @@ func (c *Config) OptLevel() (level string, speedLevel, sizeLevel int) {
 		// part of Options.Verify(). It is here as a sanity check.
 		panic("unknown optimization level: -opt=" + c.Opt())
 	}
+}
+
+// Optimized returns whether LLVM optimizations run for this build.
+func (c *Config) Optimized() bool {
+	_, speedLevel, sizeLevel := c.OptLevel()
+	return speedLevel > 0 || sizeLevel > 0
 }
 
 // PanicStrategy returns the panic strategy selected for this target. Valid
@@ -539,6 +545,8 @@ func (c *Config) LibcCFlags() []string {
 		arch := MuslArchitecture(c.Triple())
 		return []string{
 			"-nostdlibinc",
+			// Silence the GCC install warning, see the glibc case.
+			"-Wno-unknown-warning-option", "-Wno-gcc-install-dir-libstdcxx",
 			"-isystem", filepath.Join(path, "include"),
 			"-isystem", filepath.Join(root, "lib", "musl", "arch", arch),
 			"-isystem", filepath.Join(root, "lib", "musl", "arch", "generic"),
@@ -715,7 +723,7 @@ func (c *Config) ValidateOutputExtension(ext string) error {
 		return nil
 	}
 
-	supportedList := ""
+	var supportedList string
 	switch len(supported) {
 	case 1:
 		supportedList = supported[0]
@@ -863,5 +871,6 @@ type TestConfig struct {
 	BenchMem          bool
 	Shuffle           string
 	CPUProfile        string
+	MemProfile        string
 	Timeout           time.Duration
 }

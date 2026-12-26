@@ -192,20 +192,21 @@ func initRTC() {
 
 	// disable RTC
 	sam.RTC_MODE0.CTRL.Set(0)
-	waitForSync()
+	rtcSync()
 
 	// reset RTC
 	sam.RTC_MODE0.CTRL.SetBits(sam.RTC_MODE0_CTRL_SWRST)
-	waitForSync()
+	rtcSync()
 
 	// set Mode0 to 32-bit counter (mode 0) with prescaler 1 and GCLK2 is 32KHz/1
 	sam.RTC_MODE0.CTRL.Set((sam.RTC_MODE0_CTRL_MODE_COUNT32 << sam.RTC_MODE0_CTRL_MODE_Pos) |
 		(sam.RTC_MODE0_CTRL_PRESCALER_DIV1 << sam.RTC_MODE0_CTRL_PRESCALER_Pos))
-	waitForSync()
+	rtcSync()
 
 	// re-enable RTC
 	sam.RTC_MODE0.CTRL.SetBits(sam.RTC_MODE0_CTRL_ENABLE)
-	waitForSync()
+	rtcSync()
+	startRTCRead()
 
 	rtcInterrupt := interrupt.New(sam.IRQ_RTC, func(intr interrupt.Interrupt) {
 		flags := sam.RTC_MODE0.INTFLAG.Get()
@@ -230,6 +231,23 @@ func waitForSync() {
 	}
 }
 
+// rtcSync polls for the end of RTC synchronization. Accessing the RTC while it
+// syncs stalls the CPU with interrupts pending (datasheet DS40001882H 19.6.8).
+func rtcSync() {
+	for sam.RTC_MODE0.STATUS.HasBits(sam.RTC_MODE0_STATUS_SYNCBUSY) {
+	}
+}
+
+// startRTCRead starts continuous read synchronization of COUNT. A write to a
+// write-synchronized RTC register stops it (DS40001882H 19.8.4 READREQ.RCONT).
+func startRTCRead() {
+	sam.RTC_MODE0.READREQ.Set(sam.RTC_MODE0_READREQ_RCONT | sam.RTC_MODE0_READREQ_RREQ)
+}
+
+func rtcReading() bool {
+	return sam.RTC_MODE0.READREQ.HasBits(sam.RTC_MODE0_READREQ_RCONT)
+}
+
 var rtcOverflows volatile.Register32 // number of times the RTC wrapped around
 
 var timerWakeup volatile.Register8
@@ -247,7 +265,7 @@ func nanosecondsToTicks(ns int64) timeUnit {
 	// The following calculation is actually the following, but with both sides
 	// reduced to reduce the risk of overflow:
 	//     ns * 32768 / 1e9
-	return timeUnit(ns * 64 / 1953125)
+	return scaleNanoseconds(ns, 64, 1953125)
 }
 
 // sleepTicks should sleep for d number of microseconds.
@@ -272,15 +290,16 @@ func ticks() timeUnit {
 	// Here, instead of re-reading the counter register if an overflow has been
 	// detected, we simply try again because that results in smaller code.
 	for {
+		readRTC()
 		mask := interrupt.Disable()
-		counter := readRTC()
+		counter := sam.RTC_MODE0.COUNT.Get()
 		overflows := rtcOverflows.Get()
 		hasOverflow := sam.RTC_MODE0.INTFLAG.Get()&sam.RTC_MODE0_INTENSET_OVF != 0
 		interrupt.Restore(mask)
 
-		if hasOverflow {
-			// There was an overflow while trying to capture the timer.
-			// Try again.
+		if hasOverflow || counter > 0xffff_ffff-32 {
+			// There was an overflow, or COUNT lags a few ticks and may be
+			// from before one. Try again.
 			continue
 		}
 
@@ -291,10 +310,11 @@ func ticks() timeUnit {
 }
 
 func readRTC() uint32 {
-	// request read of count
-	sam.RTC_MODE0.READREQ.Set(sam.RTC_MODE0_READREQ_RREQ)
-	waitForSync()
-
+	if !rtcReading() {
+		rtcSync()
+		startRTCRead()
+	}
+	rtcSync()
 	return sam.RTC_MODE0.COUNT.Get()
 }
 
@@ -303,25 +323,35 @@ func readRTC() uint32 {
 // Returns false if another interrupt occurred which requires an early return to scheduler.
 func timerSleep(ticks uint32) bool {
 	timerWakeup.Set(0)
-	if ticks < 7 {
-		// Due to around 6 clock ticks delay waiting for the register value to
-		// sync, the minimum sleep value for the SAMD21 is 214us.
-		// For related info, see:
-		// https://community.atmel.com/comment/2507091#comment-2507091
-		ticks = 7
+	if ticks < 10 {
+		// COMP0 takes effect about 6 ticks after the write, so a close compare
+		// can be missed.
+		cnt := readRTC()
+		for readRTC()-cnt < ticks {
+		}
+		return true
 	}
 
-	// request read of count
+	// A single read request stops continuous synchronization, which would
+	// otherwise stall the COMP0 write, and gives a fresh COUNT.
+	rtcSync()
 	sam.RTC_MODE0.READREQ.Set(sam.RTC_MODE0_READREQ_RREQ)
-	waitForSync()
-
-	// set compare value
-	cnt := sam.RTC_MODE0.COUNT.Get()
-	sam.RTC_MODE0.COMP0.Set(uint32(cnt) + ticks)
-	waitForSync()
+	rtcSync()
+	mask := interrupt.Disable()
+	// The read request value is a couple of ticks old, so add 2 to not wake early.
+	start := sam.RTC_MODE0.COUNT.Get()
+	sam.RTC_MODE0.COMP0.Set(start + ticks + 2)
+	interrupt.Restore(mask)
 
 	// enable IRQ for CMP0 compare
 	sam.RTC_MODE0.INTENSET.Set(sam.RTC_MODE0_INTENSET_CMP0)
+
+	// An interrupt before the read can make COUNT old, and the match missed.
+	// readRTC waits for COMP0 to take effect, so check the deadline after it.
+	if readRTC()-start >= ticks {
+		sam.RTC_MODE0.INTENCLR.Set(sam.RTC_MODE0_INTENSET_CMP0)
+		return true
+	}
 
 wait:
 	waitForEvents()
@@ -363,5 +393,5 @@ func initADCClock() {
 }
 
 func waitForEvents() {
-	arm.Asm("wfe")
+	arm.WFE()
 }

@@ -303,10 +303,7 @@ func (pwm *pwmGroup) setPeriod(period uint64) error {
 
 	// Step 2 is acquiring a better top value. Clearing the equation:
 	// TOP =  cycles / ( (DIVINT+DIVFRAC/16) * (CSRPHCorrect+1) ) - 1
-	top := 16*period*freq/((1+phc)*1e9*(16*whole+frac)) - 1
-	if top > maxTop {
-		top = maxTop
-	}
+	top := min(16*period*freq/((1+phc)*1e9*(16*whole+frac))-1, maxTop)
 	pwm.SetTop(uint32(top))
 	pwm.setClockDiv(uint8(whole), uint8(frac))
 	return nil

@@ -75,5 +75,5 @@ func sleepTicks(d timeUnit) {
 }
 
 func waitForEvents() {
-	arm.Asm("wfe")
+	arm.WFE()
 }

@@ -922,6 +922,8 @@ func scanWeakHandles() {
 // markRoots reads all pointers from start to end (exclusive) and if they look
 // like a heap pointer and are unmarked, marks them and scans that object as
 // well (recursively). The starting address must be valid and aligned.
+//
+//go:noheap
 func markRoots(start, end uintptr) {
 	if gcDebug {
 		println("mark from", start, "to", end, int(end-start))
@@ -941,6 +943,8 @@ func markRoots(start, end uintptr) {
 
 // scanConservative scans all possible pointer locations in a range and marks referenced heap allocations.
 // The starting address must be valid and pointer-aligned.
+//
+//go:noheap
 func scanConservative(addr, len uintptr) {
 	for len >= unsafe.Sizeof(addr) {
 		root := *(*uintptr)(unsafe.Pointer(addr))
@@ -954,9 +958,9 @@ func scanConservative(addr, len uintptr) {
 	}
 }
 
+// markCurrentGoroutineStack keeps the current stack and its task alive. With
+// the precise GC, markLiveStack scans the live part.
 func markCurrentGoroutineStack(sp uintptr) {
-	// This could be optimized by only marking the stack area that's currently
-	// in use.
 	markRoot(0, sp)
 }
 
@@ -973,13 +977,19 @@ func markLiveStack(sp uintptr) {
 	if isOnHeap(sp) {
 		last := blockFromAddr(sp).findHead()
 		end := last.address() + bytesPerBlock - unsafe.Sizeof(objHeader{})
-		if end > sp {
-			scanConservative(sp, end-sp)
+		start := sp - task.StackSpillBelowSP
+		if base := last.findStart().address(); start < base {
+			start = base
+		}
+		if end > start {
+			scanConservative(start, end-start)
 		}
 	}
 }
 
 // finishMark finishes the marking process by scanning all heap objects on scanList.
+//
+//go:noheap
 func finishMark() {
 	for {
 		// Remove an object from the scan list.
@@ -996,7 +1006,8 @@ func finishMark() {
 			// It skips the length calculation.
 			if obj.layout.isStack() {
 				// A goroutine stack, of which only parts are roots.
-				stackReached(uintptr(unsafe.Pointer(obj)))
+				header := uintptr(unsafe.Pointer(obj))
+				stackReached(blockFromAddr(header).findStart().address(), header)
 			}
 			continue
 		}
@@ -1017,6 +1028,8 @@ func finishMark() {
 }
 
 // mark a GC root at the address addr.
+//
+//go:noheap
 func markRoot(addr, root uintptr) {
 	// Find the heap block corresponding to the root.
 	if !isOnHeap(root) {
@@ -1051,6 +1064,8 @@ func markRoot(addr, root uintptr) {
 }
 
 // Sweep goes through all memory and frees unmarked memory.
+//
+//go:noheap
 func sweep() uintptr {
 	// Discard the old free ranges list.
 	freeRanges = nil
@@ -1419,7 +1434,7 @@ var count4LUT = [16]uint8{
 	0b1111: 4,
 }
 
-func SetFinalizer(obj interface{}, finalizer interface{}) {
+func SetFinalizer(obj any, finalizer any) {
 	// Validate the arguments up front, like the standard library does, so misuse
 	// fails fast at registration instead of corrupting state when the finalizer
 	// is later invoked. reflectlite cannot inspect a func's signature, so the

@@ -45,7 +45,10 @@ func (b *builder) createGo(instr *ssa.Go) {
 			argTypes = append(argTypes, arg.Type())
 			argValues = append(argValues, b.getValue(arg, getPos(instr)))
 		}
-		b.createBuiltin(argTypes, argValues, builtin.Name(), instr.Pos())
+		_, err := b.createBuiltin(argTypes, argValues, builtin.Name(), instr.Pos())
+		if err != nil {
+			b.diagnostics = append(b.diagnostics, err)
+		}
 		return
 	}
 
@@ -367,7 +370,7 @@ func (c *context) createGoroutineStartWrapper(fnType llvm.Type, fn llvm.Value, p
 				IsDefinition: true,
 				ScopeLine:    0,
 				Flags:        llvm.FlagPrototyped,
-				Optimized:    true,
+				Optimized:    c.Optimized,
 			})
 			wrapper.SetSubprogram(difunc)
 			b.SetCurrentDebugLocation(uint(pos.Line), uint(pos.Column), difunc, llvm.Metadata{})
@@ -523,7 +526,7 @@ func (c *context) createGoroutineStartWrapper(fnType llvm.Type, fn llvm.Value, p
 				IsDefinition: true,
 				ScopeLine:    0,
 				Flags:        llvm.FlagPrototyped,
-				Optimized:    true,
+				Optimized:    c.Optimized,
 			})
 			wrapper.SetSubprogram(difunc)
 			b.SetCurrentDebugLocation(uint(pos.Line), uint(pos.Column), difunc, llvm.Metadata{})

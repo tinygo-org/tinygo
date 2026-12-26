@@ -10,7 +10,7 @@ import "unsafe"
 // 		Use of this source code is governed by a BSD-style
 // 		license that can be found in the LICENSE file.
 
-func Swapper(slice interface{}) func(i, j int) {
+func Swapper(slice any) func(i, j int) {
 	v := ValueOf(slice)
 	if v.Kind() != Slice {
 		panic(&ValueError{Method: "Swapper"})

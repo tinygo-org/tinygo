@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
+	"slices"
 	"strings"
 
 	"github.com/tinygo-org/tinygo/compileopts"
@@ -65,27 +66,17 @@ func (b *builder) emitPointerPack(values []llvm.Value, pos token.Pos) llvm.Value
 	size := b.targetData.TypeAllocSize(packedType)
 	if size == 0 {
 		return b.dataPtrNull
-	} else if len(values) == 1 && values[0].Type().TypeKind() == llvm.PointerTypeKind {
+	} else if len(values) == 1 && values[0].Type() == b.dataPtrType {
 		return values[0]
 	} else if size <= uint64(b.ptrBits)/8 {
-		// Packed data fits in a pointer, so store it directly inside the
-		// pointer.
-		if len(values) == 1 && values[0].Type().TypeKind() == llvm.IntegerTypeKind {
-			// Try to keep this cast in SSA form.
-			return b.CreateIntToPtr(values[0], b.dataPtrType, "pack.int")
-		}
-
 		// Because packedType is a struct and we have to cast it to a *i8, store
 		// it in a *i8 alloca first and load the *i8 value from there. This is
 		// effectively a bitcast.
-		packedAlloc, _ := b.createTemporaryAlloca(b.dataPtrType, "")
+		packedAlloc, packedSize := b.createTemporaryAlloca(b.dataPtrType, "")
 
-		if size < uint64(b.ptrBits)/8 {
-			// The alloca is bigger than the value that will be stored in it.
-			// To avoid having some bits undefined, zero the alloca first.
-			// Hopefully this will get optimized away.
-			b.CreateStore(b.dataPtrNull, packedAlloc)
-		}
+		// To avoid having some bits undefined, zero the alloca first.
+		// Hopefully this will get optimized away.
+		b.CreateStore(b.dataPtrNull, packedAlloc)
 
 		// Store all values in the alloca.
 		for i, value := range values {
@@ -94,14 +85,13 @@ func (b *builder) emitPointerPack(values []llvm.Value, pos token.Pos) llvm.Value
 				llvm.ConstInt(b.i32, uint64(i), false),
 			}
 			gep := b.CreateInBoundsGEP(packedType, packedAlloc, indices, "")
-			b.CreateStore(value, gep)
+			b.storeAggNoPadding(gep, value)
 		}
 
 		// Load value (the *i8) from the alloca.
 		result := b.CreateLoad(b.dataPtrType, packedAlloc, "")
 
 		// End the lifetime of the alloca, to help the optimizer.
-		packedSize := llvm.ConstInt(b.i64, b.targetData.TypeAllocSize(packedAlloc.Type()), false)
 		b.emitLifetimeEnd(packedAlloc, packedSize)
 
 		return result
@@ -127,13 +117,7 @@ func (b *builder) emitPointerPack(values []llvm.Value, pos token.Pos) llvm.Value
 		}
 
 		// Packed data is bigger than a pointer, so allocate it on the heap.
-		sizeValue := llvm.ConstInt(b.uintptrType, size, false)
-		layoutValue := b.createObjectLayout(packedType, pos)
-		align := b.targetData.ABITypeAlignment(packedType)
-		packedAlloc := b.createAlloc(sizeValue, layoutValue, align, "")
-		if b.NeedsStackObjects {
-			b.trackPointer(packedAlloc)
-		}
+		packedAlloc := b.emitPointerPackAlloc(packedType, pos)
 
 		// Store all values in the heap pointer.
 		for i, value := range values {
@@ -142,11 +126,64 @@ func (b *builder) emitPointerPack(values []llvm.Value, pos token.Pos) llvm.Value
 				llvm.ConstInt(b.i32, uint64(i), false),
 			}
 			gep := b.CreateInBoundsGEP(packedType, packedAlloc, indices, "")
-			b.CreateStore(value, gep)
+			b.storeAggNoPadding(gep, value)
 		}
 
 		// Return the original heap allocation pointer, which already is an *i8.
 		return packedAlloc
+	}
+}
+
+// emitPointerPackAlloc allocates the heap object emitPointerPack uses for data
+// that does not fit in a pointer.
+func (b *builder) emitPointerPackAlloc(packedType llvm.Type, pos token.Pos) llvm.Value {
+	sizeValue := llvm.ConstInt(b.uintptrType, b.targetData.TypeAllocSize(packedType), false)
+	layoutValue := b.createObjectLayout(packedType, pos)
+	align := b.targetData.ABITypeAlignment(packedType)
+	packedAlloc := b.createAlloc(sizeValue, layoutValue, align, "")
+	if b.NeedsStackObjects {
+		b.trackPointer(packedAlloc)
+	}
+	return packedAlloc
+}
+
+// packedIndirectType returns the type emitPointerPack would store on the heap
+// for these types, if one of them is an indirect aggregate.
+func (b *builder) packedIndirectType(valueTypes []llvm.Type) (llvm.Type, bool) {
+	packedType := b.ctx.StructType(valueTypes, false)
+	if b.targetData.TypeAllocSize(packedType) <= uint64(b.ptrBits)/8 {
+		return packedType, false
+	}
+	return packedType, slices.ContainsFunc(valueTypes, b.isIndirectAggregate)
+}
+
+func (b *builder) storeAggNoPadding(ptr, val llvm.Value) {
+	t := val.Type()
+	switch t.TypeKind() {
+	case llvm.ArrayTypeKind:
+		elemType := t.ElementType()
+		for i := range t.ArrayLength() {
+			indices := []llvm.Value{
+				llvm.ConstInt(b.uintptrType, uint64(i), false),
+			}
+			elemPtr := b.CreateInBoundsGEP(elemType, ptr, indices, "")
+			elemValue := b.CreateExtractValue(val, i, "")
+			b.storeAggNoPadding(elemPtr, elemValue)
+		}
+	case llvm.StructTypeKind:
+		for i := range t.StructElementTypesCount() {
+			indices := []llvm.Value{
+				llvm.ConstInt(b.i32, 0, false),
+				llvm.ConstInt(b.i32, uint64(i), false),
+			}
+			fieldPtr := b.CreateInBoundsGEP(t, ptr, indices, "")
+			fieldValue := b.CreateExtractValue(val, i, "")
+			b.storeAggNoPadding(fieldPtr, fieldValue)
+		}
+	default:
+		// BUG: store i1 has undef bits until recent LLVM.
+		// However, changing this would break loads.
+		b.CreateStore(val, ptr)
 	}
 }
 
@@ -160,16 +197,11 @@ func (b *builder) emitPointerUnpack(ptr llvm.Value, valueTypes []llvm.Type) []ll
 	size := b.targetData.TypeAllocSize(packedType)
 	if size == 0 {
 		// No data to unpack.
-	} else if len(valueTypes) == 1 && valueTypes[0].TypeKind() == llvm.PointerTypeKind {
+	} else if len(valueTypes) == 1 && valueTypes[0] == b.dataPtrType {
 		// A single pointer is always stored directly.
 		return []llvm.Value{ptr}
 	} else if size <= uint64(b.ptrBits)/8 {
 		// Packed data stored directly in pointer.
-		if len(valueTypes) == 1 && valueTypes[0].TypeKind() == llvm.IntegerTypeKind {
-			// Keep this cast in SSA form.
-			return []llvm.Value{b.CreatePtrToInt(ptr, valueTypes[0], "unpack.int")}
-		}
-		// Fallback: load it using an alloca.
 		packedAlloc, _ = b.createTemporaryAlloca(b.dataPtrType, "unpack.raw.alloc")
 		b.CreateStore(ptr, packedAlloc)
 		needsLifetimeEnd = true
@@ -357,7 +389,7 @@ func (c *context) buildPointerBitmap(
 		// Recurse over struct elements.
 		for i, et := range t.StructElementTypes() {
 			eo := c.targetData.ElementOffset(t, i)
-			if eo%uint64(ptrAlign) != 0 {
+			if eo%ptrAlign != 0 {
 				if typeHasPointers(et) {
 					// This error will let the compilation fail, but by continuing
 					// the error can still easily be shown.

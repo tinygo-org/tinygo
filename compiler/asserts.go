@@ -5,6 +5,7 @@ package compiler
 
 import (
 	"fmt"
+	"go/constant"
 	"go/token"
 	"go/types"
 
@@ -148,13 +149,10 @@ func (b *builder) createChanBoundsCheck(elementSize uint64, bufSize llvm.Value, 
 		b.addError(pos, fmt.Sprintf("channel element type is too big (%v bytes)", elementSize))
 		return
 	}
-	// Avoid divide-by-zero.
-	if elementSize == 0 {
-		elementSize = 1
-	}
 	// Make the maxBufSize actually the maximum allowed value (in number of
 	// elements in the channel buffer).
-	maxBufSize = b.CreateUDiv(maxBufSize, llvm.ConstInt(b.uintptrType, elementSize, false), "")
+	maxBufElements := b.maxAllocationElements(maxBufSize.ZExtValue()/max(elementSize, 1), elementSize)
+	maxBufSize = llvm.ConstInt(b.uintptrType, maxBufElements, false)
 
 	// Make sure maxBufSize has the same type as bufSize.
 	if maxBufSize.Type() != bufSize.Type() {
@@ -166,40 +164,112 @@ func (b *builder) createChanBoundsCheck(elementSize uint64, bufSize llvm.Value, 
 	b.createRuntimeAssert(bufSizeTooBig, "chan", "chanMakePanic")
 }
 
-// createNilCheck checks whether the given pointer is nil, and panics if it is.
-// It has no effect in well-behaved programs, but makes sure no uncaught nil
-// pointer dereferences exist in valid Go code.
-func (b *builder) createNilCheck(inst ssa.Value, ptr llvm.Value, blockPrefix string) {
-	// Check whether we need to emit this check at all.
-	if !ptr.IsAGlobalValue().IsNil() {
-		return
-	}
-
+// needsNilCheck reports whether a pointer needs a nil check. It does not when
+// the pointer cannot be nil or when it comes from unsafe code.
+func needsNilCheck(inst ssa.Value) bool {
 	switch inst := inst.(type) {
+	case *ssa.Global:
+		return false
 	case *ssa.Alloc:
 		// An alloc is never nil.
-		return
+		return false
 	case *ssa.FreeVar:
 		// A free variable is allocated in a parent function and is thus never
 		// nil.
-		return
+		return false
 	case *ssa.FieldAddr:
 		// The base struct pointer was already nil checked when evaluating the FieldAddr.
-		return
+		return false
 	case *ssa.IndexAddr:
 		// This pointer is the result of an index operation into a slice or
 		// array. Such slices/arrays are already bounds checked so the pointer
 		// must be a valid (non-nil) pointer. No nil checking is necessary.
-		return
+		return false
 	case *ssa.Convert:
 		// This is a pointer that comes from a conversion from unsafe.Pointer.
 		// Don't do nil checking because this is unsafe code and the code should
 		// know what it is doing.
 		// Note: all *ssa.Convert instructions that result in a pointer must
 		// come from unsafe.Pointer. Testing here for unsafe.Pointer to be sure.
-		if inst.X.Type() == types.Typ[types.UnsafePointer] {
-			return
+		return inst.X.Type().Underlying() != types.Typ[types.UnsafePointer]
+	default:
+		return true
+	}
+}
+
+// constIndex returns the value of a constant index, or -1 when the index is
+// not a constant.
+func constIndex(v ssa.Value) int64 {
+	c, ok := v.(*ssa.Const)
+	if !ok || c.Value == nil {
+		return -1
+	}
+	i, exact := constant.Int64Val(constant.ToInt(c.Value))
+	if !exact || i < 0 {
+		return -1
+	}
+	return i
+}
+
+// nonNilArray returns the array type of x when indexing x needs no nil check,
+// or nil otherwise.
+func nonNilArray(x ssa.Value) *types.Array {
+	switch typ := x.Type().Underlying().(type) {
+	case *types.Array:
+		return typ
+	case *types.Pointer:
+		if arr, ok := typ.Elem().Underlying().(*types.Array); ok && !needsNilCheck(x) {
+			return arr
 		}
+	}
+	return nil
+}
+
+// indexMayPanic reports whether an Index or IndexAddr may panic. It does not
+// when the array needs no nil check and the index is a constant within bounds.
+func indexMayPanic(inst ssa.Instruction) bool {
+	var x, index ssa.Value
+	switch inst := inst.(type) {
+	case *ssa.Index:
+		x, index = inst.X, inst.Index
+	case *ssa.IndexAddr:
+		x, index = inst.X, inst.Index
+	}
+	arr := nonNilArray(x)
+	if arr == nil {
+		return true
+	}
+	i := constIndex(index)
+	return i < 0 || i >= arr.Len()
+}
+
+// sliceMayPanic reports whether a Slice may panic. It does not when the array
+// needs no nil check and all indices are constants within bounds.
+func sliceMayPanic(expr *ssa.Slice) bool {
+	arr := nonNilArray(expr.X)
+	if arr == nil {
+		return true
+	}
+	low, high, max := int64(0), arr.Len(), arr.Len()
+	if expr.Low != nil {
+		low = constIndex(expr.Low)
+	}
+	if expr.High != nil {
+		high = constIndex(expr.High)
+	}
+	if expr.Max != nil {
+		max = constIndex(expr.Max)
+	}
+	return low < 0 || high < 0 || max < 0 || low > high || high > max || max > arr.Len()
+}
+
+// createNilCheck checks whether the given pointer is nil, and panics if it is.
+// It has no effect in well-behaved programs, but makes sure no uncaught nil
+// pointer dereferences exist in valid Go code.
+func (b *builder) createNilCheck(inst ssa.Value, ptr llvm.Value, blockPrefix string) {
+	// Check whether we need to emit this check at all.
+	if !ptr.IsAGlobalValue().IsNil() || !needsNilCheck(inst) {
+		return
 	}
 
 	b.createNilCheckPointer(ptr, blockPrefix)
@@ -272,22 +342,58 @@ func (b *builder) getRuntimeAssertBlock(blockPrefix, assertFunc string) llvm.Bas
 	if b.runtimeAssertBlocks == nil {
 		b.runtimeAssertBlocks = make(map[string]llvm.BasicBlock)
 	}
-	if block := b.runtimeAssertBlocks[assertFunc]; !block.IsNil() {
+	// Each //go:nopanic check gets its own block, so that an error can point
+	// to the check.
+	nopanic := b.isNoPanicCheck(assertFunc)
+	if block := b.runtimeAssertBlocks[assertFunc]; !block.IsNil() && !nopanic {
 		return block
 	}
 	savedBlock := b.GetInsertBlock()
 	block := b.ctx.AddBasicBlock(b.llvmFn, blockPrefix+".throw")
-	b.runtimeAssertBlocks[assertFunc] = block
+	if !nopanic {
+		b.runtimeAssertBlocks[assertFunc] = block
+	}
 	b.SetInsertPointAtEnd(block)
 	b.inFaultBlock = true
 	if b.hasDeferFrame() {
 		b.createFaultCheckpoint()
 	}
-	b.createRuntimeInvoke(assertFunc, nil, "")
+	if nopanic {
+		fnType, fn := b.getRuntimeFunction(assertFunc)
+		b.createInvokeWithAnalysis(fnType, b.getNoPanicMarker(fnType, fn), []llvm.Value{llvm.Undef(b.dataPtrType)}, "", true, false)
+	} else {
+		b.createRuntimeInvoke(assertFunc, nil, "")
+	}
 	b.createUnwindReturnOrUnreachable()
 	b.inFaultBlock = false
 	b.SetInsertPointAtEnd(savedBlock)
 	return block
+}
+
+// isNoPanicCheck returns whether a //go:nopanic kind of the current function
+// covers the checks that call assertFunc.
+func (b *builder) isNoPanicCheck(assertFunc string) bool {
+	switch assertFunc {
+	case "lookupPanic":
+		// Index expressions.
+		return b.info.isNoPanicIndex()
+	case "slicePanic":
+		// Slice expressions and the len and cap arguments of make.
+		return b.info.isNoPanicSlice()
+	default:
+		return false
+	}
+}
+
+// getNoPanicMarker returns a declaration that takes the place of the runtime
+// function fn in a //go:nopanic check. See transform.CheckNoPanic.
+func (b *builder) getNoPanicMarker(fnType llvm.Type, fn llvm.Value) llvm.Value {
+	name := fn.Name() + "$nopanic"
+	marker := b.mod.NamedFunction(name)
+	if marker.IsNil() {
+		marker = llvm.AddFunction(b.mod, name, fnType)
+	}
+	return marker
 }
 
 // extendInteger extends the value to at least targetType using a zero or sign

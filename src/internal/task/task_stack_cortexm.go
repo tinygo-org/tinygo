@@ -52,6 +52,10 @@ func (s *state) archInit(r *calleeSavedRegs, fn uintptr, args unsafe.Pointer) {
 }
 
 func (s *state) resume() {
+	if HasStackLimit {
+		// The limit is above the canary word, so an overflow leaves it intact.
+		setStackLimit(uintptr(unsafe.Pointer(s.canaryPtr)) + 8)
+	}
 	tinygo_switchToTask(s.sp)
 }
 

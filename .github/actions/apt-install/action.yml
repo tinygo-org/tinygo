@@ -1,0 +1,42 @@
+name: Install apt packages
+description: Install apt packages from a cache of their archives
+inputs:
+  packages:
+    description: Packages to install, separated by spaces
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve apt packages
+      id: resolve
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
+        sudo timeout 5m apt-get update
+        # Hash only the archive lines. The summary varies with unrelated packages.
+        key=$(apt-get install --print-uris --yes --no-install-recommends $PACKAGES | sed -n "/^'/p" | sha256sum | cut -d' ' -f1)
+        mkdir -p "/tmp/apt-$key/partial"
+        echo "key=$key" >> "$GITHUB_OUTPUT"
+    - name: Restore apt archives
+      id: cache
+      uses: actions/cache/restore@v5
+      with:
+        # The runner user cannot read the lock file or the partial directory.
+        path: /tmp/apt-${{ steps.resolve.outputs.key }}/*.deb
+        key: apt-debs-${{ steps.resolve.outputs.key }}
+    - name: Install apt packages
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+        ARCHIVES: /tmp/apt-${{ steps.resolve.outputs.key }}
+      run: sudo timeout 5m apt-get -o Dir::Cache::archives="$ARCHIVES" install --yes --no-install-recommends $PACKAGES
+    # Save now, not at the end of the job, so that later jobs in the run can use it.
+    - name: Save apt archives
+      if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v5
+      with:
+        path: /tmp/apt-${{ steps.resolve.outputs.key }}/*.deb
+        key: ${{ steps.cache.outputs.cache-primary-key }}

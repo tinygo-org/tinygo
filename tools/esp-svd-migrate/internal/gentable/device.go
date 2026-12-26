@@ -235,8 +235,8 @@ func readDevice(path string) (*device, error) {
 // walkStruct appends every volatile register in st to leaves.
 func walkStruct(sizes types.Sizes, st *types.Struct, holder, prefix string, base int64, leaves *[]leaf) {
 	var fields []*types.Var
-	for i := 0; i < st.NumFields(); i++ {
-		fields = append(fields, st.Field(i))
+	for field := range st.Fields() {
+		fields = append(fields, field)
 	}
 	offs := sizes.Offsetsof(fields)
 	for i, fv := range fields {

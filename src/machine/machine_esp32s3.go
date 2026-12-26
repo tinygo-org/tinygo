@@ -7,8 +7,6 @@ import (
 	"errors"
 	"runtime/interrupt"
 	"runtime/volatile"
-	"sync"
-	_ "unsafe"
 )
 
 const deviceName = esp.Device
@@ -20,16 +18,15 @@ const xtalClock = 40_000000       // 40MHz
 const apbClock = 80_000000        // 80MHz
 const cryptoPWMClock = 160_000000 // 160MHz
 
+const numCores = 2
+
 // CurrentCore returns the core number the call was made from.
 func CurrentCore() int {
-	return int(currentCPU())
+	return int(esp.CurrentCPU() % numCores)
 }
 
-//go:linkname currentCPU runtime.currentCPU
-func currentCPU() uint32
-
 // NumCores returns number of cores available on the device.
-func NumCores() int { return 2 }
+func NumCores() int { return numCores }
 
 // CPUFrequency returns the CPU frequency set by the runtime at boot.
 func CPUFrequency() uint32 {
@@ -81,14 +78,6 @@ func SetCPUFrequency(frequency uint32) error {
 	}
 	return errors.New("machine: Unsupported CPU frequency selected. Supported: 80, 160, 240 MHz")
 }
-
-const (
-	PinOutput PinMode = iota
-	PinInput
-	PinInputPullup
-	PinInputPulldown
-	PinAnalog
-)
 
 // Hardware pin numbers
 const (
@@ -242,24 +231,6 @@ func (p Pin) configure(config PinConfig, signal uint32) {
 	}
 }
 
-// mux returns the I/O mux configuration register corresponding to the given
-// GPIO pin.
-func (p Pin) mux() *volatile.Register32 {
-	return &esp.IO_MUX.GPIO[p]
-}
-
-// outFunc returns the FUNCx_OUT_SEL_CFG register used for configuring the
-// output function selection.
-func (p Pin) outFunc() *volatile.Register32 {
-	return &esp.GPIO.FUNC_OUT_SEL_CFG[p]
-}
-
-// inFunc returns the FUNCy_IN_SEL_CFG register used for configuring the input
-// function selection.
-func inFunc(signal uint32) *volatile.Register32 {
-	return &esp.GPIO.FUNC_IN_SEL_CFG[signal]
-}
-
 // Set the pin to high or low.
 // Warning: only use this on an output pin!
 func (p Pin) Set(value bool) {
@@ -270,24 +241,6 @@ func (p Pin) Set(value bool) {
 		reg, mask := p.portMaskClear()
 		reg.Set(mask)
 	}
-}
-
-// Return the register and mask to enable a given GPIO pin. This can be used to
-// implement bit-banged drivers.
-//
-// Warning: only use this on an output pin!
-func (p Pin) PortMaskSet() (*uint32, uint32) {
-	reg, mask := p.portMaskSet()
-	return &reg.Reg, mask
-}
-
-// Return the register and mask to disable a given GPIO pin. This can be used to
-// implement bit-banged drivers.
-//
-// Warning: only use this on an output pin!
-func (p Pin) PortMaskClear() (*uint32, uint32) {
-	reg, mask := p.portMaskClear()
-	return &reg.Reg, mask
 }
 
 func (p Pin) portMaskSet() (*volatile.Register32, uint32) {
@@ -316,10 +269,6 @@ func (p Pin) Get() bool {
 	}
 }
 
-func (p Pin) pinReg() *volatile.Register32 {
-	return &esp.GPIO.PIN[p]
-}
-
 const maxPin = 49
 
 // cpuInterruptFromPin selects an edge-triggered CPU interrupt line for GPIO.
@@ -327,65 +276,6 @@ const maxPin = 49
 // the ISR from re-entering continuously when other peripherals (e.g. SPI via
 // the GPIO Matrix) keep GPIO.STATUS bits asserted.
 const cpuInterruptFromPin = 10
-
-type PinChange uint8
-
-// Pin change interrupt constants for SetInterrupt.
-const (
-	PinRising PinChange = iota + 1
-	PinFalling
-	PinToggle
-)
-
-// SetInterrupt sets an interrupt to be executed when a particular pin changes
-// state. The pin should already be configured as an input, including a pull up
-// or down if no external pull is provided.
-//
-// You can pass a nil func to unset the pin change interrupt. If you do so,
-// the change parameter is ignored and can be set to any value (such as 0).
-// If the pin is already configured with a callback, you must first unset
-// this pins interrupt before you can set a new callback.
-func (p Pin) SetInterrupt(change PinChange, callback func(Pin)) (err error) {
-	if p >= maxPin {
-		return ErrInvalidInputPin
-	}
-
-	if callback == nil {
-		// Disable this pin interrupt
-		p.pinReg().ClearBits(esp.GPIO_PIN_INT_TYPE_Msk | esp.GPIO_PIN_INT_ENA_Msk)
-
-		if pinCallbacks[p] != nil {
-			pinCallbacks[p] = nil
-		}
-		return nil
-	}
-
-	if pinCallbacks[p] != nil {
-		// The pin was already configured.
-		// To properly re-configure a pin, unset it first and set a new
-		// configuration.
-		return ErrNoPinChangeChannel
-	}
-	pinCallbacks[p] = callback
-
-	onceSetupPinInterrupt.Do(func() {
-		err = setupPinInterrupt()
-	})
-	if err != nil {
-		return err
-	}
-
-	p.pinReg().Set(
-		(p.pinReg().Get() & ^uint32(esp.GPIO_PIN_INT_TYPE_Msk|esp.GPIO_PIN_INT_ENA_Msk)) |
-			uint32(change)<<esp.GPIO_PIN_INT_TYPE_Pos | uint32(1)<<esp.GPIO_PIN_INT_ENA_Pos)
-
-	return nil
-}
-
-var (
-	pinCallbacks          [maxPin]func(Pin)
-	onceSetupPinInterrupt sync.Once
-)
 
 func setupPinInterrupt() error {
 	esp.INTERRUPT_CORE0.CORE_0_INTR_MAP[esp.IRQ_GPIO].Set(cpuInterruptFromPin)
@@ -450,13 +340,8 @@ func initADCClock() {
 	esp.APB_SARADC.SetCLKM_CONF_CLK_EN(1)
 }
 
-// ReadTemperature reads the on-chip temperature sensor (TSENS) and returns
-// a value in millicelsius (°C × 1000). Uses the default measurement range
-// (offset = 0, approximately −10 °C to 80 °C, ±3 °C accuracy).
-//
-// The conversion uses the same formula as ESP-IDF with no eFuse calibration:
-//
-//	T = (0.4386 × raw − 20.52) °C
+// ReadTemperature returns the TSENS temperature in millicelsius, range offset 0
+// (−10 °C to 80 °C), with the eFuse TEMP_CALIB applied like ESP-IDF.
 func ReadTemperature() int32 {
 	// Enable TSENS peripheral clock.
 	esp.SENS.SetSAR_PERI_CLK_GATE_CONF_TSENS_CLK_EN(1)
@@ -482,10 +367,26 @@ func ReadTemperature() int32 {
 	// Stop the conversion.
 	esp.SENS.SetSAR_TSENS_CTRL_SAR_TSENS_DUMP_OUT(0)
 
-	// Convert to millicelsius using the ESP-IDF integer formula (offset=0):
-	//   T_celsius     = (4386 * raw - 205200) / 10000
-	//   T_millicelsius = (4386 * raw - 205200) / 10
-	return (4386*raw - 205200) / 10
+	// T = 0.4386 * raw - 20.52 °C for offset 0, TRM v1.8 section 39.4.3.
+	// TEMP_CALIB is in 0.1 °C, ESP-IDF v5.4.1 temperature_sensor.c parse_temp_sensor_raw_value.
+	return (4386*raw-205200)/10 - tsensCalibration()*100
+}
+
+// tsensCalibration returns TEMP_CALIB in 0.1 °C, or 0 without calibration data.
+// See ESP-IDF v5.4.1 efuse/esp32s3/esp_efuse_rtc_calib.c, esp_efuse_rtc_calib_get_tsens_val.
+func tsensCalibration() int32 {
+	f := fuse{}
+	data4, _, blkVer := f.readBlock2Data4Data5()
+	if blkVer != efuseBlkVersionV1 {
+		return 0
+	}
+	// TEMP_CALIB is EFUSE_BLK2 bits 132..140 (esp_efuse_table.csv).
+	// Bit 8 is the sign (efuse/esp32s3/esp_efuse_rtc_calib.c).
+	cal := int32((data4 >> 4) & 0xff)
+	if data4&(1<<12) != 0 {
+		return -cal
+	}
+	return cal
 }
 
 // ResetReasonRaw returns the chip specific reset code.

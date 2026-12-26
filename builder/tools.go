@@ -196,3 +196,8 @@ type LinkerError struct {
 func (e LinkerError) Error() string {
 	return e.Msg
 }
+
+// HasBuiltinTools reports whether clang and lld are linked into TinyGo.
+func HasBuiltinTools() bool {
+	return hasBuiltinTools
+}

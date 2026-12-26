@@ -2,7 +2,7 @@
 	"inherits": ["avr"],
 	"inheritable-only": true,
 	"cpu": "atmega32u4",
-	"build-tags": ["atmega32u4"],
+	"build-tags": ["atmega32u4", "machine.spi", "machine.spi_tx", "machine.i2c"],
 	"serial": "none",
 	"linkerscript": "src/device/avr/atmega32u4.ld",
 	"extra-files": [

@@ -6,7 +6,6 @@ package runtime
 //     https://golang.org/src/runtime/map.go
 
 import (
-	"internal/reflectlite"
 	"tinygo"
 	"unsafe"
 )
@@ -272,7 +271,7 @@ func hashmapSlotValue(m *hashmap, bucket *hashmapBucket, slot uint8) unsafe.Poin
 
 // Set a specified key to a given value. Grow the map if necessary.
 //
-//go:nobounds
+//go:nopanic index
 func hashmapSet(m *hashmap, key unsafe.Pointer, value unsafe.Pointer, hash uint32) {
 	if hashmapHasSpaceToGrow(m.bucketBits) && hashmapOverLoadFactor(m.count, m.bucketBits) {
 		hashmapGrow(m)
@@ -443,7 +442,7 @@ func hashmapCopy(m *hashmap, sizeBits uint8) hashmap {
 
 // Get the value of a specified key, or zero the value if not found.
 //
-//go:nobounds
+//go:nopanic index
 func hashmapGet(m *hashmap, key, value unsafe.Pointer, valueSize uintptr, hash uint32) bool {
 	if m == nil {
 		// Getting a value out of a nil map is valid. From the spec:
@@ -481,7 +480,7 @@ func hashmapGet(m *hashmap, key, value unsafe.Pointer, valueSize uintptr, hash u
 // Delete a given key from the map. No-op when the key does not exist in the
 // map.
 //
-//go:nobounds
+//go:nopanic index
 func hashmapDelete(m *hashmap, key unsafe.Pointer, hash uint32) {
 	if m == nil {
 		// The delete builtin is defined even when the map is nil. From the spec:
@@ -519,7 +518,7 @@ func hashmapDelete(m *hashmap, key unsafe.Pointer, hash uint32) {
 
 // Iterate over a hashmap.
 //
-//go:nobounds
+//go:nopanic index
 func hashmapNext(m *hashmap, it *hashmapIterator, key, value unsafe.Pointer) bool {
 	if m == nil {
 		// From the spec: If the map is nil, the number of iterations is 0.
@@ -544,8 +543,10 @@ func hashmapNext(m *hashmap, it *hashmapIterator, key, value unsafe.Pointer) boo
 			return false
 		}
 
-		if it.bucketIndex >= 8 {
+		index := it.bucketIndex
+		if index >= 8 {
 			// end of bucket, move to the next in the chain
+			index = 0
 			it.bucketIndex = 0
 			it.bucket = it.bucket.next
 		}
@@ -561,20 +562,20 @@ func hashmapNext(m *hashmap, it *hashmapIterator, key, value unsafe.Pointer) boo
 			continue
 		}
 
-		if it.bucket.tophash[it.bucketIndex] == 0 {
+		if it.bucket.tophash[index] == 0 {
 			// slot is empty - move on
 			it.bucketIndex++
 			continue
 		}
 
 		// Found a key.
-		slotKey := hashmapSlotKey(m, it.bucket, it.bucketIndex)
+		slotKey := hashmapSlotKey(m, it.bucket, index)
 		memcpy(key, hashmapSlotKeyData(m, slotKey), m.keySize)
 
 		if it.buckets == m.buckets {
 			// Our view of the buckets is the same as the parent map.
 			// Just copy the value we have
-			slotValue := hashmapSlotValue(m, it.bucket, it.bucketIndex)
+			slotValue := hashmapSlotValue(m, it.bucket, index)
 			memcpy(value, hashmapSlotValueData(m, slotValue), m.valueSize)
 			it.bucketIndex++
 		} else {
@@ -695,41 +696,6 @@ func hashmapMakeGeneric(keySize, valueSize uintptr, sizeHint uintptr,
 	}
 }
 
-// hashmapMakeReflect creates a hashmap for reflect.MakeMapWithSize using
-// closures that reconstruct interface{} values from raw key bytes,
-// delegating to hashmapInterfaceHash for hashing and == for equality.
-func hashmapMakeReflect(keySize, valueSize, sizeHint uintptr, typeInfo, keyType unsafe.Pointer) *hashmap {
-	t := (*reflectlite.RawType)(keyType)
-	if t.Kind() == reflectlite.Interface {
-		// Interface keys are already stored as interface values in the
-		// bucket; use the existing interface hash/equal directly.
-		return hashmapMakeGeneric(keySize, valueSize, sizeHint, typeInfo,
-			hashmapInterfacePtrHash, hashmapInterfaceEqual)
-	}
-	keyHash := func(key unsafe.Pointer, size, seed uintptr) uint32 {
-		return hashmapInterfaceHash(rawToInterface(t, key), seed)
-	}
-	keyEqual := func(x, y unsafe.Pointer, n uintptr) bool {
-		return rawToInterface(t, x) == rawToInterface(t, y)
-	}
-	return hashmapMakeGeneric(keySize, valueSize, sizeHint, typeInfo, keyHash, keyEqual)
-}
-
-// rawToInterface reconstructs an interface{} from raw bytes at ptr.
-func rawToInterface(t *reflectlite.RawType, ptr unsafe.Pointer) interface{} {
-	var val unsafe.Pointer
-	if t.Size() <= unsafe.Sizeof(uintptr(0)) {
-		val = reflectliteLoadInlineValue(ptr, t)
-	} else {
-		val = ptr
-	}
-	i := composeInterface(unsafe.Pointer(t), val)
-	return *(*interface{})(unsafe.Pointer(&i))
-}
-
-//go:linkname reflectliteLoadInlineValue internal/reflectlite.loadInlineValue
-func reflectliteLoadInlineValue(ptr unsafe.Pointer, t *reflectlite.RawType) unsafe.Pointer
-
 // Hashmap with string keys (a common case).
 
 func hashmapStringEqual(x, y unsafe.Pointer, n uintptr) bool {
@@ -773,14 +739,6 @@ func hashmapStringDelete(m *hashmap, key string) {
 
 // Hashmap with interface keys (for everything else).
 
-// This is a method that is intentionally unexported in the reflect package. It
-// is identical to the Interface() method call, except it doesn't check whether
-// a field is exported and thus allows circumventing the type system.
-// The hash function needs it as it also needs to hash unexported struct fields.
-//
-//go:linkname valueInterfaceUnsafe internal/reflectlite.valueInterfaceUnsafe
-func valueInterfaceUnsafe(v reflectlite.Value) interface{}
-
 func hashmapNopHash(ptr unsafe.Pointer, size uintptr, seed uintptr) uint32 {
 	return 0
 }
@@ -811,76 +769,13 @@ func hashmapFloat64Hash(ptr unsafe.Pointer, size uintptr, seed uintptr) uint32 {
 	return hash32(unsafe.Pointer(&f), 8, seed)
 }
 
-func hashmapInterfaceHash(itf interface{}, seed uintptr) uint32 {
-	x := reflectlite.ValueOf(itf)
-	if x.RawType() == nil {
-		return 0 // nil interface
-	}
-	if !x.RawType().Comparable() {
-		panicUnhashable(x.RawType())
-	}
-
-	value := (*_interface)(unsafe.Pointer(&itf)).value
-	ptr := value
-	if x.RawType().Size() <= unsafe.Sizeof(uintptr(0)) {
-		// Value fits in pointer, so it's directly stored in the pointer.
-		ptr = unsafe.Pointer(&value)
-	}
-
-	switch x.RawType().Kind() {
-	case reflectlite.Int, reflectlite.Int8, reflectlite.Int16, reflectlite.Int32, reflectlite.Int64:
-		return hash32(ptr, x.RawType().Size(), seed)
-	case reflectlite.Bool, reflectlite.Uint, reflectlite.Uint8, reflectlite.Uint16, reflectlite.Uint32, reflectlite.Uint64, reflectlite.Uintptr:
-		return hash32(ptr, x.RawType().Size(), seed)
-	case reflectlite.Float32:
-		// It should be possible to just has the contents. However, NaN != NaN
-		// so if you're using lots of NaNs as map keys (you shouldn't) then hash
-		// time may become exponential. To fix that, it would be better to
-		// return a random number instead:
-		// https://research.swtch.com/randhash
-		return hashmapFloat32Hash(ptr, 4, seed)
-	case reflectlite.Float64:
-		return hashmapFloat64Hash(ptr, 8, seed)
-	case reflectlite.Complex64:
-		rptr, iptr := ptr, unsafe.Add(ptr, 4)
-		return hashmapFloat32Hash(rptr, 4, seed) ^ hashmapFloat32Hash(iptr, 4, seed)
-	case reflectlite.Complex128:
-		rptr, iptr := ptr, unsafe.Add(ptr, 8)
-		return hashmapFloat64Hash(rptr, 8, seed) ^ hashmapFloat64Hash(iptr, 8, seed)
-	case reflectlite.String:
-		return hashmapStringHash(x.String(), seed)
-	case reflectlite.Chan, reflectlite.Ptr, reflectlite.UnsafePointer:
-		// It might seem better to just return the pointer, but that won't
-		// result in an evenly distributed hashmap. Instead, hash the pointer
-		// like most other types.
-		return hash32(ptr, x.RawType().Size(), seed)
-	case reflectlite.Array:
-		var hash uint32
-		for i := 0; i < x.Len(); i++ {
-			hash = (hash * 31) ^ hashmapInterfaceHash(valueInterfaceUnsafe(x.Index(i)), seed)
-		}
-		return hash
-	case reflectlite.Struct:
-		var hash uint32
-		for i := 0; i < x.NumField(); i++ {
-			hash = (hash * 31) ^ hashmapInterfaceHash(valueInterfaceUnsafe(x.Field(i)), seed)
-		}
-		return hash
-	default:
-		panicUnhashable(x.RawType())
-		return 0 // unreachable
-	}
-}
-
-func panicUnhashable(t *reflectlite.RawType) {
-	runtimePanic(plainError(runtimeErrorPrefix + "hash of unhashable type " + t.String()))
-}
-
-func hashmapInterfacePtrHash(iptr unsafe.Pointer, size uintptr, seed uintptr) uint32 {
-	_i := *(*interface{})(iptr)
-	return hashmapInterfaceHash(_i, seed)
-}
+// NOTE: This is impemented by internal/reflectlite.
+func hashmapInterfaceHash(iptr unsafe.Pointer, size uintptr, seed uintptr) uint32
 
 func hashmapInterfaceEqual(x, y unsafe.Pointer, n uintptr) bool {
-	return *(*interface{})(x) == *(*interface{})(y)
+	return *(*any)(x) == *(*any)(y)
+}
+
+func hashCombine(a, b uint32) uint32 {
+	return (a * 31) ^ b
 }

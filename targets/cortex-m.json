@@ -1,6 +1,11 @@
 {
 	"inheritable-only": true,
 	"build-tags": ["cortexm", "baremetal", "linux", "arm"],
+	"int-globals": {
+		"runtime": {
+			"timerNodeCacheMax": 16
+		}
+	},
 	"goos": "linux",
 	"goarch": "arm",
 	"opt": "z",

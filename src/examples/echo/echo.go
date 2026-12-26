@@ -23,7 +23,7 @@ func main() {
 			data, _ := uart.ReadByte()
 
 			switch data {
-			case 13:
+			case '\r', '\n':
 				// return key
 				uart.Write([]byte("\r\n"))
 				uart.Write([]byte("You typed: "))

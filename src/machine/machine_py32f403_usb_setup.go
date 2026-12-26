@@ -192,6 +192,7 @@ func py32HandleStandardSetup(setup usb.Setup) bool {
 			(value != 0 && value != uint16(usbDescriptor.Configuration[5])) {
 			return false
 		}
+		usbStopConfiguration()
 		py32CloseEndpoints()
 		if value != 0 {
 			for _, entry := range endPoints {
@@ -200,7 +201,7 @@ func py32HandleStandardSetup(setup usb.Setup) bool {
 				}
 			}
 			usbConfiguration = uint8(value)
-			USBDev.InitEndpointComplete = true
+			usbStartConfiguration()
 		}
 		SendZlp()
 		return true

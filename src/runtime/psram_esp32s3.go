@@ -145,14 +145,14 @@ const (
 //
 //go:section .iram
 func setPSRAMClockDivider(n, h, l uint32) {
-	esp.SPI0.SetSRAM_CLK_SCLK_EQU_SYSCLK(0)
-	esp.SPI0.SetSRAM_CLK_SCLKCNT_N(n)
-	esp.SPI0.SetSRAM_CLK_SCLKCNT_H(h)
-	esp.SPI0.SetSRAM_CLK_SCLKCNT_L(l)
-	esp.SPI1.SetCLOCK_CLK_EQU_SYSCLK(0)
-	esp.SPI1.SetCLOCK_CLKCNT_N(n)
-	esp.SPI1.SetCLOCK_CLKCNT_H(h)
-	esp.SPI1.SetCLOCK_CLKCNT_L(l)
+	esp.SPI0.SRAM_CLK.ClearBits(esp.SPI_SRAM_CLK_SCLK_EQU_SYSCLK)
+	esp.SPI0.SRAM_CLK.ReplaceBits(n, esp.SPI_SRAM_CLK_SCLKCNT_N_Msk>>esp.SPI_SRAM_CLK_SCLKCNT_N_Pos, esp.SPI_SRAM_CLK_SCLKCNT_N_Pos)
+	esp.SPI0.SRAM_CLK.ReplaceBits(h, esp.SPI_SRAM_CLK_SCLKCNT_H_Msk>>esp.SPI_SRAM_CLK_SCLKCNT_H_Pos, esp.SPI_SRAM_CLK_SCLKCNT_H_Pos)
+	esp.SPI0.SRAM_CLK.ReplaceBits(l, esp.SPI_SRAM_CLK_SCLKCNT_L_Msk>>esp.SPI_SRAM_CLK_SCLKCNT_L_Pos, esp.SPI_SRAM_CLK_SCLKCNT_L_Pos)
+	esp.SPI1.CLOCK.ClearBits(esp.SPI1_CLOCK_CLK_EQU_SYSCLK)
+	esp.SPI1.CLOCK.ReplaceBits(n, esp.SPI1_CLOCK_CLKCNT_N_Msk>>esp.SPI1_CLOCK_CLKCNT_N_Pos, esp.SPI1_CLOCK_CLKCNT_N_Pos)
+	esp.SPI1.CLOCK.ReplaceBits(h, esp.SPI1_CLOCK_CLKCNT_H_Msk>>esp.SPI1_CLOCK_CLKCNT_H_Pos, esp.SPI1_CLOCK_CLKCNT_H_Pos)
+	esp.SPI1.CLOCK.ReplaceBits(l, esp.SPI1_CLOCK_CLKCNT_L_Msk>>esp.SPI1_CLOCK_CLKCNT_L_Pos, esp.SPI1_CLOCK_CLKCNT_L_Pos)
 }
 
 // initPSRAM performs the Octal PSRAM bring-up sequence, mirroring
@@ -293,7 +293,7 @@ func initPSRAM() string {
 
 	// Map PSRAM into the MMU: PSRAM physical page 0 at _psram_start, 64KB
 	// pages, fixed=0 (physical pages grow linearly with virtual pages).
-	mmuErr := romCacheDbusMMUSet(mmuAccessSpiram, uint32(psramStart), 0, 64, mmuPages, 0)
+	mmuErr := romCacheDbusMMUSet(esp.MMU_ENTRY_ACCESS_SPIRAM, uint32(psramStart), 0, 64, mmuPages, 0)
 
 	// Re-enable DCache before checking mmuErr so any error string in .rodata
 	// is readable. Cache_Disable_DCache above already invalidated all tag memory.
@@ -318,10 +318,10 @@ func calibratePSRAMTiming() (ok bool) {
 	var cacheState uint32
 	romSpiFlashDisableCache(0, &cacheState)
 
-	origCoreClkSel := esp.SPI0.GetCORE_CLK_SEL()
+	origCoreClkSel := (esp.SPI0.CORE_CLK_SEL.Get() & esp.SPI_CORE_CLK_SEL_CORE_CLK_SEL_Msk) >> esp.SPI_CORE_CLK_SEL_CORE_CLK_SEL_Pos
 
 	// Disable variable dummy mode on SPI1 during timing calibration (matching ESP-IDF).
-	esp.SPI1.SetDDR_SPI_FMEM_VAR_DUMMY(0)
+	esp.SPI1.DDR.ClearBits(esp.SPI1_DDR_SPI_FMEM_VAR_DUMMY)
 
 	// 1. Write reference data pattern (64 bytes) to PSRAM address 0 at low speed (40 MHz).
 	var refData [16]uint32
@@ -346,7 +346,7 @@ func calibratePSRAMTiming() (ok bool) {
 	esp.SPI1.CLOCK.Set(newFlashClock)
 
 	// Switch MSPI core clock to 160 MHz.
-	esp.SPI0.SetCORE_CLK_SEL(2) // 160 MHz core clock
+	esp.SPI0.CORE_CLK_SEL.ReplaceBits(2, esp.SPI_CORE_CLK_SEL_CORE_CLK_SEL_Msk>>esp.SPI_CORE_CLK_SEL_CORE_CLK_SEL_Pos, esp.SPI_CORE_CLK_SEL_CORE_CLK_SEL_Pos) // 160 MHz core clock
 
 	// Set SPI0/SPI1 SRAM clocks to 80 MHz (divider = 2).
 	setPSRAMClockDivider(1, 0, 1)
@@ -402,8 +402,13 @@ func calibratePSRAMTiming() (ok bool) {
 		var readData [16]uint32
 		romOpiflashExecCmd(opiSpiNum, opiDtrMode, opiSyncRead, opiCmdBitLen, 0, opiAddrBitLen, opiRdDummy, nil, 0, (*byte)(unsafe.Pointer(&readData[0])), 512, opiCS1Mask, false)
 
-		if readData == refData {
-			success[i] = true
+		// At -opt=0, an array compare calls runtime.memCompareBytes in flash.
+		success[i] = true
+		for j := range readData {
+			if readData[j] != refData[j] {
+				success[i] = false
+				break
+			}
 		}
 	}
 
@@ -445,7 +450,7 @@ func calibratePSRAMTiming() (ok bool) {
 		// timing.
 		esp.SPI0.CLOCK.Set(origFlashClock)
 		esp.SPI1.CLOCK.Set(origFlashClock)
-		esp.SPI0.SetCORE_CLK_SEL(origCoreClkSel)
+		esp.SPI0.CORE_CLK_SEL.ReplaceBits(origCoreClkSel, esp.SPI_CORE_CLK_SEL_CORE_CLK_SEL_Msk>>esp.SPI_CORE_CLK_SEL_CORE_CLK_SEL_Pos, esp.SPI_CORE_CLK_SEL_CORE_CLK_SEL_Pos)
 
 		// Restore SPI0 SRAM clock for 40 MHz PSRAM.
 		setPSRAMClockDivider(spiClkCntN, spiClkCntH, spiClkCntL)
@@ -457,7 +462,7 @@ func calibratePSRAMTiming() (ok bool) {
 	}
 
 	// Restore variable dummy mode on SPI1.
-	esp.SPI1.SetDDR_SPI_FMEM_VAR_DUMMY(1)
+	esp.SPI1.DDR.SetBits(esp.SPI1_DDR_SPI_FMEM_VAR_DUMMY)
 
 	// Restore ROM global dummy plus value.
 	*romDummyPlus1 = origRomDummyPlus1
@@ -493,5 +498,3 @@ func checkPSRAMConnected() bool {
 
 	return got == refData
 }
-
-const mmuAccessSpiram = 0x8000 // SOC_MMU_TYPE / SOC_MMU_ACCESS_SPIRAM: routes entry to PSRAM instead of flash.

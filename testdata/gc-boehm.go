@@ -26,6 +26,9 @@ var repeatedRoots []inlineFalseRoot
 var falseRootAddress uintptr
 var frameSum uintptr
 
+// Keeps the probe objects on the heap, since an address only compared does not escape.
+var probeSink *falseRootObject
+
 //go:noinline
 func fillFrame(frame []uintptr) {
 	for i := range frame {
@@ -67,7 +70,9 @@ func expectCollected(depth int, setRoot func(uintptr)) {
 	runtime.GC()
 	for i := 0; i < 100000; i++ {
 		object := new(falseRootObject)
+		probeSink = object
 		if uintptr(unsafe.Pointer(object)) == falseRootAddress {
+			probeSink = nil
 			return
 		}
 	}

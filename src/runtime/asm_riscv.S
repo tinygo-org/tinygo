@@ -8,12 +8,14 @@
 #define LREG lw
 #endif
 
+#define FRAME_SIZE ((13*REGSIZE + 15) & -16)
+
 .section .text.tinygo_scanCurrentStack
 .global  tinygo_scanCurrentStack
 .type    tinygo_scanCurrentStack, %function
 tinygo_scanCurrentStack:
    // Push callee-saved registers onto the stack.
-   addi sp, sp, -13*REGSIZE
+   addi sp, sp, -FRAME_SIZE
    SREG ra,  0*REGSIZE(sp)
    SREG s11, 1*REGSIZE(sp)
    SREG s10, 2*REGSIZE(sp)
@@ -36,7 +38,7 @@ tinygo_scanCurrentStack:
    LREG ra, 0(sp)
 
    // Restore stack state.
-   addi sp, sp, 13*REGSIZE
+   addi sp, sp, FRAME_SIZE
 
    // Return to the caller.
    ret

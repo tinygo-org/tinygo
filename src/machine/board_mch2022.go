@@ -8,6 +8,9 @@ const (
 	UART_TX_PIN Pin = 1
 	UART_RX_PIN Pin = 3
 
+	UART2_TX_PIN Pin = 17
+	UART2_RX_PIN Pin = 16
+
 	WS2812 Pin = 5
 
 	PowerOn Pin = 19 // Set high to enable power to LEDs and SD card

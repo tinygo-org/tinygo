@@ -332,6 +332,61 @@ func TestListGorootMergeLinksMergeTests(t *testing.T) {
 	}
 }
 
+func TestRecordedTestPaths(t *testing.T) {
+	for _, externalOnly := range []bool{false, true} {
+		t.Run(fmt.Sprintf("externalOnly=%v", externalOnly), func(t *testing.T) {
+			dir := t.TempDir()
+			files := map[string]string{
+				"go.mod":           "module example.com/pkg_test\n\ngo 1.23\n",
+				"external_test.go": "package pkg_test\nimport \"testing\"\nfunc TestPath(t *testing.T) {}\n",
+			}
+			want := []string{"_testmain.go", "example.com/pkg_test/external_test.go"}
+			if !externalOnly {
+				files["pkg.go"] = "package pkg\n"
+				want = append(want, "example.com/pkg_test/pkg.go")
+			}
+			for name, data := range files {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			options := &compileopts.Options{
+				GOOS:       runtime.GOOS,
+				GOARCH:     runtime.GOARCH,
+				Directory:  dir,
+				TestConfig: compileopts.TestConfig{CompileTestBinary: true},
+				TrimPath:   true,
+			}
+			target, err := compileopts.LoadTarget(options)
+			if err != nil {
+				t.Fatal(err)
+			}
+			program, err := Load(&compileopts.Config{Options: options, Target: target, TestConfig: options.TestConfig}, ".", types.Config{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, pkg := range program.Packages {
+				for _, name := range pkg.GoFiles {
+					if !filepath.IsAbs(name) {
+						name = filepath.Join(pkg.OriginalDir(), name)
+					}
+					recorded := pkg.RecordedPath(name)
+					if filepath.IsAbs(recorded) {
+						t.Errorf("RecordedPath(%q) = %q", name, recorded)
+					}
+					got = append(got, recorded)
+				}
+			}
+			for _, name := range want {
+				if !slices.Contains(got, name) {
+					t.Errorf("missing recorded path %q", name)
+				}
+			}
+		})
+	}
+}
+
 func TestRecordedPathPrecedence(t *testing.T) {
 	root := t.TempDir()
 	testPath := func(path string) string {

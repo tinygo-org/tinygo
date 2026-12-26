@@ -69,6 +69,12 @@ entry:
   ret %runtime._interface { ptr @"reflect/types.type:basic:int", ptr null }
 }
 
+; Function Attrs: nocallback nofree nosync nounwind willreturn memory(argmem: readwrite)
+declare void @llvm.lifetime.start.p0(ptr captures(none)) #2
+
+; Function Attrs: nocallback nofree nosync nounwind willreturn memory(argmem: readwrite)
+declare void @llvm.lifetime.end.p0(ptr captures(none)) #2
+
 ; Function Attrs: nounwind
 define hidden %runtime._interface @main.pointerType(ptr %context) unnamed_addr #1 {
 entry:
@@ -87,10 +93,11 @@ entry:
   ret %runtime._interface { ptr @"reflect/types.type:pointer:named:error", ptr null }
 }
 
-define weak_odr void @"reflect/call:func:{}{basic:string}"(i32 %0, ptr %1, ptr %2, ptr %3, ptr %4) {
+; Function Attrs: nounwind
+define weak_odr void @"reflect/call:func:{}{basic:string}"(i32 %0, ptr %1, ptr %2, ptr %3, ptr %4) #1 {
 entry:
   %5 = inttoptr i32 %0 to ptr
-  %6 = call %runtime._string %5(ptr %1)
+  %6 = call %runtime._string %5(ptr %1) #7
   %7 = load ptr, ptr %3, align 4
   %.elt = extractvalue %runtime._string %6, 0
   store ptr %.elt, ptr %7, align 4
@@ -100,12 +107,13 @@ entry:
   ret void
 }
 
-define weak_odr %runtime._string @"reflect/makefunc:func:{}{basic:string}"(ptr %0) {
+; Function Attrs: nounwind
+define weak_odr %runtime._string @"reflect/makefunc:func:{}{basic:string}"(ptr %0) #1 {
 entry:
   %result = alloca %runtime._string, align 8
   %results = alloca [1 x ptr], align 4
   store ptr %result, ptr %results, align 4
-  call void @"internal/reflectlite.makeFuncCall"(ptr %0, ptr null, ptr nonnull %results, ptr undef)
+  call void @"internal/reflectlite.makeFuncCall"(ptr %0, ptr null, ptr nonnull %results, ptr undef) #7
   %.unpack = load ptr, ptr %result, align 4
   %1 = insertvalue %runtime._string poison, ptr %.unpack, 0
   %.elt1 = getelementptr inbounds nuw i8, ptr %result, i32 4
@@ -114,11 +122,11 @@ entry:
   ret %runtime._string %2
 }
 
-declare void @"internal/reflectlite.makeFuncCall"(ptr, ptr, ptr, ptr)
+declare void @"internal/reflectlite.makeFuncCall"(ptr, ptr, ptr, ptr) #0
 
-declare ptr @"internal/reflectlite.dynamicMethodContext"(ptr, ptr, ptr, ptr)
+declare ptr @"internal/reflectlite.dynamicMethodContext"(ptr, ptr, ptr, ptr) #0
 
-declare i1 @"internal/reflectlite.dynamicTypeHasMethod"(ptr, ptr, ptr)
+declare i1 @"internal/reflectlite.dynamicTypeHasMethod"(ptr, ptr, ptr) #0
 
 ; Function Attrs: nounwind
 define hidden %runtime._interface @main.anonymousInterfaceType(ptr %context) unnamed_addr #1 {
@@ -147,13 +155,17 @@ declare i1 @runtime.typeAssert(ptr, ptr dereferenceable_or_null(1), ptr) #0
 ; Function Attrs: nounwind
 define hidden i1 @main.assertionOnlyTypes(ptr %itf.typecode, ptr %itf.value, ptr %context) unnamed_addr #1 {
 entry:
+  %stackalloc = alloca i8, align 1
   %typecode = icmp eq ptr %itf.typecode, @"reflect/types.type:slice:named:main.assertionElem"
   br i1 %typecode, label %typeassert.ok, label %typeassert.next
 
 typeassert.next:                                  ; preds = %typeassert.ok, %entry
+  %typeassert.value = phi ptr [ null, %entry ], [ %.unpack, %typeassert.ok ]
+  call void @runtime.trackPointer(ptr %typeassert.value, ptr nonnull %stackalloc, ptr undef) #7
   br i1 %typecode, label %typeswitch.body, label %typeswitch.next
 
 typeassert.ok:                                    ; preds = %entry
+  %.unpack = load ptr, ptr %itf.value, align 4
   br label %typeassert.next
 
 typeswitch.body:                                  ; preds = %typeassert.next33, %typeassert.next27, %typeassert.next21, %typeassert.next15, %typeassert.next9, %typeassert.next
@@ -174,6 +186,8 @@ typeswitch.next1:                                 ; preds = %typeassert.next9
   br i1 %typecode13, label %typeassert.ok14, label %typeassert.next15
 
 typeassert.next15:                                ; preds = %typeassert.ok14, %typeswitch.next1
+  %typeassert.value17 = phi ptr [ null, %typeswitch.next1 ], [ %itf.value, %typeassert.ok14 ]
+  call void @runtime.trackPointer(ptr %typeassert.value17, ptr nonnull %stackalloc, ptr undef) #7
   br i1 %typecode13, label %typeswitch.body, label %typeswitch.next2
 
 typeassert.ok14:                                  ; preds = %typeswitch.next1
@@ -184,6 +198,8 @@ typeswitch.next2:                                 ; preds = %typeassert.next15
   br i1 %typecode19, label %typeassert.ok20, label %typeassert.next21
 
 typeassert.next21:                                ; preds = %typeassert.ok20, %typeswitch.next2
+  %typeassert.value23 = phi ptr [ null, %typeswitch.next2 ], [ %itf.value, %typeassert.ok20 ]
+  call void @runtime.trackPointer(ptr %typeassert.value23, ptr nonnull %stackalloc, ptr undef) #7
   br i1 %typecode19, label %typeswitch.body, label %typeswitch.next3
 
 typeassert.ok20:                                  ; preds = %typeswitch.next2
@@ -194,6 +210,8 @@ typeswitch.next3:                                 ; preds = %typeassert.next21
   br i1 %typecode25, label %typeassert.ok26, label %typeassert.next27
 
 typeassert.next27:                                ; preds = %typeassert.ok26, %typeswitch.next3
+  %typeassert.value29 = phi ptr [ null, %typeswitch.next3 ], [ %itf.value, %typeassert.ok26 ]
+  call void @runtime.trackPointer(ptr %typeassert.value29, ptr nonnull %stackalloc, ptr undef) #7
   br i1 %typecode25, label %typeswitch.body, label %typeswitch.next4
 
 typeassert.ok26:                                  ; preds = %typeswitch.next3
@@ -213,22 +231,24 @@ typeswitch.next5:                                 ; preds = %typeassert.next33
   ret i1 false
 }
 
-; Function Attrs: nocallback nofree nosync nounwind willreturn memory(argmem: readwrite)
-declare void @llvm.lifetime.start.p0(ptr captures(none)) #2
-
-; Function Attrs: nocallback nofree nosync nounwind willreturn memory(argmem: readwrite)
-declare void @llvm.lifetime.end.p0(ptr captures(none)) #2
-
 ; Function Attrs: nounwind
 define hidden i1 @main.isError(ptr %itf.typecode, ptr %itf.value, ptr %context) unnamed_addr #1 {
 entry:
+  %stackalloc = alloca i8, align 1
   %0 = call i1 @"interface:{Error:func:{}{basic:string}}.$typeassert"(ptr %itf.typecode) #7
   br i1 %0, label %typeassert.ok, label %typeassert.next
 
 typeassert.next:                                  ; preds = %typeassert.ok, %entry
+  %typeassert.value = phi %runtime._interface [ zeroinitializer, %entry ], [ %4, %typeassert.ok ]
+  %1 = extractvalue %runtime._interface %typeassert.value, 0
+  call void @runtime.trackPointer(ptr %1, ptr nonnull %stackalloc, ptr undef) #7
+  %2 = extractvalue %runtime._interface %typeassert.value, 1
+  call void @runtime.trackPointer(ptr %2, ptr nonnull %stackalloc, ptr undef) #7
   ret i1 %0
 
 typeassert.ok:                                    ; preds = %entry
+  %3 = insertvalue %runtime._interface zeroinitializer, ptr %itf.typecode, 0
+  %4 = insertvalue %runtime._interface %3, ptr %itf.value, 1
   br label %typeassert.next
 }
 
@@ -237,13 +257,21 @@ declare i1 @"interface:{Error:func:{}{basic:string}}.$typeassert"(ptr) #3
 ; Function Attrs: nounwind
 define hidden i1 @main.isStringer(ptr %itf.typecode, ptr %itf.value, ptr %context) unnamed_addr #1 {
 entry:
+  %stackalloc = alloca i8, align 1
   %0 = call i1 @"interface:{String:func:{}{basic:string}}.$typeassert"(ptr %itf.typecode) #7
   br i1 %0, label %typeassert.ok, label %typeassert.next
 
 typeassert.next:                                  ; preds = %typeassert.ok, %entry
+  %typeassert.value = phi %runtime._interface [ zeroinitializer, %entry ], [ %4, %typeassert.ok ]
+  %1 = extractvalue %runtime._interface %typeassert.value, 0
+  call void @runtime.trackPointer(ptr %1, ptr nonnull %stackalloc, ptr undef) #7
+  %2 = extractvalue %runtime._interface %typeassert.value, 1
+  call void @runtime.trackPointer(ptr %2, ptr nonnull %stackalloc, ptr undef) #7
   ret i1 %0
 
 typeassert.ok:                                    ; preds = %entry
+  %3 = insertvalue %runtime._interface zeroinitializer, ptr %itf.typecode, 0
+  %4 = insertvalue %runtime._interface %3, ptr %itf.value, 1
   br label %typeassert.next
 }
 

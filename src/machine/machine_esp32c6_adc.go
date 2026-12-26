@@ -121,7 +121,6 @@ const (
 	c6AddrShift    = 8  // bits [15:8]
 	c6DataShift    = 16 // bits [23:16]
 	c6WrCntlShift  = 24 // bit [24]
-	c6BusyBit      = 1 << 25
 
 	// c6SarI2CDeviceEn is BIT(7) in LP_I2C_ANA_MST.DEVICE_EN for I2C_SAR_ADC (0x69).
 	c6SarI2CDeviceEn = 1 << 7
@@ -165,7 +164,7 @@ func (r regI2C) writeMask(regAddr, msb, lsb, data uint8) {
 	// Issue a read command: slave_id | (reg_addr << 8), no WR_CNTL bit.
 	readCmd := (uint32(i2cSarADC) << c6SlaveIDShift) | (uint32(regAddr) << c6AddrShift)
 	volatile.StoreUint32(&ctrl.Reg, readCmd)
-	for volatile.LoadUint32(&ctrl.Reg)&c6BusyBit != 0 {
+	for volatile.LoadUint32(&ctrl.Reg)&esp.LP_I2C_ANA_MST_I2C0_CTRL_LP_I2C_ANA_MAST_I2C0_BUSY != 0 {
 	}
 	cur := volatile.LoadUint32(&rdata.Reg) & 0xFF
 
@@ -180,7 +179,7 @@ func (r regI2C) writeMask(regAddr, msb, lsb, data uint8) {
 		(uint32(1) << c6WrCntlShift) |
 		((cur & 0xFF) << c6DataShift)
 	volatile.StoreUint32(&ctrl.Reg, writeCmd)
-	for volatile.LoadUint32(&ctrl.Reg)&c6BusyBit != 0 {
+	for volatile.LoadUint32(&ctrl.Reg)&esp.LP_I2C_ANA_MST_I2C0_CTRL_LP_I2C_ANA_MAST_I2C0_BUSY != 0 {
 	}
 }
 

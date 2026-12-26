@@ -43,7 +43,7 @@ func initSysTick() {
 }
 
 func waitForEvents() {
-	arm.Asm("wfe")
+	arm.WFE()
 }
 
 func py32HandleTimerOverflow(interrupt.Interrupt) {

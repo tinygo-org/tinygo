@@ -1,9 +1,10 @@
-//go:build ra4m1
+//go:build ra4m1 && machine.uart
 
 package machine
 
 import (
 	"device/renesas"
+	"errors"
 	"runtime/interrupt"
 	"runtime/volatile"
 	"unsafe"
@@ -24,6 +25,13 @@ const (
 	eventTXI = 1
 	eventTEI = 2
 	eventERI = 3
+)
+
+var (
+	errSamePins         = errors.New("UART: invalid pin combination")
+	errWrongBitSize     = errors.New("UART: invalid data size")
+	errWrongStopBitSize = errors.New("UART: invalid stop bit size")
+	errWrongParity      = errors.New("UART: invalid parity")
 )
 
 // UART on the RA4M1 is a SCI module in asynchronous mode.
@@ -83,40 +91,33 @@ func init() {
 }
 
 // Configure the UART.
-func (uart *UART) Configure(config UARTConfig) {
-	// Default baud rate to 115200.
-	if config.BaudRate == 0 {
-		config.BaudRate = 115200
-	}
-
+func (uart *UART) Configure(config UARTConfig) error {
 	// Use the default pins of this SCI instance if not set.
 	if config.TX == 0 && config.RX == 0 {
 		config.TX = uart.txPin
 		config.RX = uart.rxPin
 	}
+	if config.TX == config.RX && config.TX != NoPin {
+		return errSamePins
+	}
 
 	// Release module stop.
 	renesas.MSTP.MSTPCRB.ClearBits(uart.mstpMask)
 
-	// Init sequence from R01UH0887 figure 28.9: 8N1, async, 16x sampling.
+	// Init sequence from R01UH0887 figure 28.7: 8N1, async, 16x sampling.
 	uart.Bus.SCR.Set(0)
 	uart.Bus.SCMR.Set(0xF2)
 	uart.Bus.SMR.Set(0)
 	uart.Bus.SEMR.Set(renesas.SCI2_SEMR_ABCS_Msk | renesas.SCI2_SEMR_BGDM_Msk)
 	uart.SetBaudRate(config.BaudRate)
+	uart.SetFormat(8, 1, ParityNone)
 
 	uart.configurePin(config.TX)
 	uart.configurePin(config.RX)
 
 	// The bootloader leaves SCI events linked in the ICU. An event linked
 	// twice is only delivered to one slot, so unlink them first.
-	slots := (*[32]volatile.Register32)(unsafe.Pointer(&renesas.ICU.IELSR0))
-	for i := range slots {
-		ev := slots[i].Get() & renesas.ICU_IELSR_IELS_Msk
-		if ev >= uart.event+eventRXI && ev <= uart.event+eventERI {
-			slots[i].Set(0)
-		}
-	}
+	unlinkICUEvent(uart.event+eventRXI, uart.event+eventERI)
 	uart.rxIELSR.Set(uart.event + eventRXI)
 	uart.errIELSR.Set(uart.event + eventERI)
 
@@ -128,24 +129,30 @@ func (uart *UART) Configure(config UARTConfig) {
 	uart.errIRQ.Enable()
 
 	uart.Bus.SCR.Set(renesas.SCI2_SCR_TE_Msk | renesas.SCI2_SCR_RE_Msk | renesas.SCI2_SCR_RIE_Msk)
+	return nil
 }
 
 // SetBaudRate sets the communication speed for the UART.
 func (uart *UART) SetBaudRate(br uint32) {
-	// TE and RE must be 0 while SMR, BRR and MDDR are written.
+	if br == 0 {
+		br = 115200
+	}
+
+	// TE and RE must be 0 while SMR, BRR and MDDR are written
+	// (R01UH0887 sections 28.2.9, 28.2.17 and 28.2.18).
 	scr := uart.Bus.SCR.Get()
 	uart.Bus.SCR.Set(0)
 
-	// With ABCS=1 and BGDM=1 the divisor is 8*4^CKS (R01UH0887 table 28.10).
+	// With ABCS=1 and BGDM=1 the divisor is 8*4^CKS (R01UH0887 table 28.5).
 	// N is rounded down so the raw rate is at or above the target. The bit
-	// rate modulator then scales it by MDDR/256 (R01UH0887 section 28.2.14).
+	// rate modulator then scales it by MDDR/256 (R01UH0887 section 28.2.18).
 	cks := uint32(0)
 	divisor := uint32(8)
-	n := sciClockFrequency / (divisor * br)
+	n := sciClockFrequency / divisor / br
 	for n > 256 && cks < 3 {
 		cks++
 		divisor *= 4
-		n = sciClockFrequency / (divisor * br)
+		n = sciClockFrequency / divisor / br
 	}
 	if n > 256 {
 		n = 256
@@ -170,23 +177,44 @@ func (uart *UART) SetBaudRate(br uint32) {
 	uart.Bus.SCR.Set(scr)
 }
 
-func (uart *UART) configurePin(p Pin) {
-	if p == NoPin {
-		return
+// SetFormat sets the data bits, stop bits and parity. The SCI supports 7 or 8
+// data bits and 1 or 2 stop bits.
+func (uart *UART) SetFormat(databits, stopbits uint8, parity UARTParity) error {
+	var smr uint8
+	switch databits {
+	case 7:
+		smr |= renesas.SCI2_SMR_CHR_Msk
+	case 8:
+	default:
+		return errWrongBitSize
 	}
-	enableWritingPmnPFS()
-	port := getPortNumber(p)
-	bit := getPinNumber(p)
-	reg := (*volatile.Register32)(unsafe.Add(unsafe.Pointer(renesas.PFS), 0x40*port+4*int(bit)))
-	mode := uart.psel<<renesas.PFS_P000PFS_PSEL_Pos | renesas.PFS_P000PFS_PMR_Msk
-	mask := uint32(renesas.PFS_P000PFS_PSEL_Msk |
-		renesas.PFS_P000PFS_PMR_Msk |
-		renesas.PFS_P000PFS_ASEL_Msk |
-		renesas.PFS_P000PFS_ISEL_Msk |
-		renesas.PFS_P000PFS_PCR_Msk |
-		renesas.PFS_P000PFS_PDR_Msk)
-	reg.ReplaceBits(mode, mask, 0)
-	disableWritingPmnPFS()
+	switch stopbits {
+	case 1:
+	case 2:
+		smr |= renesas.SCI2_SMR_STOP_Msk
+	default:
+		return errWrongStopBitSize
+	}
+	switch parity {
+	case ParityNone:
+	case ParityEven:
+		smr |= renesas.SCI2_SMR_PE_Msk
+	case ParityOdd:
+		smr |= renesas.SCI2_SMR_PE_Msk | renesas.SCI2_SMR_PM_Msk
+	default:
+		return errWrongParity
+	}
+
+	// TE and RE must be 0 while SMR is written (R01UH0887 section 28.2.9).
+	scr := uart.Bus.SCR.Get()
+	uart.Bus.SCR.Set(0)
+	uart.Bus.SMR.ReplaceBits(smr, renesas.SCI2_SMR_CHR_Msk|renesas.SCI2_SMR_STOP_Msk|renesas.SCI2_SMR_PE_Msk|renesas.SCI2_SMR_PM_Msk, 0)
+	uart.Bus.SCR.Set(scr)
+	return nil
+}
+
+func (uart *UART) configurePin(p Pin) {
+	configurePeripheralPin(p, uart.psel, 0)
 }
 
 func (uart *UART) handleRXI(interrupt.Interrupt) {

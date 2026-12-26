@@ -1,4 +1,4 @@
-//go:build cortexm && !nxp && !qemu
+//go:build cortexm && (!nxp || lpc18xx) && !qemu
 
 package runtime
 
@@ -12,6 +12,7 @@ func exit(code int) {
 
 func abort() {
 	// lock up forever
+	// Use arm.Asm here. LLVM does not inline abort when it calls arm.WFI.
 	for {
 		arm.Asm("wfi")
 	}

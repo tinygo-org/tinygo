@@ -37,7 +37,7 @@ func main() {
 	avr.SLPCTRL.CTRLA.Set(avr.SLPCTRL_CTRLA_SEN | 0x1<<1)
 
 	// Enable interrupts after initialization.
-	avr.Asm("sei")
+	avr.SEI()
 
 	run()
 	exit(0)
@@ -56,7 +56,7 @@ func nanosecondsToTicks(ns int64) timeUnit {
 	// The following calculation is actually the following, but with both sides
 	// reduced to reduce the risk of overflow:
 	//     ns * 32768 / 1e9
-	return timeUnit(ns * 64 / 1953125)
+	return scaleNanoseconds(ns, 64, 1953125)
 }
 
 // Sleep for the given number of timer ticks.
@@ -66,17 +66,17 @@ func sleepTicks(d timeUnit) {
 
 	// Sleep until we're in the right 2-second interval.
 	for {
-		avr.Asm("cli")
+		avr.CLI()
 		overflows := rtcOverflows.Get()
 		if overflows >= uint32(sleepUntil>>16) {
 			// We're in the right 2-second interval.
 			// At this point we know that the difference between ticks() and
 			// sleepUntil is ≤0xffff.
-			avr.Asm("sei")
+			avr.SEI()
 			break
 		}
 		// Sleep some more, because we're not there yet.
-		avr.Asm("sei\nsleep")
+		avr.SEISleep()
 	}
 
 	// Now we know the sleep duration is small enough to fit in rtc.CNT.
@@ -89,7 +89,7 @@ func sleepTicks(d timeUnit) {
 	avr.RTC.CMPL.Set(low)
 
 	// Disable interrupts, so we can change interrupt settings without racing.
-	avr.Asm("cli")
+	avr.CLI()
 
 	// Enable the CMP interrupt.
 	avr.RTC.INTCTRL.Set(avr.RTC_INTCTRL_OVF | avr.RTC_INTCTRL_CMP)
@@ -103,7 +103,7 @@ func sleepTicks(d timeUnit) {
 		// We have not, so wait until the interrupt happens.
 		for {
 			// Sleep until the next interrupt happens.
-			avr.Asm("sei\nsleep\ncli")
+			avr.SEISleepCLI()
 			if cmpMatch.Get() != 0 {
 				// The CMP interrupt occurred, so we have slept long enough.
 				cmpMatch.Set(0)
@@ -114,7 +114,7 @@ func sleepTicks(d timeUnit) {
 
 	// Disable the CMP interrupt, and restore things like they were before.
 	avr.RTC.INTCTRL.Set(avr.RTC_INTCTRL_OVF)
-	avr.Asm("sei")
+	avr.SEI()
 }
 
 // Number of RTC overflows, updated in the RTC interrupt handler.

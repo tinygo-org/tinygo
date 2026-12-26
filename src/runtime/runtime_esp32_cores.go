@@ -7,9 +7,6 @@ import (
 	"unsafe"
 )
 
-func crossCoreChipHandler(core uint32) {
-}
-
 func initCore1() {
 	esp.DPORT.CORE_0_INTR_MAP[esp.IRQ_FROM_CPU_INTR0].Set(crossCoreCPUInterrupt)
 	esp.DPORT.CORE_1_INTR_MAP[esp.IRQ_FROM_CPU_INTR1].Set(crossCoreCPUInterrupt)
@@ -46,6 +43,9 @@ func initCore1Cache() {
 	if n := flashPages(&textStart, &textEnd); n != 0 {
 		cache_flash_mmu_set(1, 0, iromVaddr, paddr, 64, n)
 	}
+	if n := uint32(uintptr(unsafe.Pointer(&flashDataMMUPages))); n != 0 {
+		cache_flash_mmu_set(1, 0, uint32(uintptr(unsafe.Pointer(&flashDataMMUVaddr))), uint32(uintptr(unsafe.Pointer(&flashDataMMUPaddr))), 64, n)
+	}
 
 	esp.DPORT.SetAPP_CACHE_CTRL1_APP_CACHE_MASK_IRAM0(0)
 	esp.DPORT.SetAPP_CACHE_CTRL1_APP_CACHE_MASK_DROM0(0)
@@ -60,6 +60,17 @@ func flashPages(start, end *[0]byte) uint32 {
 
 //go:extern _drom_flash_addr
 var dromFlashAddr uint32
+
+// The machine.Flash area, from targets/esp32.ld.
+//
+//go:extern _flash_data_mmu_vaddr
+var flashDataMMUVaddr [0]byte
+
+//go:extern _flash_data_mmu_paddr
+var flashDataMMUPaddr [0]byte
+
+//go:extern _flash_data_mmu_pages
+var flashDataMMUPages [0]byte
 
 //go:extern _rodata_start
 var rodataStart [0]byte

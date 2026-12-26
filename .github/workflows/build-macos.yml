@@ -33,7 +33,7 @@ jobs:
         run: arch -x86_64 /usr/bin/true 2>/dev/null || sudo softwareupdate --install-rosetta --agree-to-license
       - name: Install Dependencies
         run: |
-          HOMEBREW_NO_AUTO_UPDATE=1 brew install qemu binaryen
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install qemu binaryen coreutils
       - name: Checkout
         uses: actions/checkout@v6
       - uses: ./.github/actions/submodules
@@ -189,9 +189,9 @@ jobs:
           brew install binaryen
       - name: Checkout
         uses: actions/checkout@v6
-      - name: Pull wasi-libc, macos-minimal-sdk, bdwgc
-        run: |
-          git submodule update --init lib/wasi-libc lib/macos-minimal-sdk lib/bdwgc
+      - uses: ./.github/actions/submodules
+        with:
+          paths: lib/wasi-libc lib/macos-minimal-sdk lib/bdwgc src/net
       - name: Restore LLVM source cache
         uses: actions/cache/restore@v5
         id: cache-llvm-source

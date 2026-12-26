@@ -70,42 +70,9 @@ func (pwm *LEDCPWM) Configure(config PWMConfig) error {
 	// different names on each chip, so this lives in the per-chip file.
 	pwm.enableClock()
 
-	period := config.Period
-	if period == 0 {
-		period = 1_000_000
-	}
-	freq := uint64(1e9) / period
-	if freq == 0 {
-		// A period above one second cannot be reached, and it would make the
-		// divider below a division by zero.
-		return ErrPWMPeriodTooLong
-	}
-	// 1 duty bit and a divider of 1 give the highest frequency, 40 MHz.
-	if freq > ledcApbClock/2 {
-		return errPWMPeriodTooShort
-	}
-	dutyRes := uint8(10)
-	switch {
-	case freq < 100:
-		dutyRes = 14
-	case freq < 1000:
-		dutyRes = 12
-	case freq > 100_000:
-		dutyRes = 8
-	}
-	// One period is 2^dutyRes ticks of APB_CLK, so use fewer bits when that
-	// does not fit. See ESP32 TRM v5.8 section 28.2.2 Timers.
-	for dutyRes > 1 && freq<<dutyRes > ledcApbClock {
-		dutyRes--
-	}
-
-	// divReg is the divider times 256. Keep the fraction bits, like ESP-IDF.
-	divReg := uint32((ledcApbClock << ledcDividerFracBits) / (freq << dutyRes))
-	if divReg < 1<<ledcDividerFracBits {
-		divReg = 1 << ledcDividerFracBits
-	}
-	if divReg > 0x3ffff {
-		return ErrPWMPeriodTooLong
+	dutyRes, divReg, err := ledcTiming(config.Period, 0)
+	if err != nil {
+		return err
 	}
 
 	// Program the selected timer with the resolution and the divider. How the
@@ -125,6 +92,66 @@ func (pwm *LEDCPWM) Configure(config PWMConfig) error {
 			ledcChannels[i].inUse = false
 		}
 	}
+	return nil
+}
+
+// ledcTiming returns the duty resolution and divider for a period. It keeps
+// keepRes when that resolution can still reach the period.
+func ledcTiming(period uint64, keepRes uint8) (uint8, uint32, error) {
+	if period == 0 {
+		period = 1_000_000
+	}
+	freq := uint64(1e9) / period
+	if freq == 0 {
+		// A period above one second cannot be reached, and it would make the
+		// divider below a division by zero.
+		return 0, 0, ErrPWMPeriodTooLong
+	}
+	// 1 duty bit and a divider of 1 give the highest frequency, 40 MHz.
+	if freq > ledcApbClock/2 {
+		return 0, 0, errPWMPeriodTooShort
+	}
+	if keepRes != 0 && freq<<keepRes <= ledcApbClock {
+		divReg := uint32((ledcApbClock << ledcDividerFracBits) / (freq << keepRes))
+		if divReg >= 1<<ledcDividerFracBits && divReg <= 0x3ffff {
+			return keepRes, divReg, nil
+		}
+	}
+	dutyRes := uint8(10)
+	switch {
+	case freq < 100:
+		dutyRes = 14
+	case freq < 1000:
+		dutyRes = 12
+	case freq > 100_000:
+		dutyRes = 8
+	}
+	// One period is 2^dutyRes ticks of APB_CLK, so use fewer bits when that
+	// does not fit. See ESP32 TRM v5.8 section 28.2.2 Timers.
+	for dutyRes > 1 && freq<<dutyRes > ledcApbClock {
+		dutyRes--
+	}
+
+	// divReg is the divider times 256. Keep the fraction bits, like ESP-IDF.
+	divReg := max(uint32((ledcApbClock<<ledcDividerFracBits)/(freq<<dutyRes)), 1<<ledcDividerFracBits)
+	if divReg > 0x3ffff {
+		return 0, 0, ErrPWMPeriodTooLong
+	}
+	return dutyRes, divReg, nil
+}
+
+// SetPeriod changes the period of this timer and keeps its channels. Top stays
+// the same when possible. If Top changes, call Set again.
+func (pwm *LEDCPWM) SetPeriod(period uint64) error {
+	if !pwm.configured {
+		return pwm.Configure(PWMConfig{Period: period})
+	}
+	dutyRes, divReg, err := ledcTiming(period, pwm.dutyRes)
+	if err != nil {
+		return err
+	}
+	pwm.setTimerConf(dutyRes, divReg)
+	pwm.dutyRes = dutyRes
 	return nil
 }
 
@@ -159,8 +186,9 @@ func (pwm *LEDCPWM) Set(channel uint8, value uint32) {
 		return
 	}
 	top := uint32(1<<pwm.dutyRes) - 1
-	if value > top {
-		value = top
+	if value >= top {
+		// A period is 2^dutyRes ticks, so only a duty of 2^dutyRes stays high.
+		value = top + 1
 	}
 	dutyVal := value << ledcDutyFracBits
 	pwm.chanOp(channel, ledcChanOpSetDuty, dutyVal)

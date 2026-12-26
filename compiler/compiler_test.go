@@ -9,6 +9,7 @@ import (
 	"go/token"
 	"go/types"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -214,6 +215,9 @@ func TestCompiler(t *testing.T) {
 		{"lenrange.go", "arduino", ""},
 		{"lenrange-wasmexport.go", "", ""},
 		{"volatile.go", "", ""},
+		{"arm.go", "cortex-m-qemu", ""},
+		{"inlineasm.go", "cortex-m-qemu", ""},
+		{"inlineasm-riscv.go", "riscv-qemu", ""},
 	}
 	if goMinor >= 27 {
 		tests = append(tests, testCase{"go1.27.go", "", ""})
@@ -284,6 +288,50 @@ func TestCompiler(t *testing.T) {
 
 			if diff := ir.Diff(string(expected), mod.String()); diff != "" {
 				t.Errorf("output does not match expected output (re-run with -update to regenerate):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestInlineAsmOperands(t *testing.T) {
+	// Check the IR before LLVM optimization can remove the map.
+	for _, debug := range []bool{false, true} {
+		t.Run(strconv.FormatBool(debug), func(t *testing.T) {
+			mod, errs := testCompilePackageWithDebug(t, &compileopts.Options{Target: "cortex-m-qemu"}, "asmfull-operands.go", debug)
+			if len(errs) != 0 {
+				for _, err := range errs {
+					t.Error(err)
+				}
+				return
+			}
+			defer mod.Dispose()
+			if err := llvm.VerifyModule(mod, llvm.PrintMessageAction); err != nil {
+				t.Fatal(err)
+			}
+			asm := mod.NamedFunction("main.inlineAsm").String()
+			if strings.Contains(asm, "hashmap") || strings.Contains(asm, "interface") {
+				t.Errorf("inline asm operands created a map or interface:\n%s", asm)
+			}
+			operand := strings.Index(asm, "main.operand")
+			call := strings.Index(asm, "asm sideeffect")
+			if operand < 0 || call < operand || !strings.Contains(asm, "mov $0, ${1}") {
+				t.Errorf("missing operand evaluation or inline asm:\n%s", asm)
+			}
+			ordered := mod.NamedFunction("main.inlineAsmOrdered").String()
+			first := strings.Index(ordered, "call i32 @main.firstOperand")
+			second := strings.Index(ordered, "call i32 @main.secondOperand")
+			inline := strings.Index(ordered, "asm sideeffect")
+			if first < 0 || second <= first || inline <= second || !strings.Contains(ordered, "add $0, ${1}, ${2}") {
+				t.Errorf("operands were not evaluated in order before inline asm:\n%s", ordered)
+			}
+			if strings.Contains(ordered, "hashmap") || strings.Contains(ordered, "interface") {
+				t.Errorf("inline asm operands created a map or interface:\n%s", ordered)
+			}
+			for _, name := range []string{"ordinaryMap", "sharedMap"} {
+				ir := mod.NamedFunction("main." + name).String()
+				if !strings.Contains(ir, "hashmap") {
+					t.Errorf("%s lost its map operations:\n%s", name, ir)
+				}
 			}
 		})
 	}
@@ -567,6 +615,64 @@ func TestLargeSliceElement32Bit(t *testing.T) {
 		return
 	}
 	mod.Dispose()
+}
+
+func TestLargeChanElement(t *testing.T) {
+	tests := []struct {
+		name    string
+		options *compileopts.Options
+		limits  map[string]uint64
+	}{
+		{"linux/amd64", &compileopts.Options{GOOS: "linux", GOARCH: "amd64"}, map[string]uint64{
+			"main.makeLargeElementChan": 1 << 48 / (32 << 20),
+			"main.makeEmptyStructChan":  1<<63 - 1,
+		}},
+		{"wasm", &compileopts.Options{Target: "wasm"}, map[string]uint64{
+			"main.makeLargeElementChan": (1<<31 - 1) / (32 << 20),
+			"main.makeEmptyStructChan":  1<<31 - 1,
+		}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			mod, errs := testCompilePackage(t, tc.options, "channel-large-element.go")
+			if len(errs) != 0 {
+				for _, err := range errs {
+					t.Error(err)
+				}
+				return
+			}
+			defer mod.Dispose()
+
+			for name, want := range tc.limits {
+				fn := mod.NamedFunction(name)
+				if fn.IsNil() {
+					t.Fatalf("missing function %s", name)
+				}
+				got, ok := chanBufferLimit(fn)
+				if !ok {
+					t.Errorf("%s: no buffer size check:\n%s", name, fn.String())
+				} else if got != want {
+					t.Errorf("%s: buffer size limit is %d, want %d", name, got, want)
+				}
+			}
+		})
+	}
+}
+
+// chanBufferLimit returns the constant operand of the icmp uge instruction
+// of the channel buffer size check in fn.
+func chanBufferLimit(fn llvm.Value) (uint64, bool) {
+	for bb := fn.FirstBasicBlock(); !bb.IsNil(); bb = llvm.NextBasicBlock(bb) {
+		for inst := bb.FirstInstruction(); !inst.IsNil(); inst = llvm.NextInstruction(inst) {
+			if inst.IsAICmpInst().IsNil() || inst.IntPredicate() != llvm.IntUGE {
+				continue
+			}
+			if limit := inst.Operand(1); !limit.IsAConstantInt().IsNil() {
+				return limit.ZExtValue(), true
+			}
+		}
+	}
+	return 0, false
 }
 
 func TestNonBlockingSelectLargeSend(t *testing.T) {
@@ -982,6 +1088,12 @@ func testCompilePackage(t *testing.T, options *compileopts.Options, file string)
 }
 
 func testCompilePackageWithDebug(t *testing.T, options *compileopts.Options, file string, debug bool) (llvm.Module, []error) {
+	return testCompileImportedPackage(t, options, file, "", debug)
+}
+
+// testCompileImportedPackage compiles the package importPath that file
+// imports, or the main package if importPath is empty.
+func testCompileImportedPackage(t *testing.T, options *compileopts.Options, file, importPath string, debug bool) (llvm.Module, []error) {
 	target, err := compileopts.LoadTarget(options)
 	if err != nil {
 		t.Fatal("failed to load target:", err)
@@ -1004,6 +1116,7 @@ func testCompilePackageWithDebug(t *testing.T, options *compileopts.Options, fil
 		NeedsStackObjects:  config.NeedsStackObjects(),
 		PanicUnwind:        config.PanicUnwind(),
 		Debug:              debug,
+		Optimized:          options.Opt != "" && config.Optimized(),
 	}
 	machine, err := NewTargetMachine(compilerConfig)
 	if err != nil {
@@ -1026,9 +1139,75 @@ func testCompilePackageWithDebug(t *testing.T, options *compileopts.Options, fil
 	// Compile AST to IR.
 	program := lprogram.LoadSSA()
 	pkg := lprogram.MainPkg()
+	moduleName := file
+	if importPath != "" {
+		pkg = lprogram.Packages[importPath]
+		if pkg == nil {
+			t.Fatalf("%s does not import %s", file, importPath)
+		}
+		moduleName = importPath
+	}
 	ssaPkg := program.Package(pkg.Pkg)
 	ssaPkg.Build()
-	return CompilePackage(file, pkg, ssaPkg, machine, compilerConfig, false)
+	return CompilePackage(moduleName, pkg, ssaPkg, machine, compilerConfig, false)
+}
+
+// The bodies of arm.SEV, arm.WFE and arm.WFI are used by function values.
+func TestARMEventFunctions(t *testing.T) {
+	t.Parallel()
+
+	options := &compileopts.Options{Target: "cortex-m-qemu"}
+	mod, errs := testCompileImportedPackage(t, options, "arm.go", "device/arm", false)
+	defer mod.Dispose()
+	for _, err := range errs {
+		t.Error(err)
+	}
+	if err := llvm.VerifyModule(mod, llvm.ReturnStatusAction); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, insn := range armEventInstructions {
+		fn := mod.NamedFunction(name)
+		if fn.IsNil() || fn.IsDeclaration() {
+			t.Errorf("%s: no function body", name)
+			continue
+		}
+		want := `call void asm sideeffect "` + insn + `", "~{memory}"()`
+		if ir := fn.String(); !strings.Contains(ir, want) {
+			t.Errorf("%s: body does not contain %s:\n%s", name, want, ir)
+		}
+	}
+}
+
+// LLVM removes the readback checks unless the accesses are volatile.
+func TestPSRAMReadback(t *testing.T) {
+	t.Parallel()
+
+	options := &compileopts.Options{Target: "rp2350b-mini-a"}
+	mod, errs := testCompileImportedPackage(t, options, "basic.go", "runtime", false)
+	if len(errs) != 0 {
+		for _, err := range errs {
+			t.Error(err)
+		}
+		return
+	}
+	defer mod.Dispose()
+
+	fn := mod.NamedFunction("runtime.zeroInitPSRAM")
+	if fn.IsNil() || fn.IsDeclaration() {
+		t.Fatal("runtime.zeroInitPSRAM: no function body")
+	}
+	ir := fn.String()
+	for want, count := range map[string]int{
+		`store volatile i32 1515870810, `:                            1, // 0x5A5A5A5A
+		`store volatile i32 0, `:                                     1,
+		`load volatile i32, .*\n.* = icmp ne i32 %\d+, 1515870810\n`: 1,
+		`load volatile i32, .*\n.* = icmp ne i32 %\d+, 0\n`:          1,
+	} {
+		if got := len(regexp.MustCompile(want).FindAllString(ir, -1)); got != count {
+			t.Errorf("got %d of %q, want %d:\n%s", got, want, count, ir)
+		}
+	}
 }
 
 func TestReflectMethodRetentionMarkers(t *testing.T) {
@@ -1056,11 +1235,13 @@ func TestReflectMethodRetentionMarkers(t *testing.T) {
 		{"indexedValue", "", true},
 		{"indexedType", "", true},
 		{"invokedMethod", "", true},
+		{"invokedMethodByName", "Keep", false},
 		{"promotedMethodByName", "Keep", false},
 		{"boundValue", "", true},
 		{"escapedValue", "", true},
 		{"escapedType", "", true},
 		{"methodExpression", "", true},
+		{"typeMethodExpression", "", true},
 		{"iterateValue", "", true},
 		{"iterateType", "", true},
 	} {
@@ -1097,15 +1278,23 @@ func TestReflectMethodRetentionMarkers(t *testing.T) {
 			t.Errorf("shared MethodByName implementation has %s", kind)
 		}
 	}
-	thunk := mod.NamedFunction("(reflect.Value).MethodByName$thunk")
-	if thunk.IsNil() {
-		t.Fatal("missing MethodByName method expression thunk")
-	}
-	if thunk.GetStringAttributeAtIndex(-1, "tinygo-reflect-method").IsNil() {
-		t.Error("MethodByName method expression thunk missing all-method marker")
-	}
-	if thunk.GetStringAttributeAtIndex(-1, "tinygo-reflect-makefunc").IsNil() {
-		t.Error("MethodByName method expression thunk missing bound-method adapter marker")
+	// Function values in package variables call only these functions after interp.
+	for _, name := range []string{
+		"(reflect.Type).MethodByName$bound",
+		"(reflect.Type).MethodByName$thunk",
+		"(reflect.Value).MethodByName$bound",
+		"(reflect.Value).MethodByName$thunk",
+	} {
+		fn := mod.NamedFunction(name)
+		if fn.IsNil() {
+			t.Errorf("missing %s", name)
+			continue
+		}
+		for _, kind := range []string{"tinygo-reflect-method", "tinygo-reflect-makefunc"} {
+			if fn.GetStringAttributeAtIndex(-1, kind).IsNil() {
+				t.Errorf("%s has no %s", name, kind)
+			}
+		}
 	}
 
 	wrappers := 0
@@ -1203,5 +1392,188 @@ func TestImportFuncValue(t *testing.T) {
 	}
 	if want := "cannot use an exported function as value: main.exported"; !strings.Contains(errs[0].Error(), want) {
 		t.Errorf("got error %q, want it to contain %q", errs[0], want)
+	}
+}
+
+func TestAggregateLocalDebugValue(t *testing.T) {
+	mod, errs := testCompilePackageWithDebug(t, &compileopts.Options{Target: "wasm", Opt: "z"}, "debug-locals.go", true)
+	defer mod.Dispose()
+	if len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	if err := llvm.VerifyModule(mod, llvm.ReturnStatusAction); err != nil {
+		t.Fatal(err)
+	}
+	ir := mod.NamedFunction("main.sliceLocal").String()
+	if strings.Contains(ir, "#dbg_value({ ptr, i32, i32 }") {
+		t.Errorf("slice debug value is a whole aggregate:\n%s", ir)
+	}
+	for _, frag := range []string{"DW_OP_LLVM_fragment, 0, 32", "DW_OP_LLVM_fragment, 32, 32", "DW_OP_LLVM_fragment, 64, 32"} {
+		if !strings.Contains(ir, frag) {
+			t.Errorf("slice debug value has no %s piece:\n%s", frag, ir)
+		}
+	}
+	if !strings.Contains(ir, "#dbg_value(ptr %slice.ptr,") || !strings.Contains(ir, "#dbg_value(i32 %slice.len,") {
+		t.Errorf("slice debug value does not use the insertvalue operands:\n%s", ir)
+	}
+	ir = mod.NamedFunction("main.addrLocal").String()
+	if !strings.Contains(ir, "!DIExpression(DW_OP_deref)") {
+		t.Errorf("address-taken local has no memory location:\n%s", ir)
+	}
+	ir = mod.NamedFunction("main.copyBig").String()
+	all := mod.String()
+	sp := regexp.MustCompile(`(?m)^(![0-9]+) = distinct !DISubprogram\(name: "main.copyBig"`).FindStringSubmatch(all)
+	id := regexp.MustCompile(`(?m)^(![0-9]+) = !DILocalVariable\(name: "c", scope: ` + regexp.QuoteMeta(sp[1]) + `,`).FindStringSubmatch(all)
+	if id == nil {
+		t.Error("missing debug info for local c")
+	} else {
+		for _, line := range regexp.MustCompile(`#dbg_value\(ptr %[^,]+, `+regexp.QuoteMeta(id[1])+`,`).FindAllString(ir, -1) {
+			if !strings.HasPrefix(line, "#dbg_value(ptr %c,") {
+				t.Errorf("local c is described by other memory, which may die first: %s", line)
+			}
+		}
+	}
+	ir = mod.NamedFunction("main.captured").String()
+	if !strings.Contains(ir, "!DIExpression(DW_OP_deref)") {
+		t.Errorf("captured local has no memory location:\n%s", ir)
+	}
+	ir = mod.NamedFunction("main.singleField").String()
+	if !strings.Contains(ir, "#dbg_value(%main.one %") {
+		t.Errorf("single field struct local has no value:\n%s", ir)
+	}
+}
+
+func TestUnoptimizedDebugSlots(t *testing.T) {
+	mod, errs := testCompilePackageWithDebug(t, &compileopts.Options{Target: "wasm"}, "debug-locals.go", true)
+	defer mod.Dispose()
+	if len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	if err := llvm.VerifyModule(mod, llvm.ReturnStatusAction); err != nil {
+		t.Fatal(err)
+	}
+	// Codegen at -O0 loses values in reused registers, so locals and
+	// parameters are described by a stack slot.
+	ir := mod.NamedFunction("main.sliceLocal").String()
+	for _, name := range []string{"n", "s"} {
+		if !regexp.MustCompile(`#dbg_value\(ptr %` + name + `\.debug, ![0-9]+, !DIExpression\(DW_OP_deref\)`).MatchString(ir) {
+			t.Errorf("%s has no stack slot:\n%s", name, ir)
+		}
+	}
+	if !strings.Contains(ir, "#dbg_value(i32 %n,") {
+		t.Errorf("parameter n has no register location before its slot is written:\n%s", ir)
+	}
+}
+
+func TestDebugFunctionTypes(t *testing.T) {
+	mod, errs := testCompilePackageWithDebug(t, &compileopts.Options{Target: "wasm"}, "debug-locals.go", true)
+	defer mod.Dispose()
+	if len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	ir := mod.String()
+	node := func(id string) string {
+		m := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(id) + ` = (.*)$`).FindStringSubmatch(ir)
+		if m == nil {
+			t.Fatalf("missing metadata %s", id)
+		}
+		return m[1]
+	}
+	ref := func(s, field string) string {
+		m := regexp.MustCompile(field + `: (![0-9]+)`).FindStringSubmatch(s)
+		if m == nil {
+			t.Fatalf("no %s in %s", field, s)
+		}
+		return m[1]
+	}
+	subprogram := func(name string) string {
+		m := regexp.MustCompile(`(?m)^.*DISubprogram\(name: "` + regexp.QuoteMeta(name) + `".*$`).FindString(ir)
+		if m == "" {
+			t.Fatalf("missing subprogram %s", name)
+		}
+		return m
+	}
+	returnType := func(name string) string {
+		types := node(ref(node(ref(subprogram(name), "type")), "types"))
+		first := strings.TrimSpace(strings.Split(strings.TrimSuffix(strings.TrimPrefix(types, "!{"), "}"), ",")[0])
+		if first == "null" || first == "" {
+			return "null"
+		}
+		return node(first)
+	}
+	if rt := returnType("main.noParams"); !strings.Contains(rt, `name: "int"`) {
+		t.Errorf("noParams return type is %s, want int", rt)
+	}
+	if rt := returnType("main.twoResults"); !strings.Contains(rt, "DW_TAG_structure_type") {
+		t.Errorf("twoResults return type is %s, want a struct", rt)
+	}
+	if rt := returnType("main.use"); rt != "null" {
+		t.Errorf("use return type is %s, want null", rt)
+	}
+	if strings.Contains(ir, "isOptimized: true") {
+		t.Error("debug info says optimized for an unoptimized build")
+	}
+	m := regexp.MustCompile(`DILocalVariable\(name: "s", scope: ![0-9]+, file: ![0-9]+, line: [0-9]+, type: (![0-9]+)`).FindStringSubmatch(ir)
+	if m == nil {
+		t.Fatal("missing debug info for generic local s")
+	}
+	if typ := node(m[1]); !strings.Contains(typ, `name: "int"`) {
+		t.Errorf("generic local s has type %s, want int", typ)
+	}
+	if n := strings.Count(ir, `DW_TAG_typedef, name: "main.node[int]"`); n != 1 {
+		t.Errorf("found %d typedefs for main.node[int], want 1", n)
+	}
+	for _, name := range []string{"gs", "gf", "gi"} {
+		if !strings.Contains(ir, `DILocalVariable(name: "`+name+`"`) {
+			t.Errorf("missing debug info for generic local %s", name)
+		}
+	}
+	m = regexp.MustCompile(`DILocalVariable\(name: "gs", scope: ![0-9]+, file: ![0-9]+, line: [0-9]+, type: (![0-9]+)`).FindStringSubmatch(ir)
+	if m != nil {
+		elems := node(ref(node(m[1]), "elements"))
+		if field := regexp.MustCompile(`![0-9]+`).FindString(elems); field == "" || !strings.Contains(node(field), `name: "value"`) {
+			t.Errorf("generic local gs has elements %s, want field value", elems)
+		}
+	}
+}
+
+// TestDebugValueInvariants checks that debug info never describes a variable
+// with a whole aggregate value of more than one scalar, which codegen turns
+// into wrong locations.
+func TestDebugValueInvariants(t *testing.T) {
+	mod, errs := testCompilePackageWithDebug(t, &compileopts.Options{Target: "wasm"}, "debug-locals.go", true)
+	defer mod.Dispose()
+	if len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	if err := llvm.VerifyModule(mod, llvm.ReturnStatusAction); err != nil {
+		t.Fatal(err)
+	}
+	ir := mod.String()
+	singleScalar := regexp.MustCompile(`^(\{ [^{}\[\], ]+ \}|\[1 x [^{}\[\], ]+\]) `)
+	if strings.Contains(ir, `DILocalVariable(name: "global"`) {
+		t.Error("package-level variable has a local debug variable")
+	}
+	for line := range strings.Lines(ir) {
+		_, rest, ok := strings.Cut(line, "#dbg_value(")
+		if !ok || !(strings.HasPrefix(rest, "{") || strings.HasPrefix(rest, "[") || strings.HasPrefix(rest, "%")) {
+			continue
+		}
+		if strings.HasPrefix(rest, "%") && !strings.HasPrefix(rest, "%main.") && !strings.HasPrefix(rest, "%runtime.") {
+			continue
+		}
+		if singleScalar.MatchString(rest) {
+			continue
+		}
+		if name, _, _ := strings.Cut(rest, " "); strings.HasPrefix(name, "%") {
+			if typ := mod.GetTypeByName(strings.Trim(name[1:], `"`)); !typ.IsNil() {
+				if count, exceeded := aggregateValueCountLimit(typ, 0, 1); !exceeded && count == 1 {
+					continue
+				}
+			}
+		}
+		if !strings.Contains(rest, " undef, ") && !strings.Contains(rest, " poison, ") {
+			t.Errorf("debug value describes a whole aggregate: %s", strings.TrimSpace(line))
+		}
 	}
 }

@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"internal/reflectlite"
+	"math/bits"
 	"sync/atomic"
 	"unsafe"
 )
@@ -20,6 +21,34 @@ const Compiler = "tinygo"
 // ticksToNanoseconds and nanosecondsToTicks, which need to be implemented for
 // each system as needed.
 type timeUnit int64
+
+// The multiplier and divisor must be positive, the multiplier must be smaller,
+// and their product must fit in int64.
+func scaleNanoseconds(ns, multiplier, divisor int64) timeUnit {
+	return timeUnit(ns/divisor*multiplier + ns%divisor*multiplier/divisor)
+}
+
+func scaleNanosecondsFrequency(ns int64, frequency uint64) timeUnit {
+	magnitude := uint64(ns)
+	limit := uint64(1<<63 - 1)
+	if ns < 0 {
+		magnitude = -magnitude
+		limit++
+	}
+	high, low := bits.Mul64(magnitude, frequency)
+	result := limit
+	// bits.Div64 panics when the high word is at least the divisor.
+	if high < 1000000000 {
+		scaled, _ := bits.Div64(high, low, 1000000000)
+		if scaled < limit {
+			result = scaled
+		}
+	}
+	if ns < 0 {
+		return timeUnit(-result)
+	}
+	return timeUnit(result)
+}
 
 // The compiler will fill this with calls to the initialization function of each
 // package.
@@ -60,6 +89,8 @@ func memzero(ptr unsafe.Pointer, size uintptr)
 // Return the current stack pointer using the llvm.stacksave.p0 intrinsic.
 // It is normally used together with llvm.stackrestore.p0 but also works to get
 // the current stack pointer in a platform-independent way.
+//
+//export llvm.stacksave.p0
 func stacksave() unsafe.Pointer
 
 // Special LLVM intrinsic that returns the SP register on entry to the calling
@@ -88,13 +119,6 @@ func syscall_Exit(code int) {
 	exit(code)
 }
 
-// Copied from the Go runtime source code.
-//
-//go:linkname os_sigpipe os.sigpipe
-func os_sigpipe() {
-	runtimeFatal("too many writes on closed pipe")
-}
-
 // LockOSThread wires the calling goroutine to its current operating system thread.
 // Stub for now
 // Called by go1.18 standard library on windows, see https://github.com/golang/go/issues/49320
@@ -108,7 +132,7 @@ func UnlockOSThread() {
 
 // KeepAlive makes sure the value in the interface is alive until at least the
 // point of the call.
-func KeepAlive(x interface{})
+func KeepAlive(x any)
 
 type Cleanup struct {
 	entry *cleanupEntry

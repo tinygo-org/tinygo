@@ -1,4 +1,4 @@
-//go:build sam || nrf52840 || rp2040 || rp2350 || stm32f4 || stm32f7 || stm32h7 || mimxrt1062 || (esp32s3 && usbotg) || (ra4m1 && serial.usb) || (py32f403xx && py32f403_usb)
+//go:build machine.usb || (esp32s3 && usbotg) || (ra4m1 && serial.usb) || (py32f403xx && py32f403_usb)
 
 package machine
 
@@ -46,6 +46,9 @@ func enableUSBCDC()
 //go:linkname cdcReset machine/usb/cdc.reset
 func cdcReset()
 
+//go:linkname cdcStop machine/usb/cdc.stop
+func cdcStop()
+
 type Serialer interface {
 	WriteByte(c byte) error
 	Write(data []byte) (n int, err error)
@@ -57,6 +60,10 @@ type Serialer interface {
 }
 
 var usbDescriptor descriptor.Descriptor
+
+// usbDeinitEndpoints releases the data endpoints before SET_CONFIGURATION.
+// Ports that do not set it reinitialize endpoints in place.
+var usbDeinitEndpoints func() bool
 
 func usbVendorID() uint16 {
 	if usb.VendorID != 0 {
@@ -146,6 +153,7 @@ var (
 	usbRxHandler    [NumberOfUSBEndpoints]func([]byte) bool
 	usbSetupHandler [usb.NumberOfInterfaces]func(usb.Setup) bool
 	usbResetHandler [usb.NumberOfInterfaces]func()
+	usbStopHandler  [usb.NumberOfInterfaces]func()
 	usbStallHandler [NumberOfUSBEndpoints]func(usb.Setup) bool
 )
 
@@ -305,28 +313,7 @@ func handleStandardSetup(setup usb.Setup) bool {
 		return true
 
 	case usb.SET_CONFIGURATION:
-		if setup.BmRequestType&usb.REQUEST_RECIPIENT == usb.REQUEST_DEVICE {
-			for _, entry := range endPoints {
-				if entry.Endpoint == usb.CONTROL_ENDPOINT {
-					continue
-				}
-				initEndpoint(uint32(entry.Endpoint), entry.Config)
-			}
-
-			usbConfiguration = setup.WValueL
-			USBDev.InitEndpointComplete = true
-
-			for _, h := range usbResetHandler {
-				if h != nil {
-					h()
-				}
-			}
-
-			SendZlp()
-			return true
-		} else {
-			return false
-		}
+		return usbSetConfiguration(setup)
 
 	case usb.GET_INTERFACE:
 		usb_trans_buffer[0] = usbSetInterface
@@ -341,6 +328,64 @@ func handleStandardSetup(setup usb.Setup) bool {
 
 	default:
 		return true
+	}
+}
+
+func usbSetConfiguration(setup usb.Setup) bool {
+	if setup.BmRequestType != usb.REQUEST_HOSTTODEVICE || setup.WValueH != 0 ||
+		setup.WIndex != 0 || setup.WLength != 0 {
+		return false
+	}
+	config := setup.WValueL
+	if config != 0 &&
+		(len(usbDescriptor.Configuration) < 9 ||
+			config != usbDescriptor.Configuration[5]) {
+		return false
+	}
+
+	usbStopConfiguration()
+	if usbDeinitEndpoints != nil && !usbDeinitEndpoints() {
+		usbConfiguration = 0
+		usbSetInterface = 0
+		isEndpointHalt = false
+		return false
+	}
+	if config != 0 {
+		for _, entry := range endPoints {
+			if entry.Endpoint != usb.CONTROL_ENDPOINT {
+				initEndpoint(entry.Endpoint, entry.Config)
+			}
+		}
+	}
+
+	if config == 0 || config != usbConfiguration {
+		isRemoteWakeUpEnabled = false
+	}
+	usbConfiguration = config
+	usbSetInterface = 0
+	isEndpointHalt = false
+	if config != 0 {
+		usbStartConfiguration()
+	}
+	SendZlp()
+	return true
+}
+
+func usbStartConfiguration() {
+	USBDev.InitEndpointComplete = true
+	for _, h := range usbResetHandler {
+		if h != nil {
+			h()
+		}
+	}
+}
+
+func usbStopConfiguration() {
+	USBDev.InitEndpointComplete = false
+	for _, h := range usbStopHandler {
+		if h != nil {
+			h()
+		}
 	}
 }
 
@@ -359,7 +404,7 @@ func lenToCap(b []byte) []byte {
 	return b[:len(b):len(b)]
 }
 
-func EnableCDC(txHandler func(), rxHandler func([]byte), setupHandler func(usb.Setup) bool) {
+func EnableCDC(txHandler func(), rxHandler func([]byte) bool, setupHandler func(usb.Setup) bool) {
 	if len(usbDescriptor.Device) == 0 {
 		usbDescriptor = descriptor.CDC
 	}
@@ -372,10 +417,10 @@ func EnableCDC(txHandler func(), rxHandler func([]byte), setupHandler func(usb.S
 				Type:  usb.ENDPOINT_TYPE_INTERRUPT,
 			},
 			{
-				Index:     usb.CDC_ENDPOINT_OUT,
-				IsIn:      false,
-				Type:      usb.ENDPOINT_TYPE_BULK,
-				RxHandler: rxHandler,
+				Index:          usb.CDC_ENDPOINT_OUT,
+				IsIn:           false,
+				Type:           usb.ENDPOINT_TYPE_BULK,
+				DelayRxHandler: rxHandler,
 			},
 			{
 				Index:     usb.CDC_ENDPOINT_IN,
@@ -389,6 +434,7 @@ func EnableCDC(txHandler func(), rxHandler func([]byte), setupHandler func(usb.S
 				Index:        usb.CDC_ACM_INTERFACE,
 				Handler:      setupHandler,
 				ResetHandler: cdcReset,
+				StopHandler:  cdcStop,
 			},
 		})
 }
@@ -438,6 +484,9 @@ func ConfigureUSBEndpoint(desc descriptor.Descriptor, epSettings []usb.EndpointC
 		usbSetupHandler[s.Index] = s.Handler
 		if s.ResetHandler != nil {
 			usbResetHandler[s.Index] = s.ResetHandler
+		}
+		if s.StopHandler != nil {
+			usbStopHandler[s.Index] = s.StopHandler
 		}
 	}
 }

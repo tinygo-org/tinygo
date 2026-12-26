@@ -629,7 +629,7 @@ func (c *context) getTypeCode(typ types.Type) llvm.Value {
 				llvm.ConstInt(c.i16, structNumMethods, false), // numMethods
 				c.getTypeCode(types.NewPointer(typ)),          // ptrTo
 				pkgPathPtr,
-				llvm.ConstInt(c.i32, uint64(size), false),            // size
+				llvm.ConstInt(c.i32, size, false),                    // size
 				llvm.ConstInt(c.i16, uint64(typ.NumFields()), false), // numFields
 				c.createObjectLayout(llvmStructType, token.NoPos),    // layout
 			}
@@ -735,7 +735,7 @@ func (c *context) getTypeCode(typ types.Type) llvm.Value {
 			global.SetLinkage(llvm.LinkOnceODRLinkage)
 		}
 		global.SetGlobalConstant(true)
-		global.SetAlignment(int(alignment))
+		global.SetAlignment(alignment)
 		if c.Debug {
 			file := c.getDIFile("<Go type>")
 			diglobal := c.dibuilder.CreateGlobalVariableExpression(file, llvm.DIGlobalVariableExpression{
@@ -791,6 +791,7 @@ func (c *context) getReflectCallWrapper(sig *types.Signature) llvm.Value {
 	}, false)
 	wrapper := llvm.AddFunction(c.mod, name, wrapperType)
 	wrapper.SetLinkage(llvm.WeakODRLinkage)
+	c.addStandardAttributes(wrapper)
 
 	irbuilder := c.mod.NewBuilder()
 	defer irbuilder.Dispose()
@@ -885,6 +886,7 @@ func (c *context) getReflectMakeFuncWrapperForABI(sig *types.Signature, name str
 
 	wrapper := llvm.AddFunction(c.mod, name, c.getLLVMFunctionTypeForABI(abi))
 	wrapper.SetLinkage(llvm.WeakODRLinkage)
+	c.addStandardAttributes(wrapper)
 
 	irbuilder := c.mod.NewBuilder()
 	defer irbuilder.Dispose()
@@ -953,6 +955,7 @@ func (c *context) getReflectMakeFuncWrapperForABI(sig *types.Signature, name str
 	helper := c.mod.NamedFunction("internal/reflectlite.makeFuncCall")
 	if helper.IsNil() {
 		helper = llvm.AddFunction(c.mod, "internal/reflectlite.makeFuncCall", helperType)
+		c.addStandardDeclaredAttributes(helper)
 	}
 	b.CreateCall(helperType, helper, []llvm.Value{
 		context,
@@ -1017,6 +1020,7 @@ func (c *context) requireReflectDynamicMethodHelpers() {
 		fn := c.mod.NamedFunction(helper.name)
 		if fn.IsNil() {
 			fn = llvm.AddFunction(c.mod, helper.name, llvm.FunctionType(helper.resultType, helper.paramTypes, false))
+			c.addStandardDeclaredAttributes(fn)
 		}
 		linkName := "reflect/dynamicmethod.link:" + helper.name
 		if c.mod.NamedGlobal(linkName).IsNil() {
@@ -1537,7 +1541,7 @@ func (b *builder) createTypeAssert(expr *ssa.TypeAssert) llvm.Value {
 	assertedType := b.getLLVMType(expr.AssertedType)
 
 	actualTypeNum := b.CreateExtractValue(itf, 0, "interface.type")
-	commaOk := llvm.Value{}
+	var commaOk llvm.Value
 
 	if intf, ok := expr.AssertedType.Underlying().(*types.Interface); ok {
 		if intf.Empty() {
@@ -1939,7 +1943,7 @@ func (c *context) getInvokeFunction(instr *ssa.CallCommon) llvm.Value {
 			paramTuple = append(paramTuple, v)
 		}
 		paramTuple = append(paramTuple, types.NewVar(token.NoPos, nil, "$typecode", types.Typ[types.UnsafePointer]))
-		llvmFnType := c.getLLVMFunctionType(types.NewSignature(sig.Recv(), types.NewTuple(paramTuple...), sig.Results(), false))
+		llvmFnType := c.getLLVMFunctionType(types.NewSignatureType(sig.Recv(), nil, nil, types.NewTuple(paramTuple...), sig.Results(), false))
 		llvmFn = llvm.AddFunction(c.mod, fnName, llvmFnType)
 		c.addStandardDeclaredAttributes(llvmFn)
 		_, indirect := c.hasIndirectResult(sig)
@@ -2097,6 +2101,11 @@ func (c *context) getInterfaceInvokeWrapper(fn *ssa.Function, llvmFnType llvm.Ty
 		params = append(params, receiverParam)
 	} else {
 		receiverValue := b.emitPointerUnpack(receiverParam, []llvm.Type{receiverType})[0]
+		if b.NeedsStackObjects {
+			// The wrapper may be inlined, ending the interface root at this load.
+			b.stackChainAlloca = b.CreateAlloca(b.i8, "stackalloc")
+			b.trackValue(receiverValue)
+		}
 		params = append(params, b.expandFormalParam(receiverValue)...)
 	}
 	params = append(params, wrapperParams[resultOffset+1:]...)

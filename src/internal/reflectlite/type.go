@@ -4,7 +4,6 @@ import (
 	"internal/gclayout"
 	"internal/itoa"
 	"sync/atomic"
-	"unicode"
 	"unsafe"
 )
 
@@ -484,7 +483,7 @@ func (t *RawType) isNamedForAssign() bool {
 	return kind >= Bool && kind <= String || kind == UnsafePointer
 }
 
-func TypeOf(i interface{}) Type {
+func TypeOf(i any) Type {
 	if i == nil {
 		return nil
 	}
@@ -1013,7 +1012,7 @@ func (t *RawType) Size() uintptr {
 	case Slice:
 		return unsafe.Sizeof([]int{})
 	case Interface:
-		return unsafe.Sizeof(interface{}(nil))
+		return unsafe.Sizeof(any(nil))
 	case Func:
 		var f func()
 		return unsafe.Sizeof(f)
@@ -1058,7 +1057,7 @@ func (t *RawType) Align() int {
 	case Slice:
 		return int(unsafe.Alignof([]int(nil)))
 	case Interface:
-		return int(unsafe.Alignof(interface{}(nil)))
+		return int(unsafe.Alignof(any(nil)))
 	case Func:
 		var f func()
 		return int(unsafe.Alignof(f))
@@ -1770,7 +1769,7 @@ func (t *RawType) Key() Type {
 
 // OverflowComplex reports whether the complex128 x cannot be represented by type t.
 // It panics if t's Kind is not Complex64 or Complex128.
-func (t RawType) OverflowComplex(x complex128) bool {
+func (t *RawType) OverflowComplex(x complex128) bool {
 	k := t.Kind()
 	switch k {
 	case Complex64:
@@ -1783,7 +1782,7 @@ func (t RawType) OverflowComplex(x complex128) bool {
 
 // OverflowFloat reports whether the float64 x cannot be represented by type t.
 // It panics if t's Kind is not Float32 or Float64.
-func (t RawType) OverflowFloat(x float64) bool {
+func (t *RawType) OverflowFloat(x float64) bool {
 	k := t.Kind()
 	switch k {
 	case Float32:
@@ -1796,7 +1795,7 @@ func (t RawType) OverflowFloat(x float64) bool {
 
 // OverflowInt reports whether the int64 x cannot be represented by type t.
 // It panics if t's Kind is not Int, Int8, Int16, Int32, or Int64.
-func (t RawType) OverflowInt(x int64) bool {
+func (t *RawType) OverflowInt(x int64) bool {
 	k := t.Kind()
 	switch k {
 	case Int, Int8, Int16, Int32, Int64:
@@ -1809,7 +1808,7 @@ func (t RawType) OverflowInt(x int64) bool {
 
 // OverflowUint reports whether the uint64 x cannot be represented by type t.
 // It panics if t's Kind is not Uint, Uintptr, Uint8, Uint16, Uint32, or Uint64.
-func (t RawType) OverflowUint(x uint64) bool {
+func (t *RawType) OverflowUint(x uint64) bool {
 	k := t.Kind()
 	switch k {
 	case Uint, Uintptr, Uint8, Uint16, Uint32, Uint64:
@@ -2092,7 +2091,8 @@ func ArrayOf(n int, t Type) Type {
 	return loadOrStoreCachedType(lookupKey, &typ.RawType)
 }
 
-func StructOf(fields []StructField) Type {
+// StructOf panics if validName returns false for a field name.
+func StructOf(fields []StructField, validName func(string) bool) Type {
 	if uint(len(fields)) > uint(^uint16(0)) {
 		panic("reflect.StructOf: too many fields")
 	}
@@ -2109,7 +2109,7 @@ func StructOf(fields []StructField) Type {
 		if field.Name == "" {
 			panic("reflect.StructOf: field " + itoa.Itoa(i) + " has no name")
 		}
-		if !isValidFieldName(field.Name) {
+		if !validName(field.Name) {
 			panic("reflect.StructOf: field " + itoa.Itoa(i) + " has invalid name")
 		}
 		if field.Type == nil {
@@ -2294,18 +2294,6 @@ func StructOf(fields []StructField) Type {
 	return loadOrStoreHashCache(&structLookupCache, hash, match, &dynamic.RawType).(*RawType)
 }
 
-func isValidFieldName(name string) bool {
-	for i, r := range name {
-		if i == 0 && !(r == '_' || unicode.IsLetter(r)) {
-			return false
-		}
-		if !(r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r)) {
-			return false
-		}
-	}
-	return name != ""
-}
-
 func appendUvarint(buf []byte, value uintptr) []byte {
 	for value >= 0x80 {
 		buf = append(buf, byte(value)|0x80)
@@ -2467,10 +2455,7 @@ func makeStructGCLayout(fields []rawStructField, size uintptr) (unsafe.Pointer, 
 		return gclayout.NoPtrs.AsPtr(), nil
 	}
 
-	layoutAlign := pointerAlign
-	if layoutAlign < 2 {
-		layoutAlign = 2
-	}
+	layoutAlign := max(pointerAlign, 2)
 	headerSize := unsafe.Sizeof(uintptr(0))
 	storage := make([]byte, layoutAlign-1+headerSize+uintptr(len(bitmap)))
 	base := uintptr(unsafe.Pointer(unsafe.SliceData(storage)))

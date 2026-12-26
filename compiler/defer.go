@@ -407,7 +407,12 @@ func (b *builder) loadDeferredCallParams(structType llvm.Type, ptr llvm.Value) [
 			zero,
 			llvm.ConstInt(b.i32, uint64(i), false),
 		}, "gep")
-		values = append(values, b.CreateLoad(fieldTypes[i], fieldPtr, "param"))
+		value := b.CreateLoad(fieldTypes[i], fieldPtr, "param")
+		if b.NeedsStackObjects {
+			// The record is unlinked before the call, so it no longer roots the params.
+			b.trackValue(value)
+		}
+		values = append(values, value)
 	}
 	return values
 }
@@ -602,6 +607,10 @@ func (b *builder) createRunDefers() {
 		llvm.ConstInt(b.i32, 1, false), // .next field
 	}, "stack.next.gep")
 	nextStack := b.CreateLoad(b.dataPtrType, nextStackGEP, "stack.next")
+	if b.NeedsStackObjects {
+		// deferPtr may be promoted to a register, leaving the rest of the list unrooted.
+		b.trackPointer(nextStack)
+	}
 	b.CreateStore(nextStack, b.deferPtr)
 	gep := b.CreateInBoundsGEP(deferType, deferData, []llvm.Value{
 		llvm.ConstInt(b.i32, 0, false),

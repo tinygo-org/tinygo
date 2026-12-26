@@ -4,29 +4,6 @@ package task
 
 import "unsafe"
 
-// The last word of a stack holds the owning task as an integer, right before
-// the object header, so the GC finds it without keeping the task alive.
-const ownerSize = unsafe.Sizeof(uintptr(0))
-
-func setStackOwner(t *Task) {
-	*(*uintptr)(unsafe.Pointer(t.state.stackEnd - ownerSize)) = uintptr(unsafe.Pointer(t))
-}
-
-// stackOwner returns the task of the stack that ends before the object header
-// at header, or nil if there is none.
-func stackOwner(header uintptr) *Task {
-	slot := header - ownerSize
-	owner := *(*uintptr)(unsafe.Pointer(slot))
-	if owner == 0 {
-		return nil
-	}
-	t := (*Task)(unsafe.Pointer(owner))
-	if t.state.stackEnd != header {
-		return nil
-	}
-	return t
-}
-
 // scanStack marks the save area at the bottom and the C stack frames at the
 // top. The gap between them holds stale words that must not be roots.
 func scanStack(t *Task, mark func(start, end uintptr)) {

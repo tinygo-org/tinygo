@@ -4,6 +4,11 @@
 	"goos": "linux",
 	"goarch": "arm",
 	"build-tags": ["xtensa", "baremetal", "linux", "arm"],
+	"int-globals": {
+		"runtime": {
+			"timerNodeCacheMax": 16
+		}
+	},
 	"opt": "z",
 	"gc": "conservative",
 	"scheduler": "none",

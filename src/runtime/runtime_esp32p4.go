@@ -14,8 +14,8 @@ func signalCore(core, value uint32) {
 	esp.HP_SYS.CPU_INTR_FROM_CPU[core].Set(value)
 }
 
-// numCPUInterrupts keeps the earlier P4 limit of CPU interrupts 1 through 47.
-const numCPUInterrupts = 48
+// numCPUInterrupts is SOC_CPU_INTR_NUM in ESP-IDF soc/esp32p4/include/soc/soc_caps.h.
+const numCPUInterrupts = 32
 
 // TIMG0 runs from the 40MHz XTAL, set in esp32p4.S: divider 2 gives 20MHz ticks, 50ns each.
 // The divider must be 2 or more. See ESP-IDF hal/esp32p4/include/hal/timer_ll.h timer_ll_set_clock_prescale.

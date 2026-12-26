@@ -43,7 +43,7 @@ const (
 )
 
 type SPI struct {
-	Bus   interface{}
+	Bus   any
 	busID uint8
 }
 
@@ -208,8 +208,18 @@ func (spi *SPI) Configure(config SPIConfig) error {
 		bus.SetMISC_CK_IDLE_EDGE(1) // CPOL=1
 	}
 
+	// Hold CS for one SPI clock after the last edge, as ESP-IDF spi_bus_add_device
+	// does by default. A hold time of 0 adds no delay. See spi_ll_master_set_cs_hold.
+	bus.SetUSER_CS_HOLD(1)
+	bus.SetUSER1_CS_HOLD_TIME(1)
+
 	// Configure SPI bus clock using ESP32-C3 algorithm for better accuracy
 	bus.CLOCK.Set(freqToClockDiv(config.Frequency))
+
+	// Sync config registers so CK_IDLE_EDGE takes effect before CS asserts (ESP32-S3 TRM section 29.4).
+	bus.SetCMD_UPDATE(1)
+	for bus.GetCMD_UPDATE() != 0 {
+	}
 
 	return nil
 }
@@ -264,10 +274,7 @@ func (spi *SPI) Transfer(w byte) (byte, error) {
 // the incoming data if w is bigger than r.
 // Optimized implementation ported from ESP32-C3 for better performance.
 func (spi *SPI) Tx(w, r []byte) error {
-	toTransfer := len(w)
-	if len(r) > toTransfer {
-		toTransfer = len(r)
-	}
+	toTransfer := max(len(r), len(w))
 
 	// Get bus handle - both SPI2 and SPI3 use SPI2_Type
 	bus, ok := spi.Bus.(*esp.SPI2_Type)
@@ -277,10 +284,7 @@ func (spi *SPI) Tx(w, r []byte) error {
 
 	for toTransfer > 0 {
 		// Chunk 64 bytes at a time.
-		chunkSize := toTransfer
-		if chunkSize > 64 {
-			chunkSize = 64
-		}
+		chunkSize := min(toTransfer, 64)
 
 		// Fill tx buffer.
 		spiTxFillBuffer(&bus.W, w)
@@ -297,10 +301,7 @@ func (spi *SPI) Tx(w, r []byte) error {
 		}
 
 		// Read rx buffer.
-		rxSize := chunkSize
-		if rxSize > len(r) {
-			rxSize = len(r)
-		}
+		rxSize := min(chunkSize, len(r))
 		for i := 0; i < rxSize; i++ {
 			r[i] = byte(bus.W[i/4].Get() >> ((i % 4) * 8))
 		}

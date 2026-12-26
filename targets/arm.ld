@@ -40,6 +40,13 @@ SECTIONS
         _stack1_top = .;
     } >RAM
 
+    /* Not zeroed at startup, so values survive a reset. Used by machine/deepsleep. */
+    .retained (NOLOAD) :
+    {
+        . = ALIGN(4);
+        *(.retained .retained.*)
+    } >RAM
+
     /* Start address (in flash) of .data, used by startup code. */
     _sidata = LOADADDR(.data);
 

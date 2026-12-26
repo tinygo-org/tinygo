@@ -3,9 +3,14 @@ package runtime
 import (
 	"internal/task"
 	"runtime/interrupt"
+	"sync/atomic"
 	"tinygo"
 	"unsafe"
 )
+
+// panicPrinting prevents re-entrant panic or fatal output from recursing
+// through serial drivers.
+var panicPrinting atomic.Bool
 
 // trap is a compiler hint that this function cannot be executed. It is
 // translated into either a trap instruction or a call to abort().
@@ -39,7 +44,7 @@ type deferFrame struct {
 	ExtraRegs  [deferExtraRegs]unsafe.Pointer // extra registers (depending on the architecture)
 	Previous   *deferFrame                    // previous recover buffer pointer
 	PanicState panicState                     // panic/Goexit and unwind state
-	PanicValue interface{}                    // panic value, might be nil for panic(nil) for example
+	PanicValue any                            // panic value, might be nil for panic(nil) for example
 	DeferPtr   unsafe.Pointer                 // head of the stack-allocated defer list
 }
 
@@ -52,13 +57,13 @@ const (
 )
 
 // Builtin function panic(msg), used as a compiler intrinsic.
-func _panic(message interface{}) {
+func _panic(message any) {
 	clearPanicReplay()
 	panicOrGoexit(message, panicTrue)
 }
 
 //go:noheap
-func startPanicUnwind(message interface{}, state panicState) bool {
+func startPanicUnwind(message any, state panicState) bool {
 	// Note: recover is not supported inside interrupts.
 	// (This could be supported, like defer, but we currently don't).
 	if !supportsRecover() || interrupt.In() {
@@ -78,7 +83,7 @@ func startPanicUnwind(message interface{}, state panicState) bool {
 	return startUnwind(frame)
 }
 
-func panicOrGoexit(message interface{}, panicking panicState) {
+func panicOrGoexit(message any, panicking panicState) {
 	// Goexit must run deferred calls regardless of the panic strategy.
 	if panicking != panicGoexit && panicStrategy() == tinygo.PanicStrategyTrap {
 		trap()
@@ -90,6 +95,14 @@ func panicOrGoexit(message interface{}, panicking panicState) {
 		// Call to Goexit() instead of a panic.
 		// Exit the goroutine instead of printing a panic message.
 		goexit()
+	}
+	printPanic(message)
+}
+
+//go:noinline
+func printPanic(message any) {
+	if !panicPrinting.CompareAndSwap(false, true) {
+		abort()
 	}
 	printstring("panic: ")
 	printitf(message)
@@ -111,9 +124,14 @@ func runtimePanic(err Error) {
 
 // runtimeFatal terminates for runtime failures that cannot safely be
 // recovered, such as exhausting the heap.
+//
+//go:noinline
 func runtimeFatal(msg string) {
 	if panicStrategy() == tinygo.PanicStrategyTrap {
 		trap()
+	}
+	if !panicPrinting.CompareAndSwap(false, true) {
+		abort()
 	}
 	printstring("fatal error: ")
 	printstring(msg)
@@ -131,6 +149,15 @@ func runtimePanicAt(addr unsafe.Pointer, err Error) {
 	// can be recovered with recover().
 	if startPanicUnwind(err, panicTrue) {
 		return
+	}
+	printRuntimePanic(addr, err)
+}
+
+//go:noinline
+//go:noheap
+func printRuntimePanic(addr unsafe.Pointer, err Error) {
+	if !panicPrinting.CompareAndSwap(false, true) {
+		abort()
 	}
 	printstring("panic: ")
 	printstring(err.Error())
@@ -204,7 +231,7 @@ func destroyDeferFrame(frame *deferFrame) {
 // case (inlined sub-call), but non-inlined sub-calls can still incorrectly
 // recover. Fixing this properly requires either frame pointer support or a
 // lightweight stack unwinder.
-func _recover(useParentFrame bool) interface{} {
+func _recover(useParentFrame bool) any {
 	if !supportsRecover() || interrupt.In() {
 		// Either we're compiling without stack unwinding support, or we're
 		// inside an interrupt where panic/recover is not supported. Either way,

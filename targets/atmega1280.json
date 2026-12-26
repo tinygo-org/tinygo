@@ -2,7 +2,7 @@
     "inherits": ["avr"],
     "inheritable-only": true,
     "cpu": "atmega1280",
-    "build-tags": ["atmega1280", "atmega", "machine.uart", "machine.spi", "machine.i2c"],
+    "build-tags": ["atmega1280", "atmega", "machine.uart", "machine.spi", "machine.spi_tx", "machine.i2c"],
     "serial": "uart",
     "ldflags": [
         "--defsym=_stack_size=512"

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 )
 
@@ -46,20 +47,25 @@ func (s SizeType) String() string {
 	}
 }
 
+type stackSizeResult struct {
+	stackSize        uint64
+	stackSizeType    SizeType
+	missingFrameInfo *CallNode // the child function that is the cause for not being able to determine the stack size
+}
+
 // CallNode is a node in the call graph (that is, a function). Because this is
 // determined after linking, there may be multiple names for a single function
 // (due to aliases). It is also possible multiple functions have the same name
 // (but are in fact different), for example for static functions in C.
 type CallNode struct {
-	Names            []string
-	Address          uint64      // address at which the function is linked (without T bit on ARM)
-	Size             uint64      // symbol size, in bytes
-	Children         []*CallNode // functions this function calls
-	FrameSize        uint64      // frame size, if FrameSizeType is Bounded
-	FrameSizeType    SizeType    // can be Undefined or Bounded
-	stackSize        uint64
-	stackSizeType    SizeType
-	missingFrameInfo *CallNode // the child function that is the cause for not being able to determine the stack size
+	Names         []string
+	Address       uint64      // address at which the function is linked (without T bit on ARM)
+	Size          uint64      // symbol size, in bytes
+	Children      []*CallNode // functions this function calls
+	FrameSize     uint64      // frame size, if FrameSizeType is Bounded
+	FrameSizeType SizeType    // can be Undefined or Bounded
+	NonReentrant  bool        // traps on re-entry; can be entered at most once per call stack
+	results       [2]stackSizeResult
 }
 
 func (n *CallNode) String() string {
@@ -196,6 +202,15 @@ func CallGraph(f *elf.File, callsIndirectFunction []string) (map[string][]*CallN
 		}
 	}
 
+	// The assembler resolves a call to a function in its own section, so
+	// direct self-calls have no relocation and must be found in the code.
+	if f.Machine == elf.EM_ARM {
+		err := addSelfCalls(f, symbolList)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	// Set fixed frame size information, depending on the architecture.
 	switch f.Machine {
 	case elf.EM_ARM:
@@ -236,8 +251,8 @@ func CallGraph(f *elf.File, callsIndirectFunction []string) (map[string][]*CallN
 	// directly from ELF/DWARF information).
 	for _, name := range callsIndirectFunction {
 		for _, fn := range symbolNames[name] {
-			fn.stackSizeType = IndirectCall
-			fn.missingFrameInfo = fn
+			fn.results[0] = stackSizeResult{stackSizeType: IndirectCall, missingFrameInfo: fn}
+			fn.results[1] = stackSizeResult{stackSizeType: IndirectCall, missingFrameInfo: fn}
 		}
 	}
 
@@ -258,6 +273,70 @@ func CallGraph(f *elf.File, callsIndirectFunction []string) (map[string][]*CallN
 	return symbolNames, nil
 }
 
+// addSelfCalls adds an edge from each function to itself when its code
+// contains a Thumb BL to its own start.
+func addSelfCalls(f *elf.File, symbolList []*CallNode) error {
+	sectionData := make(map[*elf.Section][]byte)
+	for _, node := range symbolList {
+		if node.Size < 4 {
+			continue
+		}
+		var section *elf.Section
+		for _, s := range f.Sections {
+			if s.Type == elf.SHT_PROGBITS && s.Flags&elf.SHF_EXECINSTR != 0 && node.Address >= s.Addr && node.Address+node.Size <= s.Addr+s.Size {
+				section = s
+				break
+			}
+		}
+		if section == nil {
+			continue
+		}
+		data, ok := sectionData[section]
+		if !ok {
+			var err error
+			data, err = section.Data()
+			if err != nil {
+				return err
+			}
+			sectionData[section] = data
+		}
+		code := data[node.Address-section.Addr:][:node.Size]
+		if hasThumbSelfCall(code, node.Address) && !slices.Contains(node.Children, node) {
+			node.Children = append(node.Children, node)
+		}
+	}
+	return nil
+}
+
+// hasThumbSelfCall reports whether code, loaded at addr, contains a BL to addr.
+// Every halfword is checked so literal pools cannot hide a call.
+func hasThumbSelfCall(code []byte, addr uint64) bool {
+	for i := 0; i+4 <= len(code); i += 2 {
+		hw1 := binary.LittleEndian.Uint16(code[i:])
+		hw2 := binary.LittleEndian.Uint16(code[i+2:])
+		if target, ok := thumbBLTarget(hw1, hw2, addr+uint64(i)); ok && target == addr {
+			return true
+		}
+	}
+	return false
+}
+
+// thumbBLTarget decodes a Thumb BL instruction at pc and returns its target.
+// See the ARMv7-M Architecture Reference Manual, section A7.7.18, encoding T1.
+func thumbBLTarget(hw1, hw2 uint16, pc uint64) (uint64, bool) {
+	if hw1&0xf800 != 0xf000 || hw2&0xd000 != 0xd000 {
+		return 0, false
+	}
+	s := uint32(hw1>>10) & 1
+	j1 := uint32(hw2>>13) & 1
+	j2 := uint32(hw2>>11) & 1
+	i1 := ^(j1 ^ s) & 1
+	i2 := ^(j2 ^ s) & 1
+	imm := s<<24 | i1<<23 | i2<<22 | uint32(hw1&0x3ff)<<12 | uint32(hw2&0x7ff)<<1
+	offset := int64(int32(imm<<7) >> 7)
+	return uint64(int64(pc) + 4 + offset), true
+}
+
 // findSymbol determines in which symbol the given address lies.
 func findSymbol(symbolList []*CallNode, address uint64) *CallNode {
 	// TODO: binary search
@@ -274,19 +353,32 @@ func findSymbol(symbolList []*CallNode, address uint64) *CallNode {
 // time and the call node responsible for failing to determine the maximum stack
 // usage. The stack size is only valid if sizeType is Bounded.
 func (node *CallNode) StackSize() (uint64, SizeType, *CallNode) {
-	if node.stackSizeType == Undefined {
-		node.determineStackSize(make(map[*CallNode]struct{}))
+	state := 0
+	if node.NonReentrant {
+		state = 1
 	}
-	return node.stackSize, node.stackSizeType, node.missingFrameInfo
+	if node.results[state].stackSizeType == Undefined {
+		node.determineStackSize(make(map[*CallNode]struct{}), node.NonReentrant)
+	}
+	res := node.results[state]
+	return res.stackSize, res.stackSizeType, res.missingFrameInfo
 }
 
 // determineStackSize tries to determine the maximum stack size for this
-// function, recursively.
-func (node *CallNode) determineStackSize(parents map[*CallNode]struct{}) {
+// function, recursively. When inNonReentrant is true, the call path has already
+// entered a NonReentrant function, so any further NonReentrant call traps
+// immediately without calling its children.
+func (node *CallNode) determineStackSize(parents map[*CallNode]struct{}, inNonReentrant bool) {
+	state := 0
+	if inNonReentrant {
+		state = 1
+	}
 	if _, ok := parents[node]; ok {
 		// The function calls itself (directly or indirectly).
-		node.stackSizeType = Recursive
-		node.missingFrameInfo = node
+		node.results[state] = stackSizeResult{
+			stackSizeType:    Recursive,
+			missingFrameInfo: node,
+		}
 		return
 	}
 	parents[node] = struct{}{}
@@ -298,27 +390,61 @@ func (node *CallNode) determineStackSize(parents map[*CallNode]struct{}) {
 		// Determine the stack size recursively.
 		childMaxStackSize := uint64(0)
 		for _, child := range node.Children {
-			if child.stackSizeType == Undefined {
-				child.determineStackSize(parents)
+			var childRes stackSizeResult
+			if child.NonReentrant {
+				if inNonReentrant {
+					// A second entry into a NonReentrant function traps before
+					// calling any children.
+					switch child.FrameSizeType {
+					case Bounded:
+						childRes = stackSizeResult{
+							stackSize:     child.FrameSize,
+							stackSizeType: Bounded,
+						}
+					case Undefined:
+						childRes = stackSizeResult{
+							stackSizeType:    Unknown,
+							missingFrameInfo: child,
+						}
+					default:
+						panic("unknown frame size type") // unreachable
+					}
+				} else {
+					if child.results[1].stackSizeType == Undefined {
+						child.determineStackSize(make(map[*CallNode]struct{}), true)
+					}
+					childRes = child.results[1]
+				}
+			} else {
+				if child.results[state].stackSizeType == Undefined {
+					child.determineStackSize(parents, inNonReentrant)
+				}
+				childRes = child.results[state]
 			}
-			switch child.stackSizeType {
+			switch childRes.stackSizeType {
 			case Bounded:
-				if child.stackSize > childMaxStackSize {
-					childMaxStackSize = child.stackSize
+				if childRes.stackSize > childMaxStackSize {
+					childMaxStackSize = childRes.stackSize
 				}
 			case Unknown, Recursive, IndirectCall:
-				node.stackSizeType = child.stackSizeType
-				node.missingFrameInfo = child.missingFrameInfo
+				node.results[state] = stackSizeResult{
+					stackSizeType:    childRes.stackSizeType,
+					missingFrameInfo: childRes.missingFrameInfo,
+				}
 				return
 			default:
 				panic("unknown child stack size type")
 			}
 		}
-		node.stackSize = node.FrameSize + childMaxStackSize
-		node.stackSizeType = Bounded
+		node.results[state] = stackSizeResult{
+			stackSize:     node.FrameSize + childMaxStackSize,
+			stackSizeType: Bounded,
+		}
 	case Undefined:
-		node.stackSizeType = Unknown
-		node.missingFrameInfo = node
+		node.results[state] = stackSizeResult{
+			stackSizeType:    Unknown,
+			missingFrameInfo: node,
+		}
 	default:
 		panic("unknown frame size type") // unreachable
 	}

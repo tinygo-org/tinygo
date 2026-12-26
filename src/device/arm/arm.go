@@ -49,29 +49,29 @@ func Asm(asm string)
 //
 //	arm.AsmFull(
 //	    "str {value}, [{result}]",
-//	    map[string]interface{}{
+//	    map[string]any{
 //	        "value":  1,
 //	        "result": uintptr(unsafe.Pointer(&dest)),
 //	    })
 //
 // You can use {} in the asm string (which expands to a register) to set the
 // return value.
-func AsmFull(asm string, regs map[string]interface{}) uintptr
+func AsmFull(asm string, regs map[string]any) uintptr
 
 // Run the following system call (SVCall) with 0 arguments.
 func SVCall0(num uintptr) uintptr
 
 // Run the following system call (SVCall) with 1 argument.
-func SVCall1(num uintptr, a1 interface{}) uintptr
+func SVCall1(num uintptr, a1 any) uintptr
 
 // Run the following system call (SVCall) with 2 arguments.
-func SVCall2(num uintptr, a1, a2 interface{}) uintptr
+func SVCall2(num uintptr, a1, a2 any) uintptr
 
 // Run the following system call (SVCall) with 3 arguments.
-func SVCall3(num uintptr, a1, a2, a3 interface{}) uintptr
+func SVCall3(num uintptr, a1, a2, a3 any) uintptr
 
 // Run the following system call (SVCall) with 4 arguments.
-func SVCall4(num uintptr, a1, a2, a3, a4 interface{}) uintptr
+func SVCall4(num uintptr, a1, a2, a3, a4 any) uintptr
 
 const (
 	SCS_BASE  = 0xE000E000
@@ -189,6 +189,49 @@ func DisableInterrupts() uintptr
 //
 //export EnableInterrupts
 func EnableInterrupts(mask uintptr)
+
+// DSB is a data synchronization barrier.
+//
+//export tinygo_arm_dsb
+func DSB()
+
+// ISB is an instruction synchronization barrier.
+//
+//export tinygo_arm_isb
+func ISB()
+
+// DMB is a data memory barrier.
+//
+//export tinygo_arm_dmb
+func DMB()
+
+// SEV sends an event to all processors.
+// The compiler emits SEV, WFE and WFI at the call site with a memory clobber.
+func SEV()
+
+// WFE waits for an event.
+func WFE()
+
+// WFI waits for an interrupt.
+func WFI()
+
+// IPSR returns the number of the active exception, or 0 in thread mode.
+// See ARMv7-M ARM section B1.4.2.
+//
+//export tinygo_arm_get_ipsr
+func IPSR() uintptr
+
+// SetBASEPRI sets the BASEPRI register. The processor does not execute
+// exceptions with a priority value equal to or greater than BASEPRI.
+// BASEPRI exists on ARMv7-M and ARMv8-M Mainline only, ARMv7-M ARM section B1.4.3.
+//
+//export tinygo_arm_set_basepri
+func SetBASEPRI(value uintptr)
+
+// SetPSPLIM sets the process stack pointer limit register.
+//
+//export tinygo_arm_set_psplim
+func SetPSPLIM(value uintptr)
 
 // Set up the system timer to generate periodic tick events.
 // This will cause SysTick_Handler to fire once per tick.

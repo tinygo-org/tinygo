@@ -1,7 +1,7 @@
 package msc
 
 import (
-	"encoding/binary"
+	"internal/byteorder"
 	"machine"
 	"machine/usb"
 	"machine/usb/descriptor"
@@ -116,6 +116,7 @@ func newMSC(dev machine.BlockDevice) *msc {
 				Index:        mscInterface,
 				Handler:      setupPacketHandler,
 				ResetHandler: configurationReset,
+				StopHandler:  configurationReset,
 			},
 		},
 	)
@@ -377,7 +378,7 @@ func (m *msc) RegisterBlockDevice(dev machine.BlockDevice) {
 			if len(vpdPages[i].Data) >= 28 {
 				// Set the OPTIMAL UNMAP GRANULARITY (write blocks per erase block)
 				granularity := uint32(dev.EraseBlockSize()) / m.blockSizeUSB
-				binary.BigEndian.PutUint32(vpdPages[i].Data[24:28], granularity)
+				byteorder.BEPutUint32(vpdPages[i].Data[24:28], granularity)
 			}
 			if len(vpdPages[i].Data) >= 32 {
 				// Set the UNMAP GRANULARITY ALIGNMENT (first sector of first full erase block)
@@ -390,7 +391,7 @@ func (m *msc) RegisterBlockDevice(dev machine.BlockDevice) {
 				blockOffset := uint32(dev.EraseBlockSize()) % m.blockSizeUSB
 				// Set the UGAVALID bit to indicate that the UNMAP GRANULARITY ALIGNMENT is valid
 				blockOffset |= 0x80000000
-				binary.BigEndian.PutUint32(vpdPages[i].Data[28:32], blockOffset)
+				byteorder.BEPutUint32(vpdPages[i].Data[28:32], blockOffset)
 			}
 			break
 		}

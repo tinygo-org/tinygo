@@ -186,3 +186,9 @@ __attribute__((noinline)) void clobberStack(void) {
 __attribute__((noinline)) int *returnArgument(int *p) {
 	return p;
 }
+
+int weakValue = 2;
+
+int weakFunc(void) {
+	return 2;
+}

@@ -171,6 +171,16 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 		maps.Copy(globalValues[pkgPath], vals)
 	}
 
+	// Integer variables from the target "int-globals" field.
+	intGlobals := config.Target.IntGlobals
+	for pkgPath, vals := range intGlobals {
+		for name := range vals {
+			if _, ok := globalValues[pkgPath][name]; ok {
+				return nil, fmt.Errorf("%s.%s is set by both -X and int-globals", pkgPath, name)
+			}
+		}
+	}
+
 	// Check for a libc dependency.
 	// As a side effect, this also creates the headers for the given libc, if
 	// the libc needs them.
@@ -255,6 +265,7 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 		CodeModel:       config.CodeModel(),
 		RelocationModel: config.RelocationModel(),
 		SizeLevel:       sizeLevel,
+		Optimized:       config.Optimized(),
 		TinyGoVersion:   goenv.Version(),
 		TrimPath:        config.TrimPath(),
 
@@ -337,7 +348,7 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 			result.PackagePathMap[filepath.FromSlash(pkg.RecordedDir())] = pkg.Pkg.Path()
 		}
 	}
-	result.KeepsLTO = config.GOOS() == "darwin" && config.Debug() && result.ImportsPprof
+	result.KeepsLTO = config.GOOS() == "darwin" && config.Debug() && (result.ImportsPprof || config.Options.DSYM)
 
 	// Strip default initializers for -X globals from the type info before
 	// building SSA. This prevents go/ssa from emitting init stores for them,
@@ -347,6 +358,9 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 	// appear in the cache key.
 	for _, pkg := range lprogram.Sorted() {
 		for name := range globalValues[pkg.Pkg.Path()] {
+			pkg.StripVarInitializer(name)
+		}
+		for name := range intGlobals[pkg.Pkg.Path()] {
 			pkg.StripVarInitializer(name)
 		}
 	}
@@ -366,6 +380,9 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 
 		var undefinedGlobals []string
 		for name := range globalValues[pkg.Pkg.Path()] {
+			undefinedGlobals = append(undefinedGlobals, name)
+		}
+		for name := range intGlobals[pkg.Pkg.Path()] {
 			undefinedGlobals = append(undefinedGlobals, name)
 		}
 		sort.Strings(undefinedGlobals)
@@ -557,7 +574,8 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 				}
 
 				// Erase all globals that are part of the undefinedGlobals list.
-				// This list comes from the -ldflags="-X pkg.foo=val" option.
+				// This list comes from the -ldflags="-X pkg.foo=val" option and
+				// from the int-globals field of the target.
 				// Instead of setting the value directly in the AST (which would
 				// mean the value, which may be a secret, is stored in the build
 				// cache), the global itself is left external (undefined) and is
@@ -569,7 +587,11 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 						return errors.New("global not found: " + globalName)
 					}
 					globalType := global.GlobalValueType()
-					if globalType.TypeKind() != llvm.StructTypeKind || globalType.StructName() != "runtime._string" {
+					if _, ok := intGlobals[pkg.Pkg.Path()][name]; ok {
+						if globalType.TypeKind() != llvm.IntegerTypeKind {
+							return fmt.Errorf("%s: not an integer", globalName)
+						}
+					} else if globalType.TypeKind() != llvm.StructTypeKind || globalType.StructName() != "runtime._string" {
 						// Verify this is indeed a string. This is needed so
 						// that makeGlobalsModule can just create the right
 						// globals of string type without checking.
@@ -636,9 +658,22 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 	}
 
 	// The link job needs only these names, so go/ssa can be freed before it.
-	var initFuncs []string
-	for _, pkg := range lprogram.Sorted() {
-		initFuncs = append(initFuncs, pkg.Pkg.Path()+".init")
+	// We must fix the order such that runtime and its dependencies are initialized first.
+	sortedPkgs := lprogram.Sorted()
+	runtimePkgs := map[string]struct{}{}
+	makeDepSet(lprogram.Packages, runtimePkgs, "runtime")
+	initOrder := make([]string, 0, len(sortedPkgs))
+	for _, pkg := range sortedPkgs {
+		path := pkg.Pkg.Path()
+		if _, ok := runtimePkgs[path]; ok {
+			initOrder = append(initOrder, path)
+		}
+	}
+	for _, pkg := range sortedPkgs {
+		path := pkg.Pkg.Path()
+		if _, ok := runtimePkgs[path]; !ok {
+			initOrder = append(initOrder, path)
+		}
 	}
 	debugInitAll := config.Debug() && !config.Options.SkipDWARF
 	var initAllPos token.Position
@@ -681,13 +716,16 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 				}
 			}
 
-			// Insert values from -ldflags="-X ..." into the IR.
+			// Insert values from -ldflags="-X ..." and int-globals into the IR.
 			// This is a separate module, so that the "runtime._string" type
 			// doesn't need to match precisely. LLVM tends to rename that type
 			// sometimes, leading to errors. But linking in a separate module
 			// works fine. See:
 			// https://github.com/tinygo-org/tinygo/issues/4810
-			globalsMod := makeGlobalsModule(ctx, globalValues, machine)
+			globalsMod, err := makeGlobalsModule(ctx, globalValues, intGlobals, mod, machine)
+			if err != nil {
+				return err
+			}
 			if err := linker.LinkModule(globalsMod); err != nil {
 				return fmt.Errorf("failed to link globals module: %w", err)
 			}
@@ -704,11 +742,11 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 			defer irbuilder.Dispose()
 			irbuilder.SetInsertPointAtEnd(block)
 			if debugInitAll {
-				addInitAllDebugInfo(mod, llvmInitFn, irbuilder, initAllPos, config.TrimPath())
+				addInitAllDebugInfo(mod, llvmInitFn, irbuilder, initAllPos, config)
 			}
 			ptrType := llvm.PointerType(mod.Context().Int8Type(), 0)
-			for _, name := range initFuncs {
-				pkgInit := mod.NamedFunction(name)
+			for _, name := range initOrder {
+				pkgInit := mod.NamedFunction(name + ".init")
 				if pkgInit.IsNil() {
 					panic("init not found for " + name)
 				}
@@ -747,7 +785,7 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 
 			// Run all optimization passes, which are much more effective now
 			// that the optimizer can see the whole program at once.
-			err := optimizeProgram(mod, config)
+			err = optimizeProgram(mod, config)
 			if err != nil {
 				return err
 			}
@@ -1085,8 +1123,10 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 			}
 
 			// Run wasm-opt for wasm binaries
-			if arch, _, _ := strings.Cut(config.Triple(), "-"); arch == "wasm32" {
-				optLevel, _, _ := config.OptLevel()
+			optLevel, _, _ := config.OptLevel()
+			// At -O0 without asyncify wasm-opt does nothing but drop DWARF line rows.
+			needsWasmOpt := optLevel != "O0" || config.Scheduler() == "asyncify"
+			if arch, _, _ := strings.Cut(config.Triple(), "-"); arch == "wasm32" && needsWasmOpt {
 				opt := "-" + optLevel
 
 				var args []string
@@ -1269,6 +1309,27 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 	return result, nil
 }
 
+// makeDepSet adds a package and its dependencies to the set.
+func makeDepSet(pkgs map[string]*loader.Package, set map[string]struct{}, of string) {
+	// Add the package to the set.
+	if _, ok := set[of]; ok {
+		return
+	}
+	set[of] = struct{}{}
+
+	// Find the package.
+	pkg := pkgs[of]
+	if pkg == nil {
+		// This can happen for fake packages like "C".
+		return
+	}
+
+	// Add the package's imports to the set.
+	for _, dep := range pkg.Imports {
+		makeDepSet(pkgs, set, dep)
+	}
+}
+
 func linkOrCopyFile(src, dst string) error {
 	if err := os.Link(src, dst); err == nil {
 		return nil
@@ -1332,7 +1393,9 @@ func createEmbedObjectFile(data, hexSum, sourceFile, sourceDir, tmpdir string, c
 	// correctly counted when compiling with the -size= flag.
 	dibuilder := llvm.NewDIBuilder(mod)
 	dibuilder.CreateCompileUnit(llvm.DICompileUnit{
-		Language:  0xb, // DW_LANG_C99 (0xc, off-by-one?)
+		// LLVMDWARFSourceLanguage in llvm-c/DebugInfo.h starts at DW_LANG_C89 = 0, so 0xb is DW_LANG_C99.
+		// Not DW_LANG_Go, because lldb has no Go plugin and then shows no variables.
+		Language:  0xb,
 		File:      sourceFile,
 		Dir:       sourceDir,
 		Producer:  "TinyGo",
@@ -1450,10 +1513,6 @@ func linkPackageModule(linker llvm.Linker, mod, pkgMod llvm.Module) error {
 // needed to convert a program to its final form. Some transformations are not
 // optional and must be run as the compiler expects them to run.
 func optimizeProgram(mod llvm.Module, config *compileopts.Config) error {
-	if _, speedLevel, _ := config.OptLevel(); speedLevel == 0 && slices.Contains(config.BuildTags(), "esp32") && slices.Contains(config.BuildTags(), "machine.psram") {
-		// The ESP32 PSRAM start-up must run from IRAM, which needs the inliner.
-		return errors.New("ESP32 PSRAM targets need -opt=1 or higher")
-	}
 	if err := transform.PrepareRuntimeStartup(mod); err != nil {
 		return err
 	}
@@ -1489,20 +1548,22 @@ func optimizeProgram(mod llvm.Module, config *compileopts.Config) error {
 
 // addInitAllDebugInfo gives runtime.initAll a subprogram so that code emitted
 // into it by interp or the inliner keeps its line information.
-func addInitAllDebugInfo(mod llvm.Module, fn llvm.Value, irbuilder llvm.Builder, pos token.Position, trimPath bool) {
+func addInitAllDebugInfo(mod llvm.Module, fn llvm.Value, irbuilder llvm.Builder, pos token.Position, config *compileopts.Config) {
 	dir, file := filepath.Split(pos.Filename)
 	compileDir, compileFile := filepath.Clean(dir), file
-	if trimPath {
+	if config.TrimPath() {
 		compileDir, compileFile = "", pos.Filename
 	}
 	dibuilder := llvm.NewDIBuilder(mod)
 	defer dibuilder.Destroy()
 	dibuilder.CreateCompileUnit(llvm.DICompileUnit{
-		Language:  0xb, // DW_LANG_C99 (0xc, off-by-one?)
+		// LLVMDWARFSourceLanguage in llvm-c/DebugInfo.h starts at DW_LANG_C89 = 0, so 0xb is DW_LANG_C99.
+		// Not DW_LANG_Go, because lldb has no Go plugin and then shows no variables.
+		Language:  0xb,
 		File:      compileFile,
 		Dir:       compileDir,
 		Producer:  "TinyGo",
-		Optimized: true,
+		Optimized: config.Optimized(),
 	})
 	difile := dibuilder.CreateFile(file, filepath.Clean(dir))
 	subprogram := dibuilder.CreateFunction(difile, llvm.DIFunction{
@@ -1514,14 +1575,14 @@ func addInitAllDebugInfo(mod llvm.Module, fn llvm.Value, irbuilder llvm.Builder,
 		LocalToUnit:  true,
 		IsDefinition: true,
 		Flags:        llvm.FlagPrototyped,
-		Optimized:    true,
+		Optimized:    config.Optimized(),
 	})
 	fn.SetSubprogram(subprogram)
 	irbuilder.SetCurrentDebugLocation(uint(pos.Line), 0, subprogram, llvm.Metadata{})
 	dibuilder.Finalize()
 }
 
-func makeGlobalsModule(ctx llvm.Context, globals map[string]map[string]string, machine llvm.TargetMachine) llvm.Module {
+func makeGlobalsModule(ctx llvm.Context, globals map[string]map[string]string, intGlobals map[string]map[string]uint64, program llvm.Module, machine llvm.TargetMachine) (llvm.Module, error) {
 	mod := ctx.NewModule("cmdline-globals")
 	targetData := machine.CreateTargetData()
 	defer targetData.Dispose()
@@ -1574,8 +1635,28 @@ func makeGlobalsModule(ctx llvm.Context, globals map[string]map[string]string, m
 			global.SetVisibility(llvm.HiddenVisibility)
 		}
 	}
+	for _, pkgPath := range slices.Sorted(maps.Keys(intGlobals)) {
+		vals := intGlobals[pkgPath]
+		for _, name := range slices.Sorted(maps.Keys(vals)) {
+			// Use the integer type of the declaration in the program, because
+			// int and uintptr differ in width on AVR.
+			decl := program.NamedGlobal(pkgPath + "." + name)
+			if decl.IsNil() {
+				continue
+			}
+			intType := decl.GlobalValueType()
+			value := vals[name]
+			if width := intType.IntTypeWidth(); width < 64 && value>>(width-1) != 0 {
+				return mod, fmt.Errorf("%s.%s: %d does not fit in %d bits", pkgPath, name, value, width)
+			}
+			global := llvm.AddGlobal(mod, intType, pkgPath+"."+name)
+			global.SetInitializer(llvm.ConstInt(intType, value, false))
+			global.SetAlignment(targetData.PrefTypeAlignment(intType))
+			global.SetVisibility(llvm.HiddenVisibility)
+		}
+	}
 
-	return mod
+	return mod, nil
 }
 
 // functionStackSizes keeps stack size information about a single function
@@ -1628,6 +1709,13 @@ func determineStackSizes(mod llvm.Module, executable string) ([]string, map[stri
 	functions, err := stacksize.CallGraph(f, callsIndirectFunction)
 	if err != nil {
 		return nil, nil, fmt.Errorf("could not parse executable for stack size analysis: %w", err)
+	}
+	// Terminal panic printers guard re-entry with an atomic flag and trap on a
+	// second call, so they can execute at most once per call stack.
+	for _, name := range []string{"runtime.runtimeFatal", "runtime.printRuntimePanic", "runtime.printPanic"} {
+		for _, fn := range functions[name] {
+			fn.NonReentrant = true
+		}
 	}
 
 	// Goroutines need to be started and finished and take up some stack space
@@ -1766,6 +1854,9 @@ func modifyStackSizes(executable string, stackSizeLoads []string, stackSizes map
 				// determined, stack overflow checking is still important as the
 				// stack size cannot be determined for all goroutines.
 				stackSize += 8
+
+				// Round up to the alignment that LoadTarget requires.
+				stackSize = (stackSize + 15) &^ 15
 			default:
 				return fmt.Errorf("unknown architecture: %s", fileHeader.Machine.String())
 			}

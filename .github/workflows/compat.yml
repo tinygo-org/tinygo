@@ -31,18 +31,19 @@ jobs:
           # Keep the go.mod go version in sync with MinimumGoMinorVersion in compileopts/config.go
           go-version-file: go.mod
           cache: false
-      - name: Install LLVM
+      - name: Add the LLVM apt repository
         run: |
           echo 'deb https://apt.llvm.org/jammy/ llvm-toolchain-jammy-${{ env.LLVM }} main' | sudo tee /etc/apt/sources.list.d/llvm.list
           wget -O - https://apt.llvm.org/llvm-snapshot.gpg.key | sudo apt-key add -
-          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y \
-              llvm-${{ env.LLVM }}-dev \
-              clang-${{ env.LLVM }} \
-              libclang-${{ env.LLVM }}-dev \
-              lld-${{ env.LLVM }} \
-              binaryen
+      - name: Install LLVM
+        uses: ./.github/actions/apt-install
+        with:
+          packages: >-
+            llvm-${{ env.LLVM }}-dev
+            clang-${{ env.LLVM }}
+            libclang-${{ env.LLVM }}-dev
+            lld-${{ env.LLVM }}
+            binaryen
       - name: Restore LLVM source cache
         uses: actions/cache/restore@v5
         id: cache-llvm-source

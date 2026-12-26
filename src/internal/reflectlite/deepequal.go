@@ -65,7 +65,7 @@ func deepValueEqual(v1, v2 Value, visited *visitSet) bool {
 	if hard(v1, v2) {
 		addr1, addr2 := v1.value, v2.value
 		if kind := v1.Kind(); kind == Ptr || kind == Map {
-			addr1, addr2 = v1.pointer(), v2.pointer()
+			addr1, addr2 = get[unsafe.Pointer](v1), get[unsafe.Pointer](v2)
 		}
 		if uintptr(addr1) > uintptr(addr2) {
 			// Canonicalize order to reduce number of entries in visited.
@@ -213,7 +213,7 @@ func deepValueEqual(v1, v2 Value, visited *visitSet) bool {
 // values that have been compared before, it treats the values as
 // equal rather than examining the values to which they point.
 // This ensures that DeepEqual terminates.
-func DeepEqual(x, y interface{}) bool {
+func DeepEqual(x, y any) bool {
 	if x == nil || y == nil {
 		return x == y
 	}

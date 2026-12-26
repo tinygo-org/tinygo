@@ -1,0 +1,4 @@
+{
+	"inherits": ["bcm2837"],
+	"build-tags": ["raspberrypi_3b", "bcm283x_miniuart"]
+}

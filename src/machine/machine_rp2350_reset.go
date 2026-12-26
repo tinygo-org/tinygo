@@ -4,6 +4,9 @@ package machine
 
 import "device/rp"
 
+// The RP2350 records deep sleep in CHIP_RESET.
+const resetDeepSleepFlag = 0
+
 // ResetReasonRaw returns POWMAN CHIP_RESET with WATCHDOG.REASON in the low bits.
 func ResetReasonRaw() uint32 {
 	return rp.POWMAN.CHIP_RESET.Get()&^0xff | rp.WATCHDOG.REASON.Get()&0x3

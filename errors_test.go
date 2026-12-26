@@ -5,21 +5,26 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/tinygo-org/tinygo/builder"
 	"github.com/tinygo-org/tinygo/compileopts"
 	"github.com/tinygo-org/tinygo/diagnostics"
+	"github.com/tinygo-org/tinygo/interp"
 )
 
 // Test the error messages of the TinyGo compiler.
 func TestErrors(t *testing.T) {
+	t.Parallel()
 	// TODO: nicely formatted error messages for:
 	//   - duplicate symbols in ld.lld (currently only prints bitcode file)
 	type errorTest struct {
-		name   string
-		target string
+		name      string
+		target    string
+		scheduler string
+		opt       string
 	}
 	for _, tc := range []errorTest{
 		{name: "cgo"},
@@ -39,7 +44,13 @@ func TestErrors(t *testing.T) {
 		{name: "loader-invalidpackage"},
 		{name: "loader-nopackage"},
 		{name: "noheap", target: "cortex-m-qemu"},
+		{name: "nopanic"},
+		{name: "nopanic-check"},
 		{name: "noruntime"},
+		{name: "noruntime-reachable", scheduler: "none", opt: "0"},
+		{name: "noruntime-reachable", scheduler: "none", opt: "2"},
+		{name: "noruntime-recover", target: runtime.GOOS + "/" + runtime.GOARCH, opt: "0"},
+		{name: "noruntime-recover", target: runtime.GOOS + "/" + runtime.GOARCH, opt: "2"},
 		{name: "noruntime-use"},
 		{name: "optimizer"},
 		{name: "pragma"},
@@ -50,12 +61,20 @@ func TestErrors(t *testing.T) {
 		if tc.target != "" {
 			name += "#" + tc.target
 		}
+		if tc.opt != "" {
+			name += "#opt=" + tc.opt
+		}
 		target := tc.target
 		if target == "" {
 			target = "wasip1"
 		}
 		t.Run(name, func(t *testing.T) {
 			options := optionsFromTarget(target, sema)
+			options.Scheduler = tc.scheduler
+			if tc.opt != "" {
+				options.Opt = tc.opt
+			}
+			options.InterpMaxLoopIterations = interp.DefaultMaxInterpBlockEntries
 			testErrorMessages(t, "./testdata/errors/"+tc.name+".go", &options)
 		})
 	}

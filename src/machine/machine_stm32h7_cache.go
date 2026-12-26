@@ -21,37 +21,37 @@ const dCacheLineSize = 32 // bytes; fixed on Cortex-M7
 // memory without invalidating them. Call before the CPU hands a buffer to a
 // DMA controller that only reads the buffer.
 func DCacheClean(addr uintptr, size uintptr) {
-	arm.Asm("dsb 0xF")
+	arm.DSB()
 	end := addr + size
 	for a := addr &^ (dCacheLineSize - 1); a < end; a += dCacheLineSize {
 		scbDCCMVAC.Set(uint32(a))
 	}
-	arm.Asm("dsb 0xF")
-	arm.Asm("isb 0xF")
+	arm.DSB()
+	arm.ISB()
 }
 
 // DCacheInvalidate marks cache lines covering [addr, addr+size) as invalid so
 // the next access re-fetches from memory. Call after a DMA write completes
 // before the CPU reads the buffer.
 func DCacheInvalidate(addr uintptr, size uintptr) {
-	arm.Asm("dsb 0xF")
+	arm.DSB()
 	end := addr + size
 	for a := addr &^ (dCacheLineSize - 1); a < end; a += dCacheLineSize {
 		scbDCIMVAC.Set(uint32(a))
 	}
-	arm.Asm("dsb 0xF")
-	arm.Asm("isb 0xF")
+	arm.DSB()
+	arm.ISB()
 }
 
 // DCacheFlush cleans and invalidates cache lines covering [addr, addr+size).
 // Use when the region is both written by the CPU and read by DMA (or vice
 // versa) and you want to synchronize in a single pass.
 func DCacheFlush(addr uintptr, size uintptr) {
-	arm.Asm("dsb 0xF")
+	arm.DSB()
 	end := addr + size
 	for a := addr &^ (dCacheLineSize - 1); a < end; a += dCacheLineSize {
 		scbDCCIMVAC.Set(uint32(a))
 	}
-	arm.Asm("dsb 0xF")
-	arm.Asm("isb 0xF")
+	arm.DSB()
+	arm.ISB()
 }

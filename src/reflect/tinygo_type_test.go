@@ -284,8 +284,8 @@ func TestArrayOfRuntimeConstruction(t *testing.T) {
 		Value *int
 	}
 
-	elemType := reflect.TypeOf(elem{})
-	compiledType := reflect.TypeOf([3]elem{})
+	elemType := reflect.TypeFor[elem]()
+	compiledType := reflect.TypeFor[[3]elem]()
 	if got := reflect.ArrayOf(3, elemType); got != compiledType {
 		t.Fatalf("ArrayOf(3, elem) = %v, want existing type %v", got, compiledType)
 	}
@@ -333,21 +333,21 @@ func TestArrayOfRuntimeConstruction(t *testing.T) {
 		reflect.ArrayOf(-1, elemType)
 	})
 	checkPanic("overflowing ArrayOf size", func() {
-		reflect.ArrayOf(int(^uint(0)>>1), reflect.TypeOf(int(0)))
+		reflect.ArrayOf(int(^uint(0)>>1), reflect.TypeFor[int]())
 	})
 }
 
 func TestChanOfRuntimeConstruction(t *testing.T) {
 	type elem int
 
-	elemType := reflect.TypeOf(elem(0))
+	elemType := reflect.TypeFor[elem]()
 	compiledTypes := []struct {
 		dir  reflect.ChanDir
 		want reflect.Type
 	}{
-		{reflect.RecvDir, reflect.TypeOf((<-chan elem)(nil))},
-		{reflect.SendDir, reflect.TypeOf((chan<- elem)(nil))},
-		{reflect.BothDir, reflect.TypeOf((chan elem)(nil))},
+		{reflect.RecvDir, reflect.TypeFor[<-chan elem]()},
+		{reflect.SendDir, reflect.TypeFor[chan<- elem]()},
+		{reflect.BothDir, reflect.TypeFor[chan elem]()},
 	}
 	for _, test := range compiledTypes {
 		if got := reflect.ChanOf(test.dir, elemType); got != test.want {
@@ -355,7 +355,7 @@ func TestChanOfRuntimeConstruction(t *testing.T) {
 		}
 	}
 
-	dynamicElemType := reflect.ArrayOf(3, reflect.TypeOf(uint8(0)))
+	dynamicElemType := reflect.ArrayOf(3, reflect.TypeFor[uint8]())
 	dynamicTypes := []struct {
 		dir  reflect.ChanDir
 		name string
@@ -397,7 +397,7 @@ func TestChanOfRuntimeConstruction(t *testing.T) {
 		t.Fatalf("MakeChan(ChanOf(BothDir, [3]uint8), 3).Cap() = %d, want 3", got)
 	}
 	checkConstructedType[chan [3]uint8](t, channel)
-	channelMap := reflect.MakeMap(reflect.MapOf(chanType, reflect.TypeOf(int(0))))
+	channelMap := reflect.MakeMap(reflect.MapOf(chanType, reflect.TypeFor[int]()))
 	channelMap.SetMapIndex(channel, reflect.ValueOf(42))
 	if got := channelMap.MapIndex(channel).Int(); got != 42 {
 		t.Fatalf("map value with dynamic channel key = %d, want 42", got)
@@ -416,7 +416,7 @@ func TestChanOfRuntimeConstruction(t *testing.T) {
 		reflect.ChanOf(0, elemType)
 	})
 	checkPanic("oversized channel element", func() {
-		reflect.ChanOf(reflect.BothDir, reflect.TypeOf((*[1 << 16]byte)(nil)).Elem())
+		reflect.ChanOf(reflect.BothDir, reflect.TypeFor[[65536]byte]())
 	})
 }
 
@@ -424,9 +424,9 @@ func TestMapOfRuntimeConstruction(t *testing.T) {
 	type key string
 	type elem float64
 
-	keyType := reflect.TypeOf(key(""))
-	elemType := reflect.TypeOf(elem(0))
-	compiledType := reflect.TypeOf(map[key]elem(nil))
+	keyType := reflect.TypeFor[key]()
+	elemType := reflect.TypeFor[elem]()
+	compiledType := reflect.TypeFor[map[key]elem]()
 	mapType := reflect.MapOf(keyType, elemType)
 	if mapType != compiledType {
 		t.Fatalf("MapOf(key, elem) = %v, want existing type %v", mapType, compiledType)
@@ -451,7 +451,7 @@ func TestMapOfRuntimeConstruction(t *testing.T) {
 		t.Fatalf("constructed map value = %v, want 1", got)
 	}
 
-	pointerType := reflect.TypeOf((*int)(nil))
+	pointerType := reflect.TypeFor[*int]()
 	pointerMap := reflect.MakeMap(reflect.MapOf(pointerType, pointerType))
 	keyPointer := new(int)
 	valuePointer := new(int)
@@ -463,7 +463,7 @@ func TestMapOfRuntimeConstruction(t *testing.T) {
 	}
 
 	type assertionElem uint32
-	assertionType := reflect.TypeOf(assertionElem(0))
+	assertionType := reflect.TypeFor[assertionElem]()
 	checkConstructedType[map[assertionElem]assertionElem](t,
 		reflect.MakeMap(reflect.MapOf(assertionType, assertionType)))
 
@@ -472,7 +472,7 @@ func TestMapOfRuntimeConstruction(t *testing.T) {
 			t.Fatal("MapOf accepted an invalid key type")
 		}
 	}()
-	reflect.MapOf(reflect.TypeOf((func())(nil)), reflect.TypeOf(false))
+	reflect.MapOf(reflect.TypeFor[func()](), reflect.TypeFor[bool]())
 }
 
 func TestFunctionSignatureIdentity(t *testing.T) {
@@ -554,7 +554,7 @@ func TestFunctionResultCount(t *testing.T) {
 func TestTinyGoTypeFor(t *testing.T) {
 	type (
 		mystring string
-		myiface  interface{}
+		myiface  any
 	)
 
 	testcases := []struct {
@@ -596,12 +596,12 @@ func TestElemOfNamedMultiPointer(t *testing.T) {
 func TestReflectedPointerTypeAssertions(t *testing.T) {
 	type named uint32
 
-	value := reflect.New(reflect.TypeOf(0)).Interface()
+	value := reflect.New(reflect.TypeFor[int]()).Interface()
 	if _, ok := value.(*int); !ok {
 		t.Fatalf("constructed %T failed a type assertion", value)
 	}
 
-	pointer := reflect.New(reflect.TypeOf(named(0)))
+	pointer := reflect.New(reflect.TypeFor[named]())
 	value = pointer.Interface()
 	if _, ok := value.(*named); !ok {
 		t.Fatalf("constructed %T failed a type assertion", value)
@@ -612,12 +612,12 @@ func TestReflectedPointerTypeAssertions(t *testing.T) {
 		t.Fatalf("constructed %T failed a type assertion", value)
 	}
 
-	value = reflect.New(reflect.TypeOf((****named)(nil))).Interface()
+	value = reflect.New(reflect.TypeFor[****named]()).Interface()
 	if _, ok := value.(*****named); !ok {
 		t.Errorf("constructed %T failed a type assertion", value)
 	}
 
-	value = reflect.New(reflect.TypeOf((*****named)(nil))).Interface()
+	value = reflect.New(reflect.TypeFor[*****named]()).Interface()
 	if _, ok := value.(******named); !ok {
 		t.Errorf("constructed %T failed a type assertion", value)
 	}
@@ -625,8 +625,8 @@ func TestReflectedPointerTypeAssertions(t *testing.T) {
 
 func TestSliceOfRuntimeConstruction(t *testing.T) {
 	type compiledElem int
-	compiledType := reflect.TypeOf([]compiledElem(nil))
-	if got := reflect.SliceOf(reflect.TypeOf(compiledElem(0))); got != compiledType {
+	compiledType := reflect.TypeFor[[]compiledElem]()
+	if got := reflect.SliceOf(reflect.TypeFor[compiledElem]()); got != compiledType {
 		t.Fatalf("SliceOf(compiledElem) = %v, want existing type %v", got, compiledType)
 	}
 
@@ -634,7 +634,7 @@ func TestSliceOfRuntimeConstruction(t *testing.T) {
 		Value *int
 	}
 
-	elemType := reflect.TypeOf(elem{})
+	elemType := reflect.TypeFor[elem]()
 	sliceType := reflect.SliceOf(elemType)
 	if got, want := sliceType.String(), "[]reflect_test.elem"; got != want {
 		t.Fatalf("SliceOf(elem).String() = %q, want %q", got, want)
@@ -662,8 +662,33 @@ func TestSliceOfRuntimeConstruction(t *testing.T) {
 	}
 }
 
+func TestStructOfFieldPanicOrder(t *testing.T) {
+	intType := reflect.TypeFor[int]()
+	for _, tc := range []struct {
+		name   string
+		fields []reflect.StructField
+		want   string
+	}{
+		{"empty name before nil type", []reflect.StructField{{}}, "reflect.StructOf: field 0 has no name"},
+		{"invalid name before nil type", []reflect.StructField{{Name: "1"}}, "reflect.StructOf: field 0 has invalid name"},
+		{"nil type before PkgPath", []reflect.StructField{{Name: "a"}}, "reflect.StructOf: field 0 has no type"},
+		{"nil type before next field", []reflect.StructField{{Name: "A"}, {Name: "1"}}, "reflect.StructOf: field 0 has no type"},
+		{"PkgPath before next field", []reflect.StructField{{Name: "a", Type: intType}, {Name: "1"}}, `reflect.StructOf: field "a" is unexported but missing PkgPath`},
+		{"Unicode name", []reflect.StructField{{Name: "É٣", Type: intType}, {Name: "É-", Type: intType}}, "reflect.StructOf: field 1 has invalid name"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			defer func() {
+				if got := recover(); got != tc.want {
+					t.Errorf("StructOf panicked with %v, want %s", got, tc.want)
+				}
+			}()
+			reflect.StructOf(tc.fields)
+		})
+	}
+}
+
 func TestStructOfLongTags(t *testing.T) {
-	uint64Type := reflect.TypeOf(uint64(0))
+	uint64Type := reflect.TypeFor[uint64]()
 	for _, length := range []int{0, 1, 127, 128, 255, 256, 16383, 16384} {
 		tag := reflect.StructTag(strings.Repeat("x", length))
 		fields := []reflect.StructField{{Name: "Field", Type: uint64Type, Tag: tag}}
@@ -712,20 +737,20 @@ func TestFuncOfType(t *testing.T) {
 		variadic bool
 		want     reflect.Type
 	}{
-		{want: reflect.TypeOf((func())(nil))},
+		{want: reflect.TypeFor[func()]()},
 		{
-			in:   []reflect.Type{reflect.TypeOf(funcOfNamed(0))},
-			want: reflect.TypeOf((func(funcOfNamed))(nil)),
+			in:   []reflect.Type{reflect.TypeFor[funcOfNamed]()},
+			want: reflect.TypeFor[func(funcOfNamed)](),
 		},
 		{
-			in:       []reflect.Type{reflect.TypeOf([]int(nil))},
+			in:       []reflect.Type{reflect.TypeFor[[]int]()},
 			variadic: true,
-			want:     reflect.TypeOf((func(...int))(nil)),
+			want:     reflect.TypeFor[func(...int)](),
 		},
 		{
-			in:   []reflect.Type{reflect.TypeOf(0)},
-			out:  []reflect.Type{reflect.TypeOf(false), reflect.TypeOf("")},
-			want: reflect.TypeOf((func(int) (bool, string))(nil)),
+			in:   []reflect.Type{reflect.TypeFor[int]()},
+			out:  []reflect.Type{reflect.TypeFor[bool](), reflect.TypeFor[string]()},
+			want: reflect.TypeFor[func(int) (bool, string)](),
 		},
 	}
 
@@ -744,16 +769,16 @@ func TestFuncOfType(t *testing.T) {
 }
 
 func TestFuncOfDynamicType(t *testing.T) {
-	parameterType := reflect.PointerTo(reflect.TypeOf(funcOfNamed(0)))
+	parameterType := reflect.PointerTo(reflect.TypeFor[funcOfNamed]())
 	got := reflect.FuncOf(
-		[]reflect.Type{parameterType, reflect.TypeOf([]string(nil))},
-		[]reflect.Type{reflect.TypeOf(false)},
+		[]reflect.Type{parameterType, reflect.TypeFor[[]string]()},
+		[]reflect.Type{reflect.TypeFor[bool]()},
 		true,
 	)
 	if got.String() != "func(*reflect_test.funcOfNamed, ...string) bool" {
 		t.Fatalf("FuncOf returned %v", got)
 	}
-	if got.In(0) != parameterType || got.In(1) != reflect.TypeOf([]string(nil)) || got.Out(0) != reflect.TypeOf(false) {
+	if got.In(0) != parameterType || got.In(1) != reflect.TypeFor[[]string]() || got.Out(0) != reflect.TypeFor[bool]() {
 		t.Fatalf("FuncOf returned incorrect parameter or result types")
 	}
 	if !got.IsVariadic() {
@@ -765,7 +790,7 @@ func TestFuncOfDynamicType(t *testing.T) {
 
 	in := make([]reflect.Type, 51)
 	for i := range in {
-		in[i] = reflect.TypeOf(0)
+		in[i] = reflect.TypeFor[int]()
 	}
 	if got := reflect.FuncOf(in, nil, false); got.NumIn() != len(in) {
 		t.Fatalf("FuncOf with 51 inputs has %d inputs", got.NumIn())
@@ -773,7 +798,7 @@ func TestFuncOfDynamicType(t *testing.T) {
 }
 
 func TestFuncOfResultCount(t *testing.T) {
-	result := reflect.TypeOf(funcOfNamed(0))
+	result := reflect.TypeFor[funcOfNamed]()
 	out := make([]reflect.Type, 128)
 	for i := range out {
 		out[i] = result
@@ -784,7 +809,7 @@ func TestFuncOfResultCount(t *testing.T) {
 		variadic bool
 	}{
 		{out: out},
-		{in: []reflect.Type{reflect.TypeOf([]int(nil))}, out: out[:127], variadic: true},
+		{in: []reflect.Type{reflect.TypeFor[[]int]()}, out: out[:127], variadic: true},
 	} {
 		typ := reflect.FuncOf(test.in, test.out, test.variadic)
 		if typ.NumIn() != len(test.in) || typ.NumOut() != len(test.out) || typ.IsVariadic() != test.variadic {
@@ -819,12 +844,12 @@ func TestFuncOfPanics(t *testing.T) {
 		reflect.FuncOf(nil, nil, true)
 	})
 	assertPanic("variadic with non-slice input", func() {
-		reflect.FuncOf([]reflect.Type{reflect.TypeOf(0)}, nil, true)
+		reflect.FuncOf([]reflect.Type{reflect.TypeFor[int]()}, nil, true)
 	})
 
 	in := make([]reflect.Type, 129)
 	for i := range in {
-		in[i] = reflect.TypeOf(0)
+		in[i] = reflect.TypeFor[int]()
 	}
 	assertPanic("too many arguments", func() {
 		reflect.FuncOf(in, nil, false)
@@ -832,7 +857,7 @@ func TestFuncOfPanics(t *testing.T) {
 
 	out := make([]reflect.Type, 129)
 	for i := range out {
-		out[i] = reflect.TypeOf(0)
+		out[i] = reflect.TypeFor[int]()
 	}
 	assertPanic("too many results", func() {
 		reflect.FuncOf(nil, out, false)
@@ -840,18 +865,18 @@ func TestFuncOfPanics(t *testing.T) {
 }
 
 func TestStructOfRuntimeConstruction(t *testing.T) {
-	uint64Type := reflect.TypeOf(uint64(0))
-	if got, want := reflect.StructOf([]reflect.StructField{{Name: "Y", Type: uint64Type}}), reflect.TypeOf(struct{ Y uint64 }{}); got != want {
+	uint64Type := reflect.TypeFor[uint64]()
+	if got, want := reflect.StructOf([]reflect.StructField{{Name: "Y", Type: uint64Type}}), reflect.TypeFor[struct{ Y uint64 }](); got != want {
 		t.Fatalf("StructOf({Y uint64}) = %v, want existing type %v", got, want)
 	}
-	if got, want := reflect.StructOf(nil), reflect.TypeOf(struct{}{}); got != want {
+	if got, want := reflect.StructOf(nil), reflect.TypeFor[struct{}](); got != want {
 		t.Fatalf("StructOf(nil) = %v, want existing type %v", got, want)
 	}
 
-	pointerType := reflect.TypeOf((*int)(nil))
+	pointerType := reflect.TypeFor[*int]()
 	arrayType := reflect.ArrayOf(2, pointerType)
 	fields := []reflect.StructField{
-		{Name: "Byte", Type: reflect.TypeOf(byte(0))},
+		{Name: "Byte", Type: reflect.TypeFor[byte]()},
 		{Name: "Pointer", Type: pointerType},
 		{Name: "Pointers", Type: arrayType, Tag: `json:"pointers"`},
 	}
@@ -899,8 +924,8 @@ func TestStructOfRuntimeConstruction(t *testing.T) {
 		B [0]uint64
 	}
 	trailingZeroType := reflect.StructOf([]reflect.StructField{
-		{Name: "Byte", Type: reflect.TypeOf(byte(0))},
-		{Name: "Zero", Type: reflect.TypeOf([0]uint64{})},
+		{Name: "Byte", Type: reflect.TypeFor[byte]()},
+		{Name: "Zero", Type: reflect.TypeFor[[0]uint64]()},
 	})
 	if got, want := trailingZeroType.Size(), unsafe.Sizeof(trailingZeroLayout{}); got != want {
 		t.Fatalf("StructOf with trailing zero-sized field has size %d, want %d", got, want)
@@ -932,7 +957,7 @@ func TestStructOfRuntimeConstruction(t *testing.T) {
 		t.Fatal("dynamic struct value is not equal to itself")
 	}
 
-	structMap := reflect.MakeMap(reflect.MapOf(structType, reflect.TypeOf(int(0))))
+	structMap := reflect.MakeMap(reflect.MapOf(structType, reflect.TypeFor[int]()))
 	structMap.SetMapIndex(value, reflect.ValueOf(7))
 	if got := structMap.MapIndex(value).Int(); got != 7 {
 		t.Fatalf("map value with dynamic struct key = %d, want 7", got)
@@ -940,7 +965,7 @@ func TestStructOfRuntimeConstruction(t *testing.T) {
 
 	embeddedType := reflect.StructOf([]reflect.StructField{{
 		Name:      "StructOfEmbedded",
-		Type:      reflect.TypeOf(StructOfEmbedded{}),
+		Type:      reflect.TypeFor[StructOfEmbedded](),
 		Anonymous: true,
 	}})
 	if got, want := embeddedType.String(), "struct { reflect_test.StructOfEmbedded }"; got != want {
@@ -955,7 +980,7 @@ func TestStructOfRuntimeConstruction(t *testing.T) {
 	unexportedType := reflect.StructOf([]reflect.StructField{{
 		Name:    "value",
 		PkgPath: "reflect_test",
-		Type:    reflect.TypeOf(int(0)),
+		Type:    reflect.TypeFor[int](),
 	}})
 	if got := unexportedType.Field(0).PkgPath; got != "reflect_test" {
 		t.Fatalf("unexported field PkgPath = %q, want %q", got, "reflect_test")
@@ -963,7 +988,7 @@ func TestStructOfRuntimeConstruction(t *testing.T) {
 
 	if reflect.StructOf([]reflect.StructField{{
 		Name: "Values",
-		Type: reflect.TypeOf([]int(nil)),
+		Type: reflect.TypeFor[[]int](),
 	}}).Comparable() {
 		t.Fatal("StructOf with slice field is comparable")
 	}
@@ -1000,7 +1025,7 @@ func TestStructOfRuntimeConstruction(t *testing.T) {
 	})
 	methodType := reflect.StructOf([]reflect.StructField{{
 		Name:      "StructOfEmbeddedWithMethod",
-		Type:      reflect.TypeOf(StructOfEmbeddedWithMethod{}),
+		Type:      reflect.TypeFor[StructOfEmbeddedWithMethod](),
 		Anonymous: true,
 	}})
 	if methodType.NumMethod() != 1 {
@@ -1017,7 +1042,7 @@ func TestStructOfRuntimeConstruction(t *testing.T) {
 	if got := methodValue.MethodByName("Method").Call(nil)[0].Int(); got != 42 {
 		t.Fatalf("StructOf method value returned %d, want 42", got)
 	}
-	interfaceType := reflect.TypeOf((*structOfMethod)(nil)).Elem()
+	interfaceType := reflect.TypeFor[structOfMethod]()
 	if !methodType.Implements(interfaceType) {
 		t.Fatal("StructOf type does not implement structOfMethod")
 	}
@@ -1048,7 +1073,7 @@ func TestStructOfRuntimeConstruction(t *testing.T) {
 
 	pointerMethodType := reflect.StructOf([]reflect.StructField{{
 		Name:      "StructOfEmbeddedPointer",
-		Type:      reflect.TypeOf((*StructOfEmbeddedPointer)(nil)),
+		Type:      reflect.TypeFor[*StructOfEmbeddedPointer](),
 		Anonymous: true,
 	}})
 	pointerMethodValue := reflect.New(pointerMethodType).Elem()
@@ -1069,7 +1094,7 @@ func TestStructOfRuntimeConstruction(t *testing.T) {
 	}
 	interfaceMethodType := reflect.StructOf([]reflect.StructField{{
 		Name:      "StructOfEmbeddedInterface",
-		Type:      reflect.TypeOf((*StructOfEmbeddedInterface)(nil)).Elem(),
+		Type:      reflect.TypeFor[StructOfEmbeddedInterface](),
 		Anonymous: true,
 	}})
 	if !interfaceMethodType.Implements(interfaceType) {
@@ -1093,7 +1118,7 @@ func TestStructOfRuntimeConstruction(t *testing.T) {
 	}
 	abiType := reflect.StructOf([]reflect.StructField{{
 		Name:      "StructOfEmbeddedABI",
-		Type:      reflect.TypeOf(StructOfEmbeddedABI{}),
+		Type:      reflect.TypeFor[StructOfEmbeddedABI](),
 		Anonymous: true,
 	}})
 	abiValue := reflect.New(abiType).Elem()
@@ -1133,7 +1158,7 @@ func TestStructOfRuntimeConstruction(t *testing.T) {
 	checkPanic("map with uncomparable struct key", func() {
 		reflect.MapOf(reflect.StructOf([]reflect.StructField{{
 			Name: "Values",
-			Type: reflect.TypeOf([]int(nil)),
+			Type: reflect.TypeFor[[]int](),
 		}}), uint64Type)
 	})
 }
@@ -1180,12 +1205,12 @@ func TestCanSeqFunction(t *testing.T) {
 		wantSeq  bool
 		wantSeq2 bool
 	}{
-		{"seq", reflect.TypeOf(func(func(int) bool) {}), true, false},
-		{"seq2", reflect.TypeOf(func(func(int, string) bool) {}), false, true},
-		{"no result", reflect.TypeOf(func(func(int)) {}), false, false},
-		{"named bool", reflect.TypeOf(func(func(int) namedBool) {}), false, false},
-		{"outer result", reflect.TypeOf(func(func(int) bool) bool { return false }), false, false},
-		{"two inputs", reflect.TypeOf(func(func(int) bool, int) {}), false, false},
+		{"seq", reflect.TypeFor[func(func(int) bool)](), true, false},
+		{"seq2", reflect.TypeFor[func(func(int, string) bool)](), false, true},
+		{"no result", reflect.TypeFor[func(func(int))](), false, false},
+		{"named bool", reflect.TypeFor[func(func(int) namedBool)](), false, false},
+		{"outer result", reflect.TypeFor[func(func(int) bool) bool](), false, false},
+		{"two inputs", reflect.TypeFor[func(func(int) bool, int)](), false, false},
 	}
 
 	for _, test := range tests {
@@ -1208,5 +1233,15 @@ func TestPointerToPointerComparable(t *testing.T) {
 		if !typ.Comparable() {
 			t.Errorf("TypeOf(%v).Comparable() = false, want true", typ)
 		}
+	}
+}
+
+func TestStructTagHexEscapes(t *testing.T) {
+	typ := reflect.TypeOf(struct {
+		A int "\x1d\x1e\x1f\ufdef\U000e000f"
+	}{})
+	want := `struct { A int "\x1d\x1e\x1f\ufdef\U000e000f" }`
+	if got := typ.String(); got != want {
+		t.Errorf("String() = %s, want %s", got, want)
 	}
 }

@@ -34,17 +34,6 @@ const LEDC_HS_SIG_OUT0_IDX = 71
 
 const ledcChannelsESP32 = 8
 
-// Bit positions in HSCHn_CONF0, HSCHn_CONF1 and HSTIMERn_CONF.
-const (
-	ledcTimerSelPos = 0       // CONF0, which timer the channel follows
-	ledcSigOutEn    = 1 << 2  // CONF0, let the channel drive the pin
-	ledcDutyInc     = 1 << 30 // CONF1
-	ledcDutyStart   = 1 << 31 // CONF1, apply the other CONF1 fields
-	ledcDivNumPos   = 5       // TIMER CONF, clock divider
-	ledcTimerRst    = 1 << 24 // TIMER CONF
-	ledcTickSelAPB  = 1 << 25 // TIMER CONF, 1 is APB_CLK and 0 is REF_TICK
-)
-
 var (
 	PWM0 = &LEDCPWM{SigOutBase: LEDC_HS_SIG_OUT0_IDX, NumChannels: ledcChannelsESP32, timerNum: 0}
 	PWM1 = &LEDCPWM{SigOutBase: LEDC_HS_SIG_OUT0_IDX, NumChannels: ledcChannelsESP32, timerNum: 1}
@@ -83,14 +72,14 @@ func (pwm *LEDCPWM) enableClock() {
 // makes the new values take effect.
 func (pwm *LEDCPWM) setTimerConf(dutyRes uint8, divReg uint32) {
 	conf := &esp.LEDC.HSTIMER[pwm.timerNum].CONF
-	value := uint32(dutyRes) | divReg<<ledcDivNumPos | ledcTickSelAPB
-	conf.Set(value | ledcTimerRst)
+	value := uint32(dutyRes) | divReg<<esp.LEDC_HSTIMER_CONF_DIV_NUM_Pos | esp.LEDC_HSTIMER_CONF_TICK_SEL
+	conf.Set(value | esp.LEDC_HSTIMER_CONF_RST)
 	conf.Set(value)
 }
 
 // chanDisable stops a channel from driving its pin.
 func chanDisable(ch uint8) {
-	esp.LEDC.HSCH[ch].CONF0.ClearBits(ledcSigOutEn)
+	esp.LEDC.HSCH[ch].CONF0.ClearBits(esp.LEDC_HSCH_CONF0_SIG_OUT_EN)
 }
 
 // chanOp does the work for one channel, numbered 0 to 7. It either sets the
@@ -103,17 +92,17 @@ func (pwm *LEDCPWM) chanOp(ch uint8, op ledcChanOp, duty uint32) {
 
 	// No fade steps. With DUTY_NUM 1 the channel stays busy one more period and
 	// drops a new DUTY_START. See ESP32 TRM v5.8 section 28.2.3 Channels.
-	const conf1 = ledcDutyInc | ledcDutyStart
+	const conf1 = esp.LEDC_HSCH_CONF1_DUTY_INC | esp.LEDC_HSCH_CONF1_DUTY_START
 
 	switch op {
 	case ledcChanOpInit:
 		esp.LEDC.HSCH[ch].HPOINT.Set(0)
 		esp.LEDC.HSCH[ch].DUTY.Set(0)
 		esp.LEDC.HSCH[ch].CONF1.Set(conf1)
-		conf0.Set(uint32(pwm.timerNum)<<ledcTimerSelPos | ledcSigOutEn)
+		conf0.Set(uint32(pwm.timerNum)<<esp.LEDC_HSCH_CONF0_TIMER_SEL_Pos | esp.LEDC_HSCH_CONF0_SIG_OUT_EN)
 	case ledcChanOpSetDuty:
 		esp.LEDC.HSCH[ch].DUTY.Set(duty)
 		esp.LEDC.HSCH[ch].CONF1.Set(conf1)
-		conf0.SetBits(ledcSigOutEn)
+		conf0.SetBits(esp.LEDC_HSCH_CONF0_SIG_OUT_EN)
 	}
 }

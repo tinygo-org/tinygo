@@ -1,4 +1,4 @@
-//go:build arm7tdmi && !mgbadebug
+//go:build arm7tdmi
 
 package runtime
 
@@ -30,6 +30,8 @@ const zeroSizeAllocPtr uintptr = 16 // points somewhere in the BIOS which is not
 func main() {
 	// Initialize .data and .bss sections.
 	preinit()
+
+	initStdio()
 
 	// Run program.
 	run()

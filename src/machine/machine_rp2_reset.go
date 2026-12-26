@@ -11,6 +11,8 @@ import "device/rp"
 func ResetReason() ResetCause {
 	raw := ResetReasonRaw()
 	switch {
+	case raw&resetDeepSleepFlag != 0:
+		return ResetDeepSleep
 	case raw&rp.WATCHDOG_REASON_FORCE != 0:
 		return ResetSoftware
 	case raw&rp.WATCHDOG_REASON_TIMER != 0:

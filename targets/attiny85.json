@@ -2,7 +2,7 @@
 	"inherits": ["avr"],
 	"inheritable-only": true,
 	"cpu": "attiny85",
-	"build-tags": ["attiny85", "attiny", "machine.spi"],
+	"build-tags": ["attiny85", "attiny", "machine.spi", "machine.spi_tx", "machine.i2c"],
 	"cflags": [
 		"-D__AVR_ARCH__=25"
 	],

@@ -1,4 +1,4 @@
-//go:build esp32c3 || esp32c5 || esp32c6 || esp32s3
+//go:build esp32 || esp32c3 || esp32c5 || esp32c6 || esp32s3
 
 package machine
 
@@ -10,10 +10,10 @@ import (
 	"unsafe"
 )
 
-// I2S on the ESP32-C3, ESP32-C6 and ESP32-S3 (I2S0 only).
+// I2S on the ESP32, ESP32-C3, ESP32-C5, ESP32-C6 and ESP32-S3 (I2S0 only).
 //
-// Samples are copied into a ring of RAM buffers that GDMA channel 0 plays or
-// fills in the background, so audio keeps running between calls.
+// Samples are copied into a ring of RAM buffers that DMA plays or fills in
+// the background, so audio keeps running between calls.
 type I2S struct {
 	Bus *esp.I2S_Type
 
@@ -46,7 +46,8 @@ type i2sRing struct {
 	pos    int
 }
 
-// i2sDescriptor is a GDMA link descriptor (IDF hal/include/hal/dma_types.h).
+// i2sDescriptor is a DMA link descriptor (IDF hal/include/hal/dma_types.h).
+// The ESP32 lldesc_t has the same layout (IDF soc/esp32/include/soc/lldesc.h).
 type i2sDescriptor struct {
 	dw0  uint32
 	buf  uint32
@@ -58,7 +59,7 @@ const (
 	i2sBufferCount = 4
 	i2sBufferBytes = i2sBufferWords * 4
 
-	// GDMA can read the next descriptor early, so three descriptors leave one
+	// DMA can read the next descriptor early, so three descriptors leave one
 	// buffer of time to update a finished descriptor.
 	i2sDescCount = 3
 
@@ -67,29 +68,11 @@ const (
 	i2sDescLenPos   = 12
 )
 
-// GDMA channel bits, the same on C3, C6 and S3 (IDF soc/*/include/soc/gdma_struct.h).
 const (
-	gdmaConf0Rst      = 1 << 0
-	gdmaInConf0Burst  = 1<<2 | 1<<3
-	gdmaOutConf0Burst = 1<<4 | 1<<5
-	gdmaPeriSelI2S0   = 3
+	i2sPLL160MClockFreq = 160000000
+	i2sMCLKMultiple     = 256
+	i2sMCLKDivNumMax    = 255
 )
-
-// I2S clock values from IDF hal/esp32c3/include/hal/i2s_ll.h.
-const (
-	i2sPLL160MClockSel   = 2
-	i2sPLL160MClockFreq  = 160000000
-	i2sMCLKMultiple      = 256
-	i2sMCLKDividerMax    = 511
-	i2sMCLKDivNumMax     = 255
-	i2sUpdateTimeoutLoop = 100000
-)
-
-// i2sGDMA holds the GDMA channel 0 registers. The layout differs per chip.
-type i2sGDMA struct {
-	outConf0, outLink, outPeriSel, outIntEna, outIntClr, outIntSt, outEOFAddr *volatile.Register32
-	inConf0, inLink, inPeriSel, inIntEna, inIntClr, inIntSt, inEOFAddr        *volatile.Register32
-}
 
 var I2S0 = I2S{Bus: esp.I2S0}
 
@@ -128,41 +111,8 @@ func (i2s *I2S) Configure(config I2SConfig) error {
 
 	i2sEnableClocks()
 
-	bits := uint32(config.DataFormat) - 1
-	txConf := uint32(esp.I2S_TX_CONF_TX_TDM_EN | esp.I2S_TX_CONF_TX_PCM_BYPASS | esp.I2S_TX_CONF_TX_STOP_EN |
-		esp.I2S_TX_CONF_TX_LEFT_ALIGN | esp.I2S_TX_CONF_TX_MONO_FST_VLD)
-	rxConf := uint32(esp.I2S_RX_CONF_RX_TDM_EN | esp.I2S_RX_CONF_RX_PCM_BYPASS | esp.I2S_RX_CONF_RX_LEFT_ALIGN |
-		esp.I2S_RX_CONF_RX_MONO_FST_VLD | 2<<esp.I2S_RX_CONF_RX_STOP_MODE_Pos)
-	if slave {
-		txConf |= esp.I2S_TX_CONF_TX_SLAVE_MOD
-		rxConf |= esp.I2S_RX_CONF_RX_SLAVE_MOD
-	}
-	if config.Mode == I2SModeSourceReceiver {
-		// RX uses the TX BCK and WS (esp-hal src/i2s/master.rs, Config::Tdm).
-		txConf |= esp.I2S_TX_CONF_SIG_LOOPBACK
-		rxConf |= esp.I2S_RX_CONF_RX_SLAVE_MOD
-	}
-	msbShift := uint32(0)
-	if config.Standard == I2StandardPhilips {
-		msbShift = 1
-	}
-
-	i2s.Bus.TX_CONF.Set(txConf)
-	i2s.Bus.SetTX_CONF1_TX_TDM_WS_WIDTH(bits)
-	i2s.Bus.SetTX_CONF1_TX_BITS_MOD(bits)
-	i2s.Bus.SetTX_CONF1_TX_HALF_SAMPLE_BITS(bits)
-	i2s.Bus.SetTX_CONF1_TX_TDM_CHAN_BITS(bits)
-	i2s.Bus.TX_TDM_CTRL.Set(1<<esp.I2S_TX_TDM_CTRL_TX_TDM_TOT_CHAN_NUM_Pos | 3)
-
-	i2s.Bus.RX_CONF.Set(rxConf)
-	i2s.Bus.SetRX_CONF1_RX_TDM_WS_WIDTH(bits)
-	i2s.Bus.SetRX_CONF1_RX_BITS_MOD(bits)
-	i2s.Bus.SetRX_CONF1_RX_HALF_SAMPLE_BITS(bits)
-	i2s.Bus.SetRX_CONF1_RX_TDM_CHAN_BITS(bits)
-	i2s.setMSBShift(msbShift)
-	i2s.Bus.RX_TDM_CTRL.Set(1<<esp.I2S_RX_TDM_CTRL_RX_TDM_TOT_CHAN_NUM_Pos | 3)
-
 	i2s.config = config
+	i2s.configureBus(slave)
 	if err := i2s.setClock(config.AudioFrequency); err != nil {
 		return err
 	}
@@ -188,8 +138,8 @@ func (i2s *I2S) Configure(config I2SConfig) error {
 		volatile.StoreUint32(&i2s.rxDesc[i].next, uint32(uintptr(unsafe.Pointer(&i2s.rxDesc[next]))))
 	}
 
-	i2sGDMARegs.outIntEna.ClearBits(gdmaOutEOF)
-	i2sGDMARegs.inIntEna.ClearBits(gdmaInSucEOF)
+	i2sDMARegs.outIntEna.ClearBits(i2sOutEOF)
+	i2sDMARegs.inIntEna.ClearBits(i2sInSucEOF)
 	i2sEnableInterrupt()
 
 	i2s.configured = true
@@ -268,23 +218,8 @@ func (i2s *I2S) setClock(freq uint32) error {
 		return ErrInvalidSampleFrequency
 	}
 
-	// Same as i2s_ll_tx_set_mclk in IDF hal/esp32c3/include/hal/i2s_ll.h.
-	var x, y, z, yn1 uint64
-	if denom != 0 && numer != 0 {
-		if numer*2 > denom {
-			yn1 = 1
-			z = denom - numer
-		} else {
-			z = numer
-		}
-		x = denom/z - 1
-		y = denom % z
-	}
-
-	bckDiv := uint32(i2sMCLKMultiple/(2*uint32(i2s.config.DataFormat))) - 1
-	i2sSetTxClock(uint32(integ), uint32(x), uint32(y), uint32(z), uint32(yn1))
-	i2sSetRxClock(uint32(integ), uint32(x), uint32(y), uint32(z), uint32(yn1))
-	i2s.setBCKDiv(bckDiv)
+	bckDiv := uint32(i2sMCLKMultiple / (2 * uint32(i2s.config.DataFormat)))
+	i2s.setClockDiv(uint32(integ), uint32(denom), uint32(numer), bckDiv)
 	return nil
 }
 
@@ -408,15 +343,15 @@ func (r *i2sRing) reset() {
 // TX and RX share one edge-triggered CPU interrupt on C3 and C6. Loop until both
 // are clear, otherwise a late event keeps the line high and no new edge comes.
 func (i2s *I2S) handleInterrupt() {
-	g := &i2sGDMARegs
+	g := &i2sDMARegs
 	for {
-		out := g.outIntSt.Get()&gdmaOutEOF != 0
-		in := g.inIntSt.Get()&gdmaInSucEOF != 0
+		out := g.outIntSt.Get()&i2sOutEOF != 0
+		in := g.inIntSt.Get()&i2sInSucEOF != 0
 		if !out && !in {
 			return
 		}
 		if out {
-			g.outIntClr.Set(gdmaOutEOF)
+			g.outIntClr.Set(i2sOutEOF)
 			last := i2sDescIndex(&i2s.txDesc, g.outEOFAddr.Get())
 			for last >= 0 {
 				d := i2s.txNext
@@ -428,7 +363,7 @@ func (i2s *I2S) handleInterrupt() {
 			}
 		}
 		if in {
-			g.inIntClr.Set(gdmaInSucEOF)
+			g.inIntClr.Set(i2sInSucEOF)
 			last := i2sDescIndex(&i2s.rxDesc, g.inEOFAddr.Get())
 			for last >= 0 {
 				d := i2s.rxNext
@@ -517,7 +452,6 @@ func (i2s *I2S) start() {
 	if i2s.running {
 		return
 	}
-	g := &i2sGDMARegs
 	i2s.tx.reset()
 	i2s.rx.reset()
 	i2s.writing.Set(0)
@@ -531,18 +465,7 @@ func (i2s *I2S) start() {
 		}
 		i2s.rx.done = i2sDescCount
 		i2s.rxNext = 0
-
-		i2s.Bus.RX_CONF.SetBits(esp.I2S_RX_CONF_RX_RESET | esp.I2S_RX_CONF_RX_FIFO_RESET)
-		i2s.Bus.RX_CONF.ClearBits(esp.I2S_RX_CONF_RX_RESET | esp.I2S_RX_CONF_RX_FIFO_RESET)
-		i2s.Bus.RXEOF_NUM.Set(i2sBufferBytes)
-		g.inConf0.Set(gdmaConf0Rst)
-		g.inConf0.Set(gdmaInConf0Burst)
-		g.inPeriSel.Set(gdmaPeriSelI2S0)
-		i2sStartInLink(uint32(uintptr(unsafe.Pointer(&i2s.rxDesc[0]))))
-		g.inIntClr.Set(gdmaInSucEOF)
-		g.inIntEna.SetBits(gdmaInSucEOF)
-		i2s.update(&i2s.Bus.RX_CONF, esp.I2S_RX_CONF_RX_UPDATE)
-		i2s.Bus.RX_CONF.SetBits(esp.I2S_RX_CONF_RX_START)
+		i2s.startRx()
 	}
 
 	if i2s.txEnabled() {
@@ -551,24 +474,7 @@ func (i2s *I2S) start() {
 			i2s.txData[d] = false
 		}
 		i2s.txNext = 0
-
-		i2s.Bus.TX_CONF.SetBits(esp.I2S_TX_CONF_TX_RESET | esp.I2S_TX_CONF_TX_FIFO_RESET)
-		i2s.Bus.TX_CONF.ClearBits(esp.I2S_TX_CONF_TX_RESET | esp.I2S_TX_CONF_TX_FIFO_RESET)
-		g.outConf0.Set(gdmaConf0Rst)
-		g.outConf0.Set(gdmaOutConf0Burst)
-		g.outPeriSel.Set(gdmaPeriSelI2S0)
-		i2sStartOutLink(uint32(uintptr(unsafe.Pointer(&i2s.txDesc[0]))))
-		g.outIntClr.Set(gdmaOutEOF)
-		g.outIntEna.SetBits(gdmaOutEOF)
-		i2s.update(&i2s.Bus.TX_CONF, esp.I2S_TX_CONF_TX_UPDATE)
-		i2s.Bus.TX_CONF.SetBits(esp.I2S_TX_CONF_TX_START)
-	}
-}
-
-// update syncs the register values into the I2S clock domain.
-func (i2s *I2S) update(reg *volatile.Register32, bit uint32) {
-	reg.SetBits(bit)
-	for i := 0; i < i2sUpdateTimeoutLoop && reg.HasBits(bit); i++ {
+		i2s.startTx()
 	}
 }
 
@@ -576,26 +482,11 @@ func (i2s *I2S) stop() {
 	if !i2s.running {
 		return
 	}
-	g := &i2sGDMARegs
-	g.outIntEna.ClearBits(gdmaOutEOF)
-	g.inIntEna.ClearBits(gdmaInSucEOF)
-	i2s.Bus.TX_CONF.ClearBits(esp.I2S_TX_CONF_TX_START)
-	i2s.Bus.RX_CONF.ClearBits(esp.I2S_RX_CONF_RX_START)
-	i2sStopLinks()
-	g.outIntClr.Set(gdmaOutEOF)
-	g.inIntClr.Set(gdmaInSucEOF)
+	g := &i2sDMARegs
+	g.outIntEna.ClearBits(i2sOutEOF)
+	g.inIntEna.ClearBits(i2sInSucEOF)
+	i2s.stopBus()
+	g.outIntClr.Set(i2sOutEOF)
+	g.inIntClr.Set(i2sInSucEOF)
 	i2s.running = false
-}
-
-// i2sSetClockDiv writes a fixed divider first and then the real one, as
-// i2s_ll_tx_set_mclk does (IDF hal/esp32c3/include/hal/i2s_ll.h).
-func i2sSetClockDiv(conf, divConf *volatile.Register32, divNumPos, div, x, y, z, yn1 uint32) {
-	conf.ReplaceBits(7, 0xff, uint8(divNumPos))
-	divConf.Set(i2sClockDivConf(317, 7, 3, 0))
-	conf.ReplaceBits(div, 0xff, uint8(divNumPos))
-	divConf.Set(i2sClockDivConf(x, y, z, yn1))
-}
-
-func i2sClockDivConf(x, y, z, yn1 uint32) uint32 {
-	return x<<18 | y<<9 | z | yn1<<27
 }

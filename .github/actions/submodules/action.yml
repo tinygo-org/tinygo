@@ -1,9 +1,13 @@
 name: Check out submodules
 description: Check out the submodules in parallel
+inputs:
+  paths:
+    description: Submodule paths to check out, all submodules if empty
+    default: ''
 
 runs:
   using: composite
   steps:
     - name: Check out submodules
       shell: sh
-      run: git submodule update --init --depth=1 --jobs=4
+      run: git submodule update --init --depth=1 --jobs=4 ${{ inputs.paths }}

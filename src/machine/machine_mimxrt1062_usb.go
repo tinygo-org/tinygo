@@ -21,14 +21,12 @@ var _usb_dma_start [0]byte
 
 // Layout of the non cacheable USB DMA region (4 KiB, see linker script).
 // The USB DMA cannot access DTCM, so the region is at the top of OCRAM.
-var (
-	usbRAMBase    = uintptr(unsafe.Pointer(&_usb_dma_start))
-	usbDQHBase    = usbRAMBase + 0x000 // 16 * 64 B, 2 KiB aligned
-	usbDTDBase    = usbRAMBase + 0x400 // 16 * 32 B
-	usbOutBufBase = usbRAMBase + 0x600 // 8 * 64 B
-	usbInBufBase  = usbRAMBase + 0x800 // 8 * 64 B
-	usbEP0InBase  = usbRAMBase + 0xA00 // 256 B for EP0 IN control data
-)
+func usbRAMBase() uintptr    { return uintptr(unsafe.Pointer(&_usb_dma_start)) }
+func usbDQHBase() uintptr    { return usbRAMBase() + 0x000 } // 16 * 64 B, 2 KiB aligned
+func usbDTDBase() uintptr    { return usbRAMBase() + 0x400 } // 16 * 32 B
+func usbOutBufBase() uintptr { return usbRAMBase() + 0x600 } // 8 * 64 B
+func usbInBufBase() uintptr  { return usbRAMBase() + 0x800 } // 8 * 64 B
+func usbEP0InBase() uintptr  { return usbRAMBase() + 0xA00 } // 256 B for EP0 IN control data
 
 const usbEP0InLen = 256
 
@@ -65,7 +63,7 @@ func dqh(ep uint32, in bool) *usbDQH {
 	if in {
 		i++
 	}
-	return (*usbDQH)(unsafe.Pointer(usbDQHBase + uintptr(i)*64))
+	return (*usbDQH)(unsafe.Pointer(usbDQHBase() + uintptr(i)*64))
 }
 
 func dtd(ep uint32, in bool) *usbDTD {
@@ -73,19 +71,19 @@ func dtd(ep uint32, in bool) *usbDTD {
 	if in {
 		i++
 	}
-	return (*usbDTD)(unsafe.Pointer(usbDTDBase + uintptr(i)*32))
+	return (*usbDTD)(unsafe.Pointer(usbDTDBase() + uintptr(i)*32))
 }
 
 func epOutBuf(ep uint32) []byte {
-	return unsafe.Slice((*byte)(unsafe.Pointer(usbOutBufBase+uintptr(ep)*64)), 64)
+	return unsafe.Slice((*byte)(unsafe.Pointer(usbOutBufBase()+uintptr(ep)*64)), 64)
 }
 
 func epInBuf(ep uint32) []byte {
-	return unsafe.Slice((*byte)(unsafe.Pointer(usbInBufBase+uintptr(ep)*64)), 64)
+	return unsafe.Slice((*byte)(unsafe.Pointer(usbInBufBase()+uintptr(ep)*64)), 64)
 }
 
 func ep0InXferBuf() []byte {
-	return unsafe.Slice((*byte)(unsafe.Pointer(usbEP0InBase)), usbEP0InLen)
+	return unsafe.Slice((*byte)(unsafe.Pointer(usbEP0InBase())), usbEP0InLen)
 }
 
 // endptCtrl returns ENDPTCTRL[ep] (the registers are consecutive).
@@ -140,7 +138,7 @@ func (dev *USBDevice) Configure(config UARTConfig) {
 	dqh(0, false).config.Set(64<<16 | dqhIOS)
 	dqh(0, true).config.Set(64 << 16)
 	// In device mode, ASYNCLISTADDR is ENDPTLISTADDR (same offset 0x158).
-	nxp.USB1.ASYNCLISTADDR.Set(uint32(usbDQHBase))
+	nxp.USB1.ASYNCLISTADDR.Set(uint32(usbDQHBase()))
 
 	// The shared machine/usb stack assumes 64-byte (full-speed) endpoints.
 	nxp.USB1.PORTSC1.SetBits(nxp.USB_PORTSC1_PFSC)
@@ -169,7 +167,7 @@ func mimxrtSerialNumber() string {
 }
 
 func usbRAMClear() {
-	p := unsafe.Slice((*volatile.Register32)(unsafe.Pointer(usbRAMBase)), 0x1000/4)
+	p := unsafe.Slice((*volatile.Register32)(unsafe.Pointer(usbRAMBase())), 0x1000/4)
 	for i := range p {
 		p[i].Set(0)
 	}
@@ -295,7 +293,7 @@ func handleEP0Setup() {
 	// A control write has an OUT data stage. Prime EP0 OUT before the
 	// dispatch so the handler can read it with ReceiveUSBControlPacket.
 	if !usbSetupIn && setup.WLength > 0 {
-		usbPrime(0, false, usbOutBufBase, 64)
+		usbPrime(0, false, usbOutBufBase(), 64)
 	}
 
 	ok := false
@@ -329,7 +327,7 @@ func usbPrime(ep uint32, in bool, addr uintptr, size int) {
 	q.token.Set(0)
 
 	// Descriptor writes must reach memory before the prime register write.
-	arm.Asm("dsb 0xF")
+	arm.DSB()
 
 	mask := uint32(1) << ep
 	if in {
@@ -395,7 +393,7 @@ func initEndpoint(ep, config uint32) {
 	} else {
 		dqh(ep, false).config.Set(64<<16 | dqhZLTDisable)
 		endptCtrl(ep).SetBits(t<<epctrlRXTPos | epctrlRXR | epctrlRXE)
-		usbPrime(ep, false, usbOutBufBase+uintptr(ep)*64, 64)
+		usbPrime(ep, false, usbOutBufBase()+uintptr(ep)*64, 64)
 	}
 }
 
@@ -426,24 +424,18 @@ func SendUSBInPacket(ep uint32, data []byte) bool {
 func sendUSBPacket(ep uint32, data []byte) {
 	ep &= 0x7F
 	if ep == 0 {
-		n := len(data)
-		if n > usbEP0InLen {
-			n = usbEP0InLen
-		}
+		n := min(len(data), usbEP0InLen)
 		copy(ep0InXferBuf(), data[:n])
-		usbPrime(0, true, usbEP0InBase, n)
+		usbPrime(0, true, usbEP0InBase(), n)
 		if usbSetupIn {
 			// A control read ends with an OUT status stage, also when the
 			// data stage is empty. A control write ends with this IN packet.
-			usbPrime(0, false, usbOutBufBase, 64)
+			usbPrime(0, false, usbOutBufBase(), 64)
 		}
 	} else {
-		n := len(data)
-		if n > 64 {
-			n = 64
-		}
+		n := min(len(data), 64)
 		copy(epInBuf(ep), data[:n])
-		usbPrime(ep, true, usbInBufBase+uintptr(ep)*64, n)
+		usbPrime(ep, true, usbInBufBase()+uintptr(ep)*64, n)
 	}
 }
 
@@ -456,12 +448,9 @@ func ReceiveUSBControlPacket() (b [cdcLineInfoSize]byte, err error) {
 		}
 	}
 	nxp.USB1.ENDPTCOMPLETE.Set(1)
-	arm.Asm("dsb 0xF")
+	arm.DSB()
 
-	n := 64 - int((dtd(0, false).token.Get()>>16)&0x7FFF)
-	if n > len(b) {
-		n = len(b)
-	}
+	n := min(64-int((dtd(0, false).token.Get()>>16)&0x7FFF), len(b))
 	out := epOutBuf(0)
 	for i := 0; i < n; i++ {
 		b[i] = out[i]
@@ -474,7 +463,7 @@ func ReceiveUSBControlPacket() (b [cdcLineInfoSize]byte, err error) {
 func AckUsbOutTransfer(ep uint32) {
 	ep &= 0x7F
 	mask := interrupt.Disable()
-	usbPrime(ep, false, usbOutBufBase+uintptr(ep)*64, 64)
+	usbPrime(ep, false, usbOutBufBase()+uintptr(ep)*64, 64)
 	interrupt.Restore(mask)
 }
 

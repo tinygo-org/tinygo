@@ -345,7 +345,7 @@ func (c *count) count() int {
 }
 
 func TestMapInterfaceKeys(t *testing.T) {
-	m := make(map[interface{}]int)
+	m := make(map[any]int)
 	for i := 0; i < 20; i++ {
 		c := &count{i}
 		m[c] = i
@@ -390,7 +390,7 @@ func TestMapInterfaceKeys(t *testing.T) {
 }
 
 func TestMapInterfaceElem(t *testing.T) {
-	m := make(map[string]interface{})
+	m := make(map[string]any)
 	refm := ValueOf(m)
 
 	four := ValueOf(4)
@@ -522,6 +522,31 @@ func TestTinySlice3(t *testing.T) {
 	checkPanic("Slice3 on unsupported kind", func() {
 		ValueOf("abc").Slice3(0, 1, 2)
 	})
+}
+
+func TestTinySliceNotAddressable(t *testing.T) {
+	array := [4]int{1, 2, 3, 4}
+	slice := []int{1, 2, 3, 4}
+	for _, tc := range []struct {
+		name  string
+		value Value
+	}{
+		{"array Slice", ValueOf(&array).Elem().Slice(0, 2)},
+		{"array Slice3", ValueOf(&array).Elem().Slice3(0, 2, 3)},
+		{"slice Slice", ValueOf(&slice).Elem().Slice(0, 2)},
+		{"slice Slice3", ValueOf(&slice).Elem().Slice3(0, 2, 3)},
+	} {
+		if tc.value.CanAddr() || tc.value.CanSet() {
+			t.Errorf("%s: CanAddr() = %v, CanSet() = %v, want false, false", tc.name, tc.value.CanAddr(), tc.value.CanSet())
+		}
+	}
+
+	// The elements of the result are still addressable.
+	ValueOf(&slice).Elem().Slice(1, 3).Index(0).SetInt(20)
+	ValueOf(&array).Elem().Slice3(1, 3, 4).Index(1).SetInt(30)
+	if slice[1] != 20 || array[2] != 30 {
+		t.Errorf("setting an element of a slice result: slice = %v, array = %v", slice, array)
+	}
 }
 
 func TestTinySetCap(t *testing.T) {
@@ -765,14 +790,14 @@ func TestTinyZero(t *testing.T) {
 	}
 }
 
-func addrDecode(body interface{}) {
+func addrDecode(body any) {
 	vbody := ValueOf(body)
 	ptr := vbody.Elem()
 	pptr := ptr.Addr()
 	addrSetInt(pptr.Interface())
 }
 
-func addrSetInt(intf interface{}) {
+func addrSetInt(intf any) {
 	ptr := intf.(*uint64)
 	*ptr = 112358
 }
@@ -1010,37 +1035,37 @@ func TestConvertSliceToArrayOrArrayPointer(t *testing.T) {
 }
 
 func TestConvertToEmptyInterface(t *testing.T) {
-	anyType := TypeFor[interface{}]()
+	anyType := TypeFor[any]()
 
 	v := ValueOf(false).Convert(anyType)
 	if v.Kind() != Interface || v.NumMethod() > 0 {
 		t.Error("Convert(bool -> interface{})")
 	}
-	_ = v.Interface().(interface{}).(bool)
+	_ = v.Interface().(any).(bool)
 
 	v = ValueOf(int64(3)).Convert(anyType)
 	if v.Kind() != Interface || v.NumMethod() > 0 {
 		t.Error("Convert(int64 -> interface{})")
 	}
-	_ = v.Interface().(interface{}).(int64)
+	_ = v.Interface().(any).(int64)
 
 	v = ValueOf(struct{}{}).Convert(anyType)
 	if v.Kind() != Interface || v.NumMethod() > 0 {
 		t.Error("Convert(struct -> interface{})")
 	}
-	_ = v.Interface().(interface{}).(struct{})
+	_ = v.Interface().(any).(struct{})
 
 	v = ValueOf([]struct{}{}).Convert(anyType)
 	if v.Kind() != Interface || v.NumMethod() > 0 {
 		t.Error("Convert(slice -> interface{})")
 	}
-	_ = v.Interface().(interface{}).([]struct{})
+	_ = v.Interface().(any).([]struct{})
 
 	v = ValueOf(map[string]string{"A": "B"}).Convert(anyType)
 	if v.Kind() != Interface || v.NumMethod() > 0 {
 		t.Error("Convert(map -> interface{})")
 	}
-	_ = v.Interface().(interface{}).(map[string]string)
+	_ = v.Interface().(any).(map[string]string)
 }
 
 type conversionInt int
@@ -1436,7 +1461,7 @@ func TestCopyArrayToSlice(t *testing.T) {
 }
 
 func TestIssue4040(t *testing.T) {
-	var value interface{} = uint16(0)
+	var value any = uint16(0)
 
 	// get the pointer to the interface value
 	inPtr := ValueOf(&value)
@@ -2156,5 +2181,27 @@ func TestTinyGoEmbeddedMethods(t *testing.T) {
 	f := (*tinygoOuterInt).M
 	if v := f(o); v != 2 {
 		t.Errorf("f(o) = %d, want 2", v)
+	}
+}
+
+func TestTinyValueEqualNestedInterface(t *testing.T) {
+	type S struct {
+		A any
+		B int
+	}
+	tests := []struct {
+		v, u any
+		eq   bool
+	}{
+		{S{A: 1, B: 2}, S{A: 3, B: 2}, false},
+		{S{A: 1, B: 2}, S{A: 1, B: 2}, true},
+		{[2]any{"x", 1}, [2]any{"y", 1}, false},
+		{[2]any{"x", 1}, [2]any{"x", 1}, true},
+	}
+	for _, tt := range tests {
+		v, u := ValueOf(tt.v), ValueOf(tt.u)
+		if got := v.Equal(u); got != tt.eq {
+			t.Errorf("%v.Equal(%v) = %t, want %t", v, u, got, tt.eq)
+		}
 	}
 }

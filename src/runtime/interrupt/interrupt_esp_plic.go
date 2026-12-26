@@ -3,28 +3,11 @@
 package interrupt
 
 import (
+	"device/esp"
 	"device/riscv"
 	"errors"
-	"runtime/volatile"
-	"unsafe"
+	_ "unsafe"
 )
-
-// plicType maps the PLIC (Platform-Level Interrupt Controller) machine-mode
-// registers. The ESP32-C6 and ESP32-H2 use the PLIC, not the INTPRI/INTC
-// block of the ESP32-C3, as the CPU interrupt controller
-// (SOC_INT_PLIC_SUPPORTED).
-// The INTPRI registers at 0x600c5000 are not wired to the CPU.
-type plicType struct {
-	MXINT_ENABLE     volatile.Register32     // 0x00 bit N enables CPU interrupt line N
-	MXINT_TYPE       volatile.Register32     // 0x04 bit N: 1=edge, 0=level
-	MXINT_CLEAR      volatile.Register32     // 0x08 edge acknowledge
-	MXINT_EIP_STATUS volatile.Register32     // 0x0C pending status (read-only)
-	MXINT_PRI        [32]volatile.Register32 // 0x10..0x8C per-line priority (4 bits)
-	MXINT_THRESH     volatile.Register32     // 0x90 priority threshold (8 bits)
-}
-
-// plic points at the PLIC machine-mode register block (DR_REG_PLIC_MX_BASE).
-var plic = (*plicType)(unsafe.Pointer(uintptr(0x20001000)))
 
 // Enable registers a CPU interrupt.
 // The ESP32-C6 and ESP32-H2 have 31 CPU independent interrupts (1..31).
@@ -35,19 +18,19 @@ func (i Interrupt) Enable() error {
 	mask := riscv.DisableInterrupts()
 
 	// Enable CPU interrupt number i.num via the PLIC.
-	plic.MXINT_ENABLE.SetBits(1 << i.num)
+	esp.PLIC_MX.MXINT_ENABLE.SetBits(1 << i.num)
 
 	// Set pulse interrupt type (rising edge detection).
-	plic.MXINT_TYPE.SetBits(1 << i.num)
+	esp.PLIC_MX.MXINT_TYPE.SetBits(1 << i.num)
 
 	// Set default priority (must be >= threshold to be delivered).
-	plic.MXINT_PRI[i.num].Set(defaultThreshold)
+	esp.PLIC_MX.MXINT_PRI[i.num].Set(defaultThreshold)
 
 	// Reset interrupt before re-enabling.
-	plic.MXINT_CLEAR.SetBits(1 << i.num)
-	plic.MXINT_CLEAR.ClearBits(1 << i.num)
+	esp.PLIC_MX.MXINT_CLEAR.SetBits(1 << i.num)
+	esp.PLIC_MX.MXINT_CLEAR.ClearBits(1 << i.num)
 
-	riscv.Asm("fence")
+	riscv.Fence()
 	riscv.EnableInterrupts(mask)
 	return nil
 }
@@ -180,20 +163,20 @@ func handleInterrupt() {
 		mepc := riscv.MEPC.Get()
 		// Temporarily disable this interrupt by lowering its PLIC priority
 		// below the threshold.
-		thresholdSave := plic.MXINT_PRI[interruptNumber].Get()
-		plic.MXINT_PRI[interruptNumber].Set(disableThreshold)
-		riscv.Asm("fence")
+		thresholdSave := esp.PLIC_MX.MXINT_PRI[interruptNumber].Get()
+		esp.PLIC_MX.MXINT_PRI[interruptNumber].Set(disableThreshold)
+		riscv.Fence()
 
 		interruptBit := uint32(1 << interruptNumber)
 
 		// Reset pending status interrupt.
-		if plic.MXINT_TYPE.Get()&interruptBit != 0 {
+		if esp.PLIC_MX.MXINT_TYPE.Get()&interruptBit != 0 {
 			// Edge type interrupt.
-			plic.MXINT_CLEAR.SetBits(interruptBit)
-			plic.MXINT_CLEAR.ClearBits(interruptBit)
+			esp.PLIC_MX.MXINT_CLEAR.SetBits(interruptBit)
+			esp.PLIC_MX.MXINT_CLEAR.ClearBits(interruptBit)
 		} else {
 			// Level type interrupt.
-			plic.MXINT_CLEAR.ClearBits(interruptBit)
+			esp.PLIC_MX.MXINT_CLEAR.ClearBits(interruptBit)
 		}
 
 		// Enable CPU interrupts.
@@ -209,8 +192,8 @@ func handleInterrupt() {
 		riscv.MSTATUS.ClearBits(riscv.MSTATUS_MIE)
 
 		// Restore interrupt priority to enable interrupt again.
-		plic.MXINT_PRI[interruptNumber].Set(thresholdSave)
-		riscv.Asm("fence")
+		esp.PLIC_MX.MXINT_PRI[interruptNumber].Set(thresholdSave)
+		riscv.Fence()
 
 		// Zero MCAUSE so that interrupt.In() returns false once we
 		// return to normal (non-interrupt) code.

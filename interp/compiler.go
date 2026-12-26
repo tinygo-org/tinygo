@@ -40,12 +40,13 @@ type basicBlock struct {
 // is produced by another instruction in the function. In that case, the
 // interpreter will replace the operand with that local value.
 type instruction struct {
-	opcode     llvm.Opcode
-	branch     bool
-	localIndex int
-	operands   []value
-	llvmInst   llvm.Value
-	name       string
+	llvmInst       llvm.Value
+	name           string
+	operands       []value
+	localIndex     int
+	opcode         llvm.Opcode
+	branch         bool
+	unsupportedInt bool
 }
 
 // String returns a nice human-readable version of this instruction.
@@ -75,6 +76,10 @@ func opcodeName(inst llvm.Value) string {
 // version of the function. As far as possible, all operands are preprocessed so
 // that the interpreter doesn't have to call into LLVM.
 func (r *runner) compileFunction(llvmFn llvm.Value) *function {
+	if !llvmFn.IsAGlobalAlias().IsNil() {
+		// The linker selects the definition, so treat it as a declaration.
+		return &function{llvmFn: llvmFn, name: llvmFn.Name()}
+	}
 	fn := &function{
 		llvmFn:     llvmFn,
 		name:       llvmFn.Name(),
@@ -82,7 +87,7 @@ func (r *runner) compileFunction(llvmFn llvm.Value) *function {
 		attributes: llvmutil.ReadFunctionUsageAttributes(llvmFn),
 		noruntime:  !llvmFn.GetStringAttributeAtIndex(-1, "tinygo-noruntime").IsNil(),
 	}
-	if llvmFn.IsDeclaration() {
+	if llvmFn.IsDeclaration() || isInterposable(llvmFn.Linkage()) {
 		// Nothing to do.
 		return fn
 	}
@@ -142,10 +147,11 @@ func (r *runner) compileFunction(llvmFn llvm.Value) *function {
 			// Create instruction skeleton.
 			opcode := llvmInst.InstructionOpcode()
 			inst := instruction{
-				opcode:     opcode,
-				branch:     isBranch(llvmInst),
-				localIndex: len(fn.locals),
-				llvmInst:   llvmInst,
+				opcode:         opcode,
+				branch:         isBranch(llvmInst),
+				unsupportedInt: isUnsupportedInt(llvmInst.Type()),
+				localIndex:     len(fn.locals),
+				llvmInst:       llvmInst,
 			}
 			fn.locals[llvmInst] = len(fn.locals)
 
@@ -424,7 +430,7 @@ func (r *runner) compileFunction(llvmFn llvm.Value) *function {
 				inst.name = llvmInst.Name()
 				inst.operands = []value{
 					r.getValue(llvmInst.Operand(0)),
-					literalValue{uint64(r.targetData.TypeAllocSize(llvmInst.Type()) * 8)},
+					literalValue{r.targetData.TypeAllocSize(llvmInst.Type()) * 8},
 				}
 			default:
 				// Unknown instruction, which is already set in inst.opcode so

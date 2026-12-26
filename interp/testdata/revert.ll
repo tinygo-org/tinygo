@@ -38,6 +38,7 @@ define i1 @"sync/atomic.CompareAndSwapUint32"(ptr %addr, i32 %old, i32 %new, ptr
 @atomic.runtimeSuccess = global i1 false
 @atomic.runtimeSeen = global i32 0
 @pause.lock = global i32 0
+@undo.arr = global [4 x i8] zeroinitializer
 
 define void @runtime.initAll() unnamed_addr {
 entry:
@@ -50,6 +51,7 @@ entry:
   call void @y.init(ptr undef)
   call void @z.init(ptr undef)
   call void @pause.init(ptr undef)
+  call void @undo.init(ptr undef)
   ret void
 }
 
@@ -173,4 +175,17 @@ define internal void @pause.sleep(ptr %context) unnamed_addr {
   store atomic i32 1, ptr @pause.lock seq_cst, align 4
   call void @"internal/task.PauseLocked"(ptr undef)
   ret void
+}
+
+define internal void @undo.init(ptr %context) unnamed_addr {
+  store i8 1, ptr @undo.arr
+  call void @undo.fail(ptr undef)
+  ret void
+}
+
+define internal void @undo.fail(ptr %context) unnamed_addr {
+  ; This store changes @undo.arr of the caller in place. The revert must
+  ; restore the old byte.
+  store i8 2, ptr getelementptr inbounds (i8, ptr @undo.arr, i64 1)
+  unreachable
 }

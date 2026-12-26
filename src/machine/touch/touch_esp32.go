@@ -86,3 +86,7 @@ func padNumber(p machine.Pin) (uint32, bool) {
 	}
 	return 0, false
 }
+
+func padReg(pad uint32) *volatile.Register32 {
+	return (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.RTC_IO.TOUCH_PAD0), uintptr(pad)*4))
+}

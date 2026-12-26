@@ -132,8 +132,5 @@ func callHandlers(num int)
 //go:linkname signalInterrupt runtime.signalInterrupt
 func signalInterrupt()
 
-//go:linkname currentCPU runtime.currentCPU
-func currentCPU() uint32
-
 //go:linkname enableOnCore0 runtime.enableInterruptOnCore0
 func enableOnCore0(num uintptr)

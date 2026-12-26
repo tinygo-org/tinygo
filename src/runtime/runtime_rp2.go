@@ -5,7 +5,6 @@ package runtime
 import (
 	"device/arm"
 	"device/rp"
-	"internal/task"
 	_ "machine/usb/cdc"
 	"runtime/volatile"
 	"unsafe"
@@ -65,7 +64,7 @@ func startSecondaryCores() {
 		cmd := core1StartSequence[seq]
 		if cmd == 0 {
 			multicore_fifo_drain()
-			arm.Asm("sev")
+			arm.SEV()
 		}
 		multicore_fifo_push_blocking(cmd)
 		response := multicore_fifo_pop_blocking()
@@ -147,12 +146,12 @@ func multicore_fifo_push_blocking(data uint32) {
 	for !multicore_fifo_wready() {
 	}
 	rp.SIO.FIFO_WR.Set(data)
-	arm.Asm("sev")
+	arm.SEV()
 }
 
 func multicore_fifo_pop_blocking() uint32 {
 	for !multicore_fifo_rvalid() {
-		arm.Asm("wfe")
+		arm.WFE()
 	}
 
 	return rp.SIO.FIFO_RD.Get()
@@ -167,34 +166,31 @@ var gcSignalWait volatile.Register8
 func gcInterruptHandler(hartID uint32) {
 	// Let the GC know we're ready.
 	gcScanState.Add(1)
-	arm.Asm("sev")
+	arm.SEV()
 
 	// Wait until we get a signal to start scanning.
 	for gcSignalWait.Get() == 0 {
-		arm.Asm("wfe")
+		arm.WFE()
 	}
 	gcSignalWait.Set(0)
 
-	// Scan the stack(s) of this core.
+	// Handler mode runs on MSP, so scanstack already scans the system stack to its top.
+	// See RP2040 datasheet 2.4.3.5 table 84 and RP2350 datasheet 3.7.4.5 table 121.
 	scanCurrentStack()
-	if !task.OnSystemStack() {
-		// Mark system stack.
-		markRoots(task.SystemStack(), coreStackTop(hartID))
-	}
 
 	// Signal we've finished scanning.
 	gcScanState.Store(1)
-	arm.Asm("sev")
+	arm.SEV()
 
 	// Wait until we get a signal that the stop-the-world phase has ended.
 	for gcSignalWait.Get() == 0 {
-		arm.Asm("wfe")
+		arm.WFE()
 	}
 	gcSignalWait.Set(0)
 
 	// Signal we received the signal and are going to exit the interrupt.
 	gcScanState.Add(1)
-	arm.Asm("sev")
+	arm.SEV()
 }
 
 // Pause the given core by sending it an interrupt.
@@ -207,7 +203,7 @@ func gcPauseCore(core uint32) {
 // the core, and the second time to end the stop-the-world phase.
 func gcSignalCore(core uint32) {
 	gcSignalWait.Set(1)
-	arm.Asm("sev")
+	arm.SEV()
 }
 
 // Returns the stack top (highest address) of the system stack of the given
@@ -258,23 +254,25 @@ func (l *spinLock) Lock() {
 	// Wait for the lock to be available.
 	spinlock := l.spinlock()
 	for spinlock.Get() == 0 {
-		arm.Asm("wfe")
+		arm.WFE()
 	}
+	arm.DMB()
 }
 
 func (l *spinLock) Unlock() {
+	arm.DMB()
 	l.spinlock().Set(0)
-	arm.Asm("sev")
+	arm.SEV()
 }
 
 // Wait until a signal is received, indicating that it can resume from the
 // spinloop.
 func spinLoopWait() {
-	arm.Asm("wfe")
+	arm.WFE()
 }
 
 func waitForEvents() {
-	arm.Asm("wfe")
+	arm.WFE()
 }
 
 // machineInit is provided by package machine.

@@ -36,8 +36,12 @@ type runner struct {
 	timeout           time.Duration
 	maxLoopIterations int
 	callsExecuted     uint64
-	xorshift32State   uint32 // state for runtime.fastrand
-	xorshift64State   uint64 // state for runtime.fastrand64
+	depth             int      // call depth of run, for debug output
+	blockCounts       []uint32 // block entry counts, one region per active run call
+	phiValues         []value  // scratch space for resolvePHIs
+	phiIndices        []int    // scratch space for resolvePHIs
+	xorshift32State   uint32   // state for runtime.fastrand
+	xorshift64State   uint64   // state for runtime.fastrand64
 }
 
 // localsBufferSize is the initial capacity of the locals passed to run.
@@ -131,7 +135,7 @@ func Run(mod llvm.Module, timeout time.Duration, maxLoopIterations int, debug bo
 		if r.debug {
 			fmt.Fprintln(os.Stderr, "call:", fn.Name())
 		}
-		_, mem, callErr := r.run(r.getFunction(fn), nil, nil, locals, 1)
+		_, mem, callErr := r.run(r.getFunction(fn), nil, nil, locals)
 		call.EraseFromParentAsInstruction()
 		if callErr != nil {
 			if isRecoverableError(callErr.Err) {
@@ -171,7 +175,7 @@ func Run(mod llvm.Module, timeout time.Duration, maxLoopIterations int, debug bo
 		if obj.buffer == nil {
 			continue
 		}
-		if obj.constant {
+		if obj.flags&objectConstant != 0 {
 			continue // constant buffers can't have been modified
 		}
 		initializer, err := obj.buffer.toLLVMValue(obj.llvmGlobal.GlobalValueType(), &mem)
@@ -253,7 +257,7 @@ func RunFunc(fn llvm.Value, timeout time.Duration, maxLoopIterations int, debug 
 	if r.debug {
 		fmt.Fprintln(os.Stderr, "interp:", fn.Name())
 	}
-	_, pkgMem, callErr := r.run(r.getFunction(fn), nil, nil, locals, 1)
+	_, pkgMem, callErr := r.run(r.getFunction(fn), nil, nil, locals)
 	if callErr != nil {
 		if isRecoverableError(callErr.Err) {
 			// Could not finish, but could recover from it.
@@ -278,7 +282,7 @@ func RunFunc(fn llvm.Value, timeout time.Duration, maxLoopIterations int, debug 
 		if obj.buffer == nil {
 			continue
 		}
-		if obj.constant {
+		if obj.flags&objectConstant != 0 {
 			continue // constant, so can't have been modified
 		}
 		initializer, err := obj.buffer.toLLVMValue(obj.llvmGlobal.GlobalValueType(), &mem)
@@ -299,8 +303,25 @@ func RunFunc(fn llvm.Value, timeout time.Duration, maxLoopIterations int, debug 
 	fn.ReplaceAllUsesWith(newFn)
 	fn.EraseFromParentAsFunction()
 	newFn.SetName(fnName)
+	delete(r.functionCache, fn)
+	r.eraseEvaluatedFunctions()
 
 	return nil
+}
+
+// eraseEvaluatedFunctions erases the internal functions that interp evaluated
+// and that nothing calls at run time.
+func (r *runner) eraseEvaluatedFunctions() {
+	for erased := true; erased; {
+		erased = false
+		for fn := range r.functionCache {
+			if fn.Linkage() == llvm.InternalLinkage && fn.FirstUse().IsNil() {
+				delete(r.functionCache, fn)
+				fn.EraseFromParentAsFunction()
+				erased = true
+			}
+		}
+	}
 }
 
 // getFunction returns the compiled version of the given LLVM function. It
@@ -327,9 +348,7 @@ func (r *runner) markExternalLoad(llvmValue llvm.Value) error {
 		return err
 	}
 	for index, obj := range mem.objects {
-		if obj.marked > r.objects[index].marked {
-			r.objects[index].marked = obj.marked
-		}
+		r.objects[index].flags |= obj.flags & (objectExternalLoad | objectExternalStore)
 	}
 	return nil
 }

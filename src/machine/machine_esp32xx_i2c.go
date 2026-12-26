@@ -10,6 +10,8 @@ import (
 
 type I2C struct {
 	Bus      *esp.I2C_Type
+	config   I2CConfig
+	bus      i2cBus
 	txCmdBuf [8]i2cCommand
 }
 
@@ -51,12 +53,17 @@ func (i2c *I2C) configure(config I2CConfig, bus i2cBus) error {
 		config.SDA = SDA_PIN
 	}
 
+	i2c.config = config
+	i2c.bus = bus
 	i2c.initClock(config)
 	i2c.initNoiseFilter()
 	i2c.clearBus(config)
 	i2c.initPins(config, bus)
 	i2c.initFrequency(config.Frequency)
 	i2c.startMaster()
+	if !config.SDA.Get() {
+		return errI2CBusError
+	}
 	return nil
 }
 
@@ -87,16 +94,22 @@ func (i2c *I2C) clearBus(config I2CConfig) {
 	scl, sda := config.SCL, config.SDA
 	scl.Configure(PinConfig{Mode: PinOutput})
 	scl.pinReg().SetBits(esp.GPIO_PIN_PAD_DRIVER)
+	scl.mux().SetBits(esp.IO_MUX_GPIO_FUN_WPU)
 	sda.Configure(PinConfig{Mode: PinOutput})
 	sda.pinReg().SetBits(esp.GPIO_PIN_PAD_DRIVER)
+	sda.mux().SetBits(esp.IO_MUX_GPIO_FUN_WPU)
 	scl.Low()
 	sda.High()
 	wait()
-	for i := 0; i < 9 && !sda.Get(); i++ {
+	for i := 0; i < 9; i++ {
 		scl.High()
 		wait()
+		high := sda.Get()
 		scl.Low()
 		wait()
+		if high {
+			break
+		}
 	}
 	sda.Low()
 	scl.High()
@@ -150,11 +163,6 @@ func (i2c *I2C) initFrequency(freq uint32) {
 func (i2c *I2C) startMaster() {
 	// FIFO mode for data
 	i2c.Bus.SetFIFO_CONF_NONFIFO_EN(0)
-	// Reset TX & RX buffers
-	i2c.Bus.SetFIFO_CONF_RX_FIFO_RST(1)
-	i2c.Bus.SetFIFO_CONF_RX_FIFO_RST(0)
-	i2c.Bus.SetFIFO_CONF_TX_FIFO_RST(1)
-	i2c.Bus.SetFIFO_CONF_TX_FIFO_RST(0)
 	// Bus-stuck timeout (TO): value in bits[4:0], enable in bit[5].
 	// Keep enable=0 (disabled) so normal clock stretching is not limited.
 	i2c.Bus.TO.Set(0x10)
@@ -173,6 +181,10 @@ func (i2c *I2C) startMaster() {
 }
 
 func (i2c *I2C) resetMaster() {
+	i2c.Bus.SetFIFO_CONF_TX_FIFO_RST(1)
+	i2c.Bus.SetFIFO_CONF_TX_FIFO_RST(0)
+	i2c.Bus.SetFIFO_CONF_RX_FIFO_RST(1)
+	i2c.Bus.SetFIFO_CONF_RX_FIFO_RST(0)
 	// Reset the I2C FSM.
 	// On chips where FSM_RST does not self-clear (e.g. ESP32-P4), the FSM
 	// stays in reset after CONF_UPGATE unless we explicitly write FSM_RST=0.
@@ -247,11 +259,8 @@ func (i2c *I2C) transmit(addr uint16, cmd []i2cCommand, timeoutMS int) error {
 		}
 	}
 
-	// Flush TX and RX FIFOs before each transaction.  After a NACK or other
-	// early abort, the TX FIFO may still contain bytes that were loaded but
-	// never sent (e.g. data bytes following a NACKed address byte).  Without
-	// this flush, those stale bytes are prepended to the next transaction,
-	// corrupting the first byte(s) sent on the bus.
+	// Flush the FIFOs before each transaction. After a NACK with bytes left in
+	// the TX FIFO this is not enough, see the NACK case in runCommands.
 	bus.SetFIFO_CONF_TX_FIFO_RST(1)
 	bus.SetFIFO_CONF_TX_FIFO_RST(0)
 	bus.SetFIFO_CONF_RX_FIFO_RST(1)
@@ -394,13 +403,13 @@ func (i2c *I2C) runCommands(addr uint16, cmd []i2cCommand, timeoutMS int) error 
 			}
 			switch {
 			case mask&esp.I2C_INT_ST_NACK_Msk != 0:
-				// Slave NACK: device absent or refused a data byte.
-				// i2cCMD_READLAST uses ack_check_en=0, so the master's own last-byte
-				// NACK (ack_val=1) does NOT trigger NACK_INT; any NACK_INT here is
-				// a real slave-side refusal and must be reported as an error.
-				// The I2C FSM auto-returns to IDLE after a NACK, so no FSM reset is
-				// needed here.  The TX FIFO is flushed at the top of each transmit()
-				// call, so stale bytes do not carry over to the next transaction.
+				// The hardware sends STOP after a NACK (ESP32-C3 TRM v1.4 section 28.4.9, page 685).
+				// Bytes left in the TX FIFO survive TX_FIFO_RST and FSM_RST, so reset and clear the bus.
+				if bus.GetSR_TXFIFO_CNT() != 0 {
+					if err := i2c.configure(i2c.config, i2c.bus); err != nil {
+						return err
+					}
+				}
 				return errI2CAckExpected
 			case mask&esp.I2C_INT_ST_TIME_OUT_Msk != 0:
 				i2c.resetMaster()
@@ -448,6 +457,7 @@ func (i2c *I2C) SetBaudRate(br uint32) error {
 	if br == 0 {
 		return errInvalidI2CBaudrate
 	}
+	i2c.config.Frequency = br
 	i2c.initFrequency(br)
 	i2c.Bus.SetCTR_CONF_UPGATE(1)
 	return nil

@@ -40,6 +40,17 @@ const (
 )
 
 const (
+	ADC0 Pin = A0
+	ADC1 Pin = A1
+	ADC2 Pin = A2
+	ADC3 Pin = A3
+	ADC4 Pin = A4
+	ADC5 Pin = A5
+	ADC6 Pin = A6
+	ADC7 Pin = A7
+)
+
+const (
 	PWM_D3_PIN  Pin = D3
 	PWM_D5_PIN  Pin = D5
 	PWM_D6_PIN  Pin = D6
@@ -74,6 +85,11 @@ const (
 	// Qwiic connector
 	SDA1_PIN Pin = P4_01
 	SCL1_PIN Pin = P4_00
+
+	I2C0_SDA_PIN Pin = SDA_PIN
+	I2C0_SCL_PIN Pin = SCL_PIN
+	I2C1_SDA_PIN Pin = SDA1_PIN
+	I2C1_SCL_PIN Pin = SCL1_PIN
 )
 
 const (
@@ -81,6 +97,10 @@ const (
 	SPI_SDI_PIN Pin = D12
 	SPI_SCK_PIN Pin = D13
 	SPI_CS_PIN  Pin = D10
+
+	SPI0_SDO_PIN Pin = SPI_SDO_PIN
+	SPI0_SDI_PIN Pin = SPI_SDI_PIN
+	SPI0_SCK_PIN Pin = SPI_SCK_PIN
 )
 
 const (
@@ -111,8 +131,21 @@ var (
 	DefaultUART = UART1
 )
 
+// SPI0 is on the D11 to D13 header pins, wired to hardware SPI1.
+var SPI0 = &spi1
+
+// I2C0 is on the A4/A5 header pins (hardware IIC1).
+// I2C1 is on the Qwiic connector (hardware IIC0).
+var (
+	I2C0 = &iic1
+	I2C1 = &iic0
+)
+
 func init() {
 	UART1.txPin, UART1.rxPin = UART1_TX_PIN, UART1_RX_PIN
+	SPI0.sckPin, SPI0.sdoPin, SPI0.sdiPin = SPI0_SCK_PIN, SPI0_SDO_PIN, SPI0_SDI_PIN
+	I2C0.sdaPin, I2C0.sclPin = I2C0_SDA_PIN, I2C0_SCL_PIN
+	I2C1.sdaPin, I2C1.sclPin = I2C1_SDA_PIN, I2C1_SCL_PIN
 }
 
 // USB identifiers

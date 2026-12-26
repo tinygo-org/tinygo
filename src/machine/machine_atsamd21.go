@@ -7,7 +7,6 @@
 package machine
 
 import (
-	"device/arm"
 	"device/sam"
 	"errors"
 	"internal/byteorder"
@@ -405,6 +404,25 @@ func (a ADC) Get() uint16 {
 	sam.ADC.INPUTCTRL.SetBits(sam.ADC_INPUTCTRL_MUXNEG_GND << sam.ADC_INPUTCTRL_MUXNEG_Pos)
 	waitADCSync()
 
+	val := adcConvert()
+
+	// scales to 16-bit result
+	switch (sam.ADC.CTRLB.Get() & sam.ADC_CTRLB_RESSEL_Msk) >> sam.ADC_CTRLB_RESSEL_Pos {
+	case sam.ADC_CTRLB_RESSEL_8BIT:
+		val = val << 8
+	case sam.ADC_CTRLB_RESSEL_10BIT:
+		val = val << 6
+	case sam.ADC_CTRLB_RESSEL_16BIT:
+		val = val << 4
+	case sam.ADC_CTRLB_RESSEL_12BIT:
+		val = val << 4
+	}
+	return val
+}
+
+// adcConvert enables the ADC, runs one conversion with the current settings
+// and disables it again.
+func adcConvert() uint16 {
 	// Enable ADC
 	sam.ADC.CTRLA.SetBits(sam.ADC_CTRLA_ENABLE)
 	waitADCSync()
@@ -434,19 +452,63 @@ func (a ADC) Get() uint16 {
 	// Disable ADC
 	sam.ADC.CTRLA.ClearBits(sam.ADC_CTRLA_ENABLE)
 	waitADCSync()
-
-	// scales to 16-bit result
-	switch (sam.ADC.CTRLB.Get() & sam.ADC_CTRLB_RESSEL_Msk) >> sam.ADC_CTRLB_RESSEL_Pos {
-	case sam.ADC_CTRLB_RESSEL_8BIT:
-		val = val << 8
-	case sam.ADC_CTRLB_RESSEL_10BIT:
-		val = val << 6
-	case sam.ADC_CTRLB_RESSEL_16BIT:
-		val = val << 4
-	case sam.ADC_CTRLB_RESSEL_12BIT:
-		val = val << 4
-	}
 	return val
+}
+
+// ReadTemperature returns the internal temperature sensor reading in
+// millicelsius. It uses the factory calibration from the temperature log row.
+func ReadTemperature() int32 {
+	InitADC()
+
+	ctrlb := sam.ADC.CTRLB.Get()
+	refctrl := sam.ADC.REFCTRL.Get()
+	inputctrl := sam.ADC.INPUTCTRL.Get()
+	avgctrl := sam.ADC.AVGCTRL.Get()
+	sampctrl := sam.ADC.SAMPCTRL.Get()
+	vref := sam.SYSCTRL.VREF.Get()
+
+	// The calibration values were measured with INT1V, gain 1x and 12 bits.
+	// SAM D21 datasheet DS40001882, section 37.11.8.2.
+	sam.SYSCTRL.VREF.SetBits(sam.SYSCTRL_VREF_TSEN)
+	waitADCSync()
+	sam.ADC.CTRLB.Set((sam.ADC_CTRLB_PRESCALER_DIV32 << sam.ADC_CTRLB_PRESCALER_Pos) |
+		(sam.ADC_CTRLB_RESSEL_16BIT << sam.ADC_CTRLB_RESSEL_Pos))
+	waitADCSync()
+	sam.ADC.REFCTRL.Set(sam.ADC_REFCTRL_REFSEL_INT1V << sam.ADC_REFCTRL_REFSEL_Pos)
+	sam.ADC.INPUTCTRL.Set((sam.ADC_INPUTCTRL_MUXPOS_TEMP << sam.ADC_INPUTCTRL_MUXPOS_Pos) |
+		(sam.ADC_INPUTCTRL_MUXNEG_GND << sam.ADC_INPUTCTRL_MUXNEG_Pos) |
+		(sam.ADC_INPUTCTRL_GAIN_1X << sam.ADC_INPUTCTRL_GAIN_Pos))
+	waitADCSync()
+	sam.ADC.AVGCTRL.Set((sam.ADC_AVGCTRL_SAMPLENUM_16 << sam.ADC_AVGCTRL_SAMPLENUM_Pos) |
+		(4 << sam.ADC_AVGCTRL_ADJRES_Pos))
+	sam.ADC.SAMPCTRL.Set(0x3f)
+
+	adc := int64(adcConvert())
+
+	sam.ADC.CTRLB.Set(ctrlb)
+	waitADCSync()
+	sam.ADC.REFCTRL.Set(refctrl)
+	sam.ADC.INPUTCTRL.Set(inputctrl)
+	waitADCSync()
+	sam.ADC.AVGCTRL.Set(avgctrl)
+	sam.ADC.SAMPCTRL.Set(sampctrl)
+	sam.SYSCTRL.VREF.Set(vref)
+
+	// NVM Temperature Log Row at 0x806030, datasheet DS40001882.
+	w0 := *(*uint32)(unsafe.Pointer(uintptr(0x00806030)))
+	w1 := *(*uint32)(unsafe.Pointer(uintptr(0x00806034)))
+	tempR := int64(w0&0xff)*1000 + int64((w0>>8)&0xf)*100
+	tempH := int64((w0>>12)&0xff)*1000 + int64((w0>>20)&0xf)*100
+	int1vR := 1000000 - int64(int8(w0>>24))*1000
+	int1vH := 1000000 - int64(int8(w1))*1000
+	vadcR := int64((w1>>8)&0xfff) * int1vR
+	vadcH := int64((w1>>20)&0xfff) * int1vH
+
+	// Coarse value with an ideal 1V reference, then refine the reference
+	// for that temperature and compute again.
+	coarse := tempR + (tempH-tempR)*(adc*1000000-vadcR)/(vadcH-vadcR)
+	int1vM := int1vR + (int1vH-int1vR)*(coarse-tempR)/(tempH-tempR)
+	return int32(tempR + (tempH-tempR)*(adc*int1vM-vadcR)/(vadcH-vadcR))
 }
 
 func (a ADC) getADCChannel() uint8 {
@@ -771,7 +833,8 @@ func (i2c *I2C) SetBaudRate(br uint32) error {
 
 // Tx does a single I2C transaction at the specified address.
 // It clocks out the given address, writes the bytes in w, reads back len(r)
-// bytes and stores them in r, and generates a stop condition on the bus.
+// bytes and stores them in r, and generates a stop condition on the bus. When
+// both w and r are non-empty, the read is started with a repeated start.
 func (i2c *I2C) Tx(addr uint16, w, r []byte) error {
 	var err error
 	if len(w) != 0 {
@@ -783,12 +846,14 @@ func (i2c *I2C) Tx(addr uint16, w, r []byte) error {
 		for !i2c.Bus.INTFLAG.HasBits(sam.SERCOM_I2CM_INTFLAG_MB) {
 			timeout--
 			if timeout == 0 {
+				i2c.signalStop()
 				return errI2CWriteTimeout
 			}
 		}
 
 		// ACK received (0: ACK, 1: NACK)
 		if i2c.Bus.STATUS.HasBits(sam.SERCOM_I2CM_STATUS_RXNACK) {
+			i2c.signalStop()
 			return errI2CAckExpected
 		}
 
@@ -796,13 +861,16 @@ func (i2c *I2C) Tx(addr uint16, w, r []byte) error {
 		for _, b := range w {
 			err = i2c.WriteByte(b)
 			if err != nil {
+				i2c.signalStop()
 				return err
 			}
 		}
 
-		err = i2c.signalStop()
-		if err != nil {
-			return err
+		if len(r) == 0 {
+			err = i2c.signalStop()
+			if err != nil {
+				return err
+			}
 		}
 	}
 	if len(r) != 0 {
@@ -821,6 +889,7 @@ func (i2c *I2C) Tx(addr uint16, w, r []byte) error {
 
 		// ACK received (0: ACK, 1: NACK)
 		if i2c.Bus.STATUS.HasBits(sam.SERCOM_I2CM_STATUS_RXNACK) {
+			i2c.signalStop()
 			return errI2CAckExpected
 		}
 
@@ -931,13 +1000,30 @@ type I2S struct {
 	Bus        *sam.I2S_Type
 	Frequency  uint32
 	DataFormat I2SDataFormat
+	ser        uint8
+	extClock   bool
+	compact    bool
 }
 
 var I2S0 = I2S{Bus: sam.I2S}
 
+var errI2SUnsupported = errors.New("i2s: unsupported configuration")
+
+func i2sSerializer(pin Pin) uint8 {
+	if pin == PA07 || pin == PA19 {
+		return 0
+	}
+	return 1
+}
+
 // Configure is used to configure the I2S interface. You must call this
 // before you can use the I2S bus.
 func (i2s *I2S) Configure(config I2SConfig) error {
+	// Full duplex needs a second serializer, and MCK would equal SCK here.
+	if config.Mode == I2SModeSourceReceiver || config.MainClockOutput {
+		return errI2SUnsupported
+	}
+
 	// handle defaults
 	if config.SCK == 0 {
 		config.SCK = I2S_SCK_PIN
@@ -958,108 +1044,101 @@ func (i2s *I2S) Configure(config I2SConfig) error {
 		}
 	}
 	i2s.DataFormat = config.DataFormat
+	i2s.extClock = config.ClockSource == I2SClockSourceExternal
+	i2s.compact = config.DataFormat == I2SDataFormat16bit && (config.Stereo || config.Mode == I2SModeReceiver)
+	if config.Mode == I2SModeReceiver && config.SDI != NoPin {
+		i2s.ser = i2sSerializer(config.SDI)
+	} else if config.SDO != NoPin {
+		i2s.ser = i2sSerializer(config.SDO)
+	} else {
+		i2s.ser = 1
+	}
 
 	// Turn on clock for I2S
 	sam.PM.APBCMASK.SetBits(sam.PM_APBCMASK_I2S_)
 
+	// Force GCLK setup on Configure.
+	i2s.Frequency = 0
 	if err := i2s.SetSampleFrequency(config.AudioFrequency); err != nil {
 		return err
 	}
 
-	// disable device before continuing
-	i2s.Enable(false)
-
-	// setup clock
-	if config.ClockSource == I2SClockSourceInternal {
-		// TODO: make sure correct for I2S output
-
-		// set serial clock select pin
-		i2s.Bus.CLKCTRL0.SetBits(sam.I2S_CLKCTRL_SCKSEL)
-
-		// set frame select pin
-		i2s.Bus.CLKCTRL0.SetBits(sam.I2S_CLKCTRL_FSSEL)
-	} else {
-		// Configure FS generation from SCK clock.
-		i2s.Bus.CLKCTRL0.ClearBits(sam.I2S_CLKCTRL_FSSEL)
+	// Reset peripheral so prior CLKCTRL/SERCTRL bits are cleared.
+	i2s.Bus.CTRLA.Set(sam.I2S_CTRLA_SWRST)
+	for i2s.Bus.SYNCBUSY.HasBits(sam.I2S_SYNCBUSY_SWRST) {
 	}
 
+	// Build CLKCTRL0 (SAMD21 datasheet section 36.8.2).
+	// FSINV=1/FSOUTINV=1 puts slot 0 (left) on WS=0 and slot 1 (right) on WS=1.
+	var clkctrl uint32
+	clkctrl |= 1 << sam.I2S_CLKCTRL_NBSLOTS_Pos
+	clkctrl |= sam.I2S_CLKCTRL_FSWIDTH_HALF << sam.I2S_CLKCTRL_FSWIDTH_Pos
+	clkctrl |= sam.I2S_CLKCTRL_FSINV | sam.I2S_CLKCTRL_FSOUTINV
+
+	if config.ClockSource == I2SClockSourceExternal {
+		clkctrl |= sam.I2S_CLKCTRL_SCKSEL | sam.I2S_CLKCTRL_FSSEL
+	}
 	if config.Standard == I2StandardPhilips {
-		// set 1-bit delay
-		i2s.Bus.CLKCTRL0.SetBits(sam.I2S_CLKCTRL_BITDELAY)
-	} else {
-		// set 0-bit delay
-		i2s.Bus.CLKCTRL0.ClearBits(sam.I2S_CLKCTRL_BITDELAY)
+		clkctrl |= sam.I2S_CLKCTRL_BITDELAY
 	}
 
-	// set number of slots.
-	if config.Stereo {
-		i2s.Bus.CLKCTRL0.SetBits(1 << sam.I2S_CLKCTRL_NBSLOTS_Pos)
-	} else {
-		i2s.Bus.CLKCTRL0.ClearBits(1 << sam.I2S_CLKCTRL_NBSLOTS_Pos)
-	}
-
-	// set slot size
 	switch config.DataFormat {
 	case I2SDataFormat8bit:
-		i2s.Bus.CLKCTRL0.SetBits(sam.I2S_CLKCTRL_SLOTSIZE_8)
-
+		clkctrl |= sam.I2S_CLKCTRL_SLOTSIZE_8 << sam.I2S_CLKCTRL_SLOTSIZE_Pos
 	case I2SDataFormat16bit:
-		i2s.Bus.CLKCTRL0.SetBits(sam.I2S_CLKCTRL_SLOTSIZE_16)
-
+		clkctrl |= sam.I2S_CLKCTRL_SLOTSIZE_16 << sam.I2S_CLKCTRL_SLOTSIZE_Pos
 	case I2SDataFormat24bit:
-		i2s.Bus.CLKCTRL0.SetBits(sam.I2S_CLKCTRL_SLOTSIZE_24)
-
+		clkctrl |= sam.I2S_CLKCTRL_SLOTSIZE_24 << sam.I2S_CLKCTRL_SLOTSIZE_Pos
 	case I2SDataFormat32bit:
-		i2s.Bus.CLKCTRL0.SetBits(sam.I2S_CLKCTRL_SLOTSIZE_32)
+		clkctrl |= sam.I2S_CLKCTRL_SLOTSIZE_32 << sam.I2S_CLKCTRL_SLOTSIZE_Pos
 	}
+	i2s.Bus.CLKCTRL0.Set(clkctrl)
 
-	// configure pin for clock
 	config.SCK.Configure(PinConfig{Mode: PinCom})
-
-	// configure pin for WS, if needed
 	if config.WS != NoPin {
 		config.WS.Configure(PinConfig{Mode: PinCom})
 	}
 
-	// now set serializer data size.
+	// Build SERCTRL (SAMD21 datasheet section 36.8.8).
+	var serctrl uint32
 	switch config.DataFormat {
 	case I2SDataFormat8bit:
-		i2s.Bus.SERCTRL1.SetBits(sam.I2S_SERCTRL_DATASIZE_8 << sam.I2S_SERCTRL_DATASIZE_Pos)
-
+		serctrl |= sam.I2S_SERCTRL_DATASIZE_8 << sam.I2S_SERCTRL_DATASIZE_Pos
 	case I2SDataFormat16bit:
-		i2s.Bus.SERCTRL1.SetBits(sam.I2S_SERCTRL_DATASIZE_16 << sam.I2S_SERCTRL_DATASIZE_Pos)
-
+		if i2s.compact {
+			serctrl |= sam.I2S_SERCTRL_DATASIZE_16C << sam.I2S_SERCTRL_DATASIZE_Pos
+		} else {
+			serctrl |= sam.I2S_SERCTRL_DATASIZE_16 << sam.I2S_SERCTRL_DATASIZE_Pos
+		}
 	case I2SDataFormat24bit:
-		i2s.Bus.SERCTRL1.SetBits(sam.I2S_SERCTRL_DATASIZE_24 << sam.I2S_SERCTRL_DATASIZE_Pos)
-
-	case I2SDataFormat32bit:
-	case I2SDataFormatDefault:
-		i2s.Bus.SERCTRL1.SetBits(sam.I2S_SERCTRL_DATASIZE_32 << sam.I2S_SERCTRL_DATASIZE_Pos)
+		serctrl |= sam.I2S_SERCTRL_DATASIZE_24 << sam.I2S_SERCTRL_DATASIZE_Pos
+	case I2SDataFormat32bit, I2SDataFormatDefault:
+		serctrl |= sam.I2S_SERCTRL_DATASIZE_32 << sam.I2S_SERCTRL_DATASIZE_Pos
 	}
 
-	// set serializer slot adjustment
-	if config.Standard == I2SStandardLSB {
-		// adjust right
-		i2s.Bus.SERCTRL1.ClearBits(sam.I2S_SERCTRL_SLOTADJ)
-
-		// transfer LSB first
-		i2s.Bus.SERCTRL1.SetBits(sam.I2S_SERCTRL_BITREV)
-	} else {
-		// adjust left
-		i2s.Bus.SERCTRL1.SetBits(sam.I2S_SERCTRL_SLOTADJ)
+	// Compact 16-bit stereo fills the 16-bit slot and requires SLOTADJ=1 on SAMD21.
+	if config.Standard != I2SStandardLSB || i2s.compact {
+		serctrl |= sam.I2S_SERCTRL_SLOTADJ
+	}
+	if !config.Stereo && config.Mode != I2SModeReceiver {
+		serctrl |= sam.I2S_SERCTRL_MONO
 	}
 
-	// set serializer mode.
 	switch config.Mode {
 	case I2SModePDM:
-		i2s.Bus.SERCTRL1.SetBits(sam.I2S_SERCTRL_SERMODE_PDM2)
+		serctrl |= sam.I2S_SERCTRL_SERMODE_PDM2
 	case I2SModeSource:
-		i2s.Bus.SERCTRL1.SetBits(sam.I2S_SERCTRL_SERMODE_TX)
+		serctrl |= sam.I2S_SERCTRL_SERMODE_TX
 	case I2SModeReceiver:
-		i2s.Bus.SERCTRL1.SetBits(sam.I2S_SERCTRL_SERMODE_RX)
+		serctrl |= sam.I2S_SERCTRL_SERMODE_RX
 	}
 
-	// configure data pins
+	if i2s.ser == 0 {
+		i2s.Bus.SERCTRL0.Set(serctrl)
+	} else {
+		i2s.Bus.SERCTRL1.Set(serctrl)
+	}
+
 	if config.SDO != NoPin {
 		config.SDO.Configure(PinConfig{Mode: PinCom})
 	}
@@ -1067,19 +1146,7 @@ func (i2s *I2S) Configure(config I2SConfig) error {
 		config.SDI.Configure(PinConfig{Mode: PinCom})
 	}
 
-	// re-enable
 	i2s.Enable(true)
-
-	// enable i2s clock
-	i2s.Bus.CTRLA.SetBits(sam.I2S_CTRLA_CKEN0)
-	for i2s.Bus.SYNCBUSY.HasBits(sam.I2S_SYNCBUSY_CKEN0) {
-	}
-
-	// enable i2s serializer
-	i2s.Bus.CTRLA.SetBits(sam.I2S_CTRLA_SEREN1)
-	for i2s.Bus.SYNCBUSY.HasBits(sam.I2S_SYNCBUSY_SEREN1) {
-	}
-
 	return nil
 }
 
@@ -1096,54 +1163,63 @@ func (i2s *I2S) ReadStereo(p []uint32) (n int, err error) {
 }
 
 func i2sRead[T uint16 | uint32](i2s *I2S, p []T) (int, error) {
-	i := 0
-	for i = 0; i < len(p); i++ {
-		// Wait until ready
-		for !i2s.Bus.INTFLAG.HasBits(sam.I2S_INTFLAG_RXRDY1) {
-		}
-
-		for i2s.Bus.SYNCBUSY.HasBits(sam.I2S_SYNCBUSY_DATA1) {
-		}
-
-		// read data
-		p[i] = T(i2s.Bus.DATA1.Get())
-
-		// indicate read complete
-		i2s.Bus.INTFLAG.Set(sam.I2S_INTFLAG_RXRDY1)
+	rdy := uint16(sam.I2S_INTFLAG_RXRDY1)
+	sync := uint16(sam.I2S_SYNCBUSY_DATA1)
+	data := &i2s.Bus.DATA1
+	if i2s.ser == 0 {
+		rdy = sam.I2S_INTFLAG_RXRDY0
+		sync = sam.I2S_SYNCBUSY_DATA0
+		data = &i2s.Bus.DATA0
 	}
 
+	i := 0
+	for i = 0; i < len(p); i++ {
+		for !i2s.Bus.INTFLAG.HasBits(rdy) {
+		}
+		for i2s.Bus.SYNCBUSY.HasBits(sync) {
+		}
+		p[i] = T(data.Get())
+		i2s.Bus.INTFLAG.Set(rdy)
+	}
 	return i, nil
 }
 
 // Write mono data to the I2S bus from the provided slice.
 // The I2S bus must already have been configured correctly.
+// In compact 16-bit stereo each sample is sent on both channels.
 func (i2s *I2S) WriteMono(p []uint16) (n int, err error) {
-	return i2sWrite(i2s, p)
+	return i2sWrite(i2s, p, i2s.compact)
 }
 
 // Write stereo data to the I2S bus from the provided slice.
 // The I2S bus must already have been configured correctly.
 func (i2s *I2S) WriteStereo(p []uint32) (n int, err error) {
-	return i2sWrite(i2s, p)
+	return i2sWrite(i2s, p, false)
 }
 
-func i2sWrite[T uint16 | uint32](i2s *I2S, p []T) (int, error) {
-	i := 0
-	for i = 0; i < len(p); i++ {
-		// Wait until ready
-		for !i2s.Bus.INTFLAG.HasBits(sam.I2S_INTFLAG_TXRDY1) {
-		}
-
-		for i2s.Bus.SYNCBUSY.HasBits(sam.I2S_SYNCBUSY_DATA1) {
-		}
-
-		// write data
-		i2s.Bus.DATA1.Set(uint32(p[i]))
-
-		// indicate write complete
-		i2s.Bus.INTFLAG.Set(sam.I2S_INTFLAG_TXRDY1)
+func i2sWrite[T uint16 | uint32](i2s *I2S, p []T, dup bool) (int, error) {
+	rdy := uint16(sam.I2S_INTFLAG_TXRDY1)
+	sync := uint16(sam.I2S_SYNCBUSY_DATA1)
+	data := &i2s.Bus.DATA1
+	if i2s.ser == 0 {
+		rdy = sam.I2S_INTFLAG_TXRDY0
+		sync = sam.I2S_SYNCBUSY_DATA0
+		data = &i2s.Bus.DATA0
 	}
 
+	i := 0
+	for i = 0; i < len(p); i++ {
+		for !i2s.Bus.INTFLAG.HasBits(rdy) {
+		}
+		for i2s.Bus.SYNCBUSY.HasBits(sync) {
+		}
+		v := uint32(p[i])
+		if dup {
+			v |= v << 16
+		}
+		data.Set(v)
+		i2s.Bus.INTFLAG.Set(rdy)
+	}
 	return i, nil
 }
 
@@ -1152,23 +1228,33 @@ func (i2s *I2S) SetSampleFrequency(freq uint32) error {
 	if freq == 0 {
 		return ErrInvalidSampleFrequency
 	}
-
 	if i2s.Frequency == freq {
 		return nil
 	}
 
+	bits := uint32(i2s.DataFormat)
+	if bits == 0 {
+		bits = 16
+	}
+	sck := uint64(freq) * uint64(bits) * 2
+	src := uint32(sam.GCLK_GENCTRL_SRC_DFLL48M)
+	div := (uint64(CPUFrequency()) + sck/2) / sck
+	if div > 255 {
+		src = sam.GCLK_GENCTRL_SRC_OSC8M
+		div = (8_000_000 + sck/2) / sck
+	}
+	if div == 0 || div > 255 {
+		return ErrInvalidSampleFrequency
+	}
+
 	i2s.Frequency = freq
 
-	// setting clock rate for sample.
-	division_factor := CPUFrequency() / (i2s.Frequency * uint32(i2s.DataFormat))
-
-	// Switch Generic Clock Generator 3 to DFLL48M.
 	sam.GCLK.GENDIV.Set((sam.GCLK_CLKCTRL_GEN_GCLK3 << sam.GCLK_GENDIV_ID_Pos) |
-		(division_factor << sam.GCLK_GENDIV_DIV_Pos))
+		(uint32(div) << sam.GCLK_GENDIV_DIV_Pos))
 	waitForSync()
 
 	sam.GCLK.GENCTRL.Set((sam.GCLK_CLKCTRL_GEN_GCLK3 << sam.GCLK_GENCTRL_ID_Pos) |
-		(sam.GCLK_GENCTRL_SRC_DFLL48M << sam.GCLK_GENCTRL_SRC_Pos) |
+		(src << sam.GCLK_GENCTRL_SRC_Pos) |
 		sam.GCLK_GENCTRL_IDC |
 		sam.GCLK_GENCTRL_GENEN)
 	waitForSync()
@@ -1179,30 +1265,40 @@ func (i2s *I2S) SetSampleFrequency(freq uint32) error {
 		sam.GCLK_CLKCTRL_CLKEN)
 	waitForSync()
 
-	// reset the device
-	i2s.Bus.CTRLA.SetBits(sam.I2S_CTRLA_SWRST)
-	for i2s.Bus.SYNCBUSY.HasBits(sam.I2S_SYNCBUSY_SWRST) {
-	}
-
 	return nil
 }
 
-// Enabled is used to enable or disable the I2S bus.
+// Enable is used to enable or disable the I2S bus.
 func (i2s *I2S) Enable(enabled bool) {
+	seren := uint8(sam.I2S_CTRLA_SEREN1)
+	serSync := uint16(sam.I2S_SYNCBUSY_SEREN1)
+	if i2s.ser == 0 {
+		seren = sam.I2S_CTRLA_SEREN0
+		serSync = sam.I2S_SYNCBUSY_SEREN0
+	}
+
 	if enabled {
 		i2s.Bus.CTRLA.SetBits(sam.I2S_CTRLA_ENABLE)
 		for i2s.Bus.SYNCBUSY.HasBits(sam.I2S_SYNCBUSY_ENABLE) {
 		}
-
+		i2s.Bus.CTRLA.SetBits(sam.I2S_CTRLA_CKEN0)
+		if !i2s.extClock {
+			for i2s.Bus.SYNCBUSY.HasBits(sam.I2S_SYNCBUSY_CKEN0) {
+			}
+		}
+		i2s.Bus.CTRLA.SetBits(seren)
+		if !i2s.extClock {
+			for i2s.Bus.SYNCBUSY.HasBits(serSync) {
+			}
+		}
 		return
 	}
 
-	// disable
 	for i2s.Bus.SYNCBUSY.HasBits(sam.I2S_SYNCBUSY_ENABLE) {
 	}
-	i2s.Bus.CTRLA.ClearBits(sam.I2S_CTRLA_ENABLE)
-
-	return
+	i2s.Bus.CTRLA.ClearBits(sam.I2S_CTRLA_ENABLE | sam.I2S_CTRLA_CKEN0 | seren)
+	for i2s.Bus.SYNCBUSY.HasBits(sam.I2S_SYNCBUSY_ENABLE) {
+	}
 }
 
 func waitForSync() {
@@ -1815,18 +1911,6 @@ func (tcc *TCC) Set(channel uint8, value uint32) {
 	}
 }
 
-// EnterBootloader should perform a system reset in preparation
-// to switch to the bootloader to flash new firmware.
-func EnterBootloader() {
-	arm.DisableInterrupts()
-
-	// Perform magic reset into bootloader, as mentioned in
-	// https://github.com/arduino/ArduinoCore-samd/issues/197
-	*(*uint32)(unsafe.Pointer(uintptr(0x20007FFC))) = resetMagicValue
-
-	arm.SystemReset()
-}
-
 // DAC on the SAMD21.
 type DAC struct {
 }
@@ -1860,7 +1944,7 @@ func (dac DAC) Configure(config DACConfig) {
 	}
 
 	// enable
-	sam.DAC.CTRLB.Set(sam.DAC_CTRLB_EOEN | sam.DAC_CTRLB_REFSEL_AVCC)
+	sam.DAC.CTRLB.Set(sam.DAC_CTRLB_EOEN | sam.DAC_CTRLB_REFSEL_AVCC<<sam.DAC_CTRLB_REFSEL_Pos)
 	sam.DAC.CTRLA.Set(sam.DAC_CTRLA_ENABLE)
 }
 

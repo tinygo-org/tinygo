@@ -269,6 +269,8 @@ unwind.return:                                    ; preds = %gep.throw
 ; Function Attrs: nounwind
 define linkonce_odr hidden void @"(*runtime/volatile.Register32).Set$bound"(i32 %value, ptr %context) unnamed_addr #1 {
 entry:
+  %stackalloc = alloca i8, align 1
+  call void @runtime.trackPointer(ptr %context, ptr nonnull %stackalloc, ptr undef) #8
   %0 = icmp eq ptr %context, null
   br i1 %0, label %deref.throw, label %deref.next
 
@@ -383,11 +385,11 @@ entry:
 define hidden void @main.deferRegSet(ptr dereferenceable_or_null(8) %p, ptr %context) unnamed_addr #1 {
 entry:
   %defer.alloca = alloca { i32, ptr, ptr, i32 }, align 8
+  %stackalloc = alloca i8, align 1
   %deferframe.buf = alloca %runtime.deferFrame, align 8
   %deferPtr = getelementptr inbounds nuw i8, ptr %deferframe.buf, i32 24
   %0 = call ptr @llvm.stacksave.p0()
   call void @runtime.setupDeferFrame(ptr nonnull %deferframe.buf, ptr %0, ptr undef) #8
-  %stackalloc = alloca i8, align 1
   %1 = icmp eq ptr %p, null
   br i1 %1, label %gep.throw, label %gep.next
 
@@ -423,6 +425,7 @@ rundefers.loophead:                               ; preds = %deref.next, %rundef
 rundefers.loop:                                   ; preds = %rundefers.loophead
   %stack.next.gep = getelementptr inbounds nuw i8, ptr %2, i32 4
   %stack.next = load ptr, ptr %stack.next.gep, align 4
+  call void @runtime.trackPointer(ptr %stack.next, ptr nonnull %stackalloc, ptr undef) #8
   store ptr %stack.next, ptr %deferPtr, align 4
   %callback = load i32, ptr %2, align 4
   switch i32 %callback, label %rundefers.default [
@@ -432,6 +435,7 @@ rundefers.loop:                                   ; preds = %rundefers.loophead
 rundefers.callback0:                              ; preds = %rundefers.loop
   %gep = getelementptr inbounds nuw i8, ptr %2, i32 8
   %param = load ptr, ptr %gep, align 4
+  call void @runtime.trackPointer(ptr %param, ptr nonnull %stackalloc, ptr undef) #8
   %3 = icmp eq ptr %param, null
   br i1 %3, label %gep.throw, label %deref.next
 
@@ -468,6 +472,7 @@ rundefers.loophead10:                             ; preds = %deref.next21, %lpad
 rundefers.loop9:                                  ; preds = %rundefers.loophead10
   %stack.next.gep12 = getelementptr inbounds nuw i8, ptr %4, i32 4
   %stack.next13 = load ptr, ptr %stack.next.gep12, align 4
+  call void @runtime.trackPointer(ptr %stack.next13, ptr nonnull %stackalloc, ptr undef) #8
   store ptr %stack.next13, ptr %deferPtr, align 4
   %callback15 = load i32, ptr %4, align 4
   switch i32 %callback15, label %rundefers.default8 [
@@ -477,6 +482,7 @@ rundefers.loop9:                                  ; preds = %rundefers.loophead1
 rundefers.callback016:                            ; preds = %rundefers.loop9
   %gep17 = getelementptr inbounds nuw i8, ptr %4, i32 8
   %param18 = load ptr, ptr %gep17, align 4
+  call void @runtime.trackPointer(ptr %param18, ptr nonnull %stackalloc, ptr undef) #8
   %5 = icmp eq ptr %param18, null
   br i1 %5, label %gep.throw, label %deref.next21
 
@@ -494,7 +500,7 @@ rundefers.end7:                                   ; preds = %rundefers.loophead1
   br label %recover
 
 gep.throw:                                        ; preds = %rundefers.callback016, %rundefers.callback0, %entry
-  call void @main.deferRegSet.asyncifycatch.0(ptr undef) #8
+  call void @main.deferRegSet.asyncifycatch.0(ptr undef)
   %unwind = call i1 @runtime.unwindPending(ptr undef) #8
   br i1 %unwind, label %lpad, label %unwind.continue
 
@@ -510,19 +516,19 @@ declare ptr @llvm.stacksave.p0() #3
 
 declare void @runtime.setupDeferFrame(ptr dereferenceable_or_null(28), ptr, ptr) #0
 
-; Function Attrs: noinline
+; Function Attrs: noinline nounwind
 define internal void @main.deferRegSet.asyncifycatch.0(ptr %0) #4 {
 entry:
-  %1 = call i32 @tinygo_getCurrentStackPointer()
-  call void @runtime.nilPanic(ptr %0) #4
-  %2 = call i1 @runtime.unwindPending(ptr undef)
+  %1 = call i32 @tinygo_getCurrentStackPointer() #8
+  call void @runtime.nilPanic(ptr %0) #9
+  %2 = call i1 @runtime.unwindPending(ptr undef) #8
   br i1 %2, label %unwind.stop, label %return
 
 unwind.stop:                                      ; preds = %entry
-  call void @runtime.asyncifyStopUnwindImport()
-  call void @runtime.savePanicReplay(i32 ptrtoint (ptr @tinygo.asyncify.panicreplay.0 to i32), i32 ptrtoint (ptr @main.deferRegSet.asyncifycatch.0 to i32), ptr undef)
+  call void @runtime.asyncifyStopUnwindImport() #8
+  call void @runtime.savePanicReplay(i32 ptrtoint (ptr @tinygo.asyncify.panicreplay.0 to i32), i32 ptrtoint (ptr @main.deferRegSet.asyncifycatch.0 to i32), ptr undef) #8
   %3 = inttoptr i32 %1 to ptr
-  call void @tinygo_set_panic_rewind_stack_pointer(ptr %3, ptr undef)
+  call void @tinygo_set_panic_rewind_stack_pointer(ptr %3, ptr undef) #8
   br label %return
 
 return:                                           ; preds = %unwind.stop, %entry
@@ -533,17 +539,17 @@ declare i32 @tinygo_getCurrentStackPointer() #5
 
 declare i1 @runtime.unwindPending(ptr) #0
 
-; Function Attrs: noinline
+; Function Attrs: noinline nounwind
 define internal void @tinygo.asyncify.panicreplay.0(i32 %0) #4 {
 entry:
-  %1 = call ptr @runtime.panicRewindData(ptr undef)
-  %2 = call ptr @runtime.panicRewindStackPointer(ptr undef)
+  %1 = call ptr @runtime.panicRewindData(ptr undef) #8
+  %2 = call ptr @runtime.panicRewindStackPointer(ptr undef) #8
   %3 = inttoptr i32 %0 to ptr
-  call void @tinygo_set_panic_rewind_stack_pointer(ptr %2, ptr undef)
+  call void @tinygo_set_panic_rewind_stack_pointer(ptr %2, ptr undef) #8
   store i8 1, ptr @tinygo_rewinding, align 1
   store i8 1, ptr @tinygo_panic_rewinding, align 1
-  call void @runtime.asyncifyStartRewindImport(ptr %1)
-  call void %3(ptr undef)
+  call void @runtime.asyncifyStartRewindImport(ptr %1) #8
+  call void %3(ptr undef) #8
   unreachable
 }
 
@@ -567,11 +573,11 @@ declare void @runtime.clearUnwind(ptr) #0
 define hidden void @main.deferRegPointerSetBits(ptr dereferenceable_or_null(4) %r, i32 %v, ptr %context) unnamed_addr #1 {
 entry:
   %defer.alloca = alloca { i32, ptr, ptr, i32 }, align 8
+  %stackalloc = alloca i8, align 1
   %deferframe.buf = alloca %runtime.deferFrame, align 8
   %deferPtr = getelementptr inbounds nuw i8, ptr %deferframe.buf, i32 24
   %0 = call ptr @llvm.stacksave.p0()
   call void @runtime.setupDeferFrame(ptr nonnull %deferframe.buf, ptr %0, ptr undef) #8
-  %stackalloc = alloca i8, align 1
   %defer.next = load ptr, ptr %deferPtr, align 4
   call void @runtime.trackPointer(ptr nonnull %defer.alloca, ptr nonnull %stackalloc, ptr undef) #8
   store i32 0, ptr %defer.alloca, align 4
@@ -603,6 +609,7 @@ rundefers.loophead:                               ; preds = %deref.next, %rundef
 rundefers.loop:                                   ; preds = %rundefers.loophead
   %stack.next.gep = getelementptr inbounds nuw i8, ptr %1, i32 4
   %stack.next = load ptr, ptr %stack.next.gep, align 4
+  call void @runtime.trackPointer(ptr %stack.next, ptr nonnull %stackalloc, ptr undef) #8
   store ptr %stack.next, ptr %deferPtr, align 4
   %callback = load i32, ptr %1, align 4
   switch i32 %callback, label %rundefers.default [
@@ -612,6 +619,7 @@ rundefers.loop:                                   ; preds = %rundefers.loophead
 rundefers.callback0:                              ; preds = %rundefers.loop
   %gep = getelementptr inbounds nuw i8, ptr %1, i32 8
   %param = load ptr, ptr %gep, align 4
+  call void @runtime.trackPointer(ptr %param, ptr nonnull %stackalloc, ptr undef) #8
   %2 = icmp eq ptr %param, null
   br i1 %2, label %deref.throw, label %deref.next
 
@@ -663,7 +671,7 @@ unwind.return:                                    ; preds = %deref.throw, %recov
   ret void
 
 deref.throw:                                      ; preds = %rundefers.callback014, %rundefers.callback0
-  call void @main.deferRegSet.asyncifycatch.0(ptr undef) #8
+  call void @main.deferRegSet.asyncifycatch.0(ptr undef)
   br label %unwind.return
 }
 
@@ -671,11 +679,11 @@ deref.throw:                                      ; preds = %rundefers.callback0
 define hidden void @main.deferStore32(ptr dereferenceable_or_null(4) %p, ptr %context) unnamed_addr #1 {
 entry:
   %defer.alloca = alloca { i32, ptr, ptr, i32 }, align 8
+  %stackalloc = alloca i8, align 1
   %deferframe.buf = alloca %runtime.deferFrame, align 8
   %deferPtr = getelementptr inbounds nuw i8, ptr %deferframe.buf, i32 24
   %0 = call ptr @llvm.stacksave.p0()
   call void @runtime.setupDeferFrame(ptr nonnull %deferframe.buf, ptr %0, ptr undef) #8
-  %stackalloc = alloca i8, align 1
   %defer.next = load ptr, ptr %deferPtr, align 4
   call void @runtime.trackPointer(ptr nonnull %defer.alloca, ptr nonnull %stackalloc, ptr undef) #8
   store i32 0, ptr %defer.alloca, align 4
@@ -707,6 +715,7 @@ rundefers.loophead:                               ; preds = %deref.next, %rundef
 rundefers.loop:                                   ; preds = %rundefers.loophead
   %stack.next.gep = getelementptr inbounds nuw i8, ptr %1, i32 4
   %stack.next = load ptr, ptr %stack.next.gep, align 4
+  call void @runtime.trackPointer(ptr %stack.next, ptr nonnull %stackalloc, ptr undef) #8
   store ptr %stack.next, ptr %deferPtr, align 4
   %callback = load i32, ptr %1, align 4
   switch i32 %callback, label %rundefers.default [
@@ -716,6 +725,7 @@ rundefers.loop:                                   ; preds = %rundefers.loophead
 rundefers.callback0:                              ; preds = %rundefers.loop
   %gep = getelementptr inbounds nuw i8, ptr %1, i32 8
   %param = load ptr, ptr %gep, align 4
+  call void @runtime.trackPointer(ptr %param, ptr nonnull %stackalloc, ptr undef) #8
   %2 = icmp eq ptr %param, null
   br i1 %2, label %deref.throw, label %deref.next
 
@@ -765,7 +775,7 @@ unwind.return:                                    ; preds = %deref.throw, %recov
   ret void
 
 deref.throw:                                      ; preds = %rundefers.callback014, %rundefers.callback0
-  call void @main.deferRegSet.asyncifycatch.0(ptr undef) #8
+  call void @main.deferRegSet.asyncifycatch.0(ptr undef)
   br label %unwind.return
 }
 
@@ -773,8 +783,9 @@ attributes #0 = { "target-features"="+bulk-memory,+bulk-memory-opt,+call-indirec
 attributes #1 = { nounwind "target-features"="+bulk-memory,+bulk-memory-opt,+call-indirect-overlong,+mutable-globals,+nontrapping-fptoint,+sign-ext,-multivalue,-reference-types" }
 attributes #2 = { "target-features"="+bulk-memory,+bulk-memory-opt,+call-indirect-overlong,+mutable-globals,+nontrapping-fptoint,+sign-ext,-multivalue,-reference-types" "tinygo-noheap" }
 attributes #3 = { nocallback nofree nosync nounwind willreturn }
-attributes #4 = { noinline }
+attributes #4 = { noinline nounwind "target-features"="+bulk-memory,+bulk-memory-opt,+call-indirect-overlong,+mutable-globals,+nontrapping-fptoint,+sign-ext,-multivalue,-reference-types" }
 attributes #5 = { "target-features"="+bulk-memory,+bulk-memory-opt,+call-indirect-overlong,+mutable-globals,+nontrapping-fptoint,+sign-ext,-multivalue,-reference-types" "wasm-import-name"="tinygo_getCurrentStackPointer" }
 attributes #6 = { "target-features"="+bulk-memory,+bulk-memory-opt,+call-indirect-overlong,+mutable-globals,+nontrapping-fptoint,+sign-ext,-multivalue,-reference-types" "wasm-import-module"="asyncify" "wasm-import-name"="start_rewind" }
 attributes #7 = { "target-features"="+bulk-memory,+bulk-memory-opt,+call-indirect-overlong,+mutable-globals,+nontrapping-fptoint,+sign-ext,-multivalue,-reference-types" "wasm-import-module"="asyncify" "wasm-import-name"="stop_unwind" }
 attributes #8 = { nounwind }
+attributes #9 = { noinline nounwind }

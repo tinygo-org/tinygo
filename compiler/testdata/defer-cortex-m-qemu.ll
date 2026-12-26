@@ -28,22 +28,22 @@ entry:
   %deferframe.buf = alloca %runtime.deferFrame, align 4
   %deferPtr = getelementptr inbounds nuw i8, ptr %deferframe.buf, i32 24
   %0 = call ptr @llvm.stacksave.p0()
-  call void @runtime.setupDeferFrame(ptr nonnull %deferframe.buf, ptr %0, ptr undef) #5
+  call void @runtime.setupDeferFrame(ptr nonnull %deferframe.buf, ptr %0, ptr undef) #8
   %defer.next = load ptr, ptr %deferPtr, align 4
   store i32 0, ptr %defer.alloca, align 4
   %defer.alloca.repack11 = getelementptr inbounds nuw i8, ptr %defer.alloca, i32 4
   store ptr %defer.next, ptr %defer.alloca.repack11, align 4
   store ptr %defer.alloca, ptr %deferPtr, align 4
-  %setjmp = call i32 asm "\0Amovs r0, #0\0Amov r2, pc\0Astr r2, [r1, #4]", "={r0},{r1},~{r1},~{r2},~{r3},~{r4},~{r5},~{r6},~{r7},~{r8},~{r9},~{r10},~{r11},~{r12},~{lr},~{q0},~{q1},~{q2},~{q3},~{q4},~{q5},~{q6},~{q7},~{q8},~{q9},~{q10},~{q11},~{q12},~{q13},~{q14},~{q15},~{cpsr},~{memory}"(ptr nonnull %deferframe.buf) #6
+  %setjmp = call i32 asm "\0Amovs r0, #0\0Amov r2, pc\0Astr r2, [r1, #4]", "={r0},{r1},~{r1},~{r2},~{r3},~{r4},~{r5},~{r6},~{r7},~{r8},~{r9},~{r10},~{r11},~{r12},~{lr},~{q0},~{q1},~{q2},~{q3},~{q4},~{q5},~{q6},~{q7},~{q8},~{q9},~{q10},~{q11},~{q12},~{q13},~{q14},~{q15},~{cpsr},~{memory}"(ptr nonnull %deferframe.buf) #9
   %setjmp.result = icmp eq i32 %setjmp, 0
   br i1 %setjmp.result, label %1, label %lpad
 
 1:                                                ; preds = %entry
-  call void @main.external(ptr undef) #5
+  call void @main.external(ptr undef) #8
   br label %rundefers.block
 
 rundefers.after:                                  ; preds = %rundefers.end
-  call void @runtime.destroyDeferFrame(ptr nonnull %deferframe.buf, ptr undef) #5
+  call void @runtime.destroyDeferFrame(ptr nonnull %deferframe.buf, ptr undef) #8
   ret void
 
 rundefers.block:                                  ; preds = %1
@@ -74,7 +74,7 @@ rundefers.end:                                    ; preds = %rundefers.loophead
   br label %rundefers.after
 
 recover:                                          ; preds = %rundefers.end1
-  call void @runtime.destroyDeferFrame(ptr nonnull %deferframe.buf, ptr undef) #5
+  call void @runtime.destroyDeferFrame(ptr nonnull %deferframe.buf, ptr undef) #8
   ret void
 
 lpad:                                             ; preds = %entry
@@ -115,24 +115,24 @@ declare void @runtime.destroyDeferFrame(ptr dereferenceable_or_null(28), ptr) #1
 ; Function Attrs: nounwind
 define internal void @"main.deferSimple$1"(ptr %context) unnamed_addr #0 {
 entry:
-  call void @runtime.printlock(ptr undef) #5
-  call void @runtime.printint32(i32 3, ptr undef) #5
-  call void @runtime.printunlock(ptr undef) #5
+  call void @runtime.printlock(ptr undef) #8
+  call void @runtime.printint32(i32 3, ptr undef) #8
+  call void @runtime.printunlock(ptr undef) #8
   ret void
 }
 
-declare void @runtime.printlock(ptr) #1
+declare void @runtime.printlock(ptr) #3
 
-declare void @runtime.printint32(i32, ptr) #1
+declare void @runtime.printint32(i32, ptr) #3
 
-declare void @runtime.printunlock(ptr) #1
+declare void @runtime.printunlock(ptr) #3
 
 ; Function Attrs: nounwind
 define hidden void @main.noPanicCall(ptr %context) unnamed_addr #0 {
 entry:
-  call void @runtime.printlock(ptr undef) #5
-  call void @runtime.printint32(i32 1, ptr undef) #5
-  call void @runtime.printunlock(ptr undef) #5
+  call void @runtime.printlock(ptr undef) #8
+  call void @runtime.printint32(i32 1, ptr undef) #8
+  call void @runtime.printunlock(ptr undef) #8
   ret void
 }
 
@@ -143,7 +143,7 @@ entry:
   %deferframe.buf = alloca %runtime.deferFrame, align 4
   %deferPtr = getelementptr inbounds nuw i8, ptr %deferframe.buf, i32 24
   %0 = call ptr @llvm.stacksave.p0()
-  call void @runtime.setupDeferFrame(ptr nonnull %deferframe.buf, ptr %0, ptr undef) #5
+  call void @runtime.setupDeferFrame(ptr nonnull %deferframe.buf, ptr %0, ptr undef) #8
   %defer.next = load ptr, ptr %deferPtr, align 4
   store i32 0, ptr %defer.alloca, align 4
   %defer.alloca.repack11 = getelementptr inbounds nuw i8, ptr %defer.alloca, i32 4
@@ -153,7 +153,7 @@ entry:
   br label %rundefers.block
 
 rundefers.after:                                  ; preds = %rundefers.end
-  call void @runtime.destroyDeferFrame(ptr nonnull %deferframe.buf, ptr undef) #5
+  call void @runtime.destroyDeferFrame(ptr nonnull %deferframe.buf, ptr undef) #8
   ret void
 
 rundefers.block:                                  ; preds = %entry
@@ -210,9 +210,9 @@ rundefers.end1:                                   ; preds = %rundefers.loophead4
 ; Function Attrs: nounwind
 define internal void @"main.deferNoPanicCall$1"(ptr %context) unnamed_addr #0 {
 entry:
-  call void @runtime.printlock(ptr undef) #5
-  call void @runtime.printint32(i32 2, ptr undef) #5
-  call void @runtime.printunlock(ptr undef) #5
+  call void @runtime.printlock(ptr undef) #8
+  call void @runtime.printint32(i32 2, ptr undef) #8
+  call void @runtime.printunlock(ptr undef) #8
   ret void
 }
 
@@ -231,8 +231,8 @@ entry:
   %deferframe.buf = alloca %runtime.deferFrame, align 4
   %deferPtr = getelementptr inbounds nuw i8, ptr %deferframe.buf, i32 24
   %0 = call ptr @llvm.stacksave.p0()
-  call void @runtime.setupDeferFrame(ptr nonnull %deferframe.buf, ptr %0, ptr undef) #5
-  %1 = call align 1 dereferenceable(1) ptr @runtime.alloc(i32 1, ptr nonnull inttoptr (i32 3 to ptr), ptr undef) #5
+  call void @runtime.setupDeferFrame(ptr nonnull %deferframe.buf, ptr %0, ptr undef) #8
+  %1 = call align 1 dereferenceable(1) ptr @runtime.alloc(i32 1, ptr nonnull inttoptr (i32 3 to ptr), ptr undef) #8
   %defer.next = load ptr, ptr %deferPtr, align 4
   store i32 0, ptr %defer.alloca, align 4
   %defer.alloca.repack11 = getelementptr inbounds nuw i8, ptr %defer.alloca, i32 4
@@ -244,7 +244,7 @@ entry:
 
 rundefers.after:                                  ; preds = %rundefers.end
   %3 = load i1, ptr %1, align 1
-  call void @runtime.destroyDeferFrame(ptr nonnull %deferframe.buf, ptr undef) #5
+  call void @runtime.destroyDeferFrame(ptr nonnull %deferframe.buf, ptr undef) #8
   ret i1 %3
 
 rundefers.block:                                  ; preds = %entry
@@ -299,14 +299,14 @@ rundefers.end1:                                   ; preds = %rundefers.loophead4
 }
 
 ; Function Attrs: allockind("alloc,zeroed") allocsize(0)
-declare noalias nonnull ptr @runtime.alloc(i32, ptr, ptr) #3
+declare noalias nonnull ptr @runtime.alloc(i32, ptr, ptr) #4
 
 ; Function Attrs: nounwind
 define internal void @"main.deferNoPanicArithmetic$1"(ptr %context) unnamed_addr #0 {
 entry:
-  call void @runtime.printlock(ptr undef) #5
-  call void @runtime.printint32(i32 4, ptr undef) #5
-  call void @runtime.printunlock(ptr undef) #5
+  call void @runtime.printlock(ptr undef) #8
+  call void @runtime.printint32(i32 4, ptr undef) #8
+  call void @runtime.printunlock(ptr undef) #8
   ret void
 }
 
@@ -325,11 +325,11 @@ divbyzero.next:                                   ; preds = %entry
   ret i32 %5
 
 divbyzero.throw:                                  ; preds = %entry
-  call void @runtime.divideByZeroPanic(ptr undef) #5
+  call void @runtime.divideByZeroPanic(ptr undef) #8
   unreachable
 }
 
-declare void @runtime.divideByZeroPanic(ptr) #4
+declare void @runtime.divideByZeroPanic(ptr) #5
 
 ; Function Attrs: nounwind
 define hidden i32 @main.deferPanicDivide(i32 %a, i32 %b, ptr %context) unnamed_addr #0 {
@@ -338,14 +338,14 @@ entry:
   %deferframe.buf = alloca %runtime.deferFrame, align 4
   %deferPtr = getelementptr inbounds nuw i8, ptr %deferframe.buf, i32 24
   %0 = call ptr @llvm.stacksave.p0()
-  call void @runtime.setupDeferFrame(ptr nonnull %deferframe.buf, ptr %0, ptr undef) #5
-  %1 = call align 4 dereferenceable(4) ptr @runtime.alloc(i32 4, ptr nonnull inttoptr (i32 3 to ptr), ptr undef) #5
+  call void @runtime.setupDeferFrame(ptr nonnull %deferframe.buf, ptr %0, ptr undef) #8
+  %1 = call align 4 dereferenceable(4) ptr @runtime.alloc(i32 4, ptr nonnull inttoptr (i32 3 to ptr), ptr undef) #8
   %defer.next = load ptr, ptr %deferPtr, align 4
   store i32 0, ptr %defer.alloca, align 4
   %defer.alloca.repack11 = getelementptr inbounds nuw i8, ptr %defer.alloca, i32 4
   store ptr %defer.next, ptr %defer.alloca.repack11, align 4
   store ptr %defer.alloca, ptr %deferPtr, align 4
-  %setjmp = call i32 asm "\0Amovs r0, #0\0Amov r2, pc\0Astr r2, [r1, #4]", "={r0},{r1},~{r1},~{r2},~{r3},~{r4},~{r5},~{r6},~{r7},~{r8},~{r9},~{r10},~{r11},~{r12},~{lr},~{q0},~{q1},~{q2},~{q3},~{q4},~{q5},~{q6},~{q7},~{q8},~{q9},~{q10},~{q11},~{q12},~{q13},~{q14},~{q15},~{cpsr},~{memory}"(ptr nonnull %deferframe.buf) #6
+  %setjmp = call i32 asm "\0Amovs r0, #0\0Amov r2, pc\0Astr r2, [r1, #4]", "={r0},{r1},~{r1},~{r2},~{r3},~{r4},~{r5},~{r6},~{r7},~{r8},~{r9},~{r10},~{r11},~{r12},~{lr},~{q0},~{q1},~{q2},~{q3},~{q4},~{q5},~{q6},~{q7},~{q8},~{q9},~{q10},~{q11},~{q12},~{q13},~{q14},~{q15},~{cpsr},~{memory}"(ptr nonnull %deferframe.buf) #9
   %setjmp.result = icmp eq i32 %setjmp, 0
   br i1 %setjmp.result, label %2, label %lpad
 
@@ -356,7 +356,7 @@ entry:
 
 rundefers.after:                                  ; preds = %rundefers.end
   %4 = load i32, ptr %1, align 4
-  call void @runtime.destroyDeferFrame(ptr nonnull %deferframe.buf, ptr undef) #5
+  call void @runtime.destroyDeferFrame(ptr nonnull %deferframe.buf, ptr undef) #8
   ret i32 %4
 
 rundefers.block:                                  ; preds = %2
@@ -388,7 +388,7 @@ rundefers.end:                                    ; preds = %rundefers.loophead
 
 recover:                                          ; preds = %rundefers.end1
   %6 = load i32, ptr %1, align 4
-  call void @runtime.destroyDeferFrame(ptr nonnull %deferframe.buf, ptr undef) #5
+  call void @runtime.destroyDeferFrame(ptr nonnull %deferframe.buf, ptr undef) #8
   ret i32 %6
 
 lpad:                                             ; preds = %entry
@@ -422,9 +422,9 @@ rundefers.end1:                                   ; preds = %rundefers.loophead4
 ; Function Attrs: nounwind
 define internal void @"main.deferPanicDivide$1"(ptr %context) unnamed_addr #0 {
 entry:
-  call void @runtime.printlock(ptr undef) #5
-  call void @runtime.printint32(i32 6, ptr undef) #5
-  call void @runtime.printunlock(ptr undef) #5
+  call void @runtime.printlock(ptr undef) #8
+  call void @runtime.printint32(i32 6, ptr undef) #8
+  call void @runtime.printunlock(ptr undef) #8
   ret void
 }
 
@@ -436,7 +436,7 @@ entry:
   %deferframe.buf = alloca %runtime.deferFrame, align 4
   %deferPtr = getelementptr inbounds nuw i8, ptr %deferframe.buf, i32 24
   %0 = call ptr @llvm.stacksave.p0()
-  call void @runtime.setupDeferFrame(ptr nonnull %deferframe.buf, ptr %0, ptr undef) #5
+  call void @runtime.setupDeferFrame(ptr nonnull %deferframe.buf, ptr %0, ptr undef) #8
   %defer.next = load ptr, ptr %deferPtr, align 4
   store i32 0, ptr %defer.alloca, align 4
   %defer.alloca.repack14 = getelementptr inbounds nuw i8, ptr %defer.alloca, i32 4
@@ -446,16 +446,16 @@ entry:
   %defer.alloca2.repack16 = getelementptr inbounds nuw i8, ptr %defer.alloca2, i32 4
   store ptr %defer.alloca, ptr %defer.alloca2.repack16, align 4
   store ptr %defer.alloca2, ptr %deferPtr, align 4
-  %setjmp = call i32 asm "\0Amovs r0, #0\0Amov r2, pc\0Astr r2, [r1, #4]", "={r0},{r1},~{r1},~{r2},~{r3},~{r4},~{r5},~{r6},~{r7},~{r8},~{r9},~{r10},~{r11},~{r12},~{lr},~{q0},~{q1},~{q2},~{q3},~{q4},~{q5},~{q6},~{q7},~{q8},~{q9},~{q10},~{q11},~{q12},~{q13},~{q14},~{q15},~{cpsr},~{memory}"(ptr nonnull %deferframe.buf) #6
+  %setjmp = call i32 asm "\0Amovs r0, #0\0Amov r2, pc\0Astr r2, [r1, #4]", "={r0},{r1},~{r1},~{r2},~{r3},~{r4},~{r5},~{r6},~{r7},~{r8},~{r9},~{r10},~{r11},~{r12},~{lr},~{q0},~{q1},~{q2},~{q3},~{q4},~{q5},~{q6},~{q7},~{q8},~{q9},~{q10},~{q11},~{q12},~{q13},~{q14},~{q15},~{cpsr},~{memory}"(ptr nonnull %deferframe.buf) #9
   %setjmp.result = icmp eq i32 %setjmp, 0
   br i1 %setjmp.result, label %1, label %lpad
 
 1:                                                ; preds = %entry
-  call void @main.external(ptr undef) #5
+  call void @main.external(ptr undef) #8
   br label %rundefers.block
 
 rundefers.after:                                  ; preds = %rundefers.end
-  call void @runtime.destroyDeferFrame(ptr nonnull %deferframe.buf, ptr undef) #5
+  call void @runtime.destroyDeferFrame(ptr nonnull %deferframe.buf, ptr undef) #8
   ret void
 
 rundefers.block:                                  ; preds = %1
@@ -491,7 +491,7 @@ rundefers.end:                                    ; preds = %rundefers.loophead
   br label %rundefers.after
 
 recover:                                          ; preds = %rundefers.end3
-  call void @runtime.destroyDeferFrame(ptr nonnull %deferframe.buf, ptr undef) #5
+  call void @runtime.destroyDeferFrame(ptr nonnull %deferframe.buf, ptr undef) #8
   ret void
 
 lpad:                                             ; preds = %entry
@@ -530,18 +530,18 @@ rundefers.end3:                                   ; preds = %rundefers.loophead6
 ; Function Attrs: nounwind
 define internal void @"main.deferMultiple$1"(ptr %context) unnamed_addr #0 {
 entry:
-  call void @runtime.printlock(ptr undef) #5
-  call void @runtime.printint32(i32 3, ptr undef) #5
-  call void @runtime.printunlock(ptr undef) #5
+  call void @runtime.printlock(ptr undef) #8
+  call void @runtime.printint32(i32 3, ptr undef) #8
+  call void @runtime.printunlock(ptr undef) #8
   ret void
 }
 
 ; Function Attrs: nounwind
 define internal void @"main.deferMultiple$2"(ptr %context) unnamed_addr #0 {
 entry:
-  call void @runtime.printlock(ptr undef) #5
-  call void @runtime.printint32(i32 5, ptr undef) #5
-  call void @runtime.printunlock(ptr undef) #5
+  call void @runtime.printlock(ptr undef) #8
+  call void @runtime.printint32(i32 5, ptr undef) #8
+  call void @runtime.printunlock(ptr undef) #8
   ret void
 }
 
@@ -551,12 +551,12 @@ entry:
   %deferframe.buf = alloca %runtime.deferFrame, align 4
   %deferPtr = getelementptr inbounds nuw i8, ptr %deferframe.buf, i32 24
   %0 = call ptr @llvm.stacksave.p0()
-  call void @runtime.setupDeferFrame(ptr nonnull %deferframe.buf, ptr %0, ptr undef) #5
+  call void @runtime.setupDeferFrame(ptr nonnull %deferframe.buf, ptr %0, ptr undef) #8
   br label %for.body
 
 for.body:                                         ; preds = %for.body, %entry
   %defer.next = load ptr, ptr %deferPtr, align 4
-  %defer.alloc.call = call align 4 dereferenceable(12) ptr @runtime.alloc(i32 12, ptr nonnull inttoptr (i32 135 to ptr), ptr undef) #5
+  %defer.alloc.call = call align 4 dereferenceable(12) ptr @runtime.alloc(i32 12, ptr nonnull inttoptr (i32 135 to ptr), ptr undef) #8
   store i32 0, ptr %defer.alloc.call, align 4
   %defer.alloc.call.repack1 = getelementptr inbounds nuw i8, ptr %defer.alloc.call, i32 4
   store ptr %defer.next, ptr %defer.alloc.call.repack1, align 4
@@ -595,7 +595,7 @@ entry:
   %deferframe.buf = alloca %runtime.deferFrame, align 4
   %deferPtr = getelementptr inbounds nuw i8, ptr %deferframe.buf, i32 24
   %0 = call ptr @llvm.stacksave.p0()
-  call void @runtime.setupDeferFrame(ptr nonnull %deferframe.buf, ptr %0, ptr undef) #5
+  call void @runtime.setupDeferFrame(ptr nonnull %deferframe.buf, ptr %0, ptr undef) #8
   br label %for.loop
 
 for.loop:                                         ; preds = %for.body, %entry
@@ -605,7 +605,7 @@ for.loop:                                         ; preds = %for.body, %entry
 
 for.body:                                         ; preds = %for.loop
   %defer.next = load ptr, ptr %deferPtr, align 4
-  %defer.alloc.call = call align 4 dereferenceable(12) ptr @runtime.alloc(i32 12, ptr nonnull inttoptr (i32 135 to ptr), ptr undef) #5
+  %defer.alloc.call = call align 4 dereferenceable(12) ptr @runtime.alloc(i32 12, ptr nonnull inttoptr (i32 135 to ptr), ptr undef) #8
   store i32 0, ptr %defer.alloc.call, align 4
   %defer.alloc.call.repack13 = getelementptr inbounds nuw i8, ptr %defer.alloc.call, i32 4
   store ptr %defer.next, ptr %defer.alloc.call.repack13, align 4
@@ -619,7 +619,7 @@ for.done:                                         ; preds = %for.loop
   br label %rundefers.block
 
 rundefers.after:                                  ; preds = %rundefers.end
-  call void @runtime.destroyDeferFrame(ptr nonnull %deferframe.buf, ptr undef) #5
+  call void @runtime.destroyDeferFrame(ptr nonnull %deferframe.buf, ptr undef) #8
   ret void
 
 rundefers.block:                                  ; preds = %for.done
@@ -642,9 +642,9 @@ rundefers.loop:                                   ; preds = %rundefers.loophead
 rundefers.callback0:                              ; preds = %rundefers.loop
   %gep = getelementptr inbounds nuw i8, ptr %4, i32 8
   %param = load i32, ptr %gep, align 4
-  call void @runtime.printlock(ptr undef) #5
-  call void @runtime.printint32(i32 %param, ptr undef) #5
-  call void @runtime.printunlock(ptr undef) #5
+  call void @runtime.printlock(ptr undef) #8
+  call void @runtime.printint32(i32 %param, ptr undef) #8
+  call void @runtime.printunlock(ptr undef) #8
   br label %rundefers.loophead
 
 rundefers.default:                                ; preds = %rundefers.loop
@@ -684,7 +684,7 @@ entry:
   %deferframe.buf = alloca %runtime.deferFrame, align 4
   %deferPtr = getelementptr inbounds nuw i8, ptr %deferframe.buf, i32 24
   %0 = call ptr @llvm.stacksave.p0()
-  call void @runtime.setupDeferFrame(ptr nonnull %deferframe.buf, ptr %0, ptr undef) #5
+  call void @runtime.setupDeferFrame(ptr nonnull %deferframe.buf, ptr %0, ptr undef) #8
   br label %for.loop
 
 for.loop:                                         ; preds = %for.body, %entry
@@ -719,7 +719,7 @@ for.done3:                                        ; preds = %for.loop1
   br label %rundefers.block
 
 rundefers.after:                                  ; preds = %rundefers.end
-  call void @runtime.destroyDeferFrame(ptr nonnull %deferframe.buf, ptr undef) #5
+  call void @runtime.destroyDeferFrame(ptr nonnull %deferframe.buf, ptr undef) #8
   ret void
 
 rundefers.block:                                  ; preds = %for.done3
@@ -742,9 +742,9 @@ rundefers.loop:                                   ; preds = %rundefers.loophead
 rundefers.callback0:                              ; preds = %rundefers.loop
   %gep = getelementptr inbounds nuw i8, ptr %7, i32 8
   %param = load i32, ptr %gep, align 4
-  call void @runtime.printlock(ptr undef) #5
-  call void @runtime.printint32(i32 %param, ptr undef) #5
-  call void @runtime.printunlock(ptr undef) #5
+  call void @runtime.printlock(ptr undef) #8
+  call void @runtime.printint32(i32 %param, ptr undef) #8
+  call void @runtime.printunlock(ptr undef) #8
   br label %rundefers.loophead
 
 rundefers.default:                                ; preds = %rundefers.loop
@@ -777,10 +777,606 @@ rundefers.end4:                                   ; preds = %rundefers.loophead7
   br label %recover
 }
 
+; Function Attrs: nounwind
+define hidden i32 @main.storeAlloc(i32 %v, ptr %context) unnamed_addr #0 {
+entry:
+  %complit = call align 4 dereferenceable(8) ptr @runtime.alloc(i32 8, ptr nonnull inttoptr (i32 3 to ptr), ptr undef) #8
+  store i32 %v, ptr %complit, align 4
+  %0 = getelementptr inbounds nuw i8, ptr %complit, i32 4
+  %1 = load i32, ptr %0, align 4
+  ret i32 %1
+}
+
+; Function Attrs: nounwind
+define hidden i32 @main.deferStoreAlloc(i32 %v, ptr %context) unnamed_addr #0 {
+entry:
+  %defer.alloca = alloca { i32, ptr }, align 4
+  %deferframe.buf = alloca %runtime.deferFrame, align 4
+  %deferPtr = getelementptr inbounds nuw i8, ptr %deferframe.buf, i32 24
+  %0 = call ptr @llvm.stacksave.p0()
+  call void @runtime.setupDeferFrame(ptr nonnull %deferframe.buf, ptr %0, ptr undef) #8
+  %1 = call align 4 dereferenceable(4) ptr @runtime.alloc(i32 4, ptr nonnull inttoptr (i32 3 to ptr), ptr undef) #8
+  %defer.next = load ptr, ptr %deferPtr, align 4
+  store i32 0, ptr %defer.alloca, align 4
+  %defer.alloca.repack11 = getelementptr inbounds nuw i8, ptr %defer.alloca, i32 4
+  store ptr %defer.next, ptr %defer.alloca.repack11, align 4
+  store ptr %defer.alloca, ptr %deferPtr, align 4
+  %2 = call i32 @main.storeAlloc(i32 %v, ptr undef)
+  store i32 %2, ptr %1, align 4
+  br label %rundefers.block
+
+rundefers.after:                                  ; preds = %rundefers.end
+  %3 = load i32, ptr %1, align 4
+  call void @runtime.destroyDeferFrame(ptr nonnull %deferframe.buf, ptr undef) #8
+  ret i32 %3
+
+rundefers.block:                                  ; preds = %entry
+  br label %rundefers.loophead
+
+rundefers.loophead:                               ; preds = %rundefers.callback0, %rundefers.block
+  %4 = load ptr, ptr %deferPtr, align 4
+  %stackIsNil = icmp eq ptr %4, null
+  br i1 %stackIsNil, label %rundefers.end, label %rundefers.loop
+
+rundefers.loop:                                   ; preds = %rundefers.loophead
+  %stack.next.gep = getelementptr inbounds nuw i8, ptr %4, i32 4
+  %stack.next = load ptr, ptr %stack.next.gep, align 4
+  store ptr %stack.next, ptr %deferPtr, align 4
+  %callback = load i32, ptr %4, align 4
+  switch i32 %callback, label %rundefers.default [
+    i32 0, label %rundefers.callback0
+  ]
+
+rundefers.callback0:                              ; preds = %rundefers.loop
+  call void @"main.deferStoreAlloc$1"(ptr undef)
+  br label %rundefers.loophead
+
+rundefers.default:                                ; preds = %rundefers.loop
+  unreachable
+
+rundefers.end:                                    ; preds = %rundefers.loophead
+  br label %rundefers.after
+
+recover:                                          ; preds = %rundefers.end1
+  ret i32 poison
+
+lpad:                                             ; No predecessors!
+  br label %rundefers.loophead4
+
+rundefers.loophead4:                              ; preds = %rundefers.callback010, %lpad
+  br i1 poison, label %rundefers.end1, label %rundefers.loop3
+
+rundefers.loop3:                                  ; preds = %rundefers.loophead4
+  switch i32 poison, label %rundefers.default2 [
+    i32 0, label %rundefers.callback010
+  ]
+
+rundefers.callback010:                            ; preds = %rundefers.loop3
+  br label %rundefers.loophead4
+
+rundefers.default2:                               ; preds = %rundefers.loop3
+  unreachable
+
+rundefers.end1:                                   ; preds = %rundefers.loophead4
+  br label %recover
+}
+
+; Function Attrs: nounwind
+define internal void @"main.deferStoreAlloc$1"(ptr %context) unnamed_addr #0 {
+entry:
+  call void @runtime.printlock(ptr undef) #8
+  call void @runtime.printint32(i32 9, ptr undef) #8
+  call void @runtime.printunlock(ptr undef) #8
+  ret void
+}
+
+; Function Attrs: nounwind
+define hidden {} @main.loadZeroSize(ptr %p, ptr %context) unnamed_addr #0 {
+entry:
+  ret {} zeroinitializer
+}
+
+; Function Attrs: nounwind
+define hidden void @main.deferLoadZeroSize(ptr %p, ptr %context) unnamed_addr #0 {
+entry:
+  %defer.alloca = alloca { i32, ptr }, align 4
+  %deferframe.buf = alloca %runtime.deferFrame, align 4
+  %deferPtr = getelementptr inbounds nuw i8, ptr %deferframe.buf, i32 24
+  %0 = call ptr @llvm.stacksave.p0()
+  call void @runtime.setupDeferFrame(ptr nonnull %deferframe.buf, ptr %0, ptr undef) #8
+  %defer.next = load ptr, ptr %deferPtr, align 4
+  store i32 0, ptr %defer.alloca, align 4
+  %defer.alloca.repack11 = getelementptr inbounds nuw i8, ptr %defer.alloca, i32 4
+  store ptr %defer.next, ptr %defer.alloca.repack11, align 4
+  store ptr %defer.alloca, ptr %deferPtr, align 4
+  %1 = call {} @main.loadZeroSize(ptr %p, ptr undef)
+  br label %rundefers.block
+
+rundefers.after:                                  ; preds = %rundefers.end
+  call void @runtime.destroyDeferFrame(ptr nonnull %deferframe.buf, ptr undef) #8
+  ret void
+
+rundefers.block:                                  ; preds = %entry
+  br label %rundefers.loophead
+
+rundefers.loophead:                               ; preds = %rundefers.callback0, %rundefers.block
+  %2 = load ptr, ptr %deferPtr, align 4
+  %stackIsNil = icmp eq ptr %2, null
+  br i1 %stackIsNil, label %rundefers.end, label %rundefers.loop
+
+rundefers.loop:                                   ; preds = %rundefers.loophead
+  %stack.next.gep = getelementptr inbounds nuw i8, ptr %2, i32 4
+  %stack.next = load ptr, ptr %stack.next.gep, align 4
+  store ptr %stack.next, ptr %deferPtr, align 4
+  %callback = load i32, ptr %2, align 4
+  switch i32 %callback, label %rundefers.default [
+    i32 0, label %rundefers.callback0
+  ]
+
+rundefers.callback0:                              ; preds = %rundefers.loop
+  call void @"main.deferLoadZeroSize$1"(ptr undef)
+  br label %rundefers.loophead
+
+rundefers.default:                                ; preds = %rundefers.loop
+  unreachable
+
+rundefers.end:                                    ; preds = %rundefers.loophead
+  br label %rundefers.after
+
+recover:                                          ; preds = %rundefers.end1
+  ret void
+
+lpad:                                             ; No predecessors!
+  br label %rundefers.loophead4
+
+rundefers.loophead4:                              ; preds = %rundefers.callback010, %lpad
+  br i1 poison, label %rundefers.end1, label %rundefers.loop3
+
+rundefers.loop3:                                  ; preds = %rundefers.loophead4
+  switch i32 poison, label %rundefers.default2 [
+    i32 0, label %rundefers.callback010
+  ]
+
+rundefers.callback010:                            ; preds = %rundefers.loop3
+  br label %rundefers.loophead4
+
+rundefers.default2:                               ; preds = %rundefers.loop3
+  unreachable
+
+rundefers.end1:                                   ; preds = %rundefers.loophead4
+  br label %recover
+}
+
+; Function Attrs: nounwind
+define internal void @"main.deferLoadZeroSize$1"(ptr %context) unnamed_addr #0 {
+entry:
+  call void @runtime.printlock(ptr undef) #8
+  call void @runtime.printint32(i32 10, ptr undef) #8
+  call void @runtime.printunlock(ptr undef) #8
+  ret void
+}
+
+; Function Attrs: nounwind
+define hidden i32 @main.loadNamedUnsafePointer(ptr %p, ptr %context) unnamed_addr #0 {
+entry:
+  %0 = load i32, ptr %p, align 4
+  ret i32 %0
+}
+
+; Function Attrs: nounwind
+define hidden i32 @main.deferLoadNamedUnsafePointer(ptr %p, ptr %context) unnamed_addr #0 {
+entry:
+  %defer.alloca = alloca { i32, ptr }, align 4
+  %deferframe.buf = alloca %runtime.deferFrame, align 4
+  %deferPtr = getelementptr inbounds nuw i8, ptr %deferframe.buf, i32 24
+  %0 = call ptr @llvm.stacksave.p0()
+  call void @runtime.setupDeferFrame(ptr nonnull %deferframe.buf, ptr %0, ptr undef) #8
+  %1 = call align 4 dereferenceable(4) ptr @runtime.alloc(i32 4, ptr nonnull inttoptr (i32 3 to ptr), ptr undef) #8
+  %defer.next = load ptr, ptr %deferPtr, align 4
+  store i32 0, ptr %defer.alloca, align 4
+  %defer.alloca.repack11 = getelementptr inbounds nuw i8, ptr %defer.alloca, i32 4
+  store ptr %defer.next, ptr %defer.alloca.repack11, align 4
+  store ptr %defer.alloca, ptr %deferPtr, align 4
+  %2 = call i32 @main.loadNamedUnsafePointer(ptr %p, ptr undef)
+  store i32 %2, ptr %1, align 4
+  br label %rundefers.block
+
+rundefers.after:                                  ; preds = %rundefers.end
+  %3 = load i32, ptr %1, align 4
+  call void @runtime.destroyDeferFrame(ptr nonnull %deferframe.buf, ptr undef) #8
+  ret i32 %3
+
+rundefers.block:                                  ; preds = %entry
+  br label %rundefers.loophead
+
+rundefers.loophead:                               ; preds = %rundefers.callback0, %rundefers.block
+  %4 = load ptr, ptr %deferPtr, align 4
+  %stackIsNil = icmp eq ptr %4, null
+  br i1 %stackIsNil, label %rundefers.end, label %rundefers.loop
+
+rundefers.loop:                                   ; preds = %rundefers.loophead
+  %stack.next.gep = getelementptr inbounds nuw i8, ptr %4, i32 4
+  %stack.next = load ptr, ptr %stack.next.gep, align 4
+  store ptr %stack.next, ptr %deferPtr, align 4
+  %callback = load i32, ptr %4, align 4
+  switch i32 %callback, label %rundefers.default [
+    i32 0, label %rundefers.callback0
+  ]
+
+rundefers.callback0:                              ; preds = %rundefers.loop
+  call void @"main.deferLoadNamedUnsafePointer$1"(ptr undef)
+  br label %rundefers.loophead
+
+rundefers.default:                                ; preds = %rundefers.loop
+  unreachable
+
+rundefers.end:                                    ; preds = %rundefers.loophead
+  br label %rundefers.after
+
+recover:                                          ; preds = %rundefers.end1
+  ret i32 poison
+
+lpad:                                             ; No predecessors!
+  br label %rundefers.loophead4
+
+rundefers.loophead4:                              ; preds = %rundefers.callback010, %lpad
+  br i1 poison, label %rundefers.end1, label %rundefers.loop3
+
+rundefers.loop3:                                  ; preds = %rundefers.loophead4
+  switch i32 poison, label %rundefers.default2 [
+    i32 0, label %rundefers.callback010
+  ]
+
+rundefers.callback010:                            ; preds = %rundefers.loop3
+  br label %rundefers.loophead4
+
+rundefers.default2:                               ; preds = %rundefers.loop3
+  unreachable
+
+rundefers.end1:                                   ; preds = %rundefers.loophead4
+  br label %recover
+}
+
+; Function Attrs: nounwind
+define internal void @"main.deferLoadNamedUnsafePointer$1"(ptr %context) unnamed_addr #0 {
+entry:
+  call void @runtime.printlock(ptr undef) #8
+  call void @runtime.printint32(i32 11, ptr undef) #8
+  call void @runtime.printunlock(ptr undef) #8
+  ret void
+}
+
+; Function Attrs: nounwind
+define hidden void @main.storeParam(ptr dereferenceable_or_null(4) %p, ptr %context) unnamed_addr #0 {
+entry:
+  %0 = icmp eq ptr %p, null
+  br i1 %0, label %store.throw, label %store.next
+
+store.next:                                       ; preds = %entry
+  store i32 1, ptr %p, align 4
+  ret void
+
+store.throw:                                      ; preds = %entry
+  call void @runtime.nilPanic(ptr undef) #8
+  unreachable
+}
+
+declare void @runtime.nilPanic(ptr) #5
+
+; Function Attrs: nounwind
+define hidden void @main.deferStoreParam(ptr dereferenceable_or_null(4) %p, ptr %context) unnamed_addr #0 {
+entry:
+  %defer.alloca = alloca { i32, ptr }, align 4
+  %deferframe.buf = alloca %runtime.deferFrame, align 4
+  %deferPtr = getelementptr inbounds nuw i8, ptr %deferframe.buf, i32 24
+  %0 = call ptr @llvm.stacksave.p0()
+  call void @runtime.setupDeferFrame(ptr nonnull %deferframe.buf, ptr %0, ptr undef) #8
+  %defer.next = load ptr, ptr %deferPtr, align 4
+  store i32 0, ptr %defer.alloca, align 4
+  %defer.alloca.repack11 = getelementptr inbounds nuw i8, ptr %defer.alloca, i32 4
+  store ptr %defer.next, ptr %defer.alloca.repack11, align 4
+  store ptr %defer.alloca, ptr %deferPtr, align 4
+  %setjmp = call i32 asm "\0Amovs r0, #0\0Amov r2, pc\0Astr r2, [r1, #4]", "={r0},{r1},~{r1},~{r2},~{r3},~{r4},~{r5},~{r6},~{r7},~{r8},~{r9},~{r10},~{r11},~{r12},~{lr},~{q0},~{q1},~{q2},~{q3},~{q4},~{q5},~{q6},~{q7},~{q8},~{q9},~{q10},~{q11},~{q12},~{q13},~{q14},~{q15},~{cpsr},~{memory}"(ptr nonnull %deferframe.buf) #9
+  %setjmp.result = icmp eq i32 %setjmp, 0
+  br i1 %setjmp.result, label %1, label %lpad
+
+1:                                                ; preds = %entry
+  call void @main.storeParam(ptr %p, ptr undef)
+  br label %rundefers.block
+
+rundefers.after:                                  ; preds = %rundefers.end
+  call void @runtime.destroyDeferFrame(ptr nonnull %deferframe.buf, ptr undef) #8
+  ret void
+
+rundefers.block:                                  ; preds = %1
+  br label %rundefers.loophead
+
+rundefers.loophead:                               ; preds = %rundefers.callback0, %rundefers.block
+  %2 = load ptr, ptr %deferPtr, align 4
+  %stackIsNil = icmp eq ptr %2, null
+  br i1 %stackIsNil, label %rundefers.end, label %rundefers.loop
+
+rundefers.loop:                                   ; preds = %rundefers.loophead
+  %stack.next.gep = getelementptr inbounds nuw i8, ptr %2, i32 4
+  %stack.next = load ptr, ptr %stack.next.gep, align 4
+  store ptr %stack.next, ptr %deferPtr, align 4
+  %callback = load i32, ptr %2, align 4
+  switch i32 %callback, label %rundefers.default [
+    i32 0, label %rundefers.callback0
+  ]
+
+rundefers.callback0:                              ; preds = %rundefers.loop
+  call void @"main.deferStoreParam$1"(ptr undef)
+  br label %rundefers.loophead
+
+rundefers.default:                                ; preds = %rundefers.loop
+  unreachable
+
+rundefers.end:                                    ; preds = %rundefers.loophead
+  br label %rundefers.after
+
+recover:                                          ; preds = %rundefers.end1
+  call void @runtime.destroyDeferFrame(ptr nonnull %deferframe.buf, ptr undef) #8
+  ret void
+
+lpad:                                             ; preds = %entry
+  br label %rundefers.loophead4
+
+rundefers.loophead4:                              ; preds = %rundefers.callback010, %lpad
+  %3 = load ptr, ptr %deferPtr, align 4
+  %stackIsNil5 = icmp eq ptr %3, null
+  br i1 %stackIsNil5, label %rundefers.end1, label %rundefers.loop3
+
+rundefers.loop3:                                  ; preds = %rundefers.loophead4
+  %stack.next.gep6 = getelementptr inbounds nuw i8, ptr %3, i32 4
+  %stack.next7 = load ptr, ptr %stack.next.gep6, align 4
+  store ptr %stack.next7, ptr %deferPtr, align 4
+  %callback9 = load i32, ptr %3, align 4
+  switch i32 %callback9, label %rundefers.default2 [
+    i32 0, label %rundefers.callback010
+  ]
+
+rundefers.callback010:                            ; preds = %rundefers.loop3
+  call void @"main.deferStoreParam$1"(ptr undef)
+  br label %rundefers.loophead4
+
+rundefers.default2:                               ; preds = %rundefers.loop3
+  unreachable
+
+rundefers.end1:                                   ; preds = %rundefers.loophead4
+  br label %recover
+}
+
+; Function Attrs: nounwind
+define internal void @"main.deferStoreParam$1"(ptr %context) unnamed_addr #0 {
+entry:
+  call void @runtime.printlock(ptr undef) #8
+  call void @runtime.printint32(i32 12, ptr undef) #8
+  call void @runtime.printunlock(ptr undef) #8
+  ret void
+}
+
+; Function Attrs: nounwind
+define hidden i32 @main.indexArray(i32 %v, ptr %context) unnamed_addr #0 {
+entry:
+  %buf = call align 4 dereferenceable(16) ptr @runtime.alloc(i32 16, ptr nonnull inttoptr (i32 3 to ptr), ptr undef) #8
+  %0 = getelementptr inbounds nuw i8, ptr %buf, i32 4
+  store i32 %v, ptr %0, align 4
+  %slice.ptr1 = getelementptr inbounds nuw i8, ptr %buf, i32 4
+  %1 = load i64, ptr %slice.ptr1, align 4
+  store i64 %1, ptr %buf, align 4
+  ret i32 2
+}
+
+; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)
+declare i32 @llvm.umin.i32(i32, i32) #6
+
+; Function Attrs: nocallback nofree nounwind willreturn memory(argmem: readwrite)
+declare void @llvm.memmove.p0.p0.i32(ptr writeonly captures(none), ptr readonly captures(none), i32, i1 immarg) #7
+
+; Function Attrs: nounwind
+define hidden i32 @main.deferIndexArray(i32 %v, ptr %context) unnamed_addr #0 {
+entry:
+  %defer.alloca = alloca { i32, ptr }, align 4
+  %deferframe.buf = alloca %runtime.deferFrame, align 4
+  %deferPtr = getelementptr inbounds nuw i8, ptr %deferframe.buf, i32 24
+  %0 = call ptr @llvm.stacksave.p0()
+  call void @runtime.setupDeferFrame(ptr nonnull %deferframe.buf, ptr %0, ptr undef) #8
+  %1 = call align 4 dereferenceable(4) ptr @runtime.alloc(i32 4, ptr nonnull inttoptr (i32 3 to ptr), ptr undef) #8
+  %defer.next = load ptr, ptr %deferPtr, align 4
+  store i32 0, ptr %defer.alloca, align 4
+  %defer.alloca.repack11 = getelementptr inbounds nuw i8, ptr %defer.alloca, i32 4
+  store ptr %defer.next, ptr %defer.alloca.repack11, align 4
+  store ptr %defer.alloca, ptr %deferPtr, align 4
+  %2 = call i32 @main.indexArray(i32 %v, ptr undef)
+  store i32 %2, ptr %1, align 4
+  br label %rundefers.block
+
+rundefers.after:                                  ; preds = %rundefers.end
+  %3 = load i32, ptr %1, align 4
+  call void @runtime.destroyDeferFrame(ptr nonnull %deferframe.buf, ptr undef) #8
+  ret i32 %3
+
+rundefers.block:                                  ; preds = %entry
+  br label %rundefers.loophead
+
+rundefers.loophead:                               ; preds = %rundefers.callback0, %rundefers.block
+  %4 = load ptr, ptr %deferPtr, align 4
+  %stackIsNil = icmp eq ptr %4, null
+  br i1 %stackIsNil, label %rundefers.end, label %rundefers.loop
+
+rundefers.loop:                                   ; preds = %rundefers.loophead
+  %stack.next.gep = getelementptr inbounds nuw i8, ptr %4, i32 4
+  %stack.next = load ptr, ptr %stack.next.gep, align 4
+  store ptr %stack.next, ptr %deferPtr, align 4
+  %callback = load i32, ptr %4, align 4
+  switch i32 %callback, label %rundefers.default [
+    i32 0, label %rundefers.callback0
+  ]
+
+rundefers.callback0:                              ; preds = %rundefers.loop
+  call void @"main.deferIndexArray$1"(ptr undef)
+  br label %rundefers.loophead
+
+rundefers.default:                                ; preds = %rundefers.loop
+  unreachable
+
+rundefers.end:                                    ; preds = %rundefers.loophead
+  br label %rundefers.after
+
+recover:                                          ; preds = %rundefers.end1
+  ret i32 poison
+
+lpad:                                             ; No predecessors!
+  br label %rundefers.loophead4
+
+rundefers.loophead4:                              ; preds = %rundefers.callback010, %lpad
+  br i1 poison, label %rundefers.end1, label %rundefers.loop3
+
+rundefers.loop3:                                  ; preds = %rundefers.loophead4
+  switch i32 poison, label %rundefers.default2 [
+    i32 0, label %rundefers.callback010
+  ]
+
+rundefers.callback010:                            ; preds = %rundefers.loop3
+  br label %rundefers.loophead4
+
+rundefers.default2:                               ; preds = %rundefers.loop3
+  unreachable
+
+rundefers.end1:                                   ; preds = %rundefers.loophead4
+  br label %recover
+}
+
+; Function Attrs: nounwind
+define internal void @"main.deferIndexArray$1"(ptr %context) unnamed_addr #0 {
+entry:
+  call void @runtime.printlock(ptr undef) #8
+  call void @runtime.printint32(i32 13, ptr undef) #8
+  call void @runtime.printunlock(ptr undef) #8
+  ret void
+}
+
+; Function Attrs: nounwind
+define hidden i32 @main.sliceArray(i32 %n, ptr %context) unnamed_addr #0 {
+entry:
+  %slice.highmax = icmp ugt i32 %n, 4
+  br i1 %slice.highmax, label %slice.throw, label %slice.next
+
+slice.next:                                       ; preds = %entry
+  ret i32 %n
+
+slice.throw:                                      ; preds = %entry
+  call void @runtime.slicePanic(ptr undef) #8
+  unreachable
+}
+
+declare void @runtime.slicePanic(ptr) #5
+
+; Function Attrs: nounwind
+define hidden i32 @main.deferSliceArray(i32 %n, ptr %context) unnamed_addr #0 {
+entry:
+  %defer.alloca = alloca { i32, ptr }, align 4
+  %deferframe.buf = alloca %runtime.deferFrame, align 4
+  %deferPtr = getelementptr inbounds nuw i8, ptr %deferframe.buf, i32 24
+  %0 = call ptr @llvm.stacksave.p0()
+  call void @runtime.setupDeferFrame(ptr nonnull %deferframe.buf, ptr %0, ptr undef) #8
+  %1 = call align 4 dereferenceable(4) ptr @runtime.alloc(i32 4, ptr nonnull inttoptr (i32 3 to ptr), ptr undef) #8
+  %defer.next = load ptr, ptr %deferPtr, align 4
+  store i32 0, ptr %defer.alloca, align 4
+  %defer.alloca.repack11 = getelementptr inbounds nuw i8, ptr %defer.alloca, i32 4
+  store ptr %defer.next, ptr %defer.alloca.repack11, align 4
+  store ptr %defer.alloca, ptr %deferPtr, align 4
+  %setjmp = call i32 asm "\0Amovs r0, #0\0Amov r2, pc\0Astr r2, [r1, #4]", "={r0},{r1},~{r1},~{r2},~{r3},~{r4},~{r5},~{r6},~{r7},~{r8},~{r9},~{r10},~{r11},~{r12},~{lr},~{q0},~{q1},~{q2},~{q3},~{q4},~{q5},~{q6},~{q7},~{q8},~{q9},~{q10},~{q11},~{q12},~{q13},~{q14},~{q15},~{cpsr},~{memory}"(ptr nonnull %deferframe.buf) #9
+  %setjmp.result = icmp eq i32 %setjmp, 0
+  br i1 %setjmp.result, label %2, label %lpad
+
+2:                                                ; preds = %entry
+  %3 = call i32 @main.sliceArray(i32 %n, ptr undef)
+  store i32 %3, ptr %1, align 4
+  br label %rundefers.block
+
+rundefers.after:                                  ; preds = %rundefers.end
+  %4 = load i32, ptr %1, align 4
+  call void @runtime.destroyDeferFrame(ptr nonnull %deferframe.buf, ptr undef) #8
+  ret i32 %4
+
+rundefers.block:                                  ; preds = %2
+  br label %rundefers.loophead
+
+rundefers.loophead:                               ; preds = %rundefers.callback0, %rundefers.block
+  %5 = load ptr, ptr %deferPtr, align 4
+  %stackIsNil = icmp eq ptr %5, null
+  br i1 %stackIsNil, label %rundefers.end, label %rundefers.loop
+
+rundefers.loop:                                   ; preds = %rundefers.loophead
+  %stack.next.gep = getelementptr inbounds nuw i8, ptr %5, i32 4
+  %stack.next = load ptr, ptr %stack.next.gep, align 4
+  store ptr %stack.next, ptr %deferPtr, align 4
+  %callback = load i32, ptr %5, align 4
+  switch i32 %callback, label %rundefers.default [
+    i32 0, label %rundefers.callback0
+  ]
+
+rundefers.callback0:                              ; preds = %rundefers.loop
+  call void @"main.deferSliceArray$1"(ptr undef)
+  br label %rundefers.loophead
+
+rundefers.default:                                ; preds = %rundefers.loop
+  unreachable
+
+rundefers.end:                                    ; preds = %rundefers.loophead
+  br label %rundefers.after
+
+recover:                                          ; preds = %rundefers.end1
+  %6 = load i32, ptr %1, align 4
+  call void @runtime.destroyDeferFrame(ptr nonnull %deferframe.buf, ptr undef) #8
+  ret i32 %6
+
+lpad:                                             ; preds = %entry
+  br label %rundefers.loophead4
+
+rundefers.loophead4:                              ; preds = %rundefers.callback010, %lpad
+  %7 = load ptr, ptr %deferPtr, align 4
+  %stackIsNil5 = icmp eq ptr %7, null
+  br i1 %stackIsNil5, label %rundefers.end1, label %rundefers.loop3
+
+rundefers.loop3:                                  ; preds = %rundefers.loophead4
+  %stack.next.gep6 = getelementptr inbounds nuw i8, ptr %7, i32 4
+  %stack.next7 = load ptr, ptr %stack.next.gep6, align 4
+  store ptr %stack.next7, ptr %deferPtr, align 4
+  %callback9 = load i32, ptr %7, align 4
+  switch i32 %callback9, label %rundefers.default2 [
+    i32 0, label %rundefers.callback010
+  ]
+
+rundefers.callback010:                            ; preds = %rundefers.loop3
+  call void @"main.deferSliceArray$1"(ptr undef)
+  br label %rundefers.loophead4
+
+rundefers.default2:                               ; preds = %rundefers.loop3
+  unreachable
+
+rundefers.end1:                                   ; preds = %rundefers.loophead4
+  br label %recover
+}
+
+; Function Attrs: nounwind
+define internal void @"main.deferSliceArray$1"(ptr %context) unnamed_addr #0 {
+entry:
+  call void @runtime.printlock(ptr undef) #8
+  call void @runtime.printint32(i32 14, ptr undef) #8
+  call void @runtime.printunlock(ptr undef) #8
+  ret void
+}
+
 attributes #0 = { nounwind "target-features"="+armv7-m,+hwdiv,+soft-float,+thumb-mode,-aes,-bf16,-cdecp0,-cdecp1,-cdecp2,-cdecp3,-cdecp4,-cdecp5,-cdecp6,-cdecp7,-crc,-crypto,-d32,-dotprod,-dsp,-fp-armv8,-fp-armv8d16,-fp-armv8d16sp,-fp-armv8sp,-fp16,-fp16fml,-fp64,-fpregs,-fullfp16,-hwdiv-arm,-i8mm,-lob,-mve,-mve.fp,-neon,-pacbti,-ras,-sb,-sha2,-vfp2,-vfp2sp,-vfp3,-vfp3d16,-vfp3d16sp,-vfp3sp,-vfp4,-vfp4d16,-vfp4d16sp,-vfp4sp" }
 attributes #1 = { "target-features"="+armv7-m,+hwdiv,+soft-float,+thumb-mode,-aes,-bf16,-cdecp0,-cdecp1,-cdecp2,-cdecp3,-cdecp4,-cdecp5,-cdecp6,-cdecp7,-crc,-crypto,-d32,-dotprod,-dsp,-fp-armv8,-fp-armv8d16,-fp-armv8d16sp,-fp-armv8sp,-fp16,-fp16fml,-fp64,-fpregs,-fullfp16,-hwdiv-arm,-i8mm,-lob,-mve,-mve.fp,-neon,-pacbti,-ras,-sb,-sha2,-vfp2,-vfp2sp,-vfp3,-vfp3d16,-vfp3d16sp,-vfp3sp,-vfp4,-vfp4d16,-vfp4d16sp,-vfp4sp" }
 attributes #2 = { nocallback nofree nosync nounwind willreturn }
-attributes #3 = { allockind("alloc,zeroed") allocsize(0) "alloc-family"="runtime.alloc" "target-features"="+armv7-m,+hwdiv,+soft-float,+thumb-mode,-aes,-bf16,-cdecp0,-cdecp1,-cdecp2,-cdecp3,-cdecp4,-cdecp5,-cdecp6,-cdecp7,-crc,-crypto,-d32,-dotprod,-dsp,-fp-armv8,-fp-armv8d16,-fp-armv8d16sp,-fp-armv8sp,-fp16,-fp16fml,-fp64,-fpregs,-fullfp16,-hwdiv-arm,-i8mm,-lob,-mve,-mve.fp,-neon,-pacbti,-ras,-sb,-sha2,-vfp2,-vfp2sp,-vfp3,-vfp3d16,-vfp3d16sp,-vfp3sp,-vfp4,-vfp4d16,-vfp4d16sp,-vfp4sp" }
-attributes #4 = { "target-features"="+armv7-m,+hwdiv,+soft-float,+thumb-mode,-aes,-bf16,-cdecp0,-cdecp1,-cdecp2,-cdecp3,-cdecp4,-cdecp5,-cdecp6,-cdecp7,-crc,-crypto,-d32,-dotprod,-dsp,-fp-armv8,-fp-armv8d16,-fp-armv8d16sp,-fp-armv8sp,-fp16,-fp16fml,-fp64,-fpregs,-fullfp16,-hwdiv-arm,-i8mm,-lob,-mve,-mve.fp,-neon,-pacbti,-ras,-sb,-sha2,-vfp2,-vfp2sp,-vfp3,-vfp3d16,-vfp3d16sp,-vfp3sp,-vfp4,-vfp4d16,-vfp4d16sp,-vfp4sp" "tinygo-noheap" }
-attributes #5 = { nounwind }
-attributes #6 = { nounwind returns_twice }
+attributes #3 = { "target-features"="+armv7-m,+hwdiv,+soft-float,+thumb-mode,-aes,-bf16,-cdecp0,-cdecp1,-cdecp2,-cdecp3,-cdecp4,-cdecp5,-cdecp6,-cdecp7,-crc,-crypto,-d32,-dotprod,-dsp,-fp-armv8,-fp-armv8d16,-fp-armv8d16sp,-fp-armv8sp,-fp16,-fp16fml,-fp64,-fpregs,-fullfp16,-hwdiv-arm,-i8mm,-lob,-mve,-mve.fp,-neon,-pacbti,-ras,-sb,-sha2,-vfp2,-vfp2sp,-vfp3,-vfp3d16,-vfp3d16sp,-vfp3sp,-vfp4,-vfp4d16,-vfp4d16sp,-vfp4sp" "tinygo-writes-console-only" }
+attributes #4 = { allockind("alloc,zeroed") allocsize(0) "alloc-family"="runtime.alloc" "target-features"="+armv7-m,+hwdiv,+soft-float,+thumb-mode,-aes,-bf16,-cdecp0,-cdecp1,-cdecp2,-cdecp3,-cdecp4,-cdecp5,-cdecp6,-cdecp7,-crc,-crypto,-d32,-dotprod,-dsp,-fp-armv8,-fp-armv8d16,-fp-armv8d16sp,-fp-armv8sp,-fp16,-fp16fml,-fp64,-fpregs,-fullfp16,-hwdiv-arm,-i8mm,-lob,-mve,-mve.fp,-neon,-pacbti,-ras,-sb,-sha2,-vfp2,-vfp2sp,-vfp3,-vfp3d16,-vfp3d16sp,-vfp3sp,-vfp4,-vfp4d16,-vfp4d16sp,-vfp4sp" }
+attributes #5 = { "target-features"="+armv7-m,+hwdiv,+soft-float,+thumb-mode,-aes,-bf16,-cdecp0,-cdecp1,-cdecp2,-cdecp3,-cdecp4,-cdecp5,-cdecp6,-cdecp7,-crc,-crypto,-d32,-dotprod,-dsp,-fp-armv8,-fp-armv8d16,-fp-armv8d16sp,-fp-armv8sp,-fp16,-fp16fml,-fp64,-fpregs,-fullfp16,-hwdiv-arm,-i8mm,-lob,-mve,-mve.fp,-neon,-pacbti,-ras,-sb,-sha2,-vfp2,-vfp2sp,-vfp3,-vfp3d16,-vfp3d16sp,-vfp3sp,-vfp4,-vfp4d16,-vfp4d16sp,-vfp4sp" "tinygo-noheap" }
+attributes #6 = { nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none) }
+attributes #7 = { nocallback nofree nounwind willreturn memory(argmem: readwrite) }
+attributes #8 = { nounwind }
+attributes #9 = { nounwind returns_twice }

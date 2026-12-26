@@ -9,7 +9,7 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	wasm := hasTag("tinygo.wasm")
 	wasi := hasTag("tinygo.wasi")
 	browser := wasm && !wasi
-	qemu := baremetal && hasTag("virt") && hasTag("qemu")
+	qemu := baremetal && hasTag("tinygo.riscv") && hasTag("qemu")
 	wasip1 := target.GOOS == "wasip1"
 	wasip2 := hasTag("wasip2")
 	wasip3 := hasTag("wasip3")
@@ -276,9 +276,6 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	if !linux && !darwin && !windows && !wasi {
 		r.skipPackage("archive/zip")
 	}
-	if windows && !opts.bench {
-		r.short("archive/zip")
-	}
 
 	if !hosted && !wasi {
 		r.skipPackage("mime/multipart")
@@ -424,8 +421,11 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	if opts.bench || (opts.mode != modeFull && !wasi) {
 		r.skipPackage("io/fs")
 	}
+	if opts.mode == modeFull && !opts.bench && hosted && !wasi {
+		r.includePackage("./testdata/escapeallocs")
+	}
 	if !opts.bench && (wasip1 || ((wasip2 || wasip3) && opts.mode == modeFast)) {
-		r.includePackage("./tests/runtime_wasi")
+		r.includePackage("./testdata/runtime_wasi")
 	}
 	if hosted && !opts.bench {
 		r.includePackage("machine")
@@ -440,13 +440,11 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 		}
 	}
 
-	if wasi && !opts.bench {
-		r.short("archive/zip")
-	}
 	if hosted && !opts.bench && (opts.mode == modeFull || opts.mode == modeFast) {
 		r.parallel("archive/zip", 1)
 	}
 	if !opts.bench {
+		r.short("archive/zip")
 		if wasi {
 			r.short("compress/flate")
 		}
@@ -518,7 +516,7 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	r.skipTests("fmt", "TestCountMallocs")
 	r.skipTests("math/big", "TestNewIntAllocs")
 	r.skipTests("mime", "TestLookupMallocs")
-	if opts.mode == modeFull || opts.mode == modeFast || wasm {
+	if (opts.mode == modeFull && !(hosted && !wasi)) || opts.mode == modeFast || wasm {
 		r.skipTests("net/netip", "TestAddrStringAllocs")
 		r.skipTest("net/netip", `^TestNoAllocs$/^(Addr.IsGlobalUnicast|Addr.IsInterfaceLocalMulticast|Addr.IsLinkLocalMulticast|Addr.IsLinkLocalUnicast|Addr.IsPrivate)$|^TestNoAllocs$/^Addr\.Zone$/^6zone$`)
 	}
@@ -609,6 +607,14 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	}
 	// Boehm does not reclaim unreachable timers and tickers in this test.
 	r.skipTests("time", "TestTimerGC")
+	// Wycheproof tests download their test vectors from proxy.golang.org.
+	for _, pkg := range []string{
+		"crypto/cipher", "crypto/dsa", "crypto/ecdh", "crypto/ecdsa", "crypto/ed25519",
+		"crypto/hkdf", "crypto/hmac", "crypto/internal/cryptotest", "crypto/internal/fips140test",
+		"crypto/mldsa", "crypto/mlkem", "crypto/pbkdf2", "crypto/rsa",
+	} {
+		r.skipTest(pkg, "Wycheproof")
+	}
 
 	// These tests start subprocesses. macOS startProcess is a stub.
 	if darwin {
@@ -619,9 +625,6 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 		r.skipTests("internal/singleflight", "TestDoAndForgetUnsharedRace")
 		r.skipTests("time", "TestStopResult", "TestResetResult", "TestLongAdjustTimers")
 		r.skipTest("time", `^TestZeroTimer$/^impl=(func|cache)$`)
-		// Thousands of parallel subtests, one thread each.
-		r.skipTests("crypto/ecdh", "TestSecpECDHWycheproof", "TestSecpECDHSPKIWycheproof", "TestX25519ECDHWycheproof")
-		r.skipTests("crypto/ecdsa", "TestECDSAWycheproof")
 	}
 	// This test can exhaust Boehm's mark stack or Darwin's thread limit.
 	if hasTag("gc.boehm") || darwin {

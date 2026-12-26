@@ -13,14 +13,14 @@ func Asm(asm string)
 //
 //	avr.AsmFull(
 //	    "str {value}, {result}",
-//	    map[string]interface{}{
+//	    map[string]any{
 //	        "value":  1
 //	        "result": &dest,
 //	    })
 //
 // You can use {} in the asm string (which expands to a register) to set the
 // return value.
-func AsmFull(asm string, regs map[string]interface{}) uintptr
+func AsmFull(asm string, regs map[string]any) uintptr
 
 // DisableInterrupts disables all interrupts, and returns the old SREG.
 //
@@ -31,3 +31,30 @@ func DisableInterrupts() uint8
 //
 //export EnableInterrupts
 func EnableInterrupts(sreg uint8)
+
+// CLI disables interrupts.
+//
+//export tinygo_avr_cli
+func CLI()
+
+// SEI enables interrupts.
+//
+//export tinygo_avr_sei
+func SEI()
+
+// Sleep executes the sleep instruction.
+//
+//export tinygo_avr_sleep
+func Sleep()
+
+// SEISleep enables interrupts and sleeps. No interrupt can occur between the
+// two instructions.
+//
+//export tinygo_avr_sei_sleep
+func SEISleep()
+
+// SEISleepCLI enables interrupts, sleeps, and disables interrupts again after
+// the wakeup interrupt.
+//
+//export tinygo_avr_sei_sleep_cli
+func SEISleepCLI()

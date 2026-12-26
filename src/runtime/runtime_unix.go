@@ -14,9 +14,6 @@ import (
 //export write
 func libc_write(fd int32, buf unsafe.Pointer, count uint) int
 
-//export usleep
-func usleep(usec uint) int
-
 //export pause
 func pause() int32
 
@@ -26,13 +23,17 @@ func pause() int32
 //   - darwin is practically always 64-bit anyway
 //
 //export mmap
-func mmap(addr unsafe.Pointer, length uintptr, prot, flags, fd int, offset int64) unsafe.Pointer
+func mmap(addr unsafe.Pointer, length uintptr, prot, flags, fd int32, offset int64) unsafe.Pointer
 
 //export abort
 func abort()
 
 //export exit
-func exit(code int)
+func libc_exit(code int32)
+
+func exit(code int) {
+	libc_exit(int32(code))
+}
 
 //export raise
 func raise(sig int32)
@@ -233,8 +234,13 @@ func syscall_runtime_envs() []string {
 
 func putchar(c byte) {
 	buf := [1]byte{c}
-	libc_write(1, unsafe.Pointer(&buf[0]), 1)
+	if libc_write(1, unsafe.Pointer(&buf[0]), 1) < 0 && *libc_errno_location() == _EPIPE {
+		tinygo_sigpipe()
+	}
 }
+
+// EPIPE has the same value on Linux and darwin.
+const _EPIPE = 32
 
 func ticksToNanoseconds(ticks timeUnit) int64 {
 	// The OS API works in nanoseconds so no conversion necessary.
@@ -359,10 +365,7 @@ func growHeap() bool {
 		return false
 	}
 	// Grow the heap size used by the program.
-	heapSize = (heapSize * 4 / 3) &^ 4095 // grow by around 33%
-	if heapSize > heapMaxSize {
-		heapSize = heapMaxSize
-	}
+	heapSize = min((heapSize*4/3)&^4095, heapMaxSize) // grow by around 33%
 	setHeapEnd(heapStart + heapSize)
 	return true
 }
@@ -479,6 +482,17 @@ func tinygo_signal_disable(s uint32)
 
 //export tinygo_signal_ignored
 func tinygo_signal_ignored(s uint32) int32
+
+// os calls this when a write to stdout or stderr fails with EPIPE. As in Go,
+// the process then dies by SIGPIPE unless the program asked for the signal.
+//
+//go:linkname os_sigpipe os.sigpipe
+func os_sigpipe() {
+	tinygo_sigpipe()
+}
+
+//export tinygo_sigpipe
+func tinygo_sigpipe()
 
 // void tinygo_signal_handler(int sig);
 //

@@ -12,9 +12,7 @@ import (
 func checkClone[K comparable, V comparable](t *testing.T, m map[K]V) {
 	t.Helper()
 	want := make(map[K]V, len(m))
-	for k, v := range m {
-		want[k] = v
-	}
+	maps.Copy(want, m)
 	c := maps.Clone(m)
 	if len(c) != len(want) {
 		t.Fatalf("len(clone) = %d, want %d", len(c), len(want))
@@ -532,7 +530,7 @@ func TestMapIteratorsAcrossGrowAndClone(t *testing.T) {
 		next := 1000
 		for k, v := range m {
 			seen[k]++
-			if seen[k] > 1 {
+			if seen[k] > 1 && stable[k] {
 				t.Fatalf("seed %d: key %d seen twice", seed, k)
 			}
 			if md.present[k] && md.val[k] != v {

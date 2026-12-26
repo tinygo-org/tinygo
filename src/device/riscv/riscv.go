@@ -13,14 +13,14 @@ func Asm(asm string)
 //
 //	arm.AsmFull(
 //	    "st {value}, [{result}]",
-//	    map[string]interface{}{
+//	    map[string]any{
 //	        "value":  1,
 //	        "result": uintptr(unsafe.Pointer(&dest)),
 //	    })
 //
 // You can use {} in the asm string (which expands to a register) to set the
 // return value.
-func AsmFull(asm string, regs map[string]interface{}) uintptr
+func AsmFull(asm string, regs map[string]any) uintptr
 
 // DisableInterrupts disables all interrupts, and returns the old interrupt
 // state.
@@ -33,3 +33,14 @@ func DisableInterrupts() uintptr
 //
 //export EnableInterrupts
 func EnableInterrupts(mask uintptr)
+
+// Fence orders all earlier device I/O and memory accesses before all later
+// ones (fence iorw, iorw).
+//
+//export tinygo_riscv_fence
+func Fence()
+
+// FenceI synchronizes the instruction stream with earlier memory writes.
+//
+//export tinygo_riscv_fence_i
+func FenceI()

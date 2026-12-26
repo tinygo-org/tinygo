@@ -5,10 +5,10 @@ import (
 	"syscall/js"
 )
 
-func splitter(this js.Value, args []js.Value) interface{} {
+func splitter(this js.Value, args []js.Value) any {
 	values := strings.Split(args[0].String(), ",")
 
-	result := make([]interface{}, 0)
+	result := make([]any, 0)
 	for _, each := range values {
 		result = append(result, each)
 	}

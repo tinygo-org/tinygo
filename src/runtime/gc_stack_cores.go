@@ -1,4 +1,4 @@
-//go:build scheduler.cores && (gc.conservative || gc.precise || gc.boehm)
+//go:build scheduler.cores && (gc.conservative || gc.precise)
 
 package runtime
 
@@ -86,9 +86,9 @@ func scanstack(sp uintptr) {
 	// Mark the current stack.
 	// This function is called by scanCurrentStack, after pushing all registers
 	// onto the stack.
-	if task.OnSystemStack() {
-		// This is the system stack.
-		// Scan all words on the stack.
+	// Goroutine stacks are heap objects, so an sp outside the heap is a core stack.
+	// Only Thread mode can use PSP, see RP2040 datasheet 2.4.3.5, RP2350 3.7.4.5.
+	if task.OnSystemStack() || !isOnHeap(sp) {
 		markRoots(sp, coreStackTop(currentCPU()))
 	} else {
 		// This is a goroutine stack.

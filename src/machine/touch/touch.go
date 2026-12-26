@@ -4,11 +4,8 @@
 package touch
 
 import (
-	"device/esp"
 	"errors"
 	"machine"
-	"runtime/volatile"
-	"unsafe"
 )
 
 // Pad reads the capacitive touch sensor on one pin. The count drops when the
@@ -47,8 +44,4 @@ func (t Pad) Get() uint32 {
 		return 0
 	}
 	return readPad(pad)
-}
-
-func padReg(pad uint32) *volatile.Register32 {
-	return (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.RTC_IO.TOUCH_PAD0), uintptr(pad)*4))
 }

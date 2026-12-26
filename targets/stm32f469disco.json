@@ -1,6 +1,6 @@
 {
   "inherits": ["stm32f4"],
-  "build-tags": ["stm32f469disco", "stm32f469"],
+  "build-tags": ["stm32f469disco", "stm32f469", "machine.hwrng"],
   "serial": "uart",
   "linkerscript": "targets/stm32f469.ld",
   "extra-files": [

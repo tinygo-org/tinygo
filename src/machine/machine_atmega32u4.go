@@ -59,6 +59,15 @@ const (
 	PF7 = portF + 7
 )
 
+const (
+	twi0SDA = PD1
+	twi0SCL = PD0
+	spi0SCK = PB1
+	spi0SDO = PB2
+	spi0SDI = PB3
+	spi0CS  = PB0
+)
+
 // getPortMask returns the PORTx register and mask for the pin.
 func (p Pin) getPortMask() (*volatile.Register8, uint8) {
 	switch {

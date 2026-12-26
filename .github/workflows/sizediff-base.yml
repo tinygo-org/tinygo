@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   baseline:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
     steps:
@@ -32,8 +32,6 @@ jobs:
           cache: false
       - name: Download drivers repo
         run: git clone https://github.com/tinygo-org/drivers.git
-      - name: Download espradio repo
-        run: git clone https://github.com/tinygo-org/espradio.git
       - name: Restore dev sizes
         id: base-cache
         uses: ./.github/actions/sizediff-cache
@@ -42,18 +40,22 @@ jobs:
       - name: Prepare dev build
         if: steps.base-cache.outputs.cache-hit != 'true'
         run: |
-          echo "GOCACHE=$RUNNER_TEMP/go-build-base" >> "$GITHUB_ENV"
+          echo "GOCACHE=$HOME/.cache/go-build" >> "$GITHUB_ENV"
           echo "XDG_CACHE_HOME=$RUNNER_TEMP/cache-base" >> "$GITHUB_ENV"
       - uses: ./.github/actions/setup-llvm
         if: steps.base-cache.outputs.cache-hit != 'true'
         with:
           save-cache: "false"
-      - name: Cache Go modules
+      - name: Restore Go cache
+        id: go-cache
         if: steps.base-cache.outputs.cache-hit != 'true'
-        uses: actions/cache@v5
+        uses: actions/cache/restore@v5
         with:
-          key: sizediff-base-go-modules-v1-${{ hashFiles('go.sum', 'drivers/go.sum', 'espradio/go.sum') }}
-          path: ~/go/pkg/mod
+          key: go-cache-linux-sizediff-v3-${{ hashFiles('llvm-version.txt', '.github/actions/setup-llvm/action.yml') }}-${{ hashFiles('go.mod', 'drivers/go.mod') }}
+          restore-keys: go-cache-linux-sizediff-v3-${{ hashFiles('llvm-version.txt', '.github/actions/setup-llvm/action.yml') }}-
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
       - uses: ./.github/actions/gen-device
         if: steps.base-cache.outputs.cache-hit != 'true'
       - name: Build tinygo binary for the dev branch
@@ -73,3 +75,11 @@ jobs:
         with:
           path: drivers/sizes-dev.txt
           key: ${{ steps.base-cache.outputs.cache-key }}
+      - name: Save Go cache
+        if: steps.base-cache.outputs.cache-hit != 'true' && steps.go-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod

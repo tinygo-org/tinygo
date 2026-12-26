@@ -109,10 +109,7 @@ func ticks() timeUnit {
 	} else {
 		diff = curr - cycs
 	}
-	frac := uint64(diff*0xFFFFFFFF/cyclesPerMicro) >> 32
-	if frac > 1000 {
-		frac = 1000
-	}
+	frac := min(uint64(diff*0xFFFFFFFF/cyclesPerMicro)>>32, 1000)
 	return timeUnit(1000*tick + frac)
 }
 
@@ -120,10 +117,7 @@ func sleepTicks(duration timeUnit) {
 	curr := ticks()
 	last := curr + duration // 64-bit overflow unlikely
 	for curr < last {
-		cycles := timeUnit((last - curr) / pitCyclesPerMicro)
-		if cycles > 0xFFFFFFFF {
-			cycles = 0xFFFFFFFF
-		}
+		cycles := min(timeUnit((last-curr)/pitCyclesPerMicro), 0xFFFFFFFF)
 		if !timerSleep(uint32(cycles)) {
 			return // return early due to interrupt
 		}

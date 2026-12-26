@@ -162,7 +162,7 @@ func Get(name string) string {
 		return sourceDir()
 	case "WASMOPT":
 		if path := os.Getenv("WASMOPT"); path != "" {
-			err := wasmOptCheckVersion(path)
+			err := WasmOptCheckVersion(path)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "cannot use %q as wasm-opt (from WASMOPT environment variable): %s", path, err.Error())
 				os.Exit(1)
@@ -242,7 +242,7 @@ func findWasmOpt() string {
 
 	errs := make([]error, len(paths))
 	for i, path := range paths {
-		err := wasmOptCheckVersion(path)
+		err := WasmOptCheckVersion(path)
 		if err == nil {
 			return path
 		}
@@ -257,8 +257,8 @@ func findWasmOpt() string {
 	panic("unreachable")
 }
 
-// wasmOptCheckVersion checks if a copy of wasm-opt is usable.
-func wasmOptCheckVersion(path string) error {
+// WasmOptCheckVersion checks if a copy of wasm-opt is usable.
+func WasmOptCheckVersion(path string) error {
 	cmd := exec.Command(path, "--version")
 	var buf bytes.Buffer
 	cmd.Stdout = &buf

@@ -36,8 +36,7 @@ GO ?= go
 
 # Flags to pass to go test.
 GOTESTFLAGS ?=
-# Test every package except src, tests and lib, which go test cannot test.
-GOTESTPKGS ?= $(filter-out $(addprefix github.com/tinygo-org/tinygo/,src/% tests/% lib/%),$(shell $(GO) list -e ./...))
+GOTESTPKGS ?= ./...
 
 # tinygo binary for tests
 TINYGO ?= $(call detect,tinygo,tinygo $(CURDIR)/build/tinygo)

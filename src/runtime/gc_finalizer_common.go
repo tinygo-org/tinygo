@@ -22,7 +22,7 @@ func finalizerGCTrigger(count uintptr) uintptr {
 }
 
 // A func(*T) and a func(unsafe.Pointer) have the same TinyGo closure ABI.
-func callFinalizer(objPtr unsafe.Pointer, fn interface{}) {
+func callFinalizer(objPtr unsafe.Pointer, fn any) {
 	fnBox := (*_interface)(unsafe.Pointer(&fn)).value
 	f := *(*func(unsafe.Pointer))(fnBox)
 	f(objPtr)

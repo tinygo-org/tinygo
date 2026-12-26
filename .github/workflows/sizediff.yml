@@ -9,7 +9,7 @@ concurrency:
 
 jobs:
   sizediff:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
     steps:
@@ -30,18 +30,18 @@ jobs:
       - uses: ./.github/actions/setup-llvm
         with:
           save-cache: "false"
-      - name: Cache Go
-        uses: actions/cache@v5
+      - name: Download drivers repo
+        run: git clone https://github.com/tinygo-org/drivers.git
+      - name: Restore Go cache
+        # sizediff-base.yml saves this cache on dev, where every PR can read it.
+        uses: actions/cache/restore@v5
         with:
-          key: go-cache-linux-sizediff-v2-${{ hashFiles('go.mod') }}
+          key: go-cache-linux-sizediff-v3-${{ hashFiles('llvm-version.txt', '.github/actions/setup-llvm/action.yml') }}-${{ hashFiles('go.mod', 'drivers/go.mod') }}
+          restore-keys: go-cache-linux-sizediff-v3-${{ hashFiles('llvm-version.txt', '.github/actions/setup-llvm/action.yml') }}-
           path: |
             ~/.cache/go-build
             ~/go/pkg/mod
       - uses: ./.github/actions/gen-device
-      - name: Download drivers repo
-        run: git clone https://github.com/tinygo-org/drivers.git
-      - name: Download espradio repo
-        run: git clone https://github.com/tinygo-org/espradio.git
       - name: Save PR configuration
         id: pr
         run: |

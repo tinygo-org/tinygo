@@ -9,6 +9,10 @@ target triple = "x86_64--linux"
 @moveEscapedDst = local_unnamed_addr global [4 x i8] zeroinitializer
 @volatileSrc = global [2 x i8] c"xy"
 @volatileDst = global [2 x i8] zeroinitializer
+@overflowDstSrc = local_unnamed_addr global [2 x i8] c"xy"
+@overflowDstDst = local_unnamed_addr global [4 x i8] zeroinitializer
+@overflowSrcSrc = local_unnamed_addr global [2 x i8] c"xy"
+@overflowSrcDst = local_unnamed_addr global [4 x i8] zeroinitializer
 @fillDst = local_unnamed_addr global [4 x i8] c"A\7F\7FD"
 @fillEscapedDst = global [4 x i8] c"ABCD"
 @fillVolatileDst = global [4 x i8] c"ABCD"
@@ -20,6 +24,8 @@ define void @runtime.initAll() local_unnamed_addr {
   call void @use(ptr @moveEscapedSrc)
   call void @llvm.memmove.p0.p0.i64(ptr @moveEscapedDst, ptr @moveEscapedSrc, i64 4, i1 false)
   call void @llvm.memcpy.p0.p0.i64(ptr @volatileDst, ptr @volatileSrc, i64 2, i1 true)
+  call void @llvm.memcpy.p0.p0.i64(ptr getelementptr inbounds (i8, ptr @overflowDstDst, i32 3), ptr @overflowDstSrc, i64 2, i1 false)
+  call void @llvm.memmove.p0.p0.i64(ptr @overflowSrcDst, ptr @overflowSrcSrc, i64 4, i1 false)
   call void @use(ptr @fillEscapedDst)
   call void @llvm.memset.p0.i64(ptr getelementptr inbounds (i8, ptr @fillEscapedDst, i32 1), i8 127, i64 2, i1 false)
   call void @llvm.memset.p0.i64(ptr getelementptr inbounds (i8, ptr @fillVolatileDst, i32 1), i8 127, i64 2, i1 true)

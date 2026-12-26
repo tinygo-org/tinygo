@@ -7,8 +7,6 @@ import (
 	"device/riscv"
 	"runtime/interrupt"
 	"runtime/volatile"
-	"sync"
-	"unsafe"
 )
 
 const deviceName = esp.Device
@@ -19,29 +17,24 @@ const maxPin = 55
 
 const cpuInterruptFromPin = 6
 
+// The interrupt matrix takes the CLIC source, which is the CPU interrupt plus 16.
+// See CLIC_EXT_INTR_NUM_OFFSET in ESP-IDF soc/esp32p4/include/soc/clic_reg.h.
+const cpuInterruptMapOffset = 16
+
+const numCores = 2
+
 // CurrentCore returns the core number the call was made from.
 func CurrentCore() int {
-	return int(currentCPU())
+	return int(riscv.MHARTID.Get() % numCores)
 }
 
-//go:linkname currentCPU runtime.currentCPU
-func currentCPU() uint32
-
 // NumCores returns number of cores available on the device.
-func NumCores() int { return 2 }
+func NumCores() int { return numCores }
 
 // CPUFrequency returns the current CPU frequency of the chip.
 func CPUFrequency() uint32 {
 	return 360e6 // 360MHz (default HP CPU clock)
 }
-
-const (
-	PinOutput PinMode = iota
-	PinInput
-	PinInputPullup
-	PinInputPulldown
-	PinAnalog
-)
 
 // Hardware pin numbers for ESP32-P4.
 const (
@@ -100,15 +93,6 @@ const (
 	GPIO52 Pin = 52
 	GPIO53 Pin = 53
 	GPIO54 Pin = 54
-)
-
-type PinChange uint8
-
-// Pin change interrupt constants for SetInterrupt.
-const (
-	PinRising PinChange = iota + 1
-	PinFalling
-	PinToggle
 )
 
 // Configure this pin with the given configuration.
@@ -170,29 +154,6 @@ func (p Pin) configure(config PinConfig, signal uint32) {
 	}
 }
 
-// outFunc returns the FUNCx_OUT_SEL_CFG register used for configuring the
-// output function selection.
-func (p Pin) outFunc() *volatile.Register32 {
-	return &esp.GPIO.FUNC_OUT_SEL_CFG[p]
-}
-
-func (p Pin) pinReg() *volatile.Register32 {
-	return &esp.GPIO.PIN[p]
-}
-
-// inFunc returns the FUNCy_IN_SEL_CFG register used for configuring the input
-// function selection. On the ESP32-P4, GPIO_Type starts at FUNC1_IN_SEL_CFG
-// (signal 0 is reserved), so we offset from FUNC1.
-func inFunc(signal uint32) *volatile.Register32 {
-	return (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.GPIO.FUNC1_IN_SEL_CFG), uintptr(signal-1)*4))
-}
-
-// mux returns the I/O mux configuration register corresponding to the given
-// GPIO pin.
-func (p Pin) mux() *volatile.Register32 {
-	return &esp.IO_MUX.GPIO[p]
-}
-
 // Set the pin to high or low.
 // Warning: only use this on an output pin!
 func (p Pin) Set(value bool) {
@@ -215,24 +176,6 @@ func (p Pin) Get() bool {
 	}
 }
 
-// Return the register and mask to enable a given GPIO pin. This can be used to
-// implement bit-banged drivers.
-//
-// Warning: only use this on an output pin!
-func (p Pin) PortMaskSet() (*uint32, uint32) {
-	reg, mask := p.portMaskSet()
-	return &reg.Reg, mask
-}
-
-// Return the register and mask to disable a given GPIO pin. This can be used to
-// implement bit-banged drivers.
-//
-// Warning: only use this on an output pin!
-func (p Pin) PortMaskClear() (*uint32, uint32) {
-	reg, mask := p.portMaskClear()
-	return &reg.Reg, mask
-}
-
 func (p Pin) portMaskSet() (*volatile.Register32, uint32) {
 	if p < 32 {
 		return &esp.GPIO.OUT_W1TS, 1 << p
@@ -249,55 +192,8 @@ func (p Pin) portMaskClear() (*volatile.Register32, uint32) {
 	}
 }
 
-// SetInterrupt sets an interrupt to be executed when a particular pin changes
-// state. The pin should already be configured as an input, including a pull up
-// or down if no external pull is provided.
-//
-// You can pass a nil func to unset the pin change interrupt. If you do so,
-// the change parameter is ignored and can be set to any value (such as 0).
-// If the pin is already configured with a callback, you must first unset
-// this pins interrupt before you can set a new callback.
-func (p Pin) SetInterrupt(change PinChange, callback func(Pin)) (err error) {
-	if p >= maxPin {
-		return ErrInvalidInputPin
-	}
-
-	if callback == nil {
-		// Disable this pin interrupt
-		p.pinReg().ClearBits(esp.GPIO_PIN_INT_TYPE_Msk | esp.GPIO_PIN_INT_ENA_Msk)
-
-		if pinCallbacks[p] != nil {
-			pinCallbacks[p] = nil
-		}
-		return nil
-	}
-
-	if pinCallbacks[p] != nil {
-		return ErrNoPinChangeChannel
-	}
-	pinCallbacks[p] = callback
-
-	onceSetupPinInterrupt.Do(func() {
-		err = setupPinInterrupt()
-	})
-	if err != nil {
-		return err
-	}
-
-	p.pinReg().Set(
-		(p.pinReg().Get() & ^uint32(esp.GPIO_PIN_INT_TYPE_Msk|esp.GPIO_PIN_INT_ENA_Msk)) |
-			uint32(change)<<esp.GPIO_PIN_INT_TYPE_Pos | uint32(1)<<esp.GPIO_PIN_INT_ENA_Pos)
-
-	return nil
-}
-
-var (
-	pinCallbacks          [maxPin]func(Pin)
-	onceSetupPinInterrupt sync.Once
-)
-
 func setupPinInterrupt() error {
-	esp.INTERRUPT_CORE0.CORE_0_INTR_MAP[esp.IRQ_GPIO].Set(cpuInterruptFromPin)
+	esp.INTERRUPT_CORE0.CORE_0_INTR_MAP[esp.IRQ_GPIO].Set(cpuInterruptFromPin + cpuInterruptMapOffset)
 	return interrupt.New(cpuInterruptFromPin, func(interrupt.Interrupt) {
 		status := esp.GPIO.STATUS.Get()
 		status1 := esp.GPIO.STATUS1.Get()
@@ -335,13 +231,13 @@ func busFor(bus *esp.UART_Type) registerSet {
 	switch bus {
 	case esp.UART0:
 		return registerSet{
-			cpuInterrupt:     cpuInterruptFromUART0,
+			cpuInterrupt:     cpuInterruptFromUART0 + cpuInterruptMapOffset,
 			interruptMapReg:  &esp.INTERRUPT_CORE0.CORE_0_INTR_MAP[esp.IRQ_UART0],
 			gpioMatrixSignal: uartSignalU0,
 		}
 	case esp.UART1:
 		return registerSet{
-			cpuInterrupt:     cpuInterruptFromUART1,
+			cpuInterrupt:     cpuInterruptFromUART1 + cpuInterruptMapOffset,
 			interruptMapReg:  &esp.INTERRUPT_CORE0.CORE_0_INTR_MAP[esp.IRQ_UART1],
 			gpioMatrixSignal: uartSignalU1,
 		}
@@ -398,7 +294,7 @@ func initUARTClock(bus *esp.UART_Type, regs registerSet) {
 	}
 }
 
-func (uart *UART) SetBaudRate(baudRate uint32) {
+func (uart *UART) setBaudRate(baudRate uint32) {
 	clk_div, sclk_div := uartDividers(baudRate)
 	uart.Bus.SetCLKDIV(clk_div >> 4)
 	uart.Bus.SetCLKDIV_CLKDIV_FRAG(clk_div & 0xf)

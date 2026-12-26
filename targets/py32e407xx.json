@@ -15,5 +15,10 @@
     ],
     "extra-files": [
         "src/device/py32/py32e407xx.s"
-    ]
+    ],
+    "int-globals": {
+        "machine": {
+            "cpuFrequencyHz": 16000000
+        }
+    }
 }

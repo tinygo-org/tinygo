@@ -19,7 +19,7 @@ func main() {
 }
 
 // ERROR: # main
-// ERROR: {{.*testdata[\\/]errors[\\/]interp\.go}}:10:19: test error
+// ERROR: {{.*testdata[\\/]errors[\\/]interp\.go}}:10:19: interp: test error
 // ERROR:   call void @__tinygo_interp_raise_test_error{{.*}}
 // ERROR: {{}}
 // ERROR: traceback:

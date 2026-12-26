@@ -1,4 +1,4 @@
-//go:build rp2040 || nrf || sam
+//go:build machine.device_id
 
 package machine
 

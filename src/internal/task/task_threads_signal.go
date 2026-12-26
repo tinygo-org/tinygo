@@ -3,7 +3,6 @@
 package task
 
 import (
-	"sync/atomic"
 	"unsafe"
 )
 
@@ -141,7 +140,7 @@ func tingyo_task_gc_pause(sig int32) {
 //go:export tinygo_scanCurrentStack
 func scanCurrentStack()
 
-//go:linkname stacksave runtime.stacksave
+//export llvm.stacksave.p0
 func stacksave() unsafe.Pointer
 
 // Pause the thread by sending it a signal.
@@ -153,26 +152,30 @@ func tinygo_task_send_gc_signal(threadID)
 func start(fn uintptr, args unsafe.Pointer, stackSize uintptr) {
 	t := &Task{}
 	inheritSynctest(t)
-	t.state.id = atomic.AddUintptr(&goroutineID, 1)
+	t.state.id = goroutineID.Add(1)
 	if verbose {
 		println("*** start:  ", t.state.id, "from", Current().state.id)
 	}
 
 	t.state.stackSize = stackSize
 
-	// Start the new thread, and add it to the list of threads.
-	// Do this with a lock so that only started threads are part of the queue
-	// and the stop-the-world GC won't see threads that haven't started yet or
-	// are not fully started yet.
-	activeTaskLock.Lock()
+	// The new thread adds itself to activeTasks in taskStarted. Until then this
+	// frame keeps t and args reachable for the GC.
 	errCode := tinygo_task_start(fn, args, t, &t.state.thread, &t.state.stackTop, stackSize)
 	if errCode != 0 {
 		println("thread start error:", errCode)
 		runtimeFatal("could not start thread")
 	}
-	t.state.QueueNext = activeTasks
-	activeTasks = t
-	activeTaskCount++
+}
+
+// taskStarted runs on a new thread before its goroutine, once it can handle the
+// GC signal.
+//
+//export tinygo_task_started
+//go:noheap
+func taskStarted(t *Task) {
+	activeTaskLock.Lock()
+	addActiveTask(t)
 	activeTaskLock.Unlock()
 }
 func mainStackSize() uintptr {

@@ -1,0 +1,32 @@
+{
+	"inheritable-only": true,
+	"llvm-target": "armv8a-unknown-none-eabihf",
+	"cpu": "cortex-a53",
+	"features": "+armv8-a,+aes,+crc,+crypto,+d32,+dsp,+fp-armv8,+fp-armv8d16,+fp-armv8d16sp,+fp-armv8sp,+fp16,+fp64,+hwdiv,+hwdiv-arm,+neon,+read-tp-tpidruro,+sha2,+vfp2,+vfp2sp,+vfp3,+vfp3d16,+vfp3d16sp,+vfp3sp,+vfp4,+vfp4d16,+vfp4d16sp,+vfp4sp,-bf16,-cdecp0,-cdecp1,-cdecp2,-cdecp3,-cdecp4,-cdecp5,-cdecp6,-cdecp7,-dotprod,-fp16fml,-fullfp16,-i8mm,-lob,-mve,-mve.fp,-pacbti,-ras,-sb,-thumb-mode",
+	"build-tags": ["bcm2837", "baremetal", "linux", "arm"],
+	"opt": "z",
+	"goos": "linux",
+	"goarch": "arm",
+	"linker": "ld.lld",
+	"rtlib": "compiler-rt",
+	"libc": "picolibc",
+	"default-stack-size": 16384,
+	"cflags": [
+		"-Werror",
+		"-fshort-enums",
+		"-fomit-frame-pointer",
+		"-fno-exceptions", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables",
+		"-ffunction-sections", "-fdata-sections"
+	],
+	"ldflags": [
+		"--gc-sections",
+		"-z", "max-page-size=4096"
+	],
+	"serial": "uart",
+	"linkerscript": "targets/bcm283x.ld",
+	"extra-files": [
+		"targets/bcm283x.S",
+		"src/runtime/asm_arm.S"
+	],
+	"gdb": ["gdb-multiarch"]
+}

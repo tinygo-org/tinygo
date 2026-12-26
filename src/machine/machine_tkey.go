@@ -6,7 +6,7 @@ import (
 	"device/tkey"
 	"errors"
 	"internal/byteorder"
-	"strconv"
+	"internal/itoa"
 )
 
 const deviceName = "TKey"
@@ -191,7 +191,7 @@ func DesignName() (string, string) {
 func DesignVersion() string {
 	version := tkey.TK1.VERSION.Get()
 
-	return strconv.Itoa(int(version))
+	return itoa.Itoa(int(version))
 }
 
 // CDI returns 8 words of Compound Device Identifier (CDI) generated and written by the firmware when the application is loaded.

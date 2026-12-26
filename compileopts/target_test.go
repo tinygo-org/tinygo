@@ -400,3 +400,26 @@ func TestGlibcLinkLibraries(t *testing.T) {
 		})
 	}
 }
+
+func TestOverridePropertiesIntGlobals(t *testing.T) {
+	parent := map[string]map[string]uint64{"runtime": {"a": 16, "b": 32}}
+	base := &TargetSpec{IntGlobals: parent}
+	child := &TargetSpec{IntGlobals: map[string]map[string]uint64{
+		"runtime": {"b": 4},
+		"machine": {"c": 8},
+	}}
+
+	if err := base.overrideProperties(child); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]map[string]uint64{
+		"runtime": {"a": 16, "b": 4},
+		"machine": {"c": 8},
+	}
+	if !reflect.DeepEqual(base.IntGlobals, want) {
+		t.Errorf("int globals = %v, want %v", base.IntGlobals, want)
+	}
+	if parent["runtime"]["b"] != 32 {
+		t.Errorf("parent int globals changed to %v", parent)
+	}
+}

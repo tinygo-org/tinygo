@@ -9,9 +9,9 @@ import (
 // runtime it drops items after two collections, so a burst is not kept forever.
 type Pool struct {
 	lock   task.PMutex
-	New    func() interface{}
-	items  []interface{}
-	victim []interface{}
+	New    func() any
+	items  []any
+	victim []any
 	gcSeen uint32
 }
 
@@ -35,7 +35,7 @@ func (p *Pool) age() {
 }
 
 // Get returns an item in the pool, or the value of calling Pool.New() if there are no items.
-func (p *Pool) Get() interface{} {
+func (p *Pool) Get() any {
 	p.lock.Lock()
 	p.age()
 	x, ok := pop(&p.items)
@@ -53,7 +53,7 @@ func (p *Pool) Get() interface{} {
 }
 
 // Put adds a value back into the pool.
-func (p *Pool) Put(x interface{}) {
+func (p *Pool) Put(x any) {
 	if x == nil {
 		return
 	}
@@ -63,7 +63,7 @@ func (p *Pool) Put(x interface{}) {
 	p.lock.Unlock()
 }
 
-func pop(l *[]interface{}) (interface{}, bool) {
+func pop(l *[]any) (any, bool) {
 	s := *l
 	if len(s) == 0 {
 		return nil, false

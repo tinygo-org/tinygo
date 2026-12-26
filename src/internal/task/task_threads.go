@@ -3,6 +3,8 @@
 package task
 
 import (
+	"runtime/volatile"
+	"sync/atomic"
 	"unsafe"
 )
 
@@ -30,8 +32,9 @@ type state struct {
 	// to scan the stacks of suspended threads.
 	stackSize uintptr
 
-	// Next task in the activeTasks queue.
+	// Next and previous task in the activeTasks queue.
 	QueueNext *Task
+	queuePrev *Task
 
 	// Next task in the list of tasks started by the host (wasip3).
 	adoptNext *Task
@@ -46,7 +49,7 @@ type state struct {
 }
 
 // Goroutine counter, starting at 0 for the main goroutine.
-var goroutineID uintptr
+var goroutineID atomic.Uintptr
 
 var numCPU int32
 
@@ -130,18 +133,8 @@ func taskExited(t *Task) {
 func exit(t *Task) bool {
 	exitSynctest(t)
 
-	// Remove from the queue.
-	// TODO: this can be made more efficient by using a doubly linked list.
 	activeTaskLock.Lock()
-	found := false
-	for q := &activeTasks; *q != nil; q = &(*q).state.QueueNext {
-		if *q == t {
-			*q = t.state.QueueNext
-			found = true
-			activeTaskCount--
-			break
-		}
-	}
+	found := removeActiveTask(t)
 	deadlocked := mainExitedByGoexit && activeTaskCount == 0
 	activeTaskLock.Unlock()
 
@@ -150,6 +143,38 @@ func exit(t *Task) bool {
 		runtimeFatal("taskExited failed")
 	}
 	return deadlocked
+}
+
+// addActiveTask adds t to the front of activeTasks. The caller holds activeTaskLock.
+func addActiveTask(t *Task) {
+	t.state.QueueNext = activeTasks
+	t.state.queuePrev = nil
+	if activeTasks != nil {
+		activeTasks.state.queuePrev = t
+	}
+	activeTasks = t
+	activeTaskCount++
+}
+
+// removeActiveTask removes t from activeTasks and reports whether it was there.
+// The caller holds activeTaskLock.
+func removeActiveTask(t *Task) bool {
+	prev, next := t.state.queuePrev, t.state.QueueNext
+	if prev == nil && activeTasks != t {
+		return false
+	}
+	if prev != nil {
+		prev.state.QueueNext = next
+	} else {
+		activeTasks = next
+	}
+	if next != nil {
+		next.state.queuePrev = prev
+	}
+	t.state.QueueNext = nil
+	t.state.queuePrev = nil
+	activeTaskCount--
+	return true
 }
 
 func otherTasks(current *Task) uint32 {
@@ -239,5 +264,7 @@ func tinygo_task_current() unsafe.Pointer
 func sched_yield() int32
 
 func NumCPU() int {
-	return int(numCPU)
+	// tinygo_task_init sets this at startup. A volatile load keeps package
+	// initializers from reading the zero value at compile time.
+	return int(volatile.LoadUint32((*uint32)(unsafe.Pointer(&numCPU))))
 }

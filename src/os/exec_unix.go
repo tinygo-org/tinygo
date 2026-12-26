@@ -110,13 +110,13 @@ func forkExec(argv0 string, argv []string, attr *ProcAttr) (pid int, err error) 
 	return spawn(argv0, argv, attr)
 }
 
-// startProcess does not support ProcAttr.Sys yet.
+// startProcess supports only Setpgid and Pgid in ProcAttr.Sys.
 func startProcess(name string, argv []string, attr *ProcAttr) (p *Process, err error) {
 	if attr == nil {
 		return nil, errors.New("exec: no ProcAttr")
 	}
 
-	if attr.Sys != nil {
+	if attr.Sys != nil && !spawnSupportsSys(attr.Sys) {
 		return nil, ErrNotImplementedSys
 	}
 

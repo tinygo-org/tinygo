@@ -5,8 +5,6 @@ package interrupt
 import (
 	"device/esp"
 	"device/riscv"
-	"runtime/volatile"
-	"unsafe"
 )
 
 // enableLine enables CPU interrupt line num as a rising edge interrupt with
@@ -21,15 +19,14 @@ func enableLine(num uintptr) {
 	esp.INTERRUPT_CORE0.CPU_INT_TYPE.SetBits(1 << num)
 
 	// Set default threshold to defaultThreshold
-	reg := (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.INTERRUPT_CORE0.CPU_INT_PRI[0]), num*4))
-	reg.Set(defaultThreshold)
+	esp.INTERRUPT_CORE0.CPU_INT_PRI[num].Set(defaultThreshold)
 
 	// Reset interrupt before reenabling
 	esp.INTERRUPT_CORE0.CPU_INT_CLEAR.SetBits(1 << num)
 	esp.INTERRUPT_CORE0.CPU_INT_CLEAR.ClearBits(1 << num)
 
 	// we must wait for any pending write operations to complete
-	riscv.Asm("fence")
+	riscv.Fence()
 	riscv.EnableInterrupts(mask)
 }
 
@@ -62,10 +59,10 @@ func handleInterrupt() {
 		mepc := riscv.MEPC.Get()
 		// Using threshold to temporary disable this interrupts.
 		// FYI: using CPU interrupt enable bit make runtime to loose interrupts.
-		reg := (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.INTERRUPT_CORE0.CPU_INT_PRI[0]), interruptNumber*4))
+		reg := &esp.INTERRUPT_CORE0.CPU_INT_PRI[interruptNumber]
 		thresholdSave := reg.Get()
 		reg.Set(disableThreshold)
-		riscv.Asm("fence")
+		riscv.Fence()
 
 		interruptBit := uint32(1 << interruptNumber)
 
@@ -93,7 +90,7 @@ func handleInterrupt() {
 
 		// restore interrupt threshold to enable interrupt again
 		reg.Set(thresholdSave)
-		riscv.Asm("fence")
+		riscv.Fence()
 
 		// Zero MCAUSE so that interrupt.In() returns false once we
 		// return to normal (non-interrupt) code.  Other RISC-V targets

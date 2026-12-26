@@ -5,6 +5,7 @@ target triple = "wasm32-unknown-wasip1"
 
 %"main.Point[float32]" = type { float, float }
 %"main.Point[int]" = type { i32, i32 }
+%runtime._interface = type { ptr, ptr }
 
 declare void @runtime.trackPointer(ptr readonly captures(none), ptr, ptr) #0
 
@@ -80,15 +81,16 @@ entry:
   %0 = load float, ptr %a, align 4
   %1 = load float, ptr %b, align 4
   %2 = fadd float %0, %1
+  store float %2, ptr %complit, align 4
   %3 = getelementptr inbounds nuw i8, ptr %complit, i32 4
   %4 = getelementptr inbounds nuw i8, ptr %a, i32 4
   %5 = load float, ptr %4, align 4
   %6 = getelementptr inbounds nuw i8, ptr %b, i32 4
   %7 = load float, ptr %6, align 4
   %8 = fadd float %5, %7
-  store float %2, ptr %complit, align 4
   store float %8, ptr %3, align 4
-  %9 = insertvalue %"main.Point[float32]" poison, float %2, 0
+  %.unpack = load float, ptr %complit, align 4
+  %9 = insertvalue %"main.Point[float32]" poison, float %.unpack, 0
   %10 = insertvalue %"main.Point[float32]" %9, float %8, 1
   ret %"main.Point[float32]" %10
 }
@@ -119,15 +121,16 @@ entry:
   %0 = load i32, ptr %a, align 4
   %1 = load i32, ptr %b, align 4
   %2 = add i32 %0, %1
+  store i32 %2, ptr %complit, align 4
   %3 = getelementptr inbounds nuw i8, ptr %complit, i32 4
   %4 = getelementptr inbounds nuw i8, ptr %a, i32 4
   %5 = load i32, ptr %4, align 4
   %6 = getelementptr inbounds nuw i8, ptr %b, i32 4
   %7 = load i32, ptr %6, align 4
   %8 = add i32 %5, %7
-  store i32 %2, ptr %complit, align 4
   store i32 %8, ptr %3, align 4
-  %9 = insertvalue %"main.Point[int]" poison, i32 %2, 0
+  %.unpack = load i32, ptr %complit, align 4
+  %9 = insertvalue %"main.Point[int]" poison, i32 %.unpack, 0
   %10 = insertvalue %"main.Point[int]" %9, i32 %8, 1
   ret %"main.Point[int]" %10
 }
@@ -137,14 +140,22 @@ declare void @main.checkBool(i1, ptr) #0
 ; Function Attrs: nounwind
 define hidden void @main.aliasMethod32(ptr %x.typecode, ptr %x.value, ptr %context) unnamed_addr #1 {
 entry:
+  %stackalloc = alloca i8, align 1
   %0 = call i1 @"interface:{Get:func:{}{named:main.aliasMethodResult[basic:float32]}}.$typeassert"(ptr %x.typecode) #4
   br i1 %0, label %typeassert.ok, label %typeassert.next
 
 typeassert.next:                                  ; preds = %typeassert.ok, %entry
+  %typeassert.value = phi %runtime._interface [ zeroinitializer, %entry ], [ %4, %typeassert.ok ]
+  %1 = extractvalue %runtime._interface %typeassert.value, 0
+  call void @runtime.trackPointer(ptr %1, ptr nonnull %stackalloc, ptr undef) #4
+  %2 = extractvalue %runtime._interface %typeassert.value, 1
+  call void @runtime.trackPointer(ptr %2, ptr nonnull %stackalloc, ptr undef) #4
   call void @main.checkBool(i1 %0, ptr undef) #4
   ret void
 
 typeassert.ok:                                    ; preds = %entry
+  %3 = insertvalue %runtime._interface zeroinitializer, ptr %x.typecode, 0
+  %4 = insertvalue %runtime._interface %3, ptr %x.value, 1
   br label %typeassert.next
 }
 

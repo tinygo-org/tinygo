@@ -21,6 +21,9 @@ func main() {
 	_, panicked := sizeofVar[[3]int64]()
 	println("sizeof var panicked:", panicked)
 
+	var ch checker = box[bool]{value: true, ok: true}
+	println("generic method through an interface:", ch.check())
+
 	testa.Test()
 	testb.Test()
 }
@@ -51,4 +54,25 @@ func sizeofVar[T any]() (n uintptr, panicked bool) {
 func sizeofNil[T any]() uintptr {
 	var x *T
 	return unsafe.Sizeof(*x)
+}
+
+// Test for https://github.com/golang/go/issues/81602
+type checker interface {
+	check() bool
+}
+
+type box[V comparable] struct {
+	value V
+	ok    bool
+}
+
+func (b box[V]) check() bool {
+	return mustOK(b.value, b.ok) == b.value
+}
+
+func mustOK[V any](value V, ok bool) V {
+	if !ok {
+		panic("not ok")
+	}
+	return value
 }

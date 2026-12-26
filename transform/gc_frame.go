@@ -131,9 +131,9 @@ type gcFrameRoot struct {
 	def   llvm.Value    // instruction that defines the root
 	path  []int         // extractvalue indices from def to the pointer
 	base  bool          // the root is a base of the merge in def
+	dead  bool          // dropped, as other roots cover the pointer
 	merge *gcFrameMerge // for a base
 	edge  int           // for a base, which root of each input it carries
-	dead  bool          // dropped, as other roots cover the pointer
 	value llvm.Value    // the base phi or select, once created
 }
 
@@ -263,9 +263,9 @@ func planGCFrame(fn llvm.Value, tracked []llvm.Value, builder llvm.Builder, ptrT
 		postorder = append(postorder, top.bb)
 		stack = stack[:len(stack)-1]
 	}
-	for i := len(postorder) - 1; i >= 0; i-- {
-		blockIndex[postorder[i]] = len(blocks)
-		blocks = append(blocks, &gcFrameBlock{bb: postorder[i]})
+	for _, p := range slices.Backward(postorder) {
+		blockIndex[p] = len(blocks)
+		blocks = append(blocks, &gcFrameBlock{bb: p})
 	}
 	for i, b := range blocks {
 		term := b.bb.LastInstruction()
@@ -555,7 +555,7 @@ func planGCFrame(fn llvm.Value, tracked []llvm.Value, builder llvm.Builder, ptrT
 	// Gather per-instruction uses and defs.
 	usesOf := func(inst llvm.Value, ops int) bitset {
 		var s bitset
-		for i := 0; i < ops; i++ {
+		for i := range ops {
 			o := operandRoots(inst.Operand(i))
 			if o == nil {
 				continue
@@ -647,8 +647,7 @@ func planGCFrame(fn llvm.Value, tracked []llvm.Value, builder llvm.Builder, ptrT
 	tmp := newBitset(n)
 	for changed := true; changed; {
 		changed = false
-		for i := len(blocks) - 1; i >= 0; i-- {
-			b := blocks[i]
+		for _, b := range slices.Backward(blocks) {
 			tmp.copyFrom(b.phiOut)
 			for _, s := range b.succs {
 				tmp.union(blocks[s].liveIn)
@@ -713,8 +712,7 @@ func planGCFrame(fn llvm.Value, tracked []llvm.Value, builder llvm.Builder, ptrT
 	// A root is GC-live while it is live and a later safe point still needs it.
 	for changed := true; changed; {
 		changed = false
-		for i := len(blocks) - 1; i >= 0; i-- {
-			b := blocks[i]
+		for _, b := range slices.Backward(blocks) {
 			clear(tmp)
 			for _, s := range b.succs {
 				tmp.union(blocks[s].gclIn)
@@ -954,8 +952,8 @@ func planGCFrameClears(blocks []*gcFrameBlock, slot []int, numSlots, pinnedFrom 
 		for _, s := range b.succs {
 			tmp.union(expIn[s])
 		}
-		for j := len(b.insts) - 1; j >= 0; j-- {
-			if b.insts[j].safePoint {
+		for j, v := range slices.Backward(b.insts) {
+			if v.safePoint {
 				tmp.copyFrom(all)
 			}
 			for _, s := range storedBefore[pos{bi, j}] {
@@ -968,7 +966,7 @@ func planGCFrameClears(blocks []*gcFrameBlock, slot []int, numSlots, pinnedFrom 
 	}
 	for changed := true; changed; {
 		changed = false
-		for i := len(blocks) - 1; i >= 0; i-- {
+		for i := range slices.Backward(blocks) {
 			walk(i, nil)
 			if !tmp.equal(expIn[i]) {
 				expIn[i].copyFrom(tmp)

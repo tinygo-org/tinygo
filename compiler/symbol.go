@@ -39,14 +39,17 @@ type functionInfo struct {
 type functionFlags uint
 
 const (
-	funcExported    functionFlags = 1 << iota // go:export, CGo
-	funcInterrupt                             // go:interrupt
-	funcNoBounds                              // go:nobounds
-	funcNoEscape                              // go:noescape
-	funcNoHeap                                // go:noheap
-	funcNoRuntime                             // go:noruntime
-	funcVariadic                              // go:variadic (CGo only)
-	funcInlineShift = iota                    // go:inline, go:noinline
+	funcExported          functionFlags = 1 << iota // go:export, CGo
+	funcInterrupt                                   // go:interrupt
+	funcNoBounds                                    // go:nobounds
+	funcNoPanicIndex                                // go:nopanic index
+	funcNoPanicSlice                                // go:nopanic slice
+	funcNoEscape                                    // go:noescape
+	funcNoHeap                                      // go:noheap
+	funcNoRuntime                                   // go:noruntime
+	funcVariadic                                    // go:variadic (CGo only)
+	funcWritesConsoleOnly                           // go:attribute writes-console-only
+	funcInlineShift       = iota                    // go:inline, go:noinline
 )
 
 const funcInlineMask functionFlags = 0b11 << funcInlineShift
@@ -59,13 +62,20 @@ func (info *functionInfo) setInline(inline inlineType) {
 	info.flags = info.flags&^funcInlineMask | functionFlags(inline)<<funcInlineShift
 }
 
-func (info *functionInfo) isExported() bool  { return info.flags&funcExported != 0 }
-func (info *functionInfo) isInterrupt() bool { return info.flags&funcInterrupt != 0 }
-func (info *functionInfo) isNoBounds() bool  { return info.flags&funcNoBounds != 0 }
-func (info *functionInfo) isNoEscape() bool  { return info.flags&funcNoEscape != 0 }
-func (info *functionInfo) isNoHeap() bool    { return info.flags&funcNoHeap != 0 }
-func (info *functionInfo) isNoRuntime() bool { return info.flags&funcNoRuntime != 0 }
-func (info *functionInfo) isVariadic() bool  { return info.flags&funcVariadic != 0 }
+func (info *functionInfo) isExported() bool     { return info.flags&funcExported != 0 }
+func (info *functionInfo) isInterrupt() bool    { return info.flags&funcInterrupt != 0 }
+func (info *functionInfo) isNoBounds() bool     { return info.flags&funcNoBounds != 0 }
+func (info *functionInfo) isNoPanicIndex() bool { return info.flags&funcNoPanicIndex != 0 }
+func (info *functionInfo) isNoPanicSlice() bool { return info.flags&funcNoPanicSlice != 0 }
+func (info *functionInfo) isNoEscape() bool     { return info.flags&funcNoEscape != 0 }
+func (info *functionInfo) isNoHeap() bool       { return info.flags&funcNoHeap != 0 }
+func (info *functionInfo) isNoRuntime() bool    { return info.flags&funcNoRuntime != 0 }
+func (info *functionInfo) isVariadic() bool     { return info.flags&funcVariadic != 0 }
+
+// functionAttributes maps each //go:attribute name to its function flag.
+var functionAttributes = map[string]functionFlags{
+	"writes-console-only": funcWritesConsoleOnly,
+}
 
 type inlineType int
 
@@ -175,6 +185,9 @@ func (c *context) getFunction(fn *ssa.Function) (llvm.Type, llvm.Value) {
 	if info.isNoHeap() {
 		llvmFn.AddFunctionAttr(c.ctx.CreateStringAttribute(llvmutil.NoHeapAttrName, ""))
 	}
+	if info.flags&funcWritesConsoleOnly != 0 {
+		llvmFn.AddFunctionAttr(c.ctx.CreateStringAttribute(llvmutil.WritesConsoleOnlyAttrName, ""))
+	}
 	c.addStandardDeclaredAttributes(llvmFn)
 
 	dereferenceableOrNullKind := llvm.AttributeKindID("dereferenceable_or_null")
@@ -235,16 +248,30 @@ func (c *context) getFunction(fn *ssa.Function) (llvm.Type, llvm.Value) {
 		// > allocsize argument to signify "not present."
 		llvmFn.AddFunctionAttr(c.ctx.CreateEnumAttribute(llvm.AttributeKindID("allocsize"), 0x0000_0000_ffff_ffff))
 	case "runtime.sliceAppend":
+		// srcLen, srcCap and elemsLen are lengths and capacities of Go slices.
+		c.addLengthRange(llvmFn, 3, 4, 5)
 		// Appending a slice will only read the to-be-appended slice, it won't
 		// be modified.
 		llvmFn.AddAttributeAtIndex(2, c.nocapture)
 		llvmFn.AddAttributeAtIndex(2, c.ctx.CreateEnumAttribute(llvm.AttributeKindID("readonly"), 0))
+	case "runtime.sliceGrow":
+		// oldLen and oldCap are the length and capacity of a Go slice.
+		// Callers do not check newCap for overflow.
+		c.addLengthRange(llvmFn, 2, 3)
 	case "runtime.stringFromBytes":
+		c.addLengthRange(llvmFn, 2, 3)
 		llvmFn.AddAttributeAtIndex(1, c.nocapture)
 		llvmFn.AddAttributeAtIndex(1, c.ctx.CreateEnumAttribute(llvm.AttributeKindID("readonly"), 0))
 	case "runtime.stringFromRunes":
 		llvmFn.AddAttributeAtIndex(1, c.nocapture)
 		llvmFn.AddAttributeAtIndex(1, c.ctx.CreateEnumAttribute(llvm.AttributeKindID("readonly"), 0))
+	case "runtime.interfaceEqual":
+		// Interface comparisons do not capture or modify their args.
+		readonly := c.ctx.CreateEnumAttribute(llvm.AttributeKindID("readonly"), 0)
+		for i := 1; i <= 4; i++ {
+			llvmFn.AddAttributeAtIndex(i, c.nocapture)
+			llvmFn.AddAttributeAtIndex(i, readonly)
+		}
 	case "runtime.hashmapSet":
 		// The key (param 2) and value (param 3) pointers are only read via
 		// memcpy/hash/equal and are never captured. The indirect calls
@@ -380,6 +407,20 @@ func (c *context) maybeCreateSyntheticFunction(fn *ssa.Function, llvmFn llvm.Val
 	}
 }
 
+// addLengthRange sets the range of each integer parameter at indexes to the
+// range of a Go length.
+func (c *context) addLengthRange(llvmFn llvm.Value, indexes ...int) {
+	for _, index := range indexes {
+		t := llvmFn.Param(index - 1).Type()
+		if t.TypeKind() != llvm.IntegerTypeKind {
+			continue
+		}
+		if attr := llvmutil.UnsignedRangeAttribute(c.ctx, uint(t.IntTypeWidth()), c.maxLen); !attr.IsNil() {
+			llvmFn.AddAttributeAtIndex(index, attr)
+		}
+	}
+}
+
 // getFunctionInfo returns information about a function that is not directly
 // present in *ssa.Function, such as the link name and whether it should be
 // exported.
@@ -449,7 +490,7 @@ func (c *context) canonicalFunctionName(f *ssa.Function) string {
 // method instance, which has type arguments but no origin function.
 func (c *context) genericMethodWrapperName(f *ssa.Function, args string) string {
 	var recv types.Type
-	suffix := ""
+	var suffix string
 	switch {
 	case strings.HasSuffix(f.Name(), "$bound"):
 		recv, suffix = f.FreeVars[0].Type(), "$bound"
@@ -538,22 +579,7 @@ func (c *context) parsePragmas(info *functionInfo, f *ssa.Function) {
 	}
 	if !hasFunctionLinkname {
 		if file := c.fileForFunc(f); file != nil {
-			for _, group := range file.Comments {
-				// Skip the function's own doc comment — already handled above.
-				if decl != nil && group == decl.Doc {
-					continue
-				}
-				for _, comment := range group.List {
-					if !strings.HasPrefix(comment.Text, "//go:linkname ") {
-						continue
-					}
-					parts := strings.Fields(comment.Text)
-					if len(parts) != 3 || parts[1] != f.Name() {
-						continue
-					}
-					pragmas = append(pragmas, comment)
-				}
-			}
+			pragmas = append(pragmas, c.linknamesInFile(file)[f.Name()]...)
 		}
 	}
 
@@ -579,6 +605,11 @@ func (c *context) parsePragmas(info *functionInfo, f *ssa.Function) {
 				// LLVM 23 requires the pointer-type suffix on this
 				// intrinsic's mangled name.
 				info.linkName = "llvm.returnaddress.p0"
+			}
+			if info.linkName == "llvm.stacksave.p0" && llvm.VersionMajor < 18 {
+				// LLVM 17 and below have no pointer-type suffix on this
+				// intrinsic's mangled name.
+				info.linkName = "llvm.stacksave"
 			}
 			info.wasmName = info.linkName
 			info.flags |= funcExported
@@ -669,6 +700,26 @@ func (c *context) parsePragmas(info *functionInfo, f *ssa.Function) {
 			if c.checkDefinition(hasBody, comment, pragma) && c.checkUnsafe(f.Pkg, comment, pragma) {
 				info.flags |= funcNoBounds
 			}
+		case "//go:nopanic":
+			// The optimizer must prove the checks of the given kinds.
+			// transform.CheckNoPanic reports each check that it does not prove.
+			if len(parts) != 2 {
+				c.addPragmaError(comment, fmt.Sprintf("expected one parameter to //go:nopanic, not %d", len(parts)-1))
+				continue
+			}
+			if !c.checkDefinition(hasBody, comment, pragma) {
+				continue
+			}
+			for kind := range strings.SplitSeq(parts[1], ",") {
+				switch kind {
+				case "index":
+					info.flags |= funcNoPanicIndex
+				case "slice":
+					info.flags |= funcNoPanicSlice
+				default:
+					c.addPragmaError(comment, fmt.Sprintf("unknown //go:nopanic kind %q", kind))
+				}
+			}
 		case "//go:noescape":
 			// Don't let pointer parameters escape.
 			// Following the upstream Go implementation, we only do this for
@@ -686,6 +737,19 @@ func (c *context) parsePragmas(info *functionInfo, f *ssa.Function) {
 		case "//go:noruntime":
 			if c.checkDefinition(hasBody, comment, pragma) {
 				info.flags |= funcNoRuntime
+			}
+		case "//go:attribute":
+			if len(parts) != 2 {
+				c.addPragmaError(comment, fmt.Sprintf("expected one parameter to //go:attribute, not %d", len(parts)-1))
+				continue
+			}
+			flag, ok := functionAttributes[parts[1]]
+			if !ok {
+				c.addPragmaError(comment, "unknown //go:attribute "+parts[1])
+				continue
+			}
+			if c.checkDefinition(hasBody, comment, pragma) && c.checkUnsafe(f.Pkg, comment, pragma) {
+				info.flags |= flag
 			}
 		case "//go:variadic":
 			// The //go:variadic pragma is emitted by the CGo preprocessing
@@ -877,76 +941,20 @@ func getParams(sig *types.Signature) iter.Seq2[int, *types.Var] {
 // addStandardDeclaredAttributes adds attributes that are set for any function,
 // whether declared or defined.
 func (c *context) addStandardDeclaredAttributes(llvmFn llvm.Value) {
-	for _, attr := range c.standardDeclaredAttrs {
-		llvmFn.AddFunctionAttr(attr)
-	}
-}
-
-// createStandardDeclaredAttributes returns the attributes that
-// addStandardDeclaredAttributes adds.
-func (c *context) createStandardDeclaredAttributes() []llvm.Attribute {
-	var attrs []llvm.Attribute
-	if c.SizeLevel >= 1 {
-		// Set the "optsize" attribute to make slightly smaller binaries at the
-		// cost of minimal performance loss (-Os in Clang).
-		kind := llvm.AttributeKindID("optsize")
-		attrs = append(attrs, c.ctx.CreateEnumAttribute(kind, 0))
-	}
-	if c.SizeLevel >= 2 {
-		// Set the "minsize" attribute to reduce code size even further,
-		// regardless of performance loss (-Oz in Clang).
-		kind := llvm.AttributeKindID("minsize")
-		attrs = append(attrs, c.ctx.CreateEnumAttribute(kind, 0))
-	}
-	if c.CPU != "" {
-		attrs = append(attrs, c.ctx.CreateStringAttribute("target-cpu", c.CPU))
-	}
-	if c.Features != "" {
-		attrs = append(attrs, c.ctx.CreateStringAttribute("target-features", c.Features))
-	}
-	return attrs
+	c.standardAttrs.ApplyDeclared(llvmFn)
 }
 
 // addStandardDefinedAttributes adds the set of attributes that are added to
-// every function defined by TinyGo (even thunks/wrappers), possibly depending
-// on the architecture. It does not set attributes only set for declared
-// functions, use addStandardDeclaredAttributes for this.
+// every function defined by TinyGo (even thunks/wrappers). It does not set
+// attributes only set for declared functions, use addStandardDeclaredAttributes
+// for this.
 func (c *context) addStandardDefinedAttributes(llvmFn llvm.Value) {
-	// TinyGo does not currently raise exceptions, so set the 'nounwind' flag.
-	// This behavior matches Clang when compiling C source files.
-	// It reduces binary size on Linux a little bit on non-x86_64 targets by
-	// eliminating exception tables for these functions.
-	llvmFn.AddFunctionAttr(c.ctx.CreateEnumAttribute(llvm.AttributeKindID("nounwind"), 0))
-	if strings.Split(c.Triple, "-")[0] == "x86_64" {
-		// Required by the ABI.
-		// The uwtable has two possible values: sync (1) or async (2). We use
-		// sync because we currently don't use async unwind tables.
-		// For details, see: https://llvm.org/docs/LangRef.html#function-attributes
-		llvmFn.AddFunctionAttr(c.ctx.CreateEnumAttribute(llvm.AttributeKindID("uwtable"), 1))
-	}
-	if c.hasFramePointers() {
-		llvmFn.AddFunctionAttr(c.ctx.CreateStringAttribute("frame-pointer", "all"))
-	}
-}
-
-// hasFramePointers reports whether functions keep a frame pointer, so that
-// profilers can walk native stacks on Linux and macOS.
-func (c *context) hasFramePointers() bool {
-	parts := strings.Split(c.Triple, "-")
-	if len(parts) < 3 {
-		return false
-	}
-	switch parts[0] {
-	case "x86_64", "aarch64", "arm64":
-		return parts[2] == "linux" || strings.HasPrefix(parts[2], "macos") || parts[2] == "darwin"
-	}
-	return false
+	c.standardAttrs.ApplyDefined(llvmFn)
 }
 
 // addStandardAttributes adds all attributes added to defined functions.
 func (c *context) addStandardAttributes(llvmFn llvm.Value) {
-	c.addStandardDeclaredAttributes(llvmFn)
-	c.addStandardDefinedAttributes(llvmFn)
+	c.standardAttrs.Apply(llvmFn)
 }
 
 // globalInfo contains some information about a specific global. By default,
@@ -985,6 +993,27 @@ func (c *context) fileForFunc(f *ssa.Function) *ast.File {
 		}
 	}
 	return nil
+}
+
+// linknamesInFile returns the //go:linkname directives in file, indexed by the
+// local name.
+func (c *context) linknamesInFile(file *ast.File) map[string][]*ast.Comment {
+	if linknames, ok := c.fileLinknames[file]; ok {
+		return linknames
+	}
+	linknames := make(map[string][]*ast.Comment)
+	for _, group := range file.Comments {
+		for _, comment := range group.List {
+			if !strings.HasPrefix(comment.Text, "//go:linkname ") {
+				continue
+			}
+			if parts := strings.Fields(comment.Text); len(parts) == 3 {
+				linknames[parts[1]] = append(linknames[parts[1]], comment)
+			}
+		}
+	}
+	c.fileLinknames[file] = linknames
+	return linknames
 }
 
 // loadASTComments loads comments from the AST that cannot be read on demand

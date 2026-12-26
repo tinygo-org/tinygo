@@ -158,6 +158,7 @@ func (b *builder) createAsyncifyNoSuspendInvoke(fnType llvm.Type, fn llvm.Value,
 	wrapperName := b.llvmFn.Name() + ".asyncifycatch." + strconv.Itoa(b.asyncifyCatchIndex)
 	b.asyncifyCatchIndex++
 	wrapper := llvm.AddFunction(b.mod, wrapperName, wrapperType)
+	b.addStandardAttributes(wrapper)
 	wrapper.SetLinkage(llvm.InternalLinkage)
 	wrapper.AddFunctionAttr(b.ctx.CreateEnumAttribute(llvm.AttributeKindID("noinline"), 0))
 
@@ -230,6 +231,7 @@ func (b *builder) createAsyncifySuspendInvoke(fnType llvm.Type, fn llvm.Value, a
 		resultGlobal.SetInitializer(llvm.ConstNull(fnType.ReturnType()))
 	}
 	targetWrapper := llvm.AddFunction(b.mod, wrapperName+".target", targetType)
+	b.addStandardAttributes(targetWrapper)
 	targetWrapper.SetLinkage(llvm.InternalLinkage)
 	targetWrapper.AddFunctionAttr(b.ctx.CreateEnumAttribute(llvm.AttributeKindID("noinline"), 0))
 	builder := b.mod.NewBuilder()
@@ -247,6 +249,7 @@ func (b *builder) createAsyncifySuspendInvoke(fnType llvm.Type, fn llvm.Value, a
 	builder.Dispose()
 
 	catchWrapper := llvm.AddFunction(b.mod, wrapperName+".paniccatch", wrapperType)
+	b.addStandardAttributes(catchWrapper)
 	catchWrapper.SetLinkage(llvm.InternalLinkage)
 	catchWrapper.AddFunctionAttr(b.ctx.CreateEnumAttribute(llvm.AttributeKindID("noinline"), 0))
 	builder = b.mod.NewBuilder()
@@ -301,6 +304,7 @@ func (b *builder) createAsyncifyPanicReplay(catcherType llvm.Type) llvm.Value {
 
 	replayType := llvm.FunctionType(b.void, []llvm.Type{b.uintptrType}, false)
 	replay := llvm.AddFunction(b.mod, "tinygo.asyncify.panicreplay."+strconv.Itoa(len(b.asyncifyReplays)), replayType)
+	b.addStandardAttributes(replay)
 	replay.SetLinkage(llvm.InternalLinkage)
 	replay.AddFunctionAttr(b.ctx.CreateEnumAttribute(llvm.AttributeKindID("noinline"), 0))
 	b.asyncifyReplays[catcherType] = replay
@@ -405,7 +409,7 @@ func (b *builder) functionCallProperties(fn *ssa.Function) callProperties {
 			continue
 		}
 		for _, instruction := range block.Instrs {
-			properties |= instructionCallProperties(instruction)
+			properties |= b.instructionCallProperties(instruction)
 			call, ok := instruction.(ssa.CallInstruction)
 			if !ok {
 				continue
@@ -453,7 +457,7 @@ func (b *builder) functionMayUnwind(fn *ssa.Function) bool {
 	return b.functionCallProperties(fn)&callMayUnwind != 0
 }
 
-func instructionCallProperties(instruction ssa.Instruction) callProperties {
+func (c *context) instructionCallProperties(instruction ssa.Instruction) callProperties {
 	switch instruction := instruction.(type) {
 	case *ssa.Alloc, *ssa.Call, *ssa.ChangeInterface, *ssa.ChangeType,
 		*ssa.Convert, *ssa.DebugRef, *ssa.Defer, *ssa.Extract, *ssa.Field,
@@ -466,9 +470,29 @@ func instructionCallProperties(instruction ssa.Instruction) callProperties {
 		return callMaySuspend
 	case *ssa.Select:
 		return callMaySuspend | callMayUnwind
-	case *ssa.FieldAddr, *ssa.Index, *ssa.IndexAddr, *ssa.Lookup,
+	case *ssa.FieldAddr:
+		if needsNilCheck(instruction.X) {
+			return callMayUnwind
+		}
+		return 0
+	case *ssa.Store:
+		if needsNilCheck(instruction.Addr) {
+			return callMayUnwind
+		}
+		return 0
+	case *ssa.Index, *ssa.IndexAddr:
+		if indexMayPanic(instruction) {
+			return callMayUnwind
+		}
+		return 0
+	case *ssa.Slice:
+		if sliceMayPanic(instruction) {
+			return callMayUnwind
+		}
+		return 0
+	case *ssa.Lookup,
 		*ssa.MakeChan, *ssa.MakeSlice, *ssa.MapUpdate, *ssa.Panic,
-		*ssa.Slice, *ssa.SliceToArrayPointer, *ssa.Store, *ssa.TypeAssert:
+		*ssa.SliceToArrayPointer, *ssa.TypeAssert:
 		return callMayUnwind
 	case *ssa.BinOp:
 		if binOpMayUnwind(instruction) {
@@ -480,7 +504,7 @@ func instructionCallProperties(instruction ssa.Instruction) callProperties {
 		if instruction.Op == token.ARROW {
 			properties |= callMaySuspend
 		}
-		if instruction.Op == token.MUL {
+		if instruction.Op == token.MUL && needsNilCheck(instruction.X) && !c.skipsLoad(instruction) {
 			properties |= callMayUnwind
 		}
 		return properties
@@ -732,6 +756,9 @@ func (c *context) flattenAggregateType(t llvm.Type, name string, goType types.Ty
 					suffix = []string{"context", "funcptr"}[i]
 				}
 			}
+			if i != 0 && isRuntimeString(goType) {
+				maxLen = c.maxSliceSize(c.i8)
+			}
 			subInfos := c.flattenAggregateType(subfield, name+"."+suffix, extractSubfield(goType, i))
 			if isString {
 				subInfos[0].flags |= paramIsReadonly
@@ -745,6 +772,17 @@ func (c *context) flattenAggregateType(t llvm.Type, name string, goType types.Ty
 	default:
 		return []paramInfo{c.getParamInfo(t, name, goType)}
 	}
+}
+
+// isRuntimeString returns whether t is runtime._string, the runtime type of a
+// Go string.
+func isRuntimeString(t types.Type) bool {
+	named, ok := t.(*types.Named)
+	if !ok {
+		return false
+	}
+	obj := named.Obj()
+	return obj.Pkg() != nil && obj.Pkg().Path() == "runtime" && obj.Name() == "_string"
 }
 
 // getParamInfo collects information about a parameter. For example, if this

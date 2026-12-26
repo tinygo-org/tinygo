@@ -157,13 +157,17 @@ func Readlink(name string) (string, error) {
 // Truncate changes the size of the file.
 // It does not change the I/O offset.
 // If there is an error, it will be of type *PathError.
-// Alternatively just use 'raw' syscall by file name
-func (f *File) Truncate(size int64) (err error) {
+func (f *File) Truncate(size int64) error {
 	if f.handle == nil {
 		return ErrClosed
 	}
-
-	return Truncate(f.name, size)
+	e := ignoringEINTR(func() error {
+		return syscall.Ftruncate(int(f.Fd()), size)
+	})
+	if e != nil {
+		return &PathError{Op: "truncate", Path: f.name, Err: e}
+	}
+	return nil
 }
 
 // Chown changes the numeric uid and gid of the named file.
@@ -173,8 +177,13 @@ func (f *File) Chown(uid, gid int) error {
 	if f.handle == nil {
 		return ErrClosed
 	}
-
-	return Chown(f.name, uid, gid)
+	e := ignoringEINTR(func() error {
+		return syscall.Fchown(int(f.Fd()), uid, gid)
+	})
+	if e != nil {
+		return &PathError{Op: "chown", Path: f.name, Err: e}
+	}
+	return nil
 }
 
 func (f *File) chmod(mode FileMode) error {
@@ -182,9 +191,8 @@ func (f *File) chmod(mode FileMode) error {
 		return ErrClosed
 	}
 
-	longName := fixLongPath(f.name)
 	e := ignoringEINTR(func() error {
-		return syscall.Chmod(longName, syscallMode(mode))
+		return syscall.Fchmod(int(f.Fd()), syscallMode(mode))
 	})
 	if e != nil {
 		return &PathError{Op: "chmod", Path: f.name, Err: e}

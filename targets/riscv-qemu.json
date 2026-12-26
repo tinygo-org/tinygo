@@ -5,9 +5,10 @@
 	"features": "+32bit,+a,+c,+m,+zaamo,+zalrsc,+zihintpause,+zmmul,-relax",
 	"arch": "rv32imaczihintpause",
 	"build-tags": [
-		"virt",
-		"qemu"
+		"qemu",
+		"machine.hwrng"
 	],
+	"serial": "uart",
 	"scheduler": "cores",
 	"default-stack-size": 16384,
 	"cflags": [

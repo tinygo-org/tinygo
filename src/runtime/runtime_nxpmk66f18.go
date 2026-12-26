@@ -56,6 +56,7 @@ func main() {
 	initSystem()
 	arm.Asm("CPSIE i")
 	initInternal()
+	initStdio()
 
 	run()
 	exit(0)
@@ -231,11 +232,12 @@ func exit(code int) {
 }
 
 func abort() {
-	println("!!! ABORT !!!")
+	if !panicPrinting.Load() {
+		println("!!! ABORT !!!")
+	}
 
 	m := arm.DisableInterrupts()
-	arm.Asm("mov r12, #1")
-	arm.Asm("msr basepri, r12")                                           // only execute interrupts of priority 0
+	arm.SetBASEPRI(1 << (8 - nxp.NVICPrioBits))                           // only execute interrupts of priority 0
 	nxp.SystemControl.SHPR3.ClearBits(nxp.SystemControl_SHPR3_PRI_15_Msk) // set systick to priority 0
 	arm.EnableInterrupts(m)
 
@@ -248,7 +250,7 @@ func abort() {
 
 		t := millisSinceBoot()
 		for millisSinceBoot()-t < 60 {
-			arm.Asm("wfi")
+			arm.WFI()
 		}
 
 		// keep polling some communication while in fault
@@ -261,5 +263,5 @@ func abort() {
 }
 
 func waitForEvents() {
-	arm.Asm("wfe")
+	arm.WFE()
 }

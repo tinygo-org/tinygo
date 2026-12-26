@@ -62,6 +62,7 @@ type Config struct {
 	MaxStackAlloc      uint64
 	NeedsStackObjects  bool
 	Debug              bool // Whether to emit debug information in the LLVM module.
+	Optimized          bool // Whether LLVM optimizations run, recorded in debug info.
 	Nobounds           bool // Whether to skip bounds checks
 	PanicStrategy      string
 	PanicUnwind        string
@@ -94,7 +95,7 @@ type context struct {
 	uintptrZero                 llvm.Value
 	maxLen                      uint64
 	nocapture                   llvm.Attribute // captures(none)
-	standardDeclaredAttrs       []llvm.Attribute
+	standardAttrs               llvmutil.StandardAttributes
 	ptrBits                     int
 	ptrAlign                    int
 	program                     *ssa.Program
@@ -109,6 +110,7 @@ type context struct {
 	asyncifyReplays             map[llvm.Type]llvm.Value
 	functionABIs                map[functionABIKey]functionABI
 	astComments                 map[string]astGlobalInfo
+	fileLinknames               map[*ast.File]map[string][]*ast.Comment
 	cgoImportDynamic            map[string]string // //go:cgo_import_dynamic local name -> remote symbol
 	embedGlobals                map[string][]*loader.EmbedFile
 	memCmpByType                typeutil.Map
@@ -140,6 +142,7 @@ func newContext(moduleName string, machine llvm.TargetMachine, config *Config, d
 		asyncifyReplays:  map[llvm.Type]llvm.Value{},
 		functionABIs:     map[functionABIKey]functionABI{},
 		astComments:      map[string]astGlobalInfo{},
+		fileLinknames:    map[*ast.File]map[string][]*ast.Comment{},
 		cgoImportDynamic: map[string]string{},
 		memCmpStructs:    map[string]*memCmpStruct{},
 	}
@@ -164,7 +167,12 @@ func newContext(moduleName string, machine llvm.TargetMachine, config *Config, d
 	c.dataPtrNull = llvm.ConstNull(c.dataPtrType)
 	c.dataPtrUndef = llvm.Undef(c.dataPtrType)
 	c.nocapture = c.ctx.CreateEnumAttribute(llvm.AttributeKindID(llvmutil.NoCaptureAttrName()), 0)
-	c.standardDeclaredAttrs = c.createStandardDeclaredAttributes()
+	c.standardAttrs = llvmutil.FunctionAttributes{
+		SizeLevel: c.SizeLevel,
+		CPU:       c.CPU,
+		Features:  c.Features,
+		Triple:    c.Triple,
+	}.Create(c.ctx)
 
 	c.ptrBits = c.targetData.PointerSize() * 8
 	c.ptrAlign = c.targetData.ABITypeAlignment(c.dataPtrType)
@@ -205,6 +213,7 @@ type builder struct {
 	locals             map[ssa.Value]llvm.Value // local variables
 	indirectValues     map[ssa.Value]llvm.Value
 	indirectReturn     llvm.Value
+	keepAlive          []llvm.Value // indirect storage loaded by the current instruction
 	blockInfo          []blockInfo
 	currentBlock       *ssa.BasicBlock
 	currentBlockInfo   *blockInfo
@@ -219,6 +228,9 @@ type builder struct {
 	asyncifyCatchIndex int
 	difunc             llvm.Metadata
 	dilocals           map[*types.Var]llvm.Metadata
+	debugSlots         map[*types.Var]llvm.Value // stack copies of locals at -opt=0
+	allocVars          map[*ssa.Alloc]*types.Var // locals that live in memory, for debug info
+	memoryVars         map[*types.Var]bool
 	initInlinedAt      llvm.Metadata            // fake inlinedAt position
 	initPseudoFuncs    map[string]llvm.Metadata // fake "inlined" functions for proper init debug locations
 	allDeferFuncs      []any
@@ -227,6 +239,7 @@ type builder struct {
 	deferClosureFuncs  map[*ssa.Function]int
 	deferExprFuncs     map[ssa.Value]int
 	selectRecvBuf      map[*ssa.Select]llvm.Value
+	mapNextBuf         map[*ssa.Next]mapNextBuf
 	deferBuiltinFuncs  map[ssa.Value]deferBuiltin
 	runningDefers      bool
 	loweringBody       bool
@@ -250,6 +263,7 @@ func newBuilder(c *context, irbuilder llvm.Builder, f *ssa.Function) *builder {
 		locals:         make(map[ssa.Value]llvm.Value),
 		indirectValues: make(map[ssa.Value]llvm.Value),
 		dilocals:       make(map[*types.Var]llvm.Metadata),
+		debugSlots:     make(map[*types.Var]llvm.Value),
 	}
 }
 
@@ -385,11 +399,13 @@ func CompilePackage(moduleName string, pkg *loader.Package, ssaPkg *ssa.Package,
 	// Initialize debug information.
 	if c.Debug {
 		c.cu = c.dibuilder.CreateCompileUnit(llvm.DICompileUnit{
-			Language:  0xb, // DW_LANG_C99 (0xc, off-by-one?)
+			// LLVMDWARFSourceLanguage in llvm-c/DebugInfo.h starts at DW_LANG_C89 = 0, so 0xb is DW_LANG_C99.
+			// Not DW_LANG_Go, because lldb has no Go plugin and then shows no variables.
+			Language:  0xb,
 			File:      "<unknown>",
 			Dir:       "",
 			Producer:  "TinyGo",
-			Optimized: true,
+			Optimized: c.Optimized,
 		})
 	}
 
@@ -660,7 +676,11 @@ func (c *context) createDIType(typ types.Type) llvm.Metadata {
 	case *types.Interface:
 		return c.getDIType(c.program.ImportedPackage("runtime").Members["_interface"].(*ssa.Type).Type())
 	case *types.Map:
-		return c.getDIType(types.NewPointer(c.program.ImportedPackage("runtime").Members["hashmap"].(*ssa.Type).Type()))
+		// The typedef name gives debuggers the key and value types.
+		return c.dibuilder.CreateTypedef(llvm.DITypedef{
+			Type: c.getDIType(types.NewPointer(c.program.ImportedPackage("runtime").Members["hashmap"].(*ssa.Type).Type())),
+			Name: typ.String(),
+		})
 	case *types.Named:
 		// Placeholder metadata node, to be replaced afterwards.
 		temporaryMDNode := c.dibuilder.CreateReplaceableCompositeType(llvm.Metadata{}, llvm.DIReplaceableCompositeType{
@@ -795,7 +815,7 @@ func (b *builder) setDebugLocation(pos token.Pos) {
 				IsDefinition: true,
 				ScopeLine:    0,
 				Flags:        llvm.FlagPrototyped,
-				Optimized:    true,
+				Optimized:    b.Optimized,
 			})
 			b.initPseudoFuncs[name] = difunc
 		}
@@ -809,8 +829,9 @@ func (b *builder) setDebugLocation(pos token.Pos) {
 
 // getLocalVariable returns a debug info entry for a local variable, which may
 // either be a parameter or a regular variable. It will create a new metadata
-// entry if there isn't one for the variable yet.
-func (b *builder) getLocalVariable(variable *types.Var) llvm.Metadata {
+// entry if there isn't one for the variable yet. typ is the variable type as
+// used in this function, with type parameters replaced.
+func (b *builder) getLocalVariable(variable *types.Var, typ types.Type) llvm.Metadata {
 	if dilocal, ok := b.dilocals[variable]; ok {
 		// DILocalVariable was already created, return it directly.
 		return dilocal
@@ -826,7 +847,7 @@ func (b *builder) getLocalVariable(variable *types.Var) llvm.Metadata {
 				Name:           param.Name(),
 				File:           b.getDIFile(pos.Filename),
 				Line:           pos.Line,
-				Type:           b.getDIType(param.Type()),
+				Type:           b.getDIType(typ),
 				AlwaysPreserve: true,
 				ArgNo:          i + 1,
 			})
@@ -840,11 +861,341 @@ func (b *builder) getLocalVariable(variable *types.Var) llvm.Metadata {
 		Name:           variable.Name(),
 		File:           b.getDIFile(pos.Filename),
 		Line:           pos.Line,
-		Type:           b.getDIType(variable.Type()),
+		Type:           b.getDIType(typ),
 		AlwaysPreserve: true,
 	})
 	b.dilocals[variable] = dilocal
 	return dilocal
+}
+
+// substTypeArgs replaces type parameters in a variable type with the type
+// arguments of this instance. Unhandled types are returned unchanged.
+func (b *builder) substTypeArgs(t types.Type) types.Type {
+	fn := b.fn
+	for fn != nil && fn.Origin() == nil {
+		fn = fn.Parent()
+	}
+	if fn == nil {
+		return t
+	}
+	params := fn.Origin().TypeParams()
+	args := fn.TypeArgs()
+	if params.Len() != len(args) {
+		return t
+	}
+	var subst func(t types.Type) types.Type
+	substTuple := func(t *types.Tuple) *types.Tuple {
+		if t == nil {
+			return nil
+		}
+		vars := make([]*types.Var, t.Len())
+		for i := range vars {
+			v := t.At(i)
+			vars[i] = types.NewParam(v.Pos(), v.Pkg(), v.Name(), subst(v.Type()))
+		}
+		return types.NewTuple(vars...)
+	}
+	substSignature := func(t *types.Signature) *types.Signature {
+		return types.NewSignatureType(nil, nil, nil, substTuple(t.Params()), substTuple(t.Results()), t.Variadic())
+	}
+	subst = func(t types.Type) types.Type {
+		switch t := t.(type) {
+		case *types.Alias:
+			return subst(types.Unalias(t))
+		case *types.Struct:
+			fields := make([]*types.Var, t.NumFields())
+			tags := make([]string, t.NumFields())
+			for i := range fields {
+				f := t.Field(i)
+				fields[i] = types.NewField(f.Pos(), f.Pkg(), f.Name(), subst(f.Type()), f.Embedded())
+				tags[i] = t.Tag(i)
+			}
+			return types.NewStruct(fields, tags)
+		case *types.Signature:
+			return substSignature(t)
+		case *types.Interface:
+			methods := make([]*types.Func, t.NumExplicitMethods())
+			for i := range methods {
+				m := t.ExplicitMethod(i)
+				methods[i] = types.NewFunc(m.Pos(), m.Pkg(), m.Name(), substSignature(m.Type().(*types.Signature)))
+			}
+			embeddeds := make([]types.Type, t.NumEmbeddeds())
+			for i := range embeddeds {
+				embeddeds[i] = subst(t.EmbeddedType(i))
+			}
+			return types.NewInterfaceType(methods, embeddeds).Complete()
+		case *types.TypeParam:
+			for i := range params.Len() {
+				if params.At(i) == t {
+					return args[i]
+				}
+			}
+		case *types.Pointer:
+			return types.NewPointer(subst(t.Elem()))
+		case *types.Slice:
+			return types.NewSlice(subst(t.Elem()))
+		case *types.Array:
+			return types.NewArray(subst(t.Elem()), t.Len())
+		case *types.Map:
+			return types.NewMap(subst(t.Key()), subst(t.Elem()))
+		case *types.Chan:
+			return types.NewChan(t.Dir(), subst(t.Elem()))
+		case *types.Named:
+			if t.TypeArgs().Len() == 0 {
+				return t
+			}
+			targs := make([]types.Type, t.TypeArgs().Len())
+			for i := range targs {
+				targs[i] = subst(t.TypeArgs().At(i))
+			}
+			if inst, err := types.Instantiate(nil, t.Origin(), targs, false); err == nil {
+				return inst
+			}
+		}
+		return t
+	}
+	return subst(t)
+}
+
+// createDebugRef emits debug info for a local variable at an ssa.DebugRef.
+func (b *builder) createDebugRef(instr *ssa.DebugRef) {
+	variable, ok := instr.Object().(*types.Var)
+	if !ok || variable.IsField() {
+		return
+	}
+	if variable.Pkg() != nil && variable.Parent() == variable.Pkg().Scope() {
+		// Package-level variable, described by its global.
+		return
+	}
+	if b.memoryVars[variable] {
+		// Described by its memory, see createAllocDebugValue.
+		return
+	}
+	if instr.IsAddr {
+		b.createAddrDebugRef(instr, variable)
+		return
+	}
+	x := instr.X
+	varType := b.substTypeArgs(variable.Type())
+	if !types.Identical(x.Type(), varType) {
+		// The value may be the variable after an implicit conversion.
+		mi, ok := x.(*ssa.MakeInterface)
+		if !ok || !types.Identical(mi.X.Type(), varType) {
+			return
+		}
+		x = mi.X
+	}
+	dbgVar := b.getLocalVariable(variable, x.Type())
+	loc := b.debugRefLoc(instr)
+	ptr, indirect := b.indirectValues[x]
+	if unop, ok := x.(*ssa.UnOp); indirect && ok && b.canUseDereferencePointer(unop) {
+		// ptr is the source of the dereference, which can change later.
+		indirect = false
+	}
+	if indirect {
+		expr := b.dibuilder.CreateExpression([]uint64{0x06}) // DW_OP_deref, DWARF 5 section 2.5.1.3.
+		b.dibuilder.InsertValueAtEnd(ptr, dbgVar, expr, loc, b.GetInsertBlock())
+		return
+	}
+	value := b.getValue(x, getPos(instr))
+	if !b.Optimized {
+		b.storeDebugSlot(variable, value, dbgVar, loc)
+		return
+	}
+	b.insertDebugValue(value, dbgVar, loc, b.GetInsertBlock())
+}
+
+// storeDebugSlot copies a local to a stack slot that describes it. Codegen at
+// -O0 does not track values once their register is reused. clang -O0 also
+// keeps locals in memory.
+func (b *builder) storeDebugSlot(variable *types.Var, value llvm.Value, dbgVar llvm.Metadata, loc llvm.DebugLoc) {
+	slot, ok := b.debugSlots[variable]
+	if !ok || slot.AllocatedType() != value.Type() {
+		slot = llvmutil.CreateEntryBlockAlloca(b.Builder, value.Type(), variable.Name()+".debug")
+		b.debugSlots[variable] = slot
+	}
+	b.CreateStore(value, slot)
+	expr := b.dibuilder.CreateExpression([]uint64{0x06}) // DW_OP_deref, DWARF 5 section 2.5.1.3.
+	b.dibuilder.InsertValueAtEnd(slot, dbgVar, expr, loc, b.GetInsertBlock())
+}
+
+// findAllocVars finds the locals that go/ssa keeps in memory. Their Alloc has
+// the name and position of the variable, see emitLocalVar in go/ssa.
+func (b *builder) findAllocVars() {
+	type varKey struct {
+		name string
+		pos  token.Pos
+	}
+	allocs := make(map[varKey]*ssa.Alloc)
+	for _, block := range b.fn.Blocks {
+		for _, instr := range block.Instrs {
+			if alloc, ok := instr.(*ssa.Alloc); ok && alloc.Comment != "" {
+				allocs[varKey{alloc.Comment, alloc.Pos()}] = alloc
+			}
+		}
+	}
+	b.allocVars = make(map[*ssa.Alloc]*types.Var)
+	b.memoryVars = make(map[*types.Var]bool)
+	add := func(variable *types.Var) {
+		alloc := allocs[varKey{variable.Name(), variable.Pos()}]
+		if alloc == nil {
+			return
+		}
+		elem := alloc.Type().Underlying().(*types.Pointer).Elem()
+		if types.Identical(elem, b.substTypeArgs(variable.Type())) {
+			b.allocVars[alloc] = variable
+			b.memoryVars[variable] = true
+		}
+	}
+	// Captured parameters are spilled to an Alloc, see addSpilledParam in go/ssa.
+	for _, param := range b.fn.Params {
+		if variable, ok := param.Object().(*types.Var); ok {
+			add(variable)
+		}
+	}
+	for _, block := range b.fn.Blocks {
+		for _, instr := range block.Instrs {
+			if ref, ok := instr.(*ssa.DebugRef); ok {
+				if variable, ok := ref.Object().(*types.Var); ok && !variable.IsField() {
+					add(variable)
+				}
+			}
+		}
+	}
+}
+
+// createAllocDebugValue describes a local by the memory that holds it. The
+// memory stays valid for the whole scope, unlike values loaded from it.
+func (b *builder) createAllocDebugValue(alloc *ssa.Alloc, ptr llvm.Value) {
+	variable := b.allocVars[alloc]
+	if variable == nil {
+		return
+	}
+	elem := alloc.Type().Underlying().(*types.Pointer).Elem()
+	pos := b.program.Fset.Position(alloc.Pos())
+	loc := llvm.DebugLoc{Line: uint(pos.Line), Col: uint(pos.Column), Scope: b.difunc}
+	expr := b.dibuilder.CreateExpression([]uint64{0x06}) // DW_OP_deref, DWARF 5 section 2.5.1.3.
+	b.dibuilder.InsertValueAtEnd(ptr, b.getLocalVariable(variable, elem), expr, loc, b.GetInsertBlock())
+}
+
+func (b *builder) debugRefLoc(instr *ssa.DebugRef) llvm.DebugLoc {
+	pos := b.program.Fset.Position(instr.Pos())
+	return llvm.DebugLoc{
+		Line:  uint(pos.Line),
+		Col:   uint(pos.Column),
+		Scope: b.difunc,
+	}
+}
+
+// createAddrDebugRef describes a variable through the memory that holds it,
+// which stays valid while the variable lives in an alloca or on the heap.
+func (b *builder) createAddrDebugRef(instr *ssa.DebugRef, variable *types.Var) {
+	switch instr.X.(type) {
+	case *ssa.Alloc, *ssa.FreeVar:
+	default:
+		return
+	}
+	ptrType, ok := instr.X.Type().Underlying().(*types.Pointer)
+	if !ok || !types.Identical(ptrType.Elem(), b.substTypeArgs(variable.Type())) {
+		return
+	}
+	value := b.getValue(instr.X, getPos(instr))
+	expr := b.dibuilder.CreateExpression([]uint64{0x06}) // DW_OP_deref, DWARF 5 section 2.5.1.3.
+	b.dibuilder.InsertValueAtEnd(value, b.getLocalVariable(variable, ptrType.Elem()), expr, b.debugRefLoc(instr), b.GetInsertBlock())
+}
+
+// maxDebugFields limits how many pieces describe one aggregate value.
+const maxDebugFields = 64
+
+type debugField struct {
+	value  llvm.Value
+	offset uint64
+}
+
+// insertDebugValue describes a value one field at a time, because codegen only
+// records the first register of a whole aggregate.
+func (b *builder) insertDebugValue(value llvm.Value, dbgVar llvm.Metadata, loc llvm.DebugLoc, block llvm.BasicBlock) {
+	size := b.targetData.TypeAllocSize(value.Type())
+	b.insertDebugValuePiece(value, 0, size, dbgVar, loc, block)
+}
+
+// insertDebugValuePiece describes value, stored at offset in a variable of
+// varSize bytes.
+func (b *builder) insertDebugValuePiece(value llvm.Value, offset, varSize uint64, dbgVar llvm.Metadata, loc llvm.DebugLoc, block llvm.BasicBlock) {
+	var fields []debugField
+	if !b.debugAggregateFields(value, offset, &fields) || len(fields) > maxDebugFields {
+		// Field values would need extractvalue instructions that only debug
+		// info uses, and those get removed. A single scalar fits one register,
+		// so codegen describes it correctly. Otherwise mark it unavailable.
+		fields = []debugField{{value, offset}}
+		if count, exceeded := aggregateValueCountLimit(value.Type(), 0, 1); exceeded || count != 1 {
+			fields[0].value = llvm.Undef(value.Type())
+		}
+	}
+	for _, field := range fields {
+		fieldSize := b.targetData.TypeAllocSize(field.value.Type())
+		expr := b.dibuilder.CreateExpression(nil)
+		if fieldSize != varSize {
+			expr = b.dibuilder.CreateExpression([]uint64{
+				0x1000, // DW_OP_LLVM_fragment
+				field.offset * 8,
+				fieldSize * 8,
+			})
+		}
+		b.dibuilder.InsertValueAtEnd(field.value, dbgVar, expr, loc, block)
+	}
+}
+
+// debugAggregateFields is like flattenAggregate but only uses constants and
+// insertvalue operands. It reports false if any field is not available.
+func (b *builder) debugAggregateFields(v llvm.Value, offset uint64, fields *[]debugField) bool {
+	t := v.Type()
+	var n int
+	switch t.TypeKind() {
+	case llvm.StructTypeKind:
+		n = t.StructElementTypesCount()
+	case llvm.ArrayTypeKind:
+		n = t.ArrayLength()
+	default:
+		*fields = append(*fields, debugField{v, offset})
+		return true
+	}
+	for i := range n {
+		var fieldType llvm.Type
+		var fieldOffset uint64
+		if t.TypeKind() == llvm.StructTypeKind {
+			fieldType = t.StructElementTypes()[i]
+			fieldOffset = b.targetData.ElementOffset(t, i)
+		} else {
+			fieldType = t.ElementType()
+			fieldOffset = uint64(i) * b.targetData.TypeAllocSize(fieldType)
+		}
+		if b.targetData.TypeAllocSize(fieldType) == 0 {
+			continue
+		}
+		if len(*fields) > maxDebugFields {
+			return false
+		}
+		fieldValue, ok := b.debugExtractValue(v, i)
+		if !ok || !b.debugAggregateFields(fieldValue, offset+fieldOffset, fields) {
+			return false
+		}
+	}
+	return true
+}
+
+func (b *builder) debugExtractValue(v llvm.Value, index int) (llvm.Value, bool) {
+	agg := v
+	for ; !agg.IsAInsertValueInst().IsNil(); agg = agg.Operand(0) {
+		if indices := agg.Indices(); len(indices) == 1 && int(indices[0]) == index {
+			return agg.Operand(1), true
+		}
+	}
+	if agg.IsConstant() {
+		// The IR builder folds this to a constant.
+		return b.CreateExtractValue(agg, index, ""), true
+	}
+	return llvm.Value{}, false
 }
 
 // attachDebugInfo adds debug info to a function. It returns the
@@ -868,7 +1219,9 @@ func (c *context) attachDebugInfoDeclarationRaw(f *ssa.Function, llvmFn llvm.Val
 
 func (c *context) attachDebugInfoRawWithDefinition(f *ssa.Function, llvmFn llvm.Value, suffix, filename string, line int, isDefinition bool) llvm.Metadata {
 	// Debug info for this function.
-	diparams := make([]llvm.Metadata, 0, f.Signature.Params().Len()+1)
+	// The first element is the return type, see DISubroutineType in llvm/IR/DebugInfoMetadata.h.
+	diparams := make([]llvm.Metadata, 0, f.Signature.Params().Len()+2)
+	diparams = append(diparams, c.getDIResultType(f.Signature.Results()))
 	for _, param := range getParams(f.Signature) {
 		diparams = append(diparams, c.getDIType(param.Type()))
 	}
@@ -887,10 +1240,26 @@ func (c *context) attachDebugInfoRawWithDefinition(f *ssa.Function, llvmFn llvm.
 		IsDefinition: isDefinition,
 		ScopeLine:    0,
 		Flags:        llvm.FlagPrototyped,
-		Optimized:    true,
+		Optimized:    c.Optimized,
 	})
 	llvmFn.SetSubprogram(difunc)
 	return difunc
+}
+
+// getDIResultType returns the debug type of a function result. Multiple
+// results are returned as a struct, like in the LLVM function type.
+func (c *context) getDIResultType(results *types.Tuple) llvm.Metadata {
+	switch results.Len() {
+	case 0:
+		return llvm.Metadata{}
+	case 1:
+		return c.getDIType(results.At(0).Type())
+	}
+	fields := make([]*types.Var, results.Len())
+	for i := range fields {
+		fields[i] = types.NewField(token.NoPos, nil, "r"+strconv.Itoa(i), results.At(i).Type(), false)
+	}
+	return c.getDIType(types.NewStruct(fields, nil))
 }
 
 // getDIFile returns a DIFile metadata node for the given filename. It tries to
@@ -960,6 +1329,9 @@ func (c *context) createPackage(irbuilder llvm.Builder, pkg *ssa.Package) {
 				// function (defined via //go:linkname). Leave it undefined in
 				// that case.
 				continue
+			}
+			if isInitFunc(member) {
+				b.llvmFn.SetLinkage(llvm.InternalLinkage)
 			}
 			b.createFunction()
 		case *ssa.Type:
@@ -1391,21 +1763,15 @@ func (b *builder) createFunctionStart(intrinsic bool) {
 
 		// Add debug information to this parameter (if available)
 		if b.Debug && b.fn.Syntax() != nil {
-			dbgParam := b.getLocalVariable(param.Object().(*types.Var))
+			dbgParam := b.getLocalVariable(param.Object().(*types.Var), param.Type())
 			loc := b.GetCurrentDebugLocation()
-			if len(fields) == 1 {
-				expr := b.dibuilder.CreateExpression(nil)
-				b.dibuilder.InsertValueAtEnd(fields[0], dbgParam, expr, loc, entryBlock)
-			} else {
-				fieldOffsets := b.expandFormalParamOffsets(llvmType)
-				for i, field := range fields {
-					expr := b.dibuilder.CreateExpression([]uint64{
-						0x1000,              // DW_OP_LLVM_fragment
-						fieldOffsets[i] * 8, // offset in bits
-						b.targetData.TypeAllocSize(field.Type()) * 8, // size in bits
-					})
-					b.dibuilder.InsertValueAtEnd(field, dbgParam, expr, loc, entryBlock)
-				}
+			fieldOffsets := b.expandFormalParamOffsets(llvmType)
+			for i, field := range fields {
+				b.insertDebugValuePiece(field, fieldOffsets[i], b.targetData.TypeAllocSize(llvmType), dbgParam, loc, entryBlock)
+			}
+			if !b.Optimized {
+				// The registers describe the parameter until the slot is written.
+				b.storeDebugSlot(param.Object().(*types.Var), b.locals[param], dbgParam, loc)
 			}
 		}
 	}
@@ -1417,6 +1783,13 @@ func (b *builder) createFunctionStart(intrinsic bool) {
 		context = b.llvmFn.LastParam()
 		context.SetName("context")
 	}
+	if b.NeedsStackObjects {
+		// Create a dummy alloca that will be used in runtime.trackPointer.
+		// It is necessary to pass a dummy alloca to runtime.trackPointer
+		// because runtime.trackPointer is replaced by an alloca store.
+		b.stackChainAlloca = b.CreateAlloca(b.i8, "stackalloc")
+	}
+
 	if len(b.fn.FreeVars) != 0 {
 		// Get a list of all variable types in the context.
 		freeVarTypes := make([]llvm.Type, len(b.fn.FreeVars))
@@ -1428,8 +1801,35 @@ func (b *builder) createFunctionStart(intrinsic bool) {
 		// A free variable is always a pointer when this is a closure, but it
 		// can be another type when it is a wrapper for a bound method (these
 		// wrappers are generated by the ssa package).
-		for i, val := range b.emitPointerUnpack(context, freeVarTypes) {
-			b.locals[b.fn.FreeVars[i]] = val
+		if packedType, ok := b.packedIndirectType(freeVarTypes); ok {
+			if b.NeedsStackObjects {
+				// The context root ends at the last use once the function is inlined.
+				b.trackPointer(context)
+			}
+			for i, freeVar := range b.fn.FreeVars {
+				gep := b.CreateInBoundsGEP(packedType, context, []llvm.Value{
+					llvm.ConstInt(b.i32, 0, false),
+					llvm.ConstInt(b.i32, uint64(i), false),
+				}, "")
+				if b.isIndirectAggregate(freeVarTypes[i]) {
+					// The context is never written, so it can be the storage.
+					b.indirectValues[freeVar] = gep
+					continue
+				}
+				val := b.CreateLoad(freeVarTypes[i], gep, "")
+				b.locals[freeVar] = val
+				if b.NeedsStackObjects {
+					b.trackValue(val)
+				}
+			}
+		} else {
+			for i, val := range b.emitPointerUnpack(context, freeVarTypes) {
+				b.locals[b.fn.FreeVars[i]] = val
+				if b.NeedsStackObjects {
+					// The context root ends at this load once the function is inlined.
+					b.trackValue(val)
+				}
+			}
 		}
 	}
 
@@ -1439,12 +1839,20 @@ func (b *builder) createFunctionStart(intrinsic bool) {
 		b.deferInitFunc()
 	}
 
-	if b.NeedsStackObjects {
-		// Create a dummy alloca that will be used in runtime.trackPointer.
-		// It is necessary to pass a dummy alloca to runtime.trackPointer
-		// because runtime.trackPointer is replaced by an alloca store.
-		b.stackChainAlloca = b.CreateAlloca(b.i8, "stackalloc")
+}
+
+// createKeepAlive uses the storage the instruction loaded from, so its root
+// stays live until the loaded values have been consumed.
+func (b *builder) createKeepAlive(instr ssa.Instruction) {
+	switch instr.(type) {
+	case *ssa.Return, *ssa.Panic, *ssa.If, *ssa.Jump:
+		// The block has ended, and no safe point follows in this function.
+	default:
+		for _, ptr := range b.keepAlive {
+			b.CreateLoad(b.i8, ptr, "keepalive").SetVolatile(true)
+		}
 	}
+	b.keepAlive = b.keepAlive[:0]
 }
 
 // createFunction builds the LLVM IR implementation for this function. The
@@ -1460,11 +1868,16 @@ func (b *builder) createFunction() {
 
 	// Find loops that zero a slice, to be replaced with a memset.
 	clearLoops := findClearLoops(b.fn)
+	ignoredAsmInstructions := b.omittedInlineAsmInstructions()
 
 	isPkgInitFn := b.fn.Synthetic == "package initializer"
 	var initCalls []*ssa.Call
 	if isPkgInitFn {
 		initCalls = b.initFuncCalls()
+	}
+
+	if b.Debug {
+		b.findAllocVars()
 	}
 
 	// Fill blocks with instructions.
@@ -1487,41 +1900,13 @@ func (b *builder) createFunction() {
 			instrs = append(instrs[:n:n], instrs[len(instrs)-1])
 		}
 		for _, instr := range instrs {
+			if ignoredAsmInstructions[instr] {
+				continue
+			}
 			if instr, ok := instr.(*ssa.DebugRef); ok {
-				if !b.Debug {
-					continue
+				if b.Debug {
+					b.createDebugRef(instr)
 				}
-				object := instr.Object()
-				variable, ok := object.(*types.Var)
-				if !ok {
-					// Not a local variable.
-					continue
-				}
-				if instr.IsAddr {
-					// TODO, this may happen for *ssa.Alloc and *ssa.FieldAddr
-					// for example.
-					continue
-				}
-				dbgVar := b.getLocalVariable(variable)
-				pos := b.program.Fset.Position(instr.Pos())
-				expr := b.dibuilder.CreateExpression(nil)
-				var value llvm.Value
-				ptr, indirect := b.indirectValues[instr.X]
-				if unop, ok := instr.X.(*ssa.UnOp); indirect && ok && b.canUseDereferencePointer(unop) {
-					// ptr is the source of the dereference, which can change later.
-					indirect = false
-				}
-				if indirect {
-					value = ptr
-					expr = b.dibuilder.CreateExpression([]uint64{0x06}) // DW_OP_deref, DWARF 5 section 2.5.1.3.
-				} else {
-					value = b.getValue(instr.X, getPos(instr))
-				}
-				b.dibuilder.InsertValueAtEnd(value, dbgVar, expr, llvm.DebugLoc{
-					Line:  uint(pos.Line),
-					Col:   uint(pos.Column),
-					Scope: b.difunc,
-				}, b.GetInsertBlock())
 				continue
 			}
 			if b.dumpSSA {
@@ -1602,6 +1987,11 @@ func (b *builder) createFunction() {
 	}
 }
 
+// isInitFunc reports whether fn is an init#N function of a package.
+func isInitFunc(fn *ssa.Function) bool {
+	return fn.Parent() == nil && strings.HasPrefix(fn.Name(), "init#")
+}
+
 // initFuncCalls returns the init#N calls of the go/ssa package initializer.
 // They must be the last instructions before its return.
 func (b *builder) initFuncCalls() []*ssa.Call {
@@ -1613,7 +2003,7 @@ func (b *builder) initFuncCalls() []*ssa.Call {
 				continue
 			}
 			callee := call.Call.StaticCallee()
-			if callee != nil && callee.Parent() == nil && callee.Pkg == b.fn.Pkg && strings.HasPrefix(callee.Name(), "init#") {
+			if callee != nil && callee.Pkg == b.fn.Pkg && isInitFunc(callee) {
 				calls = append(calls, call)
 			}
 		}
@@ -1636,6 +2026,7 @@ func (b *builder) initFuncCalls() []*ssa.Call {
 
 // splitInitVars replaces <pkg>.init with a function that calls <pkg>.init$vars,
 // the go/ssa package initializer without its init#N calls, then each init#N.
+// With explicit unwind, <pkg>.init calls the init#N through <pkg>.init$funcs.
 func (b *builder) splitInitVars(calls []*ssa.Call) {
 	vars := b.llvmFn
 	name := vars.Name()
@@ -1648,28 +2039,65 @@ func (b *builder) splitInitVars(calls []*ssa.Call) {
 	vars.SetLinkage(llvm.InternalLinkage)
 	vars.SetVisibility(llvm.DefaultVisibility)
 	switch b.fn.Pkg.Pkg.Path() {
-	case "runtime":
+	case "runtime", "machine":
 		// initHeap and other functions in package runtime read package variables
 		// before runtime.initAll, so interp must evaluate runtime.init$vars completely.
 		vars.AddFunctionAttr(b.ctx.CreateStringAttribute("tinygo-noruntime", ""))
 	}
 
-	// Lower the calls in fn, as createFunction lowers other calls, so each call
-	// receives the unwind check of the current unwind mode.
+	args := []llvm.Value{b.dataPtrUndef}
+	var funcs llvm.Value
+	if b.usesExplicitUnwind() && len(calls) != 0 {
+		// Interp reverts a function that checks for unwind after an emitted
+		// init#N. That revert must not include the call to <pkg>.init$vars.
+		funcs = llvm.AddFunction(b.mod, name+"$funcs", b.llvmFnType)
+		funcs.SetLinkage(llvm.InternalLinkage)
+		funcs.SetUnnamedAddr(true)
+		b.addStandardAttributes(funcs)
+		b.lowerInitFunc(funcs, "$funcs", func() {
+			b.createInitCalls(calls)
+		})
+	}
+	b.lowerInitFunc(fn, "", func() {
+		if len(calls) == 0 {
+			b.createCall(b.llvmFnType, vars, args, "")
+			return
+		}
+		b.createInvokeWithAnalysis(b.llvmFnType, vars, args, "", b.functionMayUnwind(b.fn), b.functionMaySuspend(b.fn))
+		if funcs.IsNil() {
+			b.createInitCalls(calls)
+		} else {
+			b.createCall(b.llvmFnType, funcs, args, "")
+		}
+	})
+}
+
+// createInitCalls calls each init#N. The last call needs no unwind check, as
+// both of its branches return.
+func (b *builder) createInitCalls(calls []*ssa.Call) {
+	for i, call := range calls {
+		fnType, callee := b.getFunction(call.Call.StaticCallee())
+		if i == len(calls)-1 {
+			b.createCall(fnType, callee, []llvm.Value{b.dataPtrUndef}, "")
+		} else {
+			b.createInvoke(fnType, callee, []llvm.Value{b.dataPtrUndef}, "", &call.Call)
+		}
+	}
+}
+
+// lowerInitFunc fills fn with the calls of body and a return. createFunction
+// lowers calls the same way, with the unwind check of the current unwind mode.
+func (b *builder) lowerInitFunc(fn llvm.Value, suffix string, body func()) {
 	llvmFn, unwindReturn, info := b.llvmFn, b.unwindReturn, b.currentBlockInfo
 	b.llvmFn, b.unwindReturn, b.currentBlockInfo = fn, llvm.BasicBlock{}, &blockInfo{}
 	b.SetInsertPointAtEnd(b.ctx.AddBasicBlock(fn, "entry"))
 	difunc := llvm.Metadata{}
 	if b.Debug {
-		difunc = b.attachDebugInfoRaw(b.fn, fn, "", b.packageDir, 0)
+		difunc = b.attachDebugInfoRaw(b.fn, fn, suffix, b.packageDir, 0)
 	}
 	b.SetCurrentDebugLocation(0, 0, difunc, llvm.Metadata{})
 	b.loweringBody = true
-	b.createInvokeWithAnalysis(b.llvmFnType, vars, []llvm.Value{b.dataPtrUndef}, "", b.functionMayUnwind(b.fn), b.functionMaySuspend(b.fn))
-	for _, call := range calls {
-		fnType, callee := b.getFunction(call.Call.StaticCallee())
-		b.createInvoke(fnType, callee, []llvm.Value{b.dataPtrUndef}, "", &call.Call)
-	}
+	body()
 	b.CreateRetVoid()
 	b.loweringBody = false
 	b.llvmFn, b.unwindReturn, b.currentBlockInfo = llvmFn, unwindReturn, info
@@ -1731,6 +2159,11 @@ func (b *builder) createInstruction(instr ssa.Instruction) {
 	if b.Debug {
 		b.setDebugLocation(getPos(instr))
 	}
+	if b.NeedsStackObjects {
+		// Loads made outside an instruction may not dominate this one.
+		b.keepAlive = b.keepAlive[:0]
+		defer b.createKeepAlive(instr)
+	}
 
 	switch instr := instr.(type) {
 	case ssa.Value:
@@ -1748,6 +2181,9 @@ func (b *builder) createInstruction(instr ssa.Instruction) {
 			b.locals[instr] = llvm.Undef(b.getLLVMType(instr.Type()))
 		} else {
 			b.setValue(instr, value)
+			if alloc, ok := instr.(*ssa.Alloc); ok && b.Debug {
+				b.createAllocDebugValue(alloc, value)
+			}
 		}
 	case *ssa.DebugRef:
 		// ignore
@@ -2695,12 +3131,14 @@ func (b *builder) createFunctionCall(instr *ssa.CallCommon) (llvm.Value, error) 
 		switch {
 		case name == "device.Asm" || name == "device/arm.Asm" || name == "device/arm64.Asm" || name == "device/avr.Asm" || name == "device/riscv.Asm":
 			return b.createInlineAsm(instr.Args)
-		case name == "device.AsmFull" || name == "device/arm.AsmFull" || name == "device/arm64.AsmFull" || name == "device/avr.AsmFull" || name == "device/riscv.AsmFull":
+		case isInlineAsmFull(name):
 			return b.createInlineAsmFull(instr)
 		case strings.HasPrefix(name, "device/arm.SVCall"):
-			return b.emitSVCall(instr.Args, getPos(instr))
+			return b.emitSVCall(instr.Args, getPos(instr), "r", 3)
+		case armEventInstructions[name] != "":
+			return b.emitARMEvent(armEventInstructions[name]), nil
 		case strings.HasPrefix(name, "device/arm64.SVCall"):
-			return b.emitSV64Call(instr.Args, getPos(instr))
+			return b.emitSVCall(instr.Args, getPos(instr), "x", 7)
 		case strings.HasPrefix(name, "(device/riscv.CSR)."):
 			return b.emitCSROperation(instr)
 		case strings.HasPrefix(name, "runtime/volatile.") || strings.HasPrefix(name, "(*runtime/volatile."):
@@ -2824,6 +3262,12 @@ func (b *builder) createFunctionCall(instr *ssa.CallCommon) (llvm.Value, error) 
 		// This function takes a context parameter.
 		// Add it to the end of the parameter list.
 		params = append(params, context)
+	} else if b.isIndirectAggregate(abi.resultType) {
+		// The export ABI returns large values directly. Storing the result
+		// right away means one GC root covers all of its pointers.
+		result := b.createIndirectStorage(abi.resultType, "call.result")
+		b.CreateStore(b.createInvoke(calleeType, callee, params, "", instr), result)
+		return result, nil
 	}
 
 	return b.createInvoke(calleeType, callee, params, "", instr), nil
@@ -2859,7 +3303,7 @@ func (b *builder) getValue(expr ssa.Value, pos token.Pos) llvm.Value {
 			_, fn = b.getFunction(expr)
 		}
 		b.markReflectFunctionValue(expr, fn)
-		return b.createFuncValue(fn, b.dataPtrUndef, expr.Signature)
+		return b.createFuncValue(fn, b.dataPtrNull, expr.Signature)
 	case *ssa.Global:
 		value := b.getGlobal(expr)
 		if value.IsNil() {
@@ -2869,8 +3313,12 @@ func (b *builder) getValue(expr ssa.Value, pos token.Pos) llvm.Value {
 		return value
 	default:
 		// other (local) SSA value
-		if value, ok := b.indirectValues[expr]; ok {
-			return b.CreateLoad(b.getLLVMType(expr.Type()), value, "")
+		if ptr, ok := b.indirectValues[expr]; ok {
+			if b.NeedsStackObjects {
+				// Rooting the storage past the instruction roots every loaded pointer.
+				b.keepAlive = append(b.keepAlive, ptr)
+			}
+			return b.CreateLoad(b.getLLVMType(expr.Type()), ptr, "")
 		}
 		if value, ok := b.locals[expr]; ok {
 			return value
@@ -2893,16 +3341,16 @@ const goHeapAddressBits = 48
 
 // maxSliceAllocationSize determines the maximum length of an allocated slice.
 func (c *context) maxSliceAllocationSize(elementType llvm.Type) uint64 {
-	maxSize := c.maxSliceSize(elementType)
-	if c.ptrBits <= goHeapAddressBits {
-		return maxSize
-	}
+	return c.maxAllocationElements(c.maxSliceSize(elementType), c.targetData.TypeAllocSize(elementType))
+}
 
-	elementSize := c.targetData.TypeAllocSize(elementType)
-	if elementSize == 0 {
-		return maxSize
+// maxAllocationElements limits maxElements to the maxAlloc limit of Go on
+// 64-bit targets. Zero-size elements have no limit.
+func (c *context) maxAllocationElements(maxElements, elementSize uint64) uint64 {
+	if c.ptrBits <= goHeapAddressBits || elementSize == 0 {
+		return maxElements
 	}
-	return min(maxSize, (uint64(1)<<goHeapAddressBits)/elementSize)
+	return min(maxElements, (uint64(1)<<goHeapAddressBits)/elementSize)
 }
 
 // makeSliceCheckIsRedundant returns whether the bounds check for a make
@@ -3121,6 +3569,12 @@ func (b *builder) createExpr(expr ssa.Value) (llvm.Value, error) {
 		if _, ok := expr.Tuple.(*ssa.Select); ok {
 			return b.getChanSelectResult(expr), nil
 		}
+		if next, ok := expr.Tuple.(*ssa.Next); ok {
+			if buf, ok := b.mapNextBuf[next]; ok {
+				fieldPtr := b.CreateStructGEP(buf.typ, buf.ptr, expr.Index, "")
+				return b.loadFromStorage(fieldPtr, expr.Type(), expr.Name()), nil
+			}
+		}
 		if value := b.getValueField(expr.Tuple, expr.Index, expr.Type(), expr.Name()); !value.IsNil() {
 			return value, nil
 		}
@@ -3330,7 +3784,7 @@ func (b *builder) createExpr(expr ssa.Value) (llvm.Value, error) {
 		if expr.IsString {
 			return b.createRuntimeCall("stringNext", []llvm.Value{llvmRangeVal, it}, "range.next"), nil
 		} else { // map
-			return b.createMapIteratorNext(rangeVal, llvmRangeVal, it), nil
+			return b.createMapIteratorNext(expr, rangeVal, llvmRangeVal, it), nil
 		}
 	case *ssa.Phi:
 		phiType := b.storedParamType(b.getLLVMType(expr.Type()))
@@ -3964,14 +4418,15 @@ func (b *builder) createBinOp(op token.Token, typ, ytyp types.Type, x, y llvm.Va
 		//     are comparable. Two array values are equal if their corresponding
 		//     elements are equal.
 		result := b.i1True
+		canPanic := memCmpHasInterface(b.memCmpPattern(typ.Elem()))
 		for i := 0; i < int(typ.Len()); i++ {
 			xField := b.CreateExtractValue(x, i, "")
 			yField := b.CreateExtractValue(y, i, "")
-			fieldEqual, err := b.createBinOp(token.EQL, typ.Elem(), typ.Elem(), xField, yField, pos)
+			var err error
+			result, err = b.andEqual(result, canPanic, typ.Elem(), xField, yField, pos)
 			if err != nil {
 				return llvm.Value{}, err
 			}
-			result = b.CreateAnd(result, fieldEqual, "")
 		}
 		switch op {
 		case token.EQL: // ==
@@ -3995,11 +4450,12 @@ func (b *builder) createBinOp(op token.Token, typ, ytyp types.Type, x, y llvm.Va
 			fieldType := typ.Field(i).Type()
 			xField := b.CreateExtractValue(x, i, "")
 			yField := b.CreateExtractValue(y, i, "")
-			fieldEqual, err := b.createBinOp(token.EQL, fieldType, fieldType, xField, yField, pos)
+			var err error
+			canPanic := memCmpHasInterface(b.memCmpPattern(fieldType))
+			result, err = b.andEqual(result, canPanic, fieldType, xField, yField, pos)
 			if err != nil {
 				return llvm.Value{}, err
 			}
-			result = b.CreateAnd(result, fieldEqual, "")
 		}
 		switch op {
 		case token.EQL: // ==
@@ -4012,6 +4468,37 @@ func (b *builder) createBinOp(op token.Token, typ, ytyp types.Type, x, y llvm.Va
 	default:
 		return llvm.Value{}, b.makeError(pos, "todo: binop type: "+typ.String())
 	}
+}
+
+// andEqual returns result && x == y. If canPanic is set the comparison only runs
+// when result is true, because the spec stops at the first mismatch.
+// https://go.dev/ref/spec#Comparison_operators
+func (b *builder) andEqual(result llvm.Value, canPanic bool, typ types.Type, x, y llvm.Value, pos token.Pos) (llvm.Value, error) {
+	if !canPanic {
+		equal, err := b.createBinOp(token.EQL, typ, typ, x, y, pos)
+		if err != nil {
+			return llvm.Value{}, err
+		}
+		return b.CreateAnd(result, equal, ""), nil
+	}
+	prevBlock := b.GetInsertBlock()
+	nextBlock := b.insertBasicBlock("cmp.next")
+	cmpBlock := b.insertBasicBlock("cmp.field")
+	b.CreateCondBr(result, cmpBlock, nextBlock)
+	b.SetInsertPointAtEnd(cmpBlock)
+	equal, err := b.createBinOp(token.EQL, typ, typ, x, y, pos)
+	if err != nil {
+		return llvm.Value{}, err
+	}
+	cmpEnd := b.GetInsertBlock()
+	b.CreateBr(nextBlock)
+	b.SetInsertPointAtEnd(nextBlock)
+	if b.currentBlockInfo != nil {
+		b.currentBlockInfo.exit = nextBlock
+	}
+	phi := b.CreatePHI(b.i1, "")
+	phi.AddIncoming([]llvm.Value{b.i1False, equal}, []llvm.BasicBlock{prevBlock, cmpEnd})
+	return phi, nil
 }
 
 // createConst creates a LLVM constant value from a Go constant.
@@ -4345,6 +4832,19 @@ func (b *builder) createConvert(typeFrom, typeTo types.Type, value llvm.Value, p
 	}
 }
 
+// skipsLoad reports whether the dereference unop loads no memory. This occurs
+// for zero-length data and for the operand of unsafe.Sizeof or unsafe.Alignof.
+func (c *context) skipsLoad(unop *ssa.UnOp) bool {
+	valueType := c.getLLVMType(unop.X.Type().Underlying().(*types.Pointer).Elem())
+	if c.targetData.TypeAllocSize(valueType) == 0 {
+		return true
+	}
+	// The operand of unsafe.Sizeof and unsafe.Alignof is never evaluated in
+	// Go, but SSA still emits the load (for example for generic code like
+	// unsafe.Sizeof(*(*T)(nil))). Don't load, so a nil pointer doesn't panic.
+	return onlyUsedForTypeInfo(unop)
+}
+
 // onlyUsedForTypeInfo returns whether the value is used exclusively as the
 // argument of unsafe.Sizeof or unsafe.Alignof, which only look at its type.
 func onlyUsedForTypeInfo(v ssa.Value) bool {
@@ -4413,10 +4913,7 @@ func (b *builder) createUnOp(unop *ssa.UnOp) (llvm.Value, error) {
 		}
 	case token.MUL: // *x, dereference pointer
 		valueType := b.getLLVMType(unop.X.Type().Underlying().(*types.Pointer).Elem())
-		if b.targetData.TypeAllocSize(valueType) == 0 {
-			// zero-length data
-			return llvm.ConstNull(valueType), nil
-		} else if strings.HasSuffix(unop.X.String(), "$funcaddr") {
+		if strings.HasSuffix(unop.X.String(), "$funcaddr") {
 			// CGo function pointer. The cgo part has rewritten CGo function
 			// pointers as stub global variables of the form:
 			//     var C.add unsafe.Pointer
@@ -4432,11 +4929,7 @@ func (b *builder) createUnOp(unop *ssa.UnOp) (llvm.Value, error) {
 				return llvm.Value{}, b.makeError(unop.Pos(), "cgo function not found: "+name)
 			}
 			return fn, nil
-		} else if onlyUsedForTypeInfo(unop) {
-			// The operand of unsafe.Sizeof and unsafe.Alignof is never
-			// evaluated in Go, but SSA still emits the load (for example for
-			// generic code like unsafe.Sizeof(*(*T)(nil))). Don't load, so a
-			// nil pointer doesn't panic.
+		} else if b.skipsLoad(unop) {
 			return llvm.ConstNull(valueType), nil
 		} else {
 			b.createNilCheck(unop.X, x, "deref")

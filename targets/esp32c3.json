@@ -12,8 +12,11 @@
 		"machine.spi",
 		"machine.i2c",
 		"machine.watchdog",
+		"machine.deepsleep",
 		"machine.flash",
 		"machine.i2s",
+		"machine.hwrng",
+		"machine.rmt",
 		"espradio"
 	],
 	"serial": "usb",

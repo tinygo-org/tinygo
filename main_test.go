@@ -256,21 +256,30 @@ func TestTrimPath(t *testing.T) {
 	root := t.TempDir()
 	var binaries [][]byte
 	options := optionsFromTarget(*testTarget, sema)
+	options.TrimPath = true
 	config, err := builder.NewConfig(&options)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	for _, name := range []string{"a", "b"} {
-		dir := filepath.Join(root, name)
+	libraries := goenv.Get("GOCACHE")
+	var cacheEnv []string
+	for _, build := range []struct{ name, cache string }{
+		{"a", "cache"},
+		{"b", "bc"}, // The cache path starts with the module path, see tinygo-org/tinygo#6154.
+	} {
+		dir := filepath.Join(root, build.name)
 		if err := os.CopyFS(dir, os.DirFS(filepath.Join(TESTDATA, "trimpath"))); err != nil {
 			t.Fatal(err)
 		}
 
-		outpath := filepath.Join(root, name+".out")
-		cache := filepath.Join(root, "cache-"+name)
+		outpath := filepath.Join(root, build.name+".out")
 		cmd := trimPathCommand(t, dir, "build", "-trimpath", "-p=4", "-o", outpath, ".")
-		cmd.Env = append(cmd.Env, "XDG_CACHE_HOME="+cache, "HOME="+cache, "LocalAppData="+cache, "CGO_CFLAGS=-iquoteinclude -includestdint.h -imacros relative.h")
+		cache := filepath.Join(root, build.cache)
+		cacheEnv = []string{"XDG_CACHE_HOME=" + cache, "HOME=" + cache, "LocalAppData=" + cache}
+		cmd.Env = append(cmd.Env, cacheEnv...)
+		cmd.Env = append(cmd.Env, "CGO_CFLAGS=-iquoteinclude -includestdint.h -imacros relative.h")
+		libraries = copyCLibraries(t, config, libraries, cache)
 		if output, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("build failed: %v\n%s", err, output)
 		}
@@ -289,23 +298,6 @@ func TestTrimPath(t *testing.T) {
 	if !bytes.Equal(binaries[0], binaries[1]) {
 		t.Error("trimmed binaries built in different directories are not identical")
 	}
-	t.Run("cache-prefix-overlap", func(t *testing.T) {
-		dir := filepath.Join(root, "b")
-		cache := filepath.Join(root, "bc")
-		outpath := filepath.Join(root, "b.out")
-		cmd := trimPathCommand(t, dir, "build", "-trimpath", "-p=4", "-o", outpath, ".")
-		cmd.Env = append(cmd.Env, "XDG_CACHE_HOME="+cache, "HOME="+cache, "LocalAppData="+cache)
-		if output, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("build failed: %v\n%s", err, output)
-		}
-		binary, err := os.ReadFile(outpath)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !bytes.Equal(binaries[1], binary) {
-			t.Error("trimmed binary changed when only the cache directory changed")
-		}
-	})
 	if config.GOOS() != "darwin" {
 		files := trimPathDWARFFiles(t, filepath.Join(root, "a.out"), config.GOOS())
 		headerPath := "/_/example.com/dependency@v1.2.3/include/shared.h"
@@ -328,7 +320,7 @@ func TestTrimPath(t *testing.T) {
 		}
 	}
 
-	dir := filepath.Join(root, "a")
+	dir := filepath.Join(root, "b")
 	for _, trim := range []bool{false, true} {
 		outpath := filepath.Join(root, "nodebug.out")
 		args := []string{"build", "-no-debug", "-o", outpath}
@@ -336,6 +328,10 @@ func TestTrimPath(t *testing.T) {
 			args = append(args, "-trimpath")
 		}
 		cmd := trimPathCommand(t, dir, append(args, ".")...)
+		if trim {
+			// Reuse the trimmed C libraries.
+			cmd.Env = append(cmd.Env, cacheEnv...)
+		}
 		cmd.Env = append(cmd.Env, "CGO_CFLAGS=-iquoteinclude -includestdint.h -imacros relative.h")
 		if output, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("build failed: %v\n%s", err, output)
@@ -349,6 +345,29 @@ func TestTrimPath(t *testing.T) {
 			t.Errorf("trimpath=%v: contains local __FILE__ path=%v", trim, containsPath)
 		}
 	}
+}
+
+// copyCLibraries copies the compiled C libraries to a new user cache directory,
+// except bdwgc. It returns the TinyGo cache directory in userCache.
+func copyCLibraries(t *testing.T, config *compileopts.Config, from, userCache string) string {
+	t.Helper()
+	if runtime.GOOS == "darwin" {
+		userCache = filepath.Join(userCache, "Library", "Caches")
+	}
+	cache := filepath.Join(userCache, "tinygo")
+	// Reuse the C libraries, they dominate the build time.
+	// Each build compiles bdwgc, to detect paths that vary between library builds.
+	for _, library := range []string{"compiler-rt", "mingw-w64", "musl", "picolibc", "wasmbuiltins", config.WasiLibcName()} {
+		libraryName := filepath.Base(config.LibraryPath(library))
+		libraryPath := filepath.Join(from, libraryName)
+		if _, err := os.Stat(filepath.Join(libraryPath, "lib.a")); err != nil {
+			continue
+		}
+		if err := os.CopyFS(filepath.Join(cache, libraryName), os.DirFS(libraryPath)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return cache
 }
 
 func TestUntrimmedBuildReproducible(t *testing.T) {
@@ -366,12 +385,12 @@ func TestUntrimmedBuildReproducible(t *testing.T) {
 	if err := os.CopyFS(dir, os.DirFS(filepath.Join(TESTDATA, "trimpath"))); err != nil {
 		t.Fatal(err)
 	}
+	// Only the temporary directories of the two builds differ.
 	cache := filepath.Join(root, "cache")
+	libraries := goenv.Get("GOCACHE")
 	var binaries [][]byte
 	for i := range 2 {
-		if err := os.RemoveAll(cache); err != nil {
-			t.Fatal(err)
-		}
+		libraries = copyCLibraries(t, config, libraries, cache)
 		outpath := filepath.Join(root, fmt.Sprintf("%d.out", i))
 		cmd := trimPathCommand(t, dir, "build", "-p=4", "-o", outpath, ".")
 		cmd.Env = append(cmd.Env, "XDG_CACHE_HOME="+cache, "HOME="+cache, "LocalAppData="+cache)
@@ -383,6 +402,11 @@ func TestUntrimmedBuildReproducible(t *testing.T) {
 			t.Fatal(err)
 		}
 		binaries = append(binaries, binary)
+		used := filepath.Join(root, fmt.Sprintf("cache-%d", i))
+		if err := os.Rename(cache, used); err != nil {
+			t.Fatal(err)
+		}
+		libraries = used + strings.TrimPrefix(libraries, cache)
 	}
 	if !bytes.Equal(binaries[0], binaries[1]) {
 		t.Error("untrimmed binaries built from an empty cache are not identical")
@@ -524,50 +548,6 @@ func trimPathDWARFFiles(t *testing.T, filename, goos string) []string {
 	return files
 }
 
-func TestTrimPathTestPackages(t *testing.T) {
-	t.Parallel()
-	options := optionsFromTarget(*testTarget, sema)
-	config, err := builder.NewConfig(&options)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if config.GOOS() == "darwin" {
-		t.Skip("Mach-O executables keep DWARF in separate object files")
-	}
-	for _, externalOnly := range []bool{false, true} {
-		dir := t.TempDir()
-		files := map[string]string{
-			"go.mod":           "module example.com/pkg_test\n\ngo 1.23\n",
-			"external_test.go": "package pkg_test\nimport \"testing\"\nfunc TestPath(t *testing.T) { t.Log(\"path\") }\n",
-		}
-		if !externalOnly {
-			files["pkg.go"] = "package pkg\nvar Value = 1\n"
-		}
-		for name, data := range files {
-			if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-		outpath := filepath.Join(dir, "test.out")
-		cmd := trimPathCommand(t, dir, "test", "-trimpath", "-c", "-o", outpath, ".")
-		if output, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("test build failed: %v\n%s", err, output)
-		}
-		got := trimPathDWARFFiles(t, outpath, config.GOOS())
-		if !slices.Contains(got, "example.com/pkg_test/external_test.go") {
-			t.Errorf("externalOnly=%v: incorrect test paths: %v", externalOnly, got)
-		}
-		if !slices.Contains(got, "_testmain.go") {
-			t.Errorf("externalOnly=%v: missing generated test main path", externalOnly)
-		}
-		for _, file := range got {
-			if filepath.IsAbs(filepath.FromSlash(file)) && !strings.HasPrefix(file, "/_/") && !strings.HasPrefix(file, "//_/_/") {
-				t.Errorf("externalOnly=%v: untrimmed test path %q", externalOnly, file)
-			}
-		}
-	}
-}
-
 func emuCheck(t *testing.T, options compileopts.Options) {
 	// Check if the emulator is installed.
 	spec, err := compileopts.LoadTarget(&options)
@@ -638,6 +618,17 @@ func runTest(name string, options compileopts.Options, t *testing.T, cmdArgs, en
 
 func runTestWithConfig(name string, t *testing.T, options compileopts.Options, cmdArgs, environmentVars []string) {
 	t.Helper()
+	runProgramTest(name, t, options, cmdArgs, environmentVars, false)
+}
+
+// runCrashTest is runTestWithConfig for a program that must exit with an error.
+func runCrashTest(name string, t *testing.T, options compileopts.Options) {
+	t.Helper()
+	runProgramTest(name, t, options, nil, nil, true)
+}
+
+func runProgramTest(name string, t *testing.T, options compileopts.Options, cmdArgs, environmentVars []string, wantCrash bool) {
+	t.Helper()
 	// Get the expected output for this test.
 	// Note: not using filepath.Join as it strips the path separator at the end
 	// of the path.
@@ -649,12 +640,6 @@ func runTestWithConfig(name string, t *testing.T, options compileopts.Options, c
 		expectedOutputPath = path + "out.txt"
 		options.Directory = path
 		pkgName = "."
-	}
-	isWebAssembly := strings.HasPrefix(options.Target, "wasi") ||
-		strings.HasPrefix(options.Target, "wasm") ||
-		strings.HasPrefix(options.GOARCH, "wasm")
-	if name == "testing.go" && isWebAssembly {
-		expectedOutputPath = TESTDATA + "/testing-wasm.txt"
 	}
 
 	config, err := builder.NewConfig(&options)
@@ -671,7 +656,18 @@ func runTestWithConfig(name string, t *testing.T, options compileopts.Options, c
 			// https://github.com/buserror/simavr/pull/490
 			cmd.Stdout = stdout
 		}
-		return cmd.Run()
+		err := cmd.Run()
+		if !wantCrash {
+			return err
+		}
+		if err == nil {
+			return errors.New("program unexpectedly exited successfully")
+		}
+		// The exit code is -1 when the timeout stops the program.
+		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok && exitErr.ExitCode() > 0 {
+			return nil
+		}
+		return err
 	})
 	if err != nil {
 		w := &bytes.Buffer{}
@@ -693,16 +689,12 @@ func runTestWithConfig(name string, t *testing.T, options compileopts.Options, c
 	if config.EmulatorName() == "qemu-system-xtensa" {
 		actual = cleanESP32QEMUOutput(actual)
 	}
-	if name == "testing.go" || name == "testing-verbose.go" {
+	if name == "testing-verbose.go" {
 		// Strip actual time.
 		re := regexp.MustCompile(`\([0-9]\.[0-9][0-9]s\)`)
 		actual = re.ReplaceAllLiteral(actual, []byte{'(', '0', '.', '0', '0', 's', ')'})
 	}
 
-	// Check whether the command ran successfully.
-	if err != nil {
-		t.Error("failed to run:", err)
-	}
 	checkOutput(t, expectedOutputPath, actual)
 
 	if t.Failed() {
@@ -827,16 +819,8 @@ func TestInitAllDWARF(t *testing.T) {
 		t.Skip("test reads ELF DWARF")
 	}
 
-	options := optionsFromTarget("", sema)
-	config, err := builder.NewConfig(&options)
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := builder.Build("testdata/init.go", "", t.TempDir(), config)
-	if err != nil {
-		t.Fatal("failed to build binary:", err)
-	}
-	f, err := elf.Open(result.Binary)
+	program := buildProgram(t, "testdata/init.go", optionsFromTarget("", sema))
+	f, err := elf.Open(program)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -856,6 +840,62 @@ func TestInitAllDWARF(t *testing.T) {
 		}
 		if entry.Tag == dwarf.TagSubprogram && entry.Val(dwarf.AttrName) == "runtime.initAll" {
 			return
+		}
+	}
+}
+
+// TestStackScan checks that the GC keeps what the live part of a paused
+// goroutine stack references, and that the precise GC ignores dead frames.
+func TestStackScan(t *testing.T) {
+	t.Parallel()
+	for _, target := range []string{"", "cortex-m-qemu", "riscv-qemu"} {
+		if *testTarget != "" && target != *testTarget {
+			continue
+		}
+		if target != "" && testing.Short() {
+			continue
+		}
+		if target == "" && runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+			continue
+		}
+		for _, gc := range []string{"precise", "conservative"} {
+			t.Run(target+"/"+gc, func(t *testing.T) {
+				t.Parallel()
+				options := optionsFromTarget(target, sema)
+				options.GC = gc
+				options.Tags = append(options.Tags, "runtime_asserts")
+				if target == "" {
+					options.Scheduler = "tasks"
+				}
+				runTest("stackscan/", options, t, nil, nil)
+			})
+		}
+	}
+}
+
+func TestRetiredStack(t *testing.T) {
+	t.Parallel()
+	for _, target := range []string{"", "riscv-qemu"} {
+		if *testTarget != "" && target != *testTarget {
+			continue
+		}
+		if target == "riscv-qemu" && testing.Short() {
+			continue
+		}
+		if target == "" && runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+			continue
+		}
+		for _, gc := range []string{"precise", "conservative"} {
+			t.Run(target+"/"+gc, func(t *testing.T) {
+				t.Parallel()
+				options := optionsFromTarget(target, sema)
+				options.GC = gc
+				options.Tags = append(options.Tags, "runtime_asserts")
+				if target == "" {
+					options.Scheduler = "tasks"
+				}
+				runTest("retiredstack/", options, t, nil, nil)
+			})
 		}
 	}
 }

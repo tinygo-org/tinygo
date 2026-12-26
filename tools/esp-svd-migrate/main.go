@@ -51,6 +51,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -769,7 +770,7 @@ func loadTags(chip string) (map[string]bool, map[string]bool, error) {
 	}
 	set := map[string]bool{chip: true}
 	chips := map[string]bool{chip: true}
-	for _, line := range strings.Split(string(b), "\n") {
+	for line := range strings.SplitSeq(string(b), "\n") {
 		name, tags, ok := strings.Cut(line, "\t")
 		if !ok || strings.HasPrefix(name, "#") {
 			continue
@@ -777,7 +778,7 @@ func loadTags(chip string) (map[string]bool, map[string]bool, error) {
 		chips[name] = true
 		if name == chip {
 			set = map[string]bool{}
-			for _, t := range strings.Fields(tags) {
+			for t := range strings.FieldsSeq(tags) {
 				set[t] = true
 			}
 		}
@@ -873,10 +874,5 @@ func evalPartial(expr constraint.Expr, lookup func(string) (bool, bool)) (bool, 
 }
 
 func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(list, s)
 }

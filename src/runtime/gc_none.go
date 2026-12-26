@@ -42,7 +42,7 @@ func markRoots(start, end uintptr) {
 	runtimeFatal("unreachable: markRoots")
 }
 
-func SetFinalizer(obj interface{}, finalizer interface{}) {
+func SetFinalizer(obj any, finalizer any) {
 	// Unimplemented.
 }
 

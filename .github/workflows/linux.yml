@@ -16,47 +16,6 @@ env:
   WASM_TOOLS_RELEASE: "1.263.0"
 
 jobs:
-  lint:
-    runs-on: ubuntu-slim
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-        with:
-          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
-      # go mod tidy needs src/net/http/response.go for golang.org/x/net.
-      # The other submodules do not affect go.mod or go.sum.
-      - name: Checkout net submodule
-        run: git submodule update --init --depth 1 src/net
-      - name: Install Go
-        uses: actions/setup-go@v6
-        with:
-          go-version: stable
-          cache: true
-      - name: Check commit authors
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        env:
-          BASE_REF: ${{ github.base_ref }}
-        run: |
-          commits=$(git log --format='%h %ae %ce %(trailers:key=Co-authored-by,valueonly,separator=%x20)' "origin/$BASE_REF..HEAD")
-          if printf '%s\n' "$commits" | grep -iE 'noreply@anthropic\.com|copilot@users\.noreply\.github\.com'; then
-            echo "::error::Commits must not be authored, committed or co-authored by Claude or Copilot."
-            exit 1
-          fi
-      - name: Check go.mod and go.sum are up to date
-        if: ${{ !cancelled() }}
-        run: |
-          go mod tidy
-          git diff --exit-code
-      - name: Run linter
-        if: ${{ !cancelled() }}
-        run: make lint
-      - name: Run spellcheck
-        if: ${{ !cancelled() }}
-        run: make spell
-      - name: Check Go code formatting
-        if: ${{ !cancelled() }}
-        run: make fmt-check
-
   build-linux:
     # Build Linux binaries, ready for release.
     # This runs inside an Alpine Linux container so we can more easily create a
@@ -84,10 +43,10 @@ jobs:
       - name: Cache Go
         uses: actions/cache@v5
         with:
-          key: go-cache-linux-alpine-v2-${{ hashFiles('go.mod') }}
+          key: go-cache-linux-alpine-v3-${{ hashFiles('go.mod') }}
           path: |
             ~/.cache/go-build
-            ~/go/pkg/mod
+            /go/pkg/mod
       - name: Restore LLVM source cache
         uses: actions/cache/restore@v5
         id: cache-llvm-source
@@ -137,20 +96,12 @@ jobs:
         with:
           key: ${{ steps.cache-llvm-build.outputs.cache-primary-key }}
           path: llvm-build
-      - name: Get Binaryen revision
-        id: binaryen-revision
-        run: echo "revision=$(git rev-parse HEAD:lib/binaryen)" >> "$GITHUB_OUTPUT"
-      - name: Cache Binaryen
-        uses: actions/cache@v5
-        id: cache-binaryen
+      - uses: ./.github/actions/binaryen
         with:
-          key: binaryen-linux-alpine-v5-${{ steps.binaryen-revision.outputs.revision }}
-          path: build/wasm-opt
-      - name: Build Binaryen
-        if: steps.cache-binaryen.outputs.cache-hit != 'true'
-        run: |
-          apk add cmake samurai python3
-          make binaryen STATIC=1
+          key: linux-alpine-v5
+          build: |
+            apk add cmake samurai python3
+            make binaryen STATIC=1
       - name: Install fpm
         run: |
           gem install --version 4.0.7 public_suffix
@@ -234,7 +185,7 @@ jobs:
         group:
           - smoketest-rp2xxx smoketest-selftest smoketest-wasm-sim smoketest-py32
           - smoketest-esp smoketest-riscv smoketest-flags smoketest-renesas
-          - smoketest-examples smoketest-nxp smoketest-pwm-usb smoketest-avr
+          - smoketest-examples smoketest-nxp smoketest-pwm-usb smoketest-avr smoketest-bcm
           - smoketest-samd smoketest-stm32 smoketest-nrf smoketest-wasm
     steps:
       - name: Checkout
@@ -257,7 +208,7 @@ jobs:
   assert-test-linux:
     # Run all tests that can run on Linux, with LLVM assertions enabled to catch
     # potential bugs.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
@@ -267,27 +218,34 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          fetch-depth: ${{ matrix.shard == 'host' && github.event_name == 'pull_request' && '0' || '1' }}
       - uses: ./.github/actions/submodules
+      - name: Show cpuinfo
+        run: cat /proc/cpuinfo
       - name: Install apt dependencies
-        run: |
-          echo "Show cpuinfo; sometimes useful when troubleshooting"
-          cat /proc/cpuinfo
-          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends \
-              libgcrypt20 \
-              libpixman-1-0 \
-              libsdl2-2.0-0 \
-              libslirp0 \
-              qemu-system-arm \
-              qemu-system-riscv32 \
-              qemu-user \
-              simavr
+        uses: ./.github/actions/apt-install
+        with:
+          packages: >-
+            libgcrypt20
+            libpixman-1-0
+            libsdl2-2.0-0
+            libslirp0
+            qemu-system-arm
+            qemu-system-riscv
+            qemu-user
+            simavr
       - name: Install Go
         uses: actions/setup-go@v6
         with:
           go-version: '1.27.1'
           cache: true
+          # Jobs that need different modules must not share a cache key.
+          # The first job to finish saves the cache, and later jobs cannot add to it.
+          cache-dependency-path: |
+            go.mod
+            go.sum
+            ${{ matrix.shard == 'host' && 'make/tools.mk' || '' }}
       - name: Install Node.js
         uses: actions/setup-node@v6
         with:
@@ -312,26 +270,39 @@ jobs:
       - uses: ./.github/actions/setup-llvm
         with:
           save-cache: ${{ matrix.shard == 'host' }}
-      - name: Get Binaryen revision
-        id: binaryen-revision
-        run: echo "revision=$(git rev-parse HEAD:lib/binaryen)" >> "$GITHUB_OUTPUT"
-      - name: Restore Binaryen
-        uses: actions/cache/restore@v5
-        id: cache-binaryen
+      - uses: ./.github/actions/binaryen
         with:
-          key: binaryen-linux-asserts-v2-${{ steps.binaryen-revision.outputs.revision }}
-          path: build/wasm-opt
-      - name: Build Binaryen
-        if: steps.cache-binaryen.outputs.cache-hit != 'true'
-        run: make binaryen
-      - name: Save Binaryen
-        uses: actions/cache/save@v5
-        if: matrix.shard == 'host' && steps.cache-binaryen.outputs.cache-hit != 'true'
-        with:
-          key: binaryen-linux-asserts-v2-${{ steps.binaryen-revision.outputs.revision }}
-          path: build/wasm-opt
+          key: linux-asserts-v2
       - uses: ./.github/actions/gen-device
+      - name: Check commit authors
+        if: ${{ !cancelled() && matrix.shard == 'host' && github.event_name == 'pull_request' }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          commits=$(git log --format='%h %ae %ce %(trailers:key=Co-authored-by,valueonly,separator=%x20)' "origin/$BASE_REF..HEAD")
+          if printf '%s\n' "$commits" | grep -iE 'noreply@anthropic\.com|copilot@users\.noreply\.github\.com'; then
+            echo "::error::Commits must not be authored, committed or co-authored by Claude or Copilot."
+            exit 1
+          fi
+      - name: Check go.mod and go.sum are up to date
+        if: ${{ !cancelled() && matrix.shard == 'host' }}
+        run: |
+          go mod tidy
+          git diff --exit-code -- go.mod go.sum
+      - name: Run linter
+        if: ${{ !cancelled() && matrix.shard == 'host' }}
+        run: make lint
+      - name: Run spellcheck
+        if: ${{ !cancelled() && matrix.shard == 'host' }}
+        run: make spell
+      - name: Check Go code formatting
+        if: ${{ !cancelled() && matrix.shard == 'host' }}
+        run: make fmt-check
+      - name: Run golangci-lint
+        if: matrix.shard == 'host'
+        run: make ASSERT=1 golangci-lint
       - name: Test TinyGo
+        if: ${{ !cancelled() }}
         env:
           EMULATED_TESTS: '^TestBuild$$/^(EmulatedCortexM3|EmulatedRISCV|AVR|WebAssembly|WASIp1|WASIp2)$$'
         run: |
@@ -341,20 +312,20 @@ jobs:
             GOTESTFLAGS="-skip '$EMULATED_TESTS'" make ASSERT=1 test
           fi
       - name: Check for unreachable functions
-        if: matrix.shard == 'host'
+        if: ${{ !cancelled() && matrix.shard == 'host' }}
         run: make ASSERT=1 deadcode
       - name: Check golden IR files are up to date
-        if: matrix.shard == 'host'
+        if: ${{ !cancelled() && matrix.shard == 'host' }}
         run: make ASSERT=1 golden-check
-      - name: Check Go code formatting after device generation
-        if: matrix.shard == 'host'
-        run: make fmt-check
+      - name: Check the imports of the example programs
+        if: ${{ !cancelled() && matrix.shard == 'host' }}
+        run: make ASSERT=1 tinygo example-imports-check TINYGO="$PWD/build/tinygo"
 
   assert-build-linux:
     # Build TinyGo with LLVM assertions enabled and publish it for the jobs
     # below, so that they do not have to build it again. The tarball is not a
     # release file, thus its name does not hold the version.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -364,23 +335,15 @@ jobs:
         with:
           go-version: '1.27.1'
           cache: true
+          cache-dependency-path: go.sum
       - uses: ./.github/actions/setup-llvm
         with:
           # assert-test-linux saves the cache. This job only reads it, so that
           # the two jobs do not write the same key.
           save-cache: "false"
-      - name: Get Binaryen revision
-        id: binaryen-revision
-        run: echo "revision=$(git rev-parse HEAD:lib/binaryen)" >> "$GITHUB_OUTPUT"
-      - name: Restore Binaryen
-        uses: actions/cache/restore@v5
-        id: cache-binaryen
+      - uses: ./.github/actions/binaryen
         with:
-          key: binaryen-linux-asserts-v2-${{ steps.binaryen-revision.outputs.revision }}
-          path: build/wasm-opt
-      - name: Build Binaryen
-        if: steps.cache-binaryen.outputs.cache-hit != 'true'
-        run: make binaryen
+          key: linux-asserts-v2
       - name: Build TinyGo release tarball
         run: |
           make release ASSERT=1 -j4
@@ -394,7 +357,7 @@ jobs:
 
   assert-stdlib-test-linux:
     # Test the standard library with the assertions build.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     needs: assert-build-linux
     strategy:
       fail-fast: false
@@ -408,6 +371,7 @@ jobs:
         with:
           go-version: '1.27.1'
           cache: true
+          cache-dependency-path: go.sum
       - name: Download TinyGo build
         uses: actions/download-artifact@v8
         with:
@@ -423,51 +387,31 @@ jobs:
   assert-smoketest-linux:
     # The smoke test, the wasm tests, and the baremetal tests, with the
     # assertions build.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     needs: assert-build-linux
     steps:
       - name: Checkout
         uses: actions/checkout@v6
-      - name: Update apt package lists
-        run: |
-          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
-          sudo apt-get update
-      - name: Resolve apt package versions
-        run: |
-          mkdir -p .apt-cache/archives
-          sudo apt-get --print-uris --yes --no-install-recommends install \
-              libgcrypt20 \
-              libpixman-1-0 \
-              libsdl2-2.0-0 \
-              libslirp0 \
-              qemu-system-arm \
-              qemu-system-riscv32 \
-              qemu-user \
-              simavr | tee apt-package-uris.txt
-      - name: Cache apt packages
-        uses: actions/cache@v5
-        with:
-          path: .apt-cache/archives
-          key: apt-debs-noble-${{ hashFiles('apt-package-uris.txt') }}
       - name: Install apt dependencies
-        run: |
-          mkdir -p .apt-cache/archives/partial
-          sudo apt-get \
-              -o Dir::Cache::archives="$GITHUB_WORKSPACE/.apt-cache/archives" \
-              install --no-install-recommends \
-              libgcrypt20 \
-              libpixman-1-0 \
-              libsdl2-2.0-0 \
-              libslirp0 \
-              qemu-system-arm \
-              qemu-system-riscv32 \
-              qemu-user \
-              simavr
+        uses: ./.github/actions/apt-install
+        with:
+          packages: >-
+            libgcrypt20
+            libpixman-1-0
+            libsdl2-2.0-0
+            libslirp0
+            qemu-system-arm
+            qemu-system-riscv
+            qemu-user
+            simavr
       - name: Install Go
         uses: actions/setup-go@v6
         with:
           go-version: '1.27.1'
           cache: true
+          cache-dependency-path: |
+            go.mod
+            testdata/wasm/go.mod
       - name: Install Node.js
         uses: actions/setup-node@v6
         with:
@@ -492,6 +436,7 @@ jobs:
       - run: make smoketest-quick
       - run: make wasmtest
       - run: make tinygo-test-baremetal
+      - run: make fix-check
   build-linux-cross:
     # Build ARM Linux binaries, ready for release.
     # This intentionally uses an older Linux image, so that we compile against
@@ -512,6 +457,7 @@ jobs:
           - goarch: arm
             toolchain: arm-linux-gnueabihf
             libc: armhf
+            packages: qemu-user g++-arm-linux-gnueabihf libc6-dev-armhf-cross
     # Pull requests skip the arm and arm64 release builds to save runners.
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-22.04-arm # note: use the oldest image available! (see above)
@@ -523,15 +469,9 @@ jobs:
         id: version
         run: ./.github/workflows/tinygo-extract-version.sh | tee -a "$GITHUB_OUTPUT"
       - name: Install apt dependencies
-        run: |
-          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
-          sudo apt-get update
-          if [ -n "${{ matrix.toolchain }}" ]; then
-            sudo apt-get install --no-install-recommends \
-                qemu-user \
-                g++-${{ matrix.toolchain }} \
-                libc6-dev-${{ matrix.libc }}-cross
-          fi
+        uses: ./.github/actions/apt-install
+        with:
+          packages: ninja-build ${{ matrix.packages }}
       - name: Install Go
         uses: actions/setup-go@v6
         with:
@@ -574,8 +514,6 @@ jobs:
           # fetch LLVM source
           rm -rf llvm-project
           make llvm-source
-          # Install build dependencies.
-          sudo apt-get install --no-install-recommends ninja-build
           # build!
           make llvm-build CROSS=${{ matrix.toolchain }}
           # Remove unnecessary object files (to reduce cache size).
@@ -586,21 +524,12 @@ jobs:
         with:
           key: ${{ steps.cache-llvm-build.outputs.cache-primary-key }}
           path: llvm-build
-      - name: Get Binaryen revision
-        id: binaryen-revision
-        run: echo "revision=$(git rev-parse HEAD:lib/binaryen)" >> "$GITHUB_OUTPUT"
-      - name: Cache Binaryen
-        uses: actions/cache@v5
-        id: cache-binaryen
+      - uses: ./.github/actions/binaryen
         with:
-          key: binaryen-linux-${{ matrix.goarch }}-v7-${{ steps.binaryen-revision.outputs.revision }}
-          path: build/wasm-opt
-      - name: Build Binaryen
-        if: steps.cache-binaryen.outputs.cache-hit != 'true'
-        run: |
-          sudo apt-get install --no-install-recommends ninja-build
-          git submodule update --init lib/binaryen
-          make CROSS=${{ matrix.toolchain }} binaryen
+          key: linux-${{ matrix.goarch }}-v7
+          build: |
+            git submodule update --init lib/binaryen
+            make CROSS=${{ matrix.toolchain }} binaryen
       - name: Install fpm
         run: |
           sudo gem install --version 4.0.7 public_suffix

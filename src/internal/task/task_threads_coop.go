@@ -3,7 +3,6 @@
 package task
 
 import (
-	"sync/atomic"
 	"unsafe"
 )
 
@@ -60,13 +59,11 @@ func AdoptThread() {
 		}
 	}
 	t := &Task{}
-	t.state.id = atomic.AddUintptr(&goroutineID, 1)
+	t.state.id = goroutineID.Add(1)
 	t.state.stackTop = top
 	t.state.stackSize = size
 	activeTaskLock.Lock()
-	t.state.QueueNext = activeTasks
-	activeTasks = t
-	activeTaskCount++
+	addActiveTask(t)
 	t.state.adoptNext = adoptedTasks
 	adoptedTasks = t
 	activeTaskLock.Unlock()
@@ -104,7 +101,7 @@ func mainStackSize() uintptr {
 	return uintptr(unsafe.Pointer(&stackHighSymbol)) - uintptr(unsafe.Pointer(&stackLowSymbol))
 }
 
-//go:linkname stacksave runtime.stacksave
+//export llvm.stacksave.p0
 func stacksave() unsafe.Pointer
 
 // Stop the world and scan all roots. After calling this function,
@@ -171,7 +168,7 @@ func GCResumeWorld() {
 func start(fn uintptr, args unsafe.Pointer, stackSize uintptr) {
 	t := &Task{}
 	inheritSynctest(t)
-	t.state.id = atomic.AddUintptr(&goroutineID, 1)
+	t.state.id = goroutineID.Add(1)
 	t.state.stackSize = stackSize
 	t.state.args = args
 	if verbose {
@@ -182,9 +179,7 @@ func start(fn uintptr, args unsafe.Pointer, stackSize uintptr) {
 	// allocates memory, which may start a GC cycle that needs activeTaskLock.
 	// The GC skips tasks that did not set their stack yet.
 	activeTaskLock.Lock()
-	t.state.QueueNext = activeTasks
-	activeTasks = t
-	activeTaskCount++
+	addActiveTask(t)
 	activeTaskLock.Unlock()
 
 	errCode := tinygo_task_start(fn, args, t, &t.state.thread, &t.state.stackTop, stackSize)

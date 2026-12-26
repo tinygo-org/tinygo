@@ -120,6 +120,7 @@ type lowerInterfacesPass struct {
 	keepMethodNames bool
 	methodFuncNames map[string]struct{} // nil keeps all exported method functions
 	dynamicMethods  bool
+	standardAttrs   *llvmutil.StandardAttributes // created on first use, see addStandardAttributes
 }
 
 // LowerInterfaces lowers all intermediate interface calls and globals that are
@@ -127,6 +128,12 @@ type lowerInterfacesPass struct {
 // before LLVM can work on them. This is done so that a few cleanup passes can
 // run before assigning the final type codes.
 func LowerInterfaces(mod llvm.Module, config *compileopts.Config) error {
+	return lowerInterfaces(mod, config, true)
+}
+
+// lowerInterfaces is LowerInterfaces for a module that was already analyzed.
+// reflectMethods is false when no reflect method lookup is reachable.
+func lowerInterfaces(mod llvm.Module, config *compileopts.Config, reflectMethods bool) error {
 	ctx := mod.Context()
 	targetData := llvm.NewTargetData(mod.DataLayout())
 	defer targetData.Dispose()
@@ -151,11 +158,11 @@ func LowerInterfaces(mod llvm.Module, config *compileopts.Config) error {
 		p.difiles = make(map[string]llvm.Metadata)
 	}
 
-	return p.run()
+	return p.run(reflectMethods)
 }
 
 // run runs the pass itself.
-func (p *lowerInterfacesPass) run() error {
+func (p *lowerInterfacesPass) run(reflectMethods bool) error {
 	if p.dibuilder != nil {
 		p.dibuilder.CreateCompileUnit(llvm.DICompileUnit{
 			Language:  0xb, // DW_LANG_C99 (0xc, off-by-one?)
@@ -166,7 +173,7 @@ func (p *lowerInterfacesPass) run() error {
 		})
 	}
 
-	if err := p.pruneUnusedMethodMetadata(); err != nil {
+	if err := p.pruneUnusedMethodMetadata(reflectMethods); err != nil {
 		return err
 	}
 
@@ -531,7 +538,7 @@ func (p *lowerInterfacesPass) run() error {
 			numFields := initializer.Type().StructElementTypesCount()
 			changed := false
 			fields := make([]llvm.Value, 0, numFields)
-			for i := 0; i < numFields; i++ {
+			for i := range numFields {
 				field := initializer.AggregateElement(i)
 				filtered := field
 				if !keepInterfaceMethods {
@@ -552,13 +559,14 @@ func (p *lowerInterfacesPass) run() error {
 		}
 	}
 
-	p.createReflectMakeFuncLinks(typeNames)
+	// The changes since the analysis cannot make reflect.MakeFunc reachable.
+	p.createReflectMakeFuncLinks(typeNames, usage.makeFunc)
 
 	return nil
 }
 
-func (p *lowerInterfacesPass) pruneUnusedMethodMetadata() error {
-	if analyzeReflection(p.mod, beforeInterfaceLowering).methods {
+func (p *lowerInterfacesPass) pruneUnusedMethodMetadata(reflectMethods bool) error {
+	if reflectMethods && analyzeReflection(p.mod, beforeInterfaceLowering).methods {
 		return nil
 	}
 
@@ -732,7 +740,7 @@ func analyzeReflection(mod llvm.Module, stage interfaceLoweringStage) reflection
 			if value, ok := attrs["tinygo-reflect-method-names"]; ok {
 				usage.methods = true
 				if usage.methodNames != nil {
-					for _, name := range strings.Fields(value) {
+					for name := range strings.FieldsSeq(value) {
 						usage.methodNames[name] = struct{}{}
 						for _, fn := range pending[name] {
 							enqueue(fn)
@@ -906,10 +914,13 @@ func (p *lowerInterfacesPass) createReflectCallLinks(typeNames []string) {
 	}
 }
 
-func pruneUnusedReflectMakeFunc(mod llvm.Module) {
+// pruneUnusedReflectMakeFunc removes the reflect.MakeFunc adapters if they are
+// not reachable. It returns the reflection usage before the removal.
+func pruneUnusedReflectMakeFunc(mod llvm.Module) reflectionUsage {
 	p := lowerInterfacesPass{mod: mod}
-	if analyzeReflection(mod, beforeInterfaceLowering).makeFunc {
-		return
+	usage := analyzeReflection(mod, beforeInterfaceLowering)
+	if usage.makeFunc {
+		return usage
 	}
 
 	for global := mod.FirstGlobal(); !global.IsNil(); global = llvm.NextGlobal(global) {
@@ -928,10 +939,11 @@ func pruneUnusedReflectMakeFunc(mod llvm.Module) {
 	}
 	p.eraseGlobalsWithPrefix("reflect/dynamicmethod.link:")
 	p.internalizeFunctionsWithPrefix("reflect/makefunc:")
+	return usage
 }
 
-func (p *lowerInterfacesPass) createReflectMakeFuncLinks(typeNames []string) {
-	used := analyzeReflection(p.mod, afterInterfaceLowering).makeFunc
+func (p *lowerInterfacesPass) createReflectMakeFuncLinks(typeNames []string, makeFunc bool) {
+	used := makeFunc && analyzeReflection(p.mod, afterInterfaceLowering).makeFunc
 
 	typesGlobal := p.mod.NamedGlobal("internal/reflectlite.makeFuncTypes")
 	adaptersGlobal := p.mod.NamedGlobal("internal/reflectlite.makeFuncAdapters")
@@ -1090,7 +1102,7 @@ func (p *lowerInterfacesPass) defineInterfaceMethodFunc(fn llvm.Value, itf *inte
 	actualType.SetName("actualType")
 	fn.SetLinkage(llvm.InternalLinkage)
 	fn.SetUnnamedAddr(true)
-	AddStandardAttributes(fn, p.config)
+	p.addStandardAttributes(fn)
 
 	// Collect the params that will be passed to the functions to call.
 	// These params exclude the receiver (which may actually consist of multiple
@@ -1319,7 +1331,7 @@ func (p *lowerInterfacesPass) defineInterfaceAssertFunc(fn llvm.Value, itf *inte
 	actualType.SetName("actualType")
 	fn.SetLinkage(llvm.InternalLinkage)
 	fn.SetUnnamedAddr(true)
-	AddStandardAttributes(fn, p.config)
+	p.addStandardAttributes(fn)
 
 	entry := p.ctx.AddBasicBlock(fn, "entry")
 	p.builder.SetInsertPointAtEnd(entry)
@@ -1625,4 +1637,14 @@ func isSubsetOf(sub, super map[string]struct{}) bool {
 		}
 	}
 	return true
+}
+
+// addStandardAttributes adds the standard function attributes to fn. It creates
+// them on first use, because config has no optimization level in some tests.
+func (p *lowerInterfacesPass) addStandardAttributes(fn llvm.Value) {
+	if p.standardAttrs == nil {
+		attrs := standardAttributes(p.config).Create(p.ctx)
+		p.standardAttrs = &attrs
+	}
+	p.standardAttrs.Apply(fn)
 }

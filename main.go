@@ -31,6 +31,7 @@ import (
 	"github.com/tinygo-org/tinygo/builder"
 	"github.com/tinygo-org/tinygo/compileopts"
 	"github.com/tinygo-org/tinygo/diagnostics"
+	"github.com/tinygo-org/tinygo/doctor"
 	"github.com/tinygo-org/tinygo/goenv"
 	"github.com/tinygo-org/tinygo/interp"
 	"github.com/tinygo-org/tinygo/loader"
@@ -109,10 +110,12 @@ func copyFile(src, dst string) error {
 		if err != nil {
 			return err
 		}
-		defer destination.Close()
-
 		_, err = io.Copy(destination, source)
-		return err
+		if err != nil {
+			destination.Close()
+			return err
+		}
+		return destination.Close()
 	}
 }
 
@@ -285,6 +288,20 @@ func Test(pkgName string, standardPackage bool, stdout, stderr io.Writer, option
 	if err != nil {
 		return false, err
 	}
+	if options.TestConfig.MemProfile != "" {
+		options.Tags = append(slices.Clone(options.Tags), "tinygo.memprofile")
+		if config.GOARCH() == "wasm" {
+			options.MemProfileStacks = true
+		}
+		if options.GC == "" && config.GC() == "boehm" {
+			// Boehm has no hook to sample allocations.
+			options.GC = "precise"
+		}
+		config, err = builder.NewConfig(options)
+		if err != nil {
+			return false, err
+		}
+	}
 
 	testConfig := &options.TestConfig
 
@@ -320,19 +337,20 @@ func Test(pkgName string, standardPackage bool, stdout, stderr io.Writer, option
 	if testConfig.Shuffle != "" {
 		flags = append(flags, "-test.shuffle="+testConfig.Shuffle)
 	}
-	if testConfig.CPUProfile != "" {
-		// The test binary runs in the package directory (cmd.Dir below), but
-		// go test writes the profile where it was invoked, so a relative path
-		// has to be made absolute here rather than left to the binary.
-		cpuprofile := testConfig.CPUProfile
-		if !filepath.IsAbs(cpuprofile) {
-			wd, err := os.Getwd()
-			if err != nil {
-				return false, err
-			}
-			cpuprofile = filepath.Join(wd, cpuprofile)
+	// The test binary runs in the package directory (cmd.Dir below), but
+	// go test writes profiles where it was invoked, so make the paths absolute.
+	for _, profile := range []struct{ flag, path string }{
+		{"-test.cpuprofile=", testConfig.CPUProfile},
+		{"-test.memprofile=", testConfig.MemProfile},
+	} {
+		if profile.path == "" {
+			continue
 		}
-		flags = append(flags, "-test.cpuprofile="+cpuprofile)
+		path, err := filepath.Abs(profile.path)
+		if err != nil {
+			return false, err
+		}
+		flags = append(flags, profile.flag+path)
 	}
 	if testConfig.Timeout != 0 {
 		flags = append(flags, "-test.timeout="+testConfig.Timeout.String())
@@ -356,7 +374,7 @@ func Test(pkgName string, standardPackage bool, stdout, stderr io.Writer, option
 	var output io.Writer = &buf
 	// Send the test output to stdout if -v or -bench
 	if logToStdout {
-		output = os.Stdout
+		output = stdout
 	}
 
 	// The -o extension picks the format with -c. Otherwise the binary must be runnable.
@@ -376,7 +394,8 @@ func Test(pkgName string, standardPackage bool, stdout, stderr io.Writer, option
 	var importPath string
 	_, err = buildAndRunTo(pkgName, buildOutpath, config, output, flags, nil, 0, func(cmd *exec.Cmd, result *builder.BuildResult) error {
 		importPath = strings.TrimSuffix(result.ImportPath, ".test")
-		if (testConfig.CompileOnly || outpath != "" || testConfig.CPUProfile != "") && result.Binary != "" {
+		profiling := testConfig.CPUProfile != "" || testConfig.MemProfile != ""
+		if (testConfig.CompileOnly || outpath != "" || profiling) && result.Binary != "" {
 			// Write test binary to the specified file name.
 			// An empty result.Binary means a .o, .bc or .ll file was already written.
 			if outpath == "" {
@@ -390,6 +409,16 @@ func Test(pkgName string, standardPackage bool, stdout, stderr io.Writer, option
 			}
 			if result.KeepsLTO {
 				writeDSYM(outpath, filepath.Dir(result.Executable))
+			}
+			if profiling && cmd.Path == result.Binary {
+				// Profiles record the path of the binary that ran, and the
+				// temporary one is gone by the time pprof reads them.
+				kept, err := filepath.Abs(outpath)
+				if err != nil {
+					return err
+				}
+				cmd.Path = kept
+				cmd.Args[0] = kept
 			}
 		}
 		if testConfig.CompileOnly {
@@ -428,9 +457,6 @@ func Test(pkgName string, standardPackage bool, stdout, stderr io.Writer, option
 	}
 
 	var w io.Writer = stdout
-	if logToStdout {
-		w = os.Stdout
-	}
 	if err, ok := errors.AsType[*loader.NoTestFilesError](err); ok {
 		fmt.Fprintf(w, "?   \t%s\t[no test files]\n", err.ImportPath)
 		// Pretend the test passed - it at least didn't fail.
@@ -463,7 +489,7 @@ func hostCPUName() string {
 		if err != nil {
 			return ""
 		}
-		for _, line := range strings.Split(string(data), "\n") {
+		for line := range strings.SplitSeq(string(data), "\n") {
 			key, value, ok := strings.Cut(line, ":")
 			if ok && (strings.TrimSpace(key) == "model name" || strings.TrimSpace(key) == "Model") {
 				return strings.TrimSpace(value)
@@ -733,6 +759,11 @@ func prepareFlashCommand(target *compileopts.TargetSpec, fileExt, binary, port s
 	return args, port, nil
 }
 
+// lldbQuote quotes s as one argument of an LLDB command.
+func lldbQuote(s string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
+}
+
 // Debug compiles and flashes a program to a microcontroller (just like Flash)
 // but instead of resetting the target, it will drop into a debug shell like GDB
 // or LLDB. You can then set breakpoints, run the `continue` command to start,
@@ -740,7 +771,10 @@ func prepareFlashCommand(target *compileopts.TargetSpec, fileExt, binary, port s
 //
 // Note: this command is expected to execute just before exiting, as it
 // modifies global state.
-func Debug(debugger, pkgName string, ocdOutput bool, options *compileopts.Options) error {
+func Debug(debugger, pkgName string, debuggerArgs []string, ocdOutput bool, options *compileopts.Options) error {
+	if debugger == "lldb" {
+		options.DSYM = true
+	}
 	config, err := builder.NewConfig(options)
 	if err != nil {
 		return err
@@ -771,6 +805,9 @@ func Debug(debugger, pkgName string, ocdOutput bool, options *compileopts.Option
 	if err != nil {
 		return err
 	}
+	if result.KeepsLTO {
+		writeDSYM(result.Executable, tmpdir)
+	}
 
 	// Find a good way to run GDB.
 	gdbInterface, openocdInterface := config.Programmer()
@@ -782,6 +819,8 @@ func Debug(debugger, pkgName string, ocdOutput bool, options *compileopts.Option
 				gdbInterface = "mgba"
 			} else if emulator == "simavr" {
 				gdbInterface = "simavr"
+			} else if emulator == "wasmtime" {
+				gdbInterface = "wasmtime"
 			} else if strings.HasPrefix(emulator, "qemu-system-") {
 				gdbInterface = "qemu"
 			} else {
@@ -801,6 +840,7 @@ func Debug(debugger, pkgName string, ocdOutput bool, options *compileopts.Option
 	port := ""
 	var gdbCommands []string
 	var daemon *exec.Cmd
+	var wasmtimeStderr io.ReadCloser
 	emulator, err := config.Emulator(format, result.Binary)
 	if err != nil {
 		return err
@@ -895,6 +935,18 @@ func Debug(debugger, pkgName string, ocdOutput bool, options *compileopts.Option
 		daemon = executeCommand(config.Options, emulator[0], args...)
 		daemon.Stdout = os.Stdout
 		daemon.Stderr = os.Stderr
+	case "wasmtime":
+		if debugger != "lldb" {
+			return errors.New("WebAssembly debugging is only supported with lldb")
+		}
+		// Port 0 lets wasmtime pick a free port. It prints the address on stderr.
+		args := slices.Insert(emulator[1:], slices.Index(emulator[1:], "run")+1, "-g", "0")
+		daemon = executeCommand(config.Options, emulator[0], args...)
+		daemon.Stdout = os.Stdout
+		wasmtimeStderr, err = daemon.StderrPipe()
+		if err != nil {
+			return err
+		}
 	case "msd":
 		return errors.New("gdb is not supported for drag-and-drop programmable devices")
 	default:
@@ -925,6 +977,13 @@ func Debug(debugger, pkgName string, ocdOutput bool, options *compileopts.Option
 		}()
 	}
 
+	if wasmtimeStderr != nil {
+		port, err = wasmtimeDebugAddress(wasmtimeStderr)
+		if err != nil {
+			return err
+		}
+	}
+
 	// Ignore Ctrl-C, it must be passed on to GDB.
 	c := make(chan os.Signal, 1)
 	signal.Notify(c, os.Interrupt)
@@ -937,8 +996,10 @@ func Debug(debugger, pkgName string, ocdOutput bool, options *compileopts.Option
 	// By default: gdb -ex run <binary>
 	// Exit the debugger with Ctrl-D.
 	params := []string{result.Executable}
+	runtimeDir := filepath.Join(goenv.Get("TINYGOROOT"), "src", "runtime")
 	switch debugger {
 	case "gdb":
+		params = append(params, "-ex", "source "+filepath.Join(runtimeDir, "runtime-gdb.py"))
 		if port != "" {
 			params = append(params, "-ex", "target extended-remote "+port)
 		}
@@ -946,8 +1007,17 @@ func Debug(debugger, pkgName string, ocdOutput bool, options *compileopts.Option
 			params = append(params, "-ex", cmd)
 		}
 	case "lldb":
-		params = append(params, "--arch", config.Triple())
+		lldbScript := []string{"-O", "command script import " + lldbQuote(filepath.Join(runtimeDir, "runtime_lldb.py"))}
+		if gdbInterface == "wasmtime" {
+			// LLDB gets the module from wasmtime, a local copy would duplicate every symbol.
+			params = append(lldbScript, "-o", "process connect --plugin wasm connect://"+port)
+			break
+		}
+		params = append(params, lldbScript...)
 		if port != "" {
+			// Native programs leave out the triple. lldb reads the architecture
+			// from the binary, and a musl triple selects remote-linux, see #7407.
+			params = append(params, "--arch", config.Triple())
 			if strings.HasPrefix(port, ":") {
 				params = append(params, "-o", "gdb-remote "+port[1:])
 			} else {
@@ -964,6 +1034,8 @@ func Debug(debugger, pkgName string, ocdOutput bool, options *compileopts.Option
 			}
 		}
 	}
+	// User arguments go last, so their commands run after the connect and load above.
+	params = append(params, debuggerArgs...)
 	cmd := executeCommand(config.Options, cmdName, params...)
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
@@ -973,6 +1045,29 @@ func Debug(debugger, pkgName string, ocdOutput bool, options *compileopts.Option
 		return &commandError{"failed to run " + cmdName + " with", result.Executable, err}
 	}
 	return nil
+}
+
+// wasmtimeDebugAddress waits for wasmtime to print the gdbstub address and
+// then forwards the rest of its stderr.
+func wasmtimeDebugAddress(stderr io.Reader) (string, error) {
+	const marker = "Debugger listening on "
+	scanner := bufio.NewScanner(stderr)
+	for scanner.Scan() {
+		line := scanner.Text()
+		if _, addr, ok := strings.Cut(line, marker); ok {
+			go func() {
+				for scanner.Scan() {
+					line := scanner.Text()
+					if !strings.HasPrefix(line, "Debugger: ") {
+						fmt.Fprintln(os.Stderr, line)
+					}
+				}
+			}()
+			return strings.TrimSpace(addr), nil
+		}
+		fmt.Fprintln(os.Stderr, line)
+	}
+	return "", errors.New("wasmtime exited before starting the debug server")
 }
 
 // Run compiles and runs the given program. Depending on the target provided in
@@ -1648,7 +1743,14 @@ extension:
 (all other) Compile and link the program into a regular executable. For
 microcontrollers, it is common to use the .elf file extension to indicate a
 linked ELF file is generated. For Linux, it is common to build binaries with no
-extension at all.`
+extension at all.
+
+Use -ldflags with -extldflags to pass options to the target linker. For
+example, to limit ld.lld to one thread when building for Linux, run
+
+	tinygo build -ldflags="-extldflags=--threads=1" .
+
+The -p flag limits parallel build jobs separately.`
 
 	usageRun = `Run the program, either directly on the host or in an emulated environment 
 (depending on -target).`
@@ -1724,7 +1826,13 @@ with Ctrl-C/"continue", etc. You may need to install extra tools (like openocd
 and arm-none-eabi-gdb) to be able to do this. Also, you may need a dedicated
 debugger to be able to debug certain boards if no debugger is integrated. Some
 boards (like the BBC micro:bit and most professional evaluation boards) have an
-integrated debugger.`
+integrated debugger.
+
+Arguments after -- go to the debugger, after the ones tinygo adds. This runs
+commands without a terminal:
+
+  tinygo gdb . -- -batch -ex "break main.main" -ex run -ex bt
+  tinygo lldb . -- -b -o "b main.main" -o run -o bt`
 
 	usageClean = `Clean the cache directory, normally stored in $HOME/.cache/tinygo. This is not
 normally needed.`
@@ -1733,7 +1841,19 @@ normally needed.`
 	usageVersion = `Print the version of the command and the version of the used $GOROOT.`
 	usageEnv     = `Print a list of environment variables that affect TinyGo (as a shell script).
 If one or more variable names are given as arguments, env prints the value of
-each on a new line.`
+each on a new line.
+
+With -target, env prints the go tool environment for that target instead.
+Use it to set up gopls or other Go tools by hand. Add -json for JSON output.`
+
+	usageDoctor = `usage: tinygo doctor [-target=<target>] [-port=<port>] [-json]
+
+Check that Go, LLVM, and the tools for a target are installed and usable.
+Without -target only the host is checked. With -target it also checks the
+flash tool, emulator, udev rules and serial port access.
+
+For each problem doctor prints a command that fixes it. It exits with
+status 1 if any check fails.`
 
 	usageDefault = `TinyGo is a Go compiler for small places.
 version: %s
@@ -1749,6 +1869,9 @@ commands:
 		ports:		list available serial ports
 		env:		list environment variables used during build
 		list:		run go list using the TinyGo root
+		doc:		show documentation for a package or symbol on a target
+		gopls:		start gopls configured for a target
+		doctor:		check the setup for a target and print fixes
 		fix:		apply Go fix analyzers using the TinyGo loader
 		clean:		empty cache directory (%s)
 		targets:	list targets
@@ -1765,10 +1888,14 @@ var (
 		"flash":   usageFlash,
 		"monitor": usageMonitor,
 		"gdb":     usageGdb,
+		"lldb":    usageGdb,
 		"clean":   usageClean,
 		"help":    usageHelp,
 		"version": usageVersion,
 		"env":     usageEnv,
+		"doc":     usageDoc,
+		"gopls":   usageGopls,
+		"doctor":  usageDoctor,
 	}
 )
 
@@ -1983,6 +2110,7 @@ func main() {
 	flagJSON := flag.Bool("json", false, "print output in JSON format")
 	parallelism := flag.Int("p", runtime.GOMAXPROCS(0), "the number of build jobs that can run in parallel")
 	nodebug := flag.Bool("no-debug", false, "strip debug information")
+	dsym := flag.Bool("g", false, "write a .dSYM bundle with the debug information on macOS")
 	nobounds := flag.Bool("nobounds", false, "do not emit bounds checks")
 	memProfileStacks := flag.Bool("memprofile-stacks", false, "record heap profile stacks on wasm (slower)")
 	ocdCommandsString := flag.String("ocd-commands", "", "OpenOCD commands, overriding target spec (can specify multiple separated by commas)")
@@ -1990,7 +2118,7 @@ func main() {
 	port := flag.String("port", "", "flash port (can specify multiple candidates separated by commas)")
 	timeout := flag.Duration("volume-timeout", 20*time.Second, "the length of time to retry locating the MSD volume to be used for flashing")
 	programmer := flag.String("programmer", "", "which hardware programmer to use")
-	ldflags := flag.String("ldflags", "", "Go link tool compatible ldflags")
+	ldflags := flag.String("ldflags", "", "linker flags (-X to set a string variable, -extldflags to pass flags to the target linker)")
 	llvmFeatures := flag.String("llvm-features", "", "comma separated LLVM features to enable")
 	monitor := flag.Bool("monitor", false, "enable serial monitor")
 	baudrate := flag.Int("baudrate", 0, "baudrate of serial monitor (default 115200, 9600 for ATmega targets)")
@@ -2012,6 +2140,11 @@ func main() {
 	if command == "help" || command == "list" {
 		flag.BoolVar(&flagDeps, "deps", false, "supply -deps flag to go list")
 		flag.BoolVar(&flagTest, "test", false, "supply -test flag to go list")
+	}
+	var docAll, docShort bool
+	if command == "doc" {
+		flag.BoolVar(&docAll, "all", false, "show all documentation for the package")
+		flag.BoolVar(&docShort, "short", false, "one-line representation for each symbol")
 	}
 	var outpath string
 	if command == "help" || command == "build" || command == "test" || command == "flash" {
@@ -2045,6 +2178,7 @@ func main() {
 		flag.BoolVar(&testConfig.BenchMem, "benchmem", false, "show memory stats for benchmarks")
 		flag.StringVar(&testConfig.Shuffle, "shuffle", "", "shuffle the order the tests and benchmarks run")
 		flag.StringVar(&testConfig.CPUProfile, "cpuprofile", "", "write a CPU profile to the named file")
+		flag.StringVar(&testConfig.MemProfile, "memprofile", "", "write a heap profile to the named file")
 		flag.DurationVar(&testConfig.Timeout, "timeout", 0, "panic the test binary after duration `d`; unset leaves the timeout disabled, unlike go test")
 	}
 
@@ -2135,6 +2269,7 @@ func main() {
 		SkipDWARF:               *skipDwarf,
 		Semaphore:               make(chan struct{}, *parallelism),
 		Debug:                   !*nodebug,
+		DSYM:                    *dsym,
 		Nobounds:                *nobounds,
 		MemProfileStacks:        *memProfileStacks,
 		PrintSizes:              *printSize,
@@ -2212,7 +2347,16 @@ func main() {
 				usage(command)
 				os.Exit(1)
 			}
-			err := Debug(command, pkgName, *ocdOutput, options)
+			var debuggerArgs []string
+			if args := flag.Args(); len(args) > 1 {
+				if args[1] != "--" {
+					fmt.Fprintf(os.Stderr, "unexpected arguments after the package: %s\n", strings.Join(args[1:], " "))
+					usage(command)
+					os.Exit(1)
+				}
+				debuggerArgs = args[2:]
+			}
+			err := Debug(command, pkgName, debuggerArgs, *ocdOutput, options)
 			printBuildOutput(err, *flagJSON)
 		}
 	case "run":
@@ -2248,6 +2392,10 @@ func main() {
 			// go test refuses this: the packages run concurrently and would
 			// overwrite one profile file.
 			fmt.Println("cannot use -cpuprofile flag with multiple packages")
+			os.Exit(1)
+		}
+		if testConfig.MemProfile != "" && len(explicitPkgNames) > 1 {
+			fmt.Println("cannot use -memprofile flag with multiple packages")
 			os.Exit(1)
 		}
 
@@ -2397,6 +2545,17 @@ func main() {
 			fmt.Printf("scheduler:         %s\n", config.Scheduler())
 			fmt.Printf("cached GOROOT:     %s\n", cachedGOROOT)
 		}
+	case "doc":
+		config, err := builder.NewConfig(options)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			usage(command)
+			os.Exit(1)
+		}
+		if err := runDoc(config, flag.Args(), docAll, docShort, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "doc:", err)
+			os.Exit(1)
+		}
 	case "list":
 		config, err := builder.NewConfig(options)
 		if err != nil {
@@ -2452,8 +2611,50 @@ func main() {
 			builtWith = ", built with tinygo " + runtime.Version()
 		}
 		fmt.Printf("tinygo version %s %s/%s (using go version %s and LLVM version %s%s)\n", goenv.Version(), runtime.GOOS, runtime.GOARCH, goversion, llvm.Version, builtWith)
+	case "doctor":
+		checks := doctor.Run(doctor.Options{
+			Compiler: options,
+			Port:     *port,
+			FindPort: getDefaultPort,
+			FATVolumes: func() ([]string, error) {
+				points, err := findFATMounts(options)
+				var names []string
+				for _, p := range points {
+					names = append(names, p.name)
+				}
+				return names, err
+			},
+		})
+		doctor.Print(os.Stdout, checks, *flagJSON)
+		if doctor.Failed(checks) {
+			os.Exit(1)
+		}
+	case "gopls":
+		config, err := builder.NewConfig(options)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			usage(command)
+			os.Exit(1)
+		}
+		code, err := runGopls(config, flag.Args())
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "gopls:", err)
+		}
+		os.Exit(code)
 	case "env":
-		if flag.NArg() == 0 {
+		if options.Target != "" {
+			config, err := builder.NewConfig(options)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			env, err := targetGoEnv(config)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			printTargetEnv(env, flag.Args(), *flagJSON)
+		} else if flag.NArg() == 0 {
 			// Show all environment variables.
 			for _, key := range goenv.Keys {
 				fmt.Printf("%s=%#v\n", key, goenv.Get(key))

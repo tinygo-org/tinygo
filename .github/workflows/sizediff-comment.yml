@@ -10,7 +10,7 @@ on:
 jobs:
   comment:
     if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       actions: read
       pull-requests: write
@@ -29,22 +29,24 @@ jobs:
         run: |
           pr="$(cat pr-number.txt)"
           [[ "$pr" =~ ^[0-9]+$ ]]
-          if [ "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" -q .head.sha)" != "$HEAD_SHA" ]; then
+          [ -s comment.txt ]
+          head="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" -q .head.sha)"
+          [[ "$head" =~ ^[0-9a-f]{40}$ ]]
+          if [ "$head" != "$HEAD_SHA" ]; then
             echo "::notice::Pull request #$pr has newer commits, not commenting"
             exit 0
           fi
           echo "number=$pr" >> "$GITHUB_OUTPUT"
           if [ "$(wc -l < comment.txt)" -gt 1 ]; then
-            echo "create_if_not_exists=true" >> "$GITHUB_OUTPUT"
+            echo "only_update=false" >> "$GITHUB_OUTPUT"
           else
-            echo "create_if_not_exists=false" >> "$GITHUB_OUTPUT"
+            echo "only_update=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Add comment
         if: steps.pr.outputs.number != ''
-        uses: thollander/actions-comment-pull-request@v2.3.1
+        uses: marocchino/sticky-pull-request-comment@v3.0.5
         with:
-          GITHUB_TOKEN: ${{ github.token }}
-          pr_number: ${{ steps.pr.outputs.number }}
-          filePath: comment.txt
-          comment_tag: sizediff
-          create_if_not_exists: ${{ steps.pr.outputs.create_if_not_exists }}
+          number_force: ${{ steps.pr.outputs.number }}
+          path: comment.txt
+          header: sizediff
+          only_update: ${{ steps.pr.outputs.only_update }}

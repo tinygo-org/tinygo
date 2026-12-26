@@ -98,6 +98,7 @@ import (
 	"internal/reflectlite"
 	"iter"
 	"sync"
+	"unicode"
 	"unsafe"
 )
 
@@ -405,7 +406,7 @@ func toRawType(t Type) *reflectlite.RawType {
 	return (*reflectlite.RawType)(unsafe.Pointer(t.(*rawType)))
 }
 
-func TypeOf(i interface{}) Type {
+func TypeOf(i any) Type {
 	return toType(reflectlite.TypeOf(i))
 }
 
@@ -693,7 +694,19 @@ func StructOf(fields []StructField) Type {
 			Anonymous: field.Anonymous,
 		}
 	}
-	return toType(reflectlite.StructOf(rawFields))
+	return toType(reflectlite.StructOf(rawFields, isValidFieldName))
+}
+
+func isValidFieldName(name string) bool {
+	for i, r := range name {
+		if i == 0 && !(r == '_' || unicode.IsLetter(r)) {
+			return false
+		}
+		if !(r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r)) {
+			return false
+		}
+	}
+	return name != ""
 }
 
 func MapOf(key, value Type) Type {

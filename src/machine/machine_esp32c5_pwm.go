@@ -76,8 +76,7 @@ func (pwm *LEDCPWM) chanOp(ch uint8, op ledcChanOp, duty uint32) {
 		// Entry 0: duty_inc 1, duty_cycle 1, scale 0, duty_num 0.
 		entry := (*volatile.Register32)(unsafe.Pointer(uintptr(ledcGammaRAM + uint32(ch)*64)))
 		entry.Set(1 | 1<<1)
-		gammaConf := (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&esp.LEDC.CH0_GAMMA_CONF), uintptr(ch)*4))
-		gammaConf.Set(1 << esp.LEDC_CH_GAMMA_CONF_CH_GAMMA_ENTRY_NUM_Pos)
+		esp.LEDC.CH_GAMMA_CONF[ch].Set(1 << esp.LEDC_CH_GAMMA_CONF_CH_GAMMA_ENTRY_NUM_Pos)
 		c.SetCONF1_DUTY_START(1)
 		c.SetCONF0_SIG_OUT_EN(1)
 		c.SetCONF0_PARA_UP(1)

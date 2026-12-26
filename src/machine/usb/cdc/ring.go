@@ -6,6 +6,9 @@ import "sync/atomic"
 // single-consumer (SPSC) pair. The writer calls Put, the reader calls
 // Peek/Discard. Reset may only be called when neither side is active.
 //
+// rx has one writer at a time. A held packet is put by whichever of the
+// interrupt and the reader wins rxHeldState, and the endpoint stays unarmed until then.
+//
 // Implementation uses monotonic counters (head/tail) instead of bounded
 // offsets. Unsigned subtraction (head - tail) always yields
 // correct used count regardless of uint32 overflow.
@@ -15,6 +18,8 @@ type ring512 struct {
 	head atomic.Uint32
 	// tail counts total bytes read. Only the reader stores to tail.
 	tail atomic.Uint32
+	// rtail is the reader's copy of tail, so getByte and readable need no atomic load of it.
+	rtail uint32
 }
 
 const (
@@ -27,6 +32,7 @@ const (
 func (r *ring512) Reset() {
 	r.head.Store(0)
 	r.tail.Store(0)
+	r.rtail = 0
 }
 
 // Free returns number of bytes that can be written via Put.
@@ -68,7 +74,24 @@ func (r *ring512) Discard(numBytes uint32) {
 	if numBytes > used {
 		panic("ring: discard exceeds used")
 	}
-	r.tail.Store(tail + numBytes)
+	r.rtail = tail + numBytes
+	r.tail.Store(r.rtail)
+}
+
+// getByte removes one byte. Only the reader may call it.
+func (r *ring512) getByte() (byte, bool) {
+	if r.head.Load() == r.rtail {
+		return 0, false
+	}
+	b := r.buf[r.rtail&ringMask]
+	r.rtail++
+	r.tail.Store(r.rtail)
+	return b, true
+}
+
+// readable returns the number of bytes the reader can take. Only the reader may call it.
+func (r *ring512) readable() uint32 {
+	return r.head.Load() - r.rtail
 }
 
 // Put writes data into the ring buffer. Returns true if all data was

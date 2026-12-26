@@ -430,6 +430,11 @@ func ByteOrder(target string) binary.ByteOrder {
 // use it where LLVM cannot infer this, for example across indirect calls.
 const WritesArgsOnlyAttrName = "tinygo-writes-args-only"
 
+// WritesConsoleOnlyAttrName is set on functions with //go:attribute writes-console-only.
+// They write only console state, such as machine.Serial buffers, which user code
+// cannot reach without unsafe.
+const WritesConsoleOnlyAttrName = "tinygo-writes-console-only"
+
 // NoHeapAttrName is a string function attribute set by the compiler on
 // functions with the //go:noheap pragma. LLVM ignores it.
 const NoHeapAttrName = "tinygo-noheap"

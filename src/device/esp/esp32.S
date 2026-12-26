@@ -38,6 +38,12 @@
     .long 0x3F400000         // DROM virtual base address
 .Lirom_vaddr:
     .long 0x400D0000         // IROM virtual base address
+.Lflash_data_mmu_vaddr:
+    .long _flash_data_mmu_vaddr
+.Lflash_data_mmu_paddr:
+    .long _flash_data_mmu_paddr
+.Lflash_data_mmu_pages:
+    .long _flash_data_mmu_pages
 .Lmmu_table_base:
     .long 0x3FF10000         // PRO CPU Flash MMU table
 .Lrtc_wdt_protect:
@@ -201,6 +207,19 @@ call_start_cpu0:
     callx4 a4
 .Lskip_irom:
 
+    // Map the machine.Flash area into DROM after .rodata.
+    l32r a11, .Lflash_data_mmu_pages
+    beqz a11, .Lskip_flash_data
+    movi a6, 0
+    movi a7, 0
+    l32r a8, .Lflash_data_mmu_vaddr
+    l32r a9, .Lflash_data_mmu_paddr
+    movi a10, 64
+    mov  a5, a1
+    l32r a4, .Lrom_cache_flash_mmu_set
+    callx4 a4
+.Lskip_flash_data:
+
     l32r a2, .Ldport_pro_cache_ctrl1
     l32i a3, a2, 0
     movi a4, ~0x11
@@ -346,4 +365,68 @@ tinygo_scanCurrentStack:
     mov   a6, a2
     call4 .Lscan_spill
 .Lscan_spill_done:
+    retw
+
+// Park this core in IRAM while the other core erases or writes flash.
+// a2 points to the state. Set it to 1, wait for 2, then set it to 0.
+.section .iram1.tinygo_flashPark, "ax"
+.global tinygo_flashPark
+    .balign 4
+tinygo_flashPark:
+    entry a1, 16
+    movi  a3, 1
+    s32i  a3, a2, 0
+    memw
+.Lflash_park_wait:
+    memw
+    l32i  a3, a2, 0
+    bnei  a3, 2, .Lflash_park_wait
+    movi  a3, 0
+    s32i  a3, a2, 0
+    memw
+    retw
+
+// Run fn(a, b, c) with the flash cache off. a6 set also stops the APP CPU cache.
+// See spi_flash_disable_interrupts_caches_and_other_cpu in esp-idf components/spi_flash/cache_utils.c.
+.section .iram1.tinygo_esp32FlashCall, "ax"
+    .balign 4
+.Lfc_Cache_Read_Disable:
+    .long 0x40009ab8
+.Lfc_Cache_Read_Enable:
+    .long 0x40009a84
+.Lfc_Cache_Flush:
+    .long 0x40009a14
+.global tinygo_esp32FlashCall
+    .balign 4
+tinygo_esp32FlashCall:
+    entry  a1, 32
+    movi   a10, 0
+    l32r   a8, .Lfc_Cache_Read_Disable
+    callx8 a8
+    beqz   a6, 1f
+    movi   a10, 1
+    l32r   a8, .Lfc_Cache_Read_Disable
+    callx8 a8
+1:
+    mov    a10, a3
+    mov    a11, a4
+    mov    a12, a5
+    callx8 a2
+    mov    a7, a10
+
+    movi   a10, 0
+    l32r   a8, .Lfc_Cache_Flush
+    callx8 a8
+    movi   a10, 0
+    l32r   a8, .Lfc_Cache_Read_Enable
+    callx8 a8
+    beqz   a6, 2f
+    movi   a10, 1
+    l32r   a8, .Lfc_Cache_Flush
+    callx8 a8
+    movi   a10, 1
+    l32r   a8, .Lfc_Cache_Read_Enable
+    callx8 a8
+2:
+    mov    a2, a7
     retw

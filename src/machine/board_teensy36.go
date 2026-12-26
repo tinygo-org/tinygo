@@ -5,6 +5,9 @@ package machine
 // CPUFrequency returns the frequency of the ARM core clock (180MHz)
 func CPUFrequency() uint32 { return 180000000 }
 
+// BusFrequency returns the peripheral bus clock (OUTDIV2).
+func BusFrequency() uint32 { return 60000000 }
+
 // ClockFrequency returns the frequency of the external oscillator (16MHz)
 func ClockFrequency() uint32 { return 16000000 }
 
@@ -90,6 +93,20 @@ var (
 var DefaultUART = UART0
 
 const (
+	I2C0_SDA_PIN = D18
+	I2C0_SCL_PIN = D19
+	I2C1_SDA_PIN = D38
+	I2C1_SCL_PIN = D37
+	I2C2_SDA_PIN = D04
+	I2C2_SCL_PIN = D03
+	I2C3_SDA_PIN = D56
+	I2C3_SCL_PIN = D57
+
+	SDA_PIN = I2C0_SDA_PIN
+	SCL_PIN = I2C0_SCL_PIN
+)
+
+const (
 	defaultUART0RX = D00
 	defaultUART0TX = D01
 	defaultUART1RX = D09
@@ -100,4 +117,16 @@ const (
 	defaultUART3TX = D32
 	defaultUART4RX = D34
 	defaultUART4TX = D33
+)
+
+const (
+	SPI0_SCK_PIN = D13
+	SPI0_SDO_PIN = D11
+	SPI0_SDI_PIN = D12
+	SPI0_CS_PIN  = D10
+
+	SPI_SCK_PIN = SPI0_SCK_PIN
+	SPI_SDO_PIN = SPI0_SDO_PIN
+	SPI_SDI_PIN = SPI0_SDI_PIN
+	SPI_CS_PIN  = SPI0_CS_PIN
 )

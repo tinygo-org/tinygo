@@ -13,7 +13,9 @@ type EndpointConfig struct {
 type SetupConfig struct {
 	Index   uint8
 	Handler func(Setup) bool
-	// ResetHandler is called on SET_CONFIGURATION, which the host sends again
-	// after every USB reset.
+	// ResetHandler runs after endpoint initialization for a nonzero configuration.
 	ResetHandler func()
+	// StopHandler invalidates class state before endpoint release in USB IRQ context.
+	// It must be repeatable and must not block, use defer, send or rearm endpoints.
+	StopHandler func()
 }

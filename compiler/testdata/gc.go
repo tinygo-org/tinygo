@@ -81,3 +81,65 @@ func makeSlice() {
 func makeInterface(v complex128) interface{} {
 	return v // always stored in an allocation
 }
+
+func mapLookup(m map[int]*int) *int {
+	return m[0]
+}
+
+func mapLookupCommaOk(m map[int]*int) (*int, bool) {
+	p, ok := m[0]
+	return p, ok
+}
+
+type pointerPair struct {
+	p *int
+	n int
+}
+
+func typeAssert(v interface{}) *int {
+	return v.(pointerPair).p
+}
+
+func typeAssertCommaOk(v interface{}) (pointerPair, bool) {
+	x, ok := v.(pointerPair)
+	return x, ok
+}
+
+type hugeBox struct {
+	p   *int
+	pad [64]int
+}
+
+func typeAssertHugeField(v any) *int {
+	return v.(hugeBox).p
+}
+
+type hugeArray [65]*int
+
+func typeAssertHugeIndex(v any, i int) *int {
+	return v.(hugeArray)[i]
+}
+
+func hugeTuple() (*int, [65]int)
+
+func extractHugeTuple() *int {
+	p, _ := hugeTuple()
+	return p
+}
+
+type hugePointers [65]*int
+
+func (h hugePointers) first() *int {
+	return h[0]
+}
+
+func boundHuge(h hugePointers) func() *int {
+	return h.first
+}
+
+func rangeHugeMap(m map[int]hugePointers) *int {
+	for _, v := range m {
+		return v[0]
+	}
+	return nil
+}

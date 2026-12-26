@@ -59,7 +59,7 @@ func initHardware() {
 	nextTimerRecalibrate = ticks() + timerRecalibrateInterval
 
 	// Enable interrupts after initialization.
-	avr.Asm("sei")
+	avr.SEI()
 }
 
 func ticksToNanoseconds(ticks timeUnit) int64 {
@@ -75,7 +75,7 @@ func sleepTicks(d timeUnit) {
 	waitTill := ticks() + d
 	for {
 		// wait for interrupt
-		avr.Asm("sleep")
+		avr.Sleep()
 		if waitTill <= ticks() {
 			// done waiting
 			return
@@ -102,9 +102,9 @@ func exit(code int) {
 func abort() {
 	// Disable interrupts and go to sleep.
 	// This can never be awoken except for reset, and is recognized as termination by simavr.
-	avr.Asm("cli")
+	avr.CLI()
 	for {
-		avr.Asm("sleep")
+		avr.Sleep()
 	}
 }
 

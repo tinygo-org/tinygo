@@ -74,6 +74,12 @@ func Optimize(mod llvm.Module, config *compileopts.Config) []error {
 	}
 	exported := exportFunctions(mod, functionsUsedInTransforms)
 
+	// Without the optimizer no //go:nopanic check is proven, so the checks
+	// panic as usual.
+	if speedLevel == 0 {
+		LowerNoPanic(mod)
+	}
+
 	if errs := CheckNoRuntime(mod); len(errs) != 0 {
 		return errs
 	}
@@ -218,6 +224,10 @@ func Optimize(mod llvm.Module, config *compileopts.Config) []error {
 		}
 	}
 
+	if errs := CheckNoPanic(mod); len(errs) != 0 {
+		return errs
+	}
+
 	if config.Options.PrintBounds != nil {
 		PrintBoundsChecks(mod, config.Options.PrintBounds, func(pos token.Position, kind string) {
 			fmt.Fprintln(os.Stderr, FormatBoundsCheck(pos, kind))
@@ -263,21 +273,22 @@ func optimizeInterfaces(mod llvm.Module, config *compileopts.Config) error {
 	restoreRoots := suspendIndirectABIRoots(mod)
 	defer restoreRoots()
 
-	if err := pruneDeadCodeBeforeInterfaceLowering(mod); err != nil {
+	usage, err := pruneDeadCodeBeforeInterfaceLowering(mod)
+	if err != nil {
 		return err
 	}
-	return LowerInterfaces(mod, config)
+	return lowerInterfaces(mod, config, usage.methods)
 }
 
-func pruneDeadCodeBeforeInterfaceLowering(mod llvm.Module) error {
-	pruneUnusedReflectMakeFunc(mod)
+func pruneDeadCodeBeforeInterfaceLowering(mod llvm.Module) (reflectionUsage, error) {
+	usage := pruneUnusedReflectMakeFunc(mod)
 	options := llvm.NewPassBuilderOptions()
 	defer options.Dispose()
 	if err := mod.RunPasses("globaldce", llvm.TargetMachine{}, options); err != nil {
-		return fmt.Errorf("could not run pre-interface globaldce pass: %w", err)
+		return usage, fmt.Errorf("could not run pre-interface globaldce pass: %w", err)
 	}
 
-	return nil
+	return usage, nil
 }
 
 func pruneRuntimeStartup(mod llvm.Module) error {
@@ -362,6 +373,9 @@ func blockGlobalAllocPromotion(mod llvm.Module) {
 	ctx := mod.Context()
 	ptrType := llvm.PointerType(ctx.Int8Type(), 0)
 	marker := llvm.AddFunction(mod, "tinygo.gc.alloc.marker", llvm.FunctionType(ctx.VoidType(), []llvm.Type{ptrType}, false))
+	// GlobalOpt rejects any call use, so the marker does not need to capture
+	// the allocation. A capture stops GVN from forwarding stores past calls.
+	marker.AddAttributeAtIndex(1, ctx.CreateEnumAttribute(llvm.AttributeKindID(llvmutil.NoCaptureAttrName()), 0))
 
 	builder := mod.NewBuilder()
 	defer builder.Dispose()

@@ -1,4 +1,4 @@
-//go:build baremetal && !(cortexm && qemu) && !attiny && !avrtiny && !gameboyadvance && !mk66f18 && !virt && !uefi
+//go:build baremetal && !(gameboyadvance && mgbadebug)
 
 package runtime
 

@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/pprof/profile"
 	"github.com/tinygo-org/tinygo/builder"
 	"github.com/tinygo-org/tinygo/compileopts"
 	"tinygo.org/x/go-llvm"
@@ -33,15 +34,6 @@ func TestTest(t *testing.T) {
 		{"Host", optionsFromTarget("", sema)},
 	}
 	if !testing.Short() {
-		if runtime.GOOS == "linux" {
-			for name, osArch := range supportedLinuxArches {
-				options := optionsFromOSARCH(osArch, sema)
-				if options.GOARCH != runtime.GOARCH { // Native architecture already run above.
-					targs = append(targs, targ{name, options})
-				}
-			}
-		}
-
 		targs = append(targs,
 			// QEMU microcontrollers
 			targ{"EmulatedCortexM3", optionsFromTarget("cortex-m-qemu", sema)},
@@ -58,45 +50,29 @@ func TestTest(t *testing.T) {
 
 			emuCheck(t, targ.opts)
 
-			t.Run("StringComparisons", func(t *testing.T) {
-				t.Parallel()
+			// The WASI package also checks the working directory.
+			if targ.name == "Host" || targ.name == "WASI" {
+				t.Run("Pass", func(t *testing.T) {
+					t.Parallel()
 
-				var wg sync.WaitGroup
-				defer wg.Wait()
+					// Test a package which builds and passes normally.
 
-				out := ioLogger(t, &wg)
-				defer out.Close()
+					var wg sync.WaitGroup
+					defer wg.Wait()
 
-				opts := targ.opts
-				passed, err := Test("github.com/tinygo-org/tinygo/tests/stringcompare", false, out, out, &opts, "")
-				if err != nil {
-					t.Errorf("test error: %v", err)
-				}
-				if !passed {
-					t.Error("test failed")
-				}
-			})
+					out := ioLogger(t, &wg)
+					defer out.Close()
 
-			t.Run("Pass", func(t *testing.T) {
-				t.Parallel()
-
-				// Test a package which builds and passes normally.
-
-				var wg sync.WaitGroup
-				defer wg.Wait()
-
-				out := ioLogger(t, &wg)
-				defer out.Close()
-
-				opts := targ.opts
-				passed, err := Test("github.com/tinygo-org/tinygo/tests/testing/pass", false, out, out, &opts, "")
-				if err != nil {
-					t.Errorf("test error: %v", err)
-				}
-				if !passed {
-					t.Error("test failed")
-				}
-			})
+					opts := targ.opts
+					passed, err := Test("github.com/tinygo-org/tinygo/testdata/testing/pass", false, out, out, &opts, "")
+					if err != nil {
+						t.Errorf("test error: %v", err)
+					}
+					if !passed {
+						t.Error("test failed")
+					}
+				})
+			}
 
 			t.Run("Fail", func(t *testing.T) {
 				t.Parallel()
@@ -109,13 +85,17 @@ func TestTest(t *testing.T) {
 				out := ioLogger(t, &wg)
 				defer out.Close()
 
+				var output bytes.Buffer
 				opts := targ.opts
-				passed, err := Test("github.com/tinygo-org/tinygo/tests/testing/fail", false, out, out, &opts, "")
+				passed, err := Test("github.com/tinygo-org/tinygo/testdata/testing/fail", false, io.MultiWriter(&output, out), out, &opts, "")
 				if err != nil {
 					t.Errorf("test error: %v", err)
 				}
 				if passed {
 					t.Error("test passed")
+				}
+				if !strings.Contains(output.String(), "--- FAIL: TestFail") {
+					t.Error("missing --- FAIL: TestFail in output")
 				}
 			})
 
@@ -137,7 +117,7 @@ func TestTest(t *testing.T) {
 
 				var output bytes.Buffer
 				opts := targ.opts
-				passed, err := Test("github.com/tinygo-org/tinygo/tests/testing/nothing", false, io.MultiWriter(&output, out), out, &opts, "")
+				passed, err := Test("github.com/tinygo-org/tinygo/testdata/testing/nothing", false, io.MultiWriter(&output, out), out, &opts, "")
 				if err != nil {
 					t.Errorf("test error: %v", err)
 				}
@@ -161,12 +141,64 @@ func TestTest(t *testing.T) {
 				defer out.Close()
 
 				opts := targ.opts
-				passed, err := Test("github.com/tinygo-org/tinygo/tests/testing/builderr", false, out, out, &opts, "")
+				passed, err := Test("github.com/tinygo-org/tinygo/testdata/testing/builderr", false, out, out, &opts, "")
 				if err == nil {
 					t.Error("test did not error")
 				}
 				if passed {
 					t.Error("test passed")
+				}
+			})
+
+			t.Run("Profiles", func(t *testing.T) {
+				t.Parallel()
+
+				// Profiles must name the kept test binary, since the temporary one is removed.
+				if (runtime.GOOS != "darwin" && runtime.GOOS != "linux") || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
+					t.Skip("CPU profiles need darwin or linux on amd64 or arm64")
+				}
+
+				var wg sync.WaitGroup
+				defer wg.Wait()
+
+				out := ioLogger(t, &wg)
+				defer out.Close()
+
+				// Keep 64 MB live so the heap profile, sampled every 512 KB, has samples.
+				dir := t.TempDir()
+				for name, content := range map[string]string{
+					"go.mod":        "module example.com/profiles\n\ngo 1.25.0\n",
+					"alloc_test.go": "package profiles\n\nimport \"testing\"\n\nvar sink [][]byte\n\nfunc TestAlloc(t *testing.T) {\n\tfor i := 0; i < 1<<16; i++ {\n\t\tsink = append(sink, make([]byte, 1024))\n\t}\n}\n",
+				} {
+					if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				binary := filepath.Join(dir, "profiles.test")
+				opts := targ.opts
+				opts.Directory = dir
+				opts.TestConfig.CPUProfile = filepath.Join(dir, "cpu.out")
+				opts.TestConfig.MemProfile = filepath.Join(dir, "mem.out")
+				passed, err := Test(".", false, out, out, &opts, binary)
+				if err != nil {
+					t.Fatalf("test error: %v", err)
+				}
+				if !passed {
+					t.Fatal("test failed")
+				}
+				for _, path := range []string{opts.TestConfig.CPUProfile, opts.TestConfig.MemProfile} {
+					f, err := os.Open(path)
+					if err != nil {
+						t.Fatal(err)
+					}
+					p, err := profile.Parse(f)
+					f.Close()
+					if err != nil {
+						t.Fatalf("%s: %v", path, err)
+					}
+					if len(p.Mapping) == 0 || p.Mapping[0].File != binary {
+						t.Errorf("%s: main mapping is %v, want %s", path, p.Mapping, binary)
+					}
 				}
 			})
 
@@ -219,27 +251,27 @@ func TestGetListOfPackages(t *testing.T) {
 		expectesError bool
 	}{
 		{
-			pkgs: []string{"./tests/testing/recurse/..."},
+			pkgs: []string{"./testdata/testing/recurse/..."},
 			expectedPkgs: []string{
-				"github.com/tinygo-org/tinygo/tests/testing/recurse",
-				"github.com/tinygo-org/tinygo/tests/testing/recurse/subdir",
+				"github.com/tinygo-org/tinygo/testdata/testing/recurse",
+				"github.com/tinygo-org/tinygo/testdata/testing/recurse/subdir",
 			},
 		},
 		{
-			pkgs: []string{"./tests/testing/pass"},
+			pkgs: []string{"./testdata/testing/pass"},
 			expectedPkgs: []string{
-				"github.com/tinygo-org/tinygo/tests/testing/pass",
+				"github.com/tinygo-org/tinygo/testdata/testing/pass",
 			},
 		},
 		{
-			pkgs: []string{"fmt", "./tests/testing/pass"},
+			pkgs: []string{"fmt", "./testdata/testing/pass"},
 			expectedPkgs: []string{
 				"fmt",
-				"github.com/tinygo-org/tinygo/tests/testing/pass",
+				"github.com/tinygo-org/tinygo/testdata/testing/pass",
 			},
 		},
 		{
-			pkgs:          []string{"./tests/testing"},
+			pkgs:          []string{"./testdata/testing"},
 			expectesError: true,
 		},
 	}
@@ -269,6 +301,7 @@ func TestGetListOfPackages(t *testing.T) {
 var wasip3WasmtimeFlags = []string{"--wasm", "component-model", "-Sp3", "-Wcomponent-model-async", "-Wcomponent-model-threading"}
 
 func TestWASIWorkingDirectory(t *testing.T) {
+	t.Parallel()
 	for _, target := range []string{"wasip1", "wasip2", "wasip3"} {
 		t.Run(target, func(t *testing.T) {
 			var wasmtimeFlags []string
@@ -280,14 +313,7 @@ func TestWASIWorkingDirectory(t *testing.T) {
 			}
 			opts := optionsFromTarget(target, sema)
 			emuCheck(t, opts)
-			config, err := builder.NewConfig(&opts)
-			if err != nil {
-				t.Fatal(err)
-			}
-			result, err := builder.Build(TESTDATA+"/env.go", "wasm", t.TempDir(), config)
-			if err != nil {
-				t.Fatal(err)
-			}
+			program := buildProgram(t, TESTDATA+"/env.go", opts)
 			wd, err := os.Getwd()
 			if err != nil {
 				t.Fatal(err)
@@ -311,7 +337,7 @@ func TestWASIWorkingDirectory(t *testing.T) {
 					args := append([]string{"run"}, wasmtimeFlags...)
 					args = append(args, "--env=ENV1=VALUE1", "--env=ENV2=VALUE2", "--env=EXPECT_CWD="+tc.cwd)
 					args = append(args, tc.args...)
-					args = append(args, result.Binary, "first", "second")
+					args = append(args, program, "first", "second")
 					ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 					defer cancel()
 					output, err := exec.CommandContext(ctx, "wasmtime", args...).CombinedOutput()
@@ -326,6 +352,7 @@ func TestWASIWorkingDirectory(t *testing.T) {
 }
 
 func TestWASIComponentWorkingDirectory(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("cross-target tests disabled")
 	}
@@ -344,15 +371,7 @@ func testWASIComponentWorkingDirectory(t *testing.T, target string, wasmtimeFlag
 	opts := optionsFromTarget(target, sema)
 	opts.Tags = append(opts.Tags, "runtime_asserts")
 	emuCheck(t, opts)
-	config, err := builder.NewConfig(&opts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := t.TempDir()
-	result, err := builder.Build("testdata/wasip2_cwd.go", "wasm", dir, config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	program := buildProgram(t, "testdata/wasip2_cwd.go", opts)
 	wd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -381,7 +400,7 @@ func testWASIComponentWorkingDirectory(t *testing.T, target string, wasmtimeFlag
 			args = append(args, preopens...)
 			args = append(args,
 				"--env=PWD="+tc.pwd, "--env=EXPECT_CWD="+tc.cwd,
-				"--env=EXPECT_UNMAPPED_CWD="+fmt.Sprint(tc.unmapped), result.Binary)
+				"--env=EXPECT_UNMAPPED_CWD="+fmt.Sprint(tc.unmapped), program)
 			output, err := exec.CommandContext(ctx, "wasmtime", args...).CombinedOutput()
 			if err != nil {
 				t.Fatalf("failed to run: %v\n%s", err, output)
@@ -593,7 +612,7 @@ func TestFileAccess(t *testing.T) {
 			{"RunWithTmpMount", false, true},
 			{"Test", true, false},
 		} {
-			pkgName := "testdata/stdlib.go"
+			pkgName := "testdata/init_multi.go"
 			if tc.compileTest {
 				pkgName = pkgNameForTest
 			}

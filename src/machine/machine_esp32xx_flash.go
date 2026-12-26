@@ -1,20 +1,10 @@
-//go:build esp32c3 || esp32c5 || esp32c6 || esp32s3
+//go:build esp32 || esp32c3 || esp32c5 || esp32c6 || esp32s3
 
 package machine
 
 import (
 	"unsafe"
 )
-
-/*
-#include <stdint.h>
-extern int esp_rom_spiflash_read(uint32_t src_addr, uint32_t *data, uint32_t len);
-extern int esp_rom_spiflash_write(uint32_t dest_addr, const uint32_t *data, uint32_t len);
-extern int esp_rom_spiflash_erase_sector(uint32_t sector_num);
-extern int esp_rom_spiflash_unlock(void);
-extern void Cache_Invalidate_Addr(uint32_t addr, uint32_t size);
-*/
-import "C"
 
 // compile-time check for ensuring we fulfill BlockDevice interface
 var _ BlockDevice = flashBlockDevice{}
@@ -26,7 +16,7 @@ type flashBlockDevice struct {
 
 // ReadAt reads the given number of bytes from the block device.
 func (f flashBlockDevice) ReadAt(p []byte, off int64) (n int, err error) {
-	if readAddress(off)+uintptr(len(p)) > FlashDataEnd() {
+	if !flashInRange(off, int64(len(p)), f.Size()) {
 		return 0, errFlashCannotReadPastEOF
 	}
 
@@ -42,6 +32,12 @@ func (f flashBlockDevice) ReadAt(p []byte, off int64) (n int, err error) {
 // If the length of p is not long enough it will be padded with 0xFF bytes.
 // This method assumes that the destination is already erased.
 func (f flashBlockDevice) WriteAt(p []byte, off int64) (n int, err error) {
+	if !flashInRange(off, int64(len(p)), f.Size()) {
+		return 0, errFlashCannotWritePastEOF
+	}
+	if len(p) == 0 {
+		return 0, nil
+	}
 	return f.writeAt(p, off)
 }
 
@@ -77,6 +73,9 @@ func (f flashBlockDevice) EraseBlockSize() int64 {
 // EraseBlockSize to map addresses to blocks.
 // It must not be called from an interrupt or with interrupts disabled.
 func (f flashBlockDevice) EraseBlocks(start, length int64) error {
+	if !flashInRange(start, length, f.Size()/f.EraseBlockSize()) {
+		return errFlashCannotErasePastEOF
+	}
 	return f.eraseBlocks(start, length)
 }
 
@@ -104,73 +103,4 @@ type romSpiflashChip struct {
 	sectorSize uint32
 	pageSize   uint32
 	statusMask uint32
-}
-
-//go:extern rom_spiflash_legacy_data
-var romSpiflashLegacyData *romSpiflashChip
-
-var flashSizeSet bool
-
-// setFlashSize gives the ROM flash routines the chip size from the image
-// header, as update_flash_config in the esp-idf bootloader does.
-func setFlashSize() {
-	if flashSizeSet {
-		return
-	}
-	flashSizeSet = true
-	var header uint32
-	if C.esp_rom_spiflash_read(flashImageOffset, (*C.uint32_t)(unsafe.Pointer(&header)), 4) != 0 {
-		return
-	}
-	// The upper nibble of byte 3 is the flash size, 0 is 1 MB.
-	size := header >> 28
-	if byte(header) == 0xE9 && size <= 7 {
-		romSpiflashLegacyData.chipSize = 1 << 20 << size
-	}
-}
-
-func (f flashBlockDevice) writeAt(p []byte, off int64) (n int, err error) {
-	if readAddress(off)+uintptr(len(p)) > FlashDataEnd() {
-		return 0, errFlashCannotWritePastEOF
-	}
-
-	address := writeAddress(off)
-	padded := flashPad(p, int(f.WriteBlockSize()))
-
-	state, multicore := flashSafeEnter()
-	defer flashSafeExit(state, multicore)
-
-	setFlashSize()
-	C.esp_rom_spiflash_unlock()
-	res := C.esp_rom_spiflash_write(C.uint32_t(address), (*C.uint32_t)(unsafe.Pointer(&padded[0])), C.uint32_t(len(padded)))
-	C.Cache_Invalidate_Addr(C.uint32_t(readAddress(off)), C.uint32_t(len(padded)))
-	if res != 0 {
-		return 0, errFlashCannotWriteData
-	}
-
-	return len(padded), nil
-}
-
-func (f flashBlockDevice) eraseBlocks(start, length int64) error {
-	address := writeAddress(start * f.EraseBlockSize())
-	if readAddress((start+length)*f.EraseBlockSize()) > FlashDataEnd() {
-		return errFlashCannotErasePastEOF
-	}
-
-	state, multicore := flashSafeEnter()
-	defer flashSafeExit(state, multicore)
-
-	setFlashSize()
-	C.esp_rom_spiflash_unlock()
-	sector := address / uint32(f.EraseBlockSize())
-
-	for i := int64(0); i < length; i++ {
-		res := C.esp_rom_spiflash_erase_sector(C.uint32_t(sector + uint32(i)))
-		C.Cache_Invalidate_Addr(C.uint32_t(readAddress((start+i)*f.EraseBlockSize())), C.uint32_t(f.EraseBlockSize()))
-		if res != 0 {
-			return errFlashCannotErasePage
-		}
-	}
-
-	return nil
 }

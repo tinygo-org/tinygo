@@ -48,7 +48,7 @@ type flashBlockDevice struct {
 
 // ReadAt reads the given number of bytes from the block device.
 func (f flashBlockDevice) ReadAt(p []byte, off int64) (n int, err error) {
-	if readAddress(off) > FlashDataEnd() {
+	if !flashInRange(off, int64(len(p)), f.Size()) {
 		return 0, errFlashCannotReadPastEOF
 	}
 
@@ -59,13 +59,31 @@ func (f flashBlockDevice) ReadAt(p []byte, off int64) (n int, err error) {
 }
 
 // WriteAt writes the given number of bytes to the block device.
-// Only word (32 bits) length data can be programmed.
-// If the length of p is not long enough it will be padded with 0xFF bytes.
 // This method assumes that the destination is already erased.
 // With scheduler=cores this must not be called from an interrupt handler or with
 // interrupts disabled; the GC stop-the-world path has the same constraint (see #5610).
 func (f flashBlockDevice) WriteAt(p []byte, off int64) (n int, err error) {
-	return f.writeAt(p, off)
+	if !flashInRange(off, int64(len(p)), f.Size()) {
+		return 0, errFlashCannotWritePastEOF
+	}
+	if len(p) == 0 {
+		return 0, nil
+	}
+	// flash_range_program needs a 256-byte aligned address and length
+	// (RP2040 datasheet 2.8.3.1.3, RP2350 datasheet 5.4.8.11).
+	if off%writeBlockSize == 0 && len(p)%writeBlockSize == 0 {
+		f.writePages(p, off)
+		return len(p), nil
+	}
+	start := off &^ (writeBlockSize - 1)
+	end := (off + int64(len(p)) + writeBlockSize - 1) &^ (writeBlockSize - 1)
+	buf := make([]byte, end-start)
+	for i := range buf {
+		buf[i] = 0xff
+	}
+	copy(buf[off-start:], p)
+	f.writePages(buf, start)
+	return len(p), nil
 }
 
 // Size returns the number of bytes in this block device.
@@ -101,6 +119,9 @@ func (f flashBlockDevice) EraseBlockSize() int64 {
 // With scheduler=cores this must not be called from an interrupt handler or with
 // interrupts disabled; the GC stop-the-world path has the same constraint (see #5610).
 func (f flashBlockDevice) EraseBlocks(start, length int64) error {
+	if !flashInRange(start, length, f.Size()/f.EraseBlockSize()) {
+		return errFlashCannotErasePastEOF
+	}
 	return f.eraseBlocks(start, length)
 }
 

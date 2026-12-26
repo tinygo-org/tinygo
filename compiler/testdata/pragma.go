@@ -131,6 +131,10 @@ func doesHeapAlloc() *int {
 	return new(int)
 }
 
+//go:attribute writes-console-only
+func writesConsoleOnly() {
+}
+
 // Define a function in a different package using a file-level go:linkname.
 // (Same as withLinkageName1, but with the //go:linkname directive detached
 // from the function declaration — see https://github.com/tinygo-org/tinygo/issues/4395)
