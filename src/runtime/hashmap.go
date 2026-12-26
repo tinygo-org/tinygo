@@ -14,7 +14,7 @@ import (
 type hashmap struct {
 	buckets       unsafe.Pointer // pointer to array of buckets
 	typeInfo      *hashmapTypeInfo
-	seed          uintptr
+	seed          hashState
 	count         uintptr
 	keySize       uintptr
 	valueSize     uintptr
@@ -23,7 +23,7 @@ type hashmap struct {
 	bucketBits    uint8
 	flags         uint8
 	keyEqual      func(x, y unsafe.Pointer, n uintptr) bool
-	keyHash       func(key unsafe.Pointer, size, seed uintptr) uint32
+	keyHash       func(state hashState, key unsafe.Pointer, size uintptr) hashState
 }
 
 type hashmapTypeInfo struct {
@@ -150,7 +150,7 @@ func hashmapMake(keySize, valueSize uintptr, sizeHint uintptr, typeInfo unsafe.P
 	return &hashmap{
 		buckets:       buckets,
 		typeInfo:      (*hashmapTypeInfo)(typeInfo),
-		seed:          uintptr(fastrand()),
+		seed:          fastrand(),
 		keySize:       keySize,
 		valueSize:     valueSize,
 		keySlotSize:   keySlotSize,
@@ -194,7 +194,7 @@ func hashmapClear(m *hashmap) {
 func hashmapKeyEqualAlg(alg tinygo.HashmapAlgorithm) func(x, y unsafe.Pointer, n uintptr) bool {
 	switch alg {
 	case tinygo.HashmapAlgorithmBinary:
-		return memCompareBytes
+		return memEqualBytes
 	case tinygo.HashmapAlgorithmString:
 		return hashmapStringEqual
 	default:
@@ -203,12 +203,12 @@ func hashmapKeyEqualAlg(alg tinygo.HashmapAlgorithm) func(x, y unsafe.Pointer, n
 	}
 }
 
-func hashmapKeyHashAlg(alg tinygo.HashmapAlgorithm) func(key unsafe.Pointer, n, seed uintptr) uint32 {
+func hashmapKeyHashAlg(alg tinygo.HashmapAlgorithm) func(state hashState, key unsafe.Pointer, size uintptr) uint32 {
 	switch alg {
 	case tinygo.HashmapAlgorithmBinary:
-		return hash32
+		return hashBytes
 	case tinygo.HashmapAlgorithmString:
-		return hashmapStringPtrHash
+		return hashStringPtr
 	default:
 		// compiler bug :(
 		return nil
@@ -272,13 +272,14 @@ func hashmapSlotValue(m *hashmap, bucket *hashmapBucket, slot uint8) unsafe.Poin
 // Set a specified key to a given value. Grow the map if necessary.
 //
 //go:nopanic index
-func hashmapSet(m *hashmap, key unsafe.Pointer, value unsafe.Pointer, hash uint32) {
+func hashmapSet(m *hashmap, key unsafe.Pointer, value unsafe.Pointer, hashFinal hashState) {
 	if hashmapHasSpaceToGrow(m.bucketBits) && hashmapOverLoadFactor(m.count, m.bucketBits) {
 		hashmapGrow(m)
 		// seed changed when we grew; rehash key with new seed
-		hash = m.keyHash(key, m.keySize, m.seed)
+		hashFinal = m.keyHash(m.seed, key, m.keySize)
 	}
 
+	hash := hashFinish32(hashFinal)
 	tophash := hashmapTopHash(hash)
 	bucket := hashmapBucketAddrForHash(m, hash)
 	var lastBucket *hashmapBucket
@@ -415,7 +416,6 @@ func hashmapCopy(m *hashmap, sizeBits uint8) hashmap {
 	// clone map as empty
 	n := *m
 	n.count = 0
-	n.seed = uintptr(fastrand())
 
 	n.bucketBits = sizeBits
 	numBuckets := uintptr(1) << n.bucketBits
@@ -431,7 +431,7 @@ func hashmapCopy(m *hashmap, sizeBits uint8) hashmap {
 				}
 				key := hashmapSlotKeyData(m, hashmapSlotKey(m, b, j))
 				value := hashmapSlotValueData(m, hashmapSlotValue(m, b, j))
-				h := n.keyHash(key, uintptr(n.keySize), n.seed)
+				h := n.keyHash(n.seed, key, uintptr(n.keySize))
 				hashmapSet(&n, key, value, h)
 			}
 		}
@@ -443,7 +443,7 @@ func hashmapCopy(m *hashmap, sizeBits uint8) hashmap {
 // Get the value of a specified key, or zero the value if not found.
 //
 //go:nopanic index
-func hashmapGet(m *hashmap, key, value unsafe.Pointer, valueSize uintptr, hash uint32) bool {
+func hashmapGet(m *hashmap, key, value unsafe.Pointer, valueSize uintptr, hashFinal hashState) bool {
 	if m == nil {
 		// Getting a value out of a nil map is valid. From the spec:
 		// > if the map is nil or does not contain such an entry, a[x] is the
@@ -452,6 +452,7 @@ func hashmapGet(m *hashmap, key, value unsafe.Pointer, valueSize uintptr, hash u
 		return false
 	}
 
+	hash := hashFinish32(hashFinal)
 	tophash := hashmapTopHash(hash)
 	bucket := hashmapBucketAddrForHash(m, hash)
 
@@ -481,7 +482,7 @@ func hashmapGet(m *hashmap, key, value unsafe.Pointer, valueSize uintptr, hash u
 // map.
 //
 //go:nopanic index
-func hashmapDelete(m *hashmap, key unsafe.Pointer, hash uint32) {
+func hashmapDelete(m *hashmap, key unsafe.Pointer, hashFinal hashState) {
 	if m == nil {
 		// The delete builtin is defined even when the map is nil. From the spec:
 		// > If the map m is nil or the element m[k] does not exist, delete is a
@@ -489,6 +490,7 @@ func hashmapDelete(m *hashmap, key unsafe.Pointer, hash uint32) {
 		return
 	}
 
+	hash := hashFinish32(hashFinal)
 	tophash := hashmapTopHash(hash)
 	bucket := hashmapBucketAddrForHash(m, hash)
 
@@ -583,8 +585,8 @@ func hashmapNext(m *hashmap, it *hashmapIterator, key, value unsafe.Pointer) boo
 
 			// Our view of the buckets doesn't match the parent map.
 			// Look up the key in the new buckets and return that value if it exists
-			hash := m.keyHash(key, m.keySize, m.seed)
-			ok := hashmapGet(m, key, value, m.valueSize, hash)
+			state := m.keyHash(m.seed, key, m.keySize)
+			ok := hashmapGet(m, key, value, m.valueSize, state)
 			if !ok {
 				// doesn't exist in parent map; try next key
 				continue
@@ -602,8 +604,8 @@ func hashmapBinarySet(m *hashmap, key, value unsafe.Pointer) {
 	if m == nil {
 		nilMapPanic()
 	}
-	hash := hash32(key, m.keySize, m.seed)
-	hashmapSet(m, key, value, hash)
+	state := hashBytes(m.seed, key, m.keySize)
+	hashmapSet(m, key, value, state)
 }
 
 func hashmapBinaryGet(m *hashmap, key, value unsafe.Pointer, valueSize uintptr) bool {
@@ -611,20 +613,20 @@ func hashmapBinaryGet(m *hashmap, key, value unsafe.Pointer, valueSize uintptr) 
 		memzero(value, uintptr(valueSize))
 		return false
 	}
-	hash := hash32(key, m.keySize, m.seed)
-	return hashmapGet(m, key, value, valueSize, hash)
+	state := hashBytes(m.seed, key, m.keySize)
+	return hashmapGet(m, key, value, valueSize, state)
 }
 
 func hashmapBinaryDelete(m *hashmap, key unsafe.Pointer) {
 	if m == nil {
 		return
 	}
-	hash := hash32(key, m.keySize, m.seed)
-	hashmapDelete(m, key, hash)
+	state := hashBytes(m.seed, key, m.keySize)
+	hashmapDelete(m, key, state)
 }
 
 // Hashmap with compiler-generated key hash/equal functions.
-// Unlike the binary path (which uses hash32/memCompareBytes), these use the
+// Unlike the binary path (which uses hash32/memEqualBytes), these use the
 // type-specific keyHash and keyEqual function pointers stored in the hashmap
 // struct. This is used for composite key types (e.g. structs containing
 // strings) where the compiler generates specialized hash/equal functions.
@@ -633,8 +635,8 @@ func hashmapGenericSet(m *hashmap, key, value unsafe.Pointer) {
 	if m == nil {
 		nilMapPanic()
 	}
-	hash := m.keyHash(key, m.keySize, m.seed)
-	hashmapSet(m, key, value, hash)
+	state := m.keyHash(m.seed, key, m.keySize)
+	hashmapSet(m, key, value, state)
 }
 
 func hashmapGenericGet(m *hashmap, key, value unsafe.Pointer, valueSize uintptr) bool {
@@ -642,16 +644,16 @@ func hashmapGenericGet(m *hashmap, key, value unsafe.Pointer, valueSize uintptr)
 		memzero(value, uintptr(valueSize))
 		return false
 	}
-	hash := m.keyHash(key, m.keySize, m.seed)
-	return hashmapGet(m, key, value, valueSize, hash)
+	state := m.keyHash(m.seed, key, m.keySize)
+	return hashmapGet(m, key, value, valueSize, state)
 }
 
 func hashmapGenericDelete(m *hashmap, key unsafe.Pointer) {
 	if m == nil {
 		return
 	}
-	hash := m.keyHash(key, m.keySize, m.seed)
-	hashmapDelete(m, key, hash)
+	state := m.keyHash(m.seed, key, m.keySize)
+	hashmapDelete(m, key, state)
 }
 
 // hashmapMakeGeneric creates a new hashmap with compiler-provided hash and
@@ -659,8 +661,9 @@ func hashmapGenericDelete(m *hashmap, key unsafe.Pointer) {
 // key types like structs containing strings.
 func hashmapMakeGeneric(keySize, valueSize uintptr, sizeHint uintptr,
 	typeInfo unsafe.Pointer,
-	keyHash func(key unsafe.Pointer, size, seed uintptr) uint32,
-	keyEqual func(x, y unsafe.Pointer, n uintptr) bool) *hashmap {
+	keyHash func(state hashState, key unsafe.Pointer, size uintptr) hashState,
+	keyEqual func(x, y unsafe.Pointer, n uintptr) bool,
+) *hashmap {
 	bucketBits := uint8(0)
 	for hashmapHasSpaceToGrow(bucketBits) && hashmapOverLoadFactor(sizeHint, bucketBits) {
 		bucketBits++
@@ -684,7 +687,7 @@ func hashmapMakeGeneric(keySize, valueSize uintptr, sizeHint uintptr,
 	return &hashmap{
 		buckets:       buckets,
 		typeInfo:      (*hashmapTypeInfo)(typeInfo),
-		seed:          uintptr(fastrand()),
+		seed:          fastrand(),
 		keySize:       keySize,
 		valueSize:     valueSize,
 		keySlotSize:   keySlotSize,
@@ -702,22 +705,12 @@ func hashmapStringEqual(x, y unsafe.Pointer, n uintptr) bool {
 	return *(*string)(x) == *(*string)(y)
 }
 
-func hashmapStringHash(s string, seed uintptr) uint32 {
-	_s := (*_string)(unsafe.Pointer(&s))
-	return hash32(unsafe.Pointer(_s.ptr), uintptr(_s.length), seed)
-}
-
-func hashmapStringPtrHash(sptr unsafe.Pointer, size uintptr, seed uintptr) uint32 {
-	_s := *(*_string)(sptr)
-	return hash32(unsafe.Pointer(_s.ptr), uintptr(_s.length), seed)
-}
-
 func hashmapStringSet(m *hashmap, key string, value unsafe.Pointer) {
 	if m == nil {
 		nilMapPanic()
 	}
-	hash := hashmapStringHash(key, m.seed)
-	hashmapSet(m, unsafe.Pointer(&key), value, hash)
+	state := hashString(m.seed, key)
+	hashmapSet(m, unsafe.Pointer(&key), value, state)
 }
 
 func hashmapStringGet(m *hashmap, key string, value unsafe.Pointer, valueSize uintptr) bool {
@@ -725,57 +718,14 @@ func hashmapStringGet(m *hashmap, key string, value unsafe.Pointer, valueSize ui
 		memzero(value, uintptr(valueSize))
 		return false
 	}
-	hash := hashmapStringHash(key, m.seed)
-	return hashmapGet(m, unsafe.Pointer(&key), value, valueSize, hash)
+	state := hashString(m.seed, key)
+	return hashmapGet(m, unsafe.Pointer(&key), value, valueSize, state)
 }
 
 func hashmapStringDelete(m *hashmap, key string) {
 	if m == nil {
 		return
 	}
-	hash := hashmapStringHash(key, m.seed)
-	hashmapDelete(m, unsafe.Pointer(&key), hash)
-}
-
-// Hashmap with interface keys (for everything else).
-
-func hashmapNopHash(ptr unsafe.Pointer, size uintptr, seed uintptr) uint32 {
-	return 0
-}
-
-func hashmapFloat32Hash(ptr unsafe.Pointer, size uintptr, seed uintptr) uint32 {
-	if f := *(*float32)(ptr); f != f {
-		// NaN is never equal to itself, so give each one a random hash, as Go does.
-		return fastrand()
-	}
-	f := *(*uint32)(ptr)
-	if f == 0x80000000 {
-		// convert -0 to 0 for hashing
-		f = 0
-	}
-	return hash32(unsafe.Pointer(&f), 4, seed)
-}
-
-func hashmapFloat64Hash(ptr unsafe.Pointer, size uintptr, seed uintptr) uint32 {
-	if f := *(*float64)(ptr); f != f {
-		// NaN is never equal to itself, so give each one a random hash, as Go does.
-		return fastrand()
-	}
-	f := *(*uint64)(ptr)
-	if f == 0x8000000000000000 {
-		// convert -0 to 0 for hashing
-		f = 0
-	}
-	return hash32(unsafe.Pointer(&f), 8, seed)
-}
-
-// NOTE: This is impemented by internal/reflectlite.
-func hashmapInterfaceHash(iptr unsafe.Pointer, size uintptr, seed uintptr) uint32
-
-func hashmapInterfaceEqual(x, y unsafe.Pointer, n uintptr) bool {
-	return *(*any)(x) == *(*any)(y)
-}
-
-func hashCombine(a, b uint32) uint32 {
-	return (a * 31) ^ b
+	state := hashString(m.seed, key)
+	hashmapDelete(m, unsafe.Pointer(&key), state)
 }

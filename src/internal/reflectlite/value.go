@@ -2215,7 +2215,7 @@ func hashmapMake(keySize, valueSize uintptr, sizeHint uintptr, typeInfo unsafe.P
 //go:linkname hashmapMakeGeneric runtime.hashmapMakeGeneric
 func hashmapMakeGeneric(keySize, valueSize uintptr, sizeHint uintptr,
 	typeInfo unsafe.Pointer,
-	keyHash func(key unsafe.Pointer, size, seed uintptr) uint32,
+	keyHash func(state hashState, key unsafe.Pointer, size uintptr) hashState,
 	keyEqual func(x, y unsafe.Pointer, n uintptr) bool,
 ) unsafe.Pointer
 

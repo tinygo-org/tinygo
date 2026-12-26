@@ -120,26 +120,24 @@ entry:
 }
 
 ; Function Attrs: nounwind
-define linkonce_odr i32 @_tinygo_array_hash_str(ptr readonly captures(none) %key, i32 range(i32 8, 2147483641) %size, i32 %seed, ptr %context) unnamed_addr #1 {
+define linkonce_odr i32 @_tinygo_array_hash_str(i32 %state, ptr readonly captures(none) %ptr, i32 range(i32 8, 2147483641) %size, ptr %context) unnamed_addr #1 {
 entry:
   br label %loop
 
 loop:                                             ; preds = %loop, %entry
   %offset.prev = phi i32 [ %size, %entry ], [ %offset, %loop ]
-  %hash.prev = phi i32 [ 0, %entry ], [ %hash, %loop ]
+  %state.prev = phi i32 [ %state, %entry ], [ %state.next, %loop ]
   %offset = add nsw i32 %offset.prev, -8
-  %elem = getelementptr inbounds i8, ptr %key, i32 %offset
-  %hash.elem = call i32 @runtime.hashmapStringPtrHash(ptr dereferenceable(8) %elem, i32 8, i32 %seed, ptr undef) #4
-  %hash.prev.mul = mul i32 %hash.prev, 31
-  %hash = xor i32 %hash.prev.mul, %hash.elem
+  %elem = getelementptr inbounds i8, ptr %ptr, i32 %offset
+  %state.next = call i32 @runtime.hashStringPtr(i32 %state.prev, ptr dereferenceable(8) %elem, i32 8, ptr undef) #4
   %done = icmp eq i32 %offset, 0
   br i1 %done, label %ret, label %loop
 
 ret:                                              ; preds = %loop
-  ret i32 %hash
+  ret i32 %state.next
 }
 
-declare i32 @runtime.hashmapStringPtrHash(ptr, i32, i32, ptr) #0
+declare i32 @runtime.hashStringPtr(i32, ptr, i32, ptr) #0
 
 ; Function Attrs: nounwind
 define linkonce_odr i1 @_tinygo_array_cmp_str(ptr readonly captures(none) %x, ptr readonly captures(none) %y, i32 range(i32 8, 2147483641) %size, ptr %context) unnamed_addr #1 {
@@ -150,7 +148,7 @@ loop:                                             ; preds = %next, %entry
   %offset = phi i32 [ 0, %entry ], [ %offset.next, %next ]
   %x.elem = getelementptr inbounds nuw i8, ptr %x, i32 %offset
   %y.elem = getelementptr inbounds nuw i8, ptr %y, i32 %offset
-  %eq.elem = call i1 @runtime.memCompareString(ptr dereferenceable(8) %x.elem, ptr dereferenceable(8) %y.elem, i32 8, ptr undef) #4
+  %eq.elem = call i1 @runtime.memEqualString(ptr dereferenceable(8) %x.elem, ptr dereferenceable(8) %y.elem, i32 8, ptr undef) #4
   br i1 %eq.elem, label %next, label %ret
 
 next:                                             ; preds = %loop
@@ -162,7 +160,7 @@ ret:                                              ; preds = %next, %loop
   ret i1 %eq.elem
 }
 
-declare i1 @runtime.memCompareString(ptr dereferenceable_or_null(8), ptr dereferenceable_or_null(8), i32, ptr) #0
+declare i1 @runtime.memEqualString(ptr dereferenceable_or_null(8), ptr dereferenceable_or_null(8), i32, ptr) #0
 
 declare ptr @runtime.hashmapMakeGeneric(i32, i32, i32, ptr, ptr, ptr, ptr, ptr, ptr) #0
 

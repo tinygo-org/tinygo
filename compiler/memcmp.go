@@ -9,16 +9,16 @@ import (
 )
 
 // memHashWithPattern hashes a value in memory.
-func (c *context) memHashWithPattern(b llvm.Builder, pattern memCmpPattern, ptr, seed llvm.Value, name string) llvm.Value {
+func (c *context) memHashWithPattern(b llvm.Builder, pattern memCmpPattern, state, ptr llvm.Value, name string) llvm.Value {
 	// Get or create the pattern hash function.
 	fn := c.memHashFunc(pattern)
 
 	// Call the function.
 	size := pattern.size()
 	call := b.CreateCall(fn.GlobalValueType(), fn, []llvm.Value{
+		state,
 		ptr,
 		llvm.ConstInt(c.uintptrType, size, false),
-		seed,
 		c.dataPtrUndef,
 	}, name)
 
@@ -26,7 +26,7 @@ func (c *context) memHashWithPattern(b llvm.Builder, pattern memCmpPattern, ptr,
 		// Mark the whole type memory as dereferenceable.
 		// This permits insertion of speculative loads by LLVM.
 		dereferenceableAttr := c.ctx.CreateEnumAttribute(llvm.AttributeKindID("dereferenceable"), size)
-		call.AddCallSiteAttribute(1, dereferenceableAttr)
+		call.AddCallSiteAttribute(2, dereferenceableAttr)
 	}
 
 	return call
@@ -51,12 +51,12 @@ func (c *context) memHashFunc(pattern memCmpPattern) llvm.Value {
 }
 
 var memHashPrimitiveFuncs = [...]string{
-	memCmpKindNop:       "hashmapNopHash",
-	memCmpKindByte:      "hash32",
-	memCmpKindFloat32:   "hashmapFloat32Hash",
-	memCmpKindFloat64:   "hashmapFloat64Hash",
-	memCmpKindString:    "hashmapStringPtrHash",
-	memCmpKindInterface: "hashmapInterfaceHash",
+	memCmpKindNop:       "hashNop",
+	memCmpKindByte:      "hashBytes",
+	memCmpKindFloat32:   "hashFloat32",
+	memCmpKindFloat64:   "hashFloat64",
+	memCmpKindString:    "hashStringPtr",
+	memCmpKindInterface: "hashInterface",
 }
 
 // memHashArrayFunc finds or creates a function to hash an array in memory.
@@ -66,10 +66,10 @@ func (c *context) memHashArrayFunc(pattern memCmpPattern) llvm.Value {
 	// Some types have specialized hash functions in runtime.
 	switch pattern {
 	case memCmpNop:
-		_, fn := c.getRuntimeFunction("hashmapNopHash")
+		_, fn := c.getRuntimeFunction("hashNop")
 		return fn
 	case memCmpByte:
-		_, fn := c.getRuntimeFunction("hash32")
+		_, fn := c.getRuntimeFunction("hashBytes")
 		return fn
 	}
 
@@ -81,10 +81,10 @@ func (c *context) memHashArrayFunc(pattern memCmpPattern) llvm.Value {
 
 	// Create the LLVM function.
 	fn := c.defineMemHashFunc(funcName)
-	keyPtr := fn.Param(0)
-	size := fn.Param(1)
-	seed := fn.Param(2)
-	c.memCmpPatternArraySizeAttr(fn, 2, pattern)
+	initialState := fn.Param(0)
+	keyPtr := fn.Param(1)
+	size := fn.Param(2)
+	c.memCmpPatternArraySizeAttr(fn, 3, pattern)
 
 	// Create the loop entry path.
 	b := c.ctx.NewBuilder()
@@ -95,7 +95,7 @@ func (c *context) memHashArrayFunc(pattern memCmpPattern) llvm.Value {
 	b.CreateBr(loopBlock)
 	b.SetInsertPointAtEnd(loopBlock)
 	prevOffset := b.CreatePHI(c.uintptrType, "offset.prev")
-	prevHash := b.CreatePHI(c.i32, "hash.prev")
+	prevState := b.CreatePHI(c.i32, "state.prev")
 
 	// Compute the new element offset.
 	offset := b.CreateNSWSub(prevOffset, llvm.ConstInt(c.uintptrType, pattern.size(), false), "offset")
@@ -104,11 +104,7 @@ func (c *context) memHashArrayFunc(pattern memCmpPattern) llvm.Value {
 	element := b.CreateInBoundsGEP(c.i8, keyPtr, []llvm.Value{offset}, "elem")
 
 	// Hash the element.
-	elemHash := c.memHashWithPattern(b, pattern, element, seed, "hash.elem")
-
-	// Combine the hash from the previous iteration.
-	prevHashMul := b.CreateMul(prevHash, llvm.ConstInt(c.i32, 31, false), "hash.prev.mul")
-	hash := b.CreateXor(prevHashMul, elemHash, "hash")
+	nextState := c.memHashWithPattern(b, pattern, prevState, element, "state.next")
 
 	// Exit the loop if there are no more elements.
 	done := b.CreateICmp(llvm.IntEQ, offset, c.uintptrZero, "done")
@@ -118,14 +114,14 @@ func (c *context) memHashArrayFunc(pattern memCmpPattern) llvm.Value {
 		[]llvm.Value{size, offset},
 		[]llvm.BasicBlock{entryBlock, loopBlock},
 	)
-	prevHash.AddIncoming(
-		[]llvm.Value{llvm.ConstNull(c.i32), hash},
+	prevState.AddIncoming(
+		[]llvm.Value{initialState, nextState},
 		[]llvm.BasicBlock{entryBlock, loopBlock},
 	)
 
 	// Return the resulting hash.
 	b.SetInsertPointAtEnd(retBlock)
-	b.CreateRet(hash)
+	b.CreateRet(nextState)
 
 	return fn
 }
@@ -140,38 +136,33 @@ func (c *context) memHashStructFunc(pattern *memCmpStruct) llvm.Value {
 
 	// Create the LLVM function.
 	fn := c.defineMemHashFunc(funcName)
-	keyPtr := fn.Param(0)
-	seed := fn.Param(2)
+	state := fn.Param(0)
+	keyPtr := fn.Param(1)
 
 	// Hash the fields.
 	b := c.ctx.NewBuilder()
 	defer b.Dispose()
 	b.SetInsertPointAtEnd(c.ctx.AddBasicBlock(fn, ""))
-	multiplier := llvm.ConstInt(c.i32, 31, false)
-	hash := llvm.ConstNull(c.i32)
 	for _, field := range pattern.fields {
 		// Compute the field pointer.
 		offset := llvm.ConstInt(c.uintptrType, field.offset, false)
 		fieldPtr := b.CreateInBoundsGEP(c.i8, keyPtr, []llvm.Value{offset}, "field.ptr")
 
 		// Hash the field.
-		fieldHash := c.memHashWithPattern(b, field.element, fieldPtr, seed, "field.hash")
-
-		// Merge the field hash.
-		hash = b.CreateXor(b.CreateMul(hash, multiplier, ""), fieldHash, "")
+		state = c.memHashWithPattern(b, field.element, state, fieldPtr, "field.hash")
 	}
 
-	// Return the resulting hash.
-	b.CreateRet(hash)
+	// Return the resulting hash state.
+	b.CreateRet(state)
 
 	return fn
 }
 
 func (c *context) defineMemHashFunc(name string) llvm.Value {
 	// Create the function type.
-	// (key ptr, size uintptr, seed uintptr, context ptr) -> i32
+	// (state uint32, ptr unsafe.Pointer, size uintptr, context unsafe.Pointer) -> uint32
 	fnType := llvm.FunctionType(c.i32, []llvm.Type{
-		c.dataPtrType, c.uintptrType, c.uintptrType, c.dataPtrType,
+		c.i32, c.dataPtrType, c.uintptrType, c.dataPtrType,
 	}, false)
 
 	// Create the function.
@@ -181,17 +172,17 @@ func (c *context) defineMemHashFunc(name string) llvm.Value {
 	c.addStandardAttributes(fn)
 
 	// Set the argument names.
-	fn.Param(0).SetName("key")
-	fn.Param(1).SetName("size")
-	fn.Param(2).SetName("seed")
+	fn.Param(0).SetName("state")
+	fn.Param(1).SetName("ptr")
+	fn.Param(2).SetName("size")
 	fn.Param(3).SetName("context")
 
 	// The arguments are not captured.
-	fn.AddAttributeAtIndex(1, c.nocapture)
+	fn.AddAttributeAtIndex(2, c.nocapture)
 
 	// The arguments are not modified.
 	readonlyAttr := c.ctx.CreateEnumAttribute(llvm.AttributeKindID("readonly"), 0)
-	fn.AddAttributeAtIndex(1, readonlyAttr)
+	fn.AddAttributeAtIndex(2, readonlyAttr)
 
 	return fn
 }
@@ -271,12 +262,12 @@ func (c *context) memCmpFunc(pattern memCmpPattern) llvm.Value {
 }
 
 var memCmpPrimitiveFuncs = [...]string{
-	memCmpKindNop:       "memCompareNop",
-	memCmpKindByte:      "memCompareBytes",
-	memCmpKindFloat32:   "memCompareFloat32",
-	memCmpKindFloat64:   "memCompareFloat64",
-	memCmpKindString:    "memCompareString",
-	memCmpKindInterface: "memCompareInterface",
+	memCmpKindNop:       "memEqualNop",
+	memCmpKindByte:      "memEqualBytes",
+	memCmpKindFloat32:   "memEqualFloat32",
+	memCmpKindFloat64:   "memEqualFloat64",
+	memCmpKindString:    "memEqualString",
+	memCmpKindInterface: "memEqualInterface",
 }
 
 // memCmpArrayFunc finds or creates a function to compare an array in memory.
@@ -286,10 +277,10 @@ func (c *context) memCmpArrayFunc(pattern memCmpPattern) llvm.Value {
 	// Some types have specialized comparison functions in runtime.
 	switch pattern {
 	case memCmpNop:
-		_, fn := c.getRuntimeFunction("memCompareNop")
+		_, fn := c.getRuntimeFunction("memEqualNop")
 		return fn
 	case memCmpByte:
-		_, fn := c.getRuntimeFunction("memCompareBytes")
+		_, fn := c.getRuntimeFunction("memEqualBytes")
 		return fn
 	}
 
@@ -642,7 +633,7 @@ func (c *context) defineMemIsZeroFunc(name string) llvm.Value {
 }
 
 // isByteComparable reports whether t can be compared with
-// runtime.memCompareBytes.
+// runtime.memEqualBytes.
 func (c *context) isByteComparable(t types.Type) bool {
 	// Get the memory comparison pattern for the type.
 	pattern := c.memCmpPattern(t)

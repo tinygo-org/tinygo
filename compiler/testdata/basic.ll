@@ -50,7 +50,7 @@ deref.next:                                       ; preds = %entry
   br i1 %1, label %deref.throw, label %deref.next1
 
 deref.next1:                                      ; preds = %deref.next
-  %2 = call i1 @runtime.memCompareBytes(ptr dereferenceable(4096) %x, ptr dereferenceable(4096) %y, i32 4096, ptr undef) #4
+  %2 = call i1 @runtime.memEqualBytes(ptr dereferenceable(4096) %x, ptr dereferenceable(4096) %y, i32 4096, ptr undef) #4
   ret i1 %2
 
 deref.throw:                                      ; preds = %deref.next, %entry
@@ -63,7 +63,7 @@ unwind.return:                                    ; preds = %deref.throw
 
 declare void @runtime.nilPanic(ptr) #2
 
-declare i1 @runtime.memCompareBytes(ptr, ptr, i32, ptr) #0
+declare i1 @runtime.memEqualBytes(ptr, ptr, i32, ptr) #0
 
 ; Function Attrs: nounwind
 define hidden i1 @main.notEqualByteArray(ptr dereferenceable_or_null(4096) %x, ptr dereferenceable_or_null(4096) %y, ptr %context) unnamed_addr #1 {
@@ -76,7 +76,7 @@ deref.next:                                       ; preds = %entry
   br i1 %1, label %deref.throw, label %deref.next1
 
 deref.next1:                                      ; preds = %deref.next
-  %2 = call i1 @runtime.memCompareBytes(ptr dereferenceable(4096) %x, ptr dereferenceable(4096) %y, i32 4096, ptr undef) #4
+  %2 = call i1 @runtime.memEqualBytes(ptr dereferenceable(4096) %x, ptr dereferenceable(4096) %y, i32 4096, ptr undef) #4
   %3 = xor i1 %2, true
   ret i1 %3
 
@@ -123,7 +123,7 @@ deref.next1:                                      ; preds = %gep.next
   store i8 %.unpack7, ptr %t0.repack14, align 1
   %t0.repack16 = getelementptr inbounds nuw i8, ptr %t0, i32 4
   store i8 %.unpack9, ptr %t0.repack16, align 1
-  %1 = call i1 @runtime.memCompareBytes(ptr dereferenceable(5) %t0, ptr dereferenceable(5) %x, i32 5, ptr undef) #4
+  %1 = call i1 @runtime.memEqualBytes(ptr dereferenceable(5) %t0, ptr dereferenceable(5) %x, i32 5, ptr undef) #4
   ret i1 %1
 
 deref.throw:                                      ; preds = %gep.next, %deref.next, %entry

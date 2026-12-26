@@ -19,33 +19,29 @@ type stringIterator struct {
 }
 
 // Return true iff the strings match.
-//
-//go:nopanic index
 func stringEqual(x, y string) bool {
 	if len(x) != len(y) {
 		return false
 	}
-	for i := uintptr(0); i < uintptr(len(x)) && i < uintptr(len(y)); i++ {
-		if x[i] != y[i] {
-			return false
-		}
-	}
-	return true
+	return memcmp(
+		unsafe.Pointer(unsafe.StringData(x)),
+		unsafe.Pointer(unsafe.StringData(y)),
+		uintptr(len(x)),
+	) == 0
 }
 
 // Return true iff x < y.
-//
-//go:nopanic index
 func stringLess(x, y string) bool {
-	for i := uintptr(0); i < uintptr(len(x)) && i < uintptr(len(y)); i++ {
-		if x[i] < y[i] {
-			return true
-		}
-		if x[i] > y[i] {
-			return false
-		}
+	cmp := memcmp(
+		unsafe.Pointer(unsafe.StringData(x)),
+		unsafe.Pointer(unsafe.StringData(y)),
+		min(uintptr(len(x)), uintptr(len(y))),
+	)
+	if cmp != 0 {
+		return cmp < 0
+	} else {
+		return len(x) < len(y)
 	}
-	return len(x) < len(y)
 }
 
 // Add two strings together.
