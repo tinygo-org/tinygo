@@ -28,6 +28,7 @@ import (
 // software.
 type Conn struct {
 	net.Conn
+	err error
 }
 
 // ConnectionState returns basic TLS details about the connection. TINYGO:
@@ -44,7 +45,23 @@ func (c *Conn) Handshake() error {
 
 // HandshakeContext is the context-aware variant of Handshake. TINYGO: no-op.
 func (c *Conn) HandshakeContext(ctx context.Context) error {
-	return nil
+	return c.err
+}
+
+// Read reads data from the connection, or fails where this target has no TLS.
+func (c *Conn) Read(b []byte) (int, error) {
+	if c.err != nil {
+		return 0, c.err
+	}
+	return c.Conn.Read(b)
+}
+
+// Write writes data to the connection, or fails where this target has no TLS.
+func (c *Conn) Write(b []byte) (int, error) {
+	if c.err != nil {
+		return 0, c.err
+	}
+	return c.Conn.Write(b)
 }
 
 // NetConn returns the underlying connection that is wrapped by c.
@@ -57,7 +74,7 @@ func (c *Conn) NetConn() net.Conn {
 // The config cannot be nil: users must set either ServerName or
 // InsecureSkipVerify in the config.
 func Client(conn net.Conn, config *Config) *Conn {
-	return &Conn{Conn: conn}
+	return &Conn{Conn: conn, err: errNoTLS}
 }
 
 // Server returns a new TLS server side connection
@@ -65,7 +82,7 @@ func Client(conn net.Conn, config *Config) *Conn {
 // The configuration config must be non-nil and must include
 // at least one certificate or else set GetCertificate.
 func Server(conn net.Conn, config *Config) *Conn {
-	return &Conn{Conn: conn}
+	return &Conn{Conn: conn, err: errNoTLS}
 }
 
 // A listener implements a network listener (net.Listener) for TLS connections.
