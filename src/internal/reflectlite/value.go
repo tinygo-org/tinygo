@@ -1731,11 +1731,17 @@ func MakeSlice(typ Type, len, cap int) Value {
 	}
 }
 
+// The compiler assumes these limits for slice lengths, see maxSliceAllocationSize.
+const (
+	maxSliceLen   = uintptr(min(uint64(^uintptr(0)), math.MaxInt))
+	maxSliceBytes = uintptr(min(uint64(maxSliceLen), 1<<48))
+)
+
 func SliceAt(typ Type, p unsafe.Pointer, n int) Value {
-	maxSize := ^uintptr(0)
+	maxSize := maxSliceLen
 	elementSize := typ.Size()
-	if elementSize > 1 {
-		maxSize /= elementSize
+	if elementSize != 0 {
+		maxSize = maxSliceBytes / elementSize
 	}
 	if n < 0 || uint(n) > uint(maxSize) || p == nil && n != 0 {
 		slicePanic()
