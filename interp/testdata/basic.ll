@@ -45,7 +45,8 @@ entry:
   ; test the following pattern:
   ;     func someValue() int // extern function
   ;     var nonConst1 = [4]int{someValue(), 0, 0, 0}
-  %value1 = call i64 @someValue()
+  ; The call must keep the integer extension attributes.
+  %value1 = call signext i64 @someValue(i32 signext 1, i8 zeroext 2)
   %gep1 = getelementptr [4 x i64], ptr @main.nonConst1, i32 0, i32 0
   store i64 %value1, ptr %gep1
 
@@ -105,7 +106,7 @@ entry:
   ret void
 }
 
-declare i64 @someValue()
+declare signext i64 @someValue(i32 signext, i8 zeroext)
 
 declare void @modifyExternal(ptr)
 

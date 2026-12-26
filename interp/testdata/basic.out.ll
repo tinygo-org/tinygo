@@ -20,7 +20,7 @@ define void @runtime.initAll() unnamed_addr {
 entry:
   call void @runtime.printint64(i64 5)
   call void @runtime.printnl()
-  %value1 = call i64 @someValue()
+  %value1 = call signext i64 @someValue(i32 signext 1, i8 zeroext 2)
   store i64 %value1, ptr @main.nonConst1, align 8
   %value2 = load i64, ptr @main.nonConst1, align 8
   store i64 %value2, ptr @main.nonConst2, align 8
@@ -55,7 +55,7 @@ entry:
   ret void
 }
 
-declare i64 @someValue() local_unnamed_addr
+declare signext i64 @someValue(i32 signext, i8 zeroext) local_unnamed_addr
 
 declare void @modifyExternal(ptr) local_unnamed_addr
 

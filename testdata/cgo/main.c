@@ -187,6 +187,12 @@ __attribute__((noinline)) int *returnArgument(int *p) {
 	return p;
 }
 
+int truncate64(long long n);
+
+long addTruncated(int n, long long wide, smallStruct s) {
+	return n + (long)truncate64(wide) + s.a;
+}
+
 int weakValue = 2;
 
 int weakFunc(void) {

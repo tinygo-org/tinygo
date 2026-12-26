@@ -421,6 +421,7 @@ func CompilePackage(moduleName string, pkg *loader.Package, ssaPkg *ssa.Package,
 	irbuilder := c.mod.NewBuilder()
 	defer irbuilder.Dispose()
 	c.createPackage(irbuilder, ssaPkg)
+	c.extendCallIntegers()
 
 	// see: https://reviews.llvm.org/D18355
 	if c.Debug {
