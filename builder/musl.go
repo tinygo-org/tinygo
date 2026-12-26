@@ -139,6 +139,7 @@ var libMusl = Library{
 			"internal/defsysinfo.c",
 			"internal/intscan.c",
 			"internal/libc.c",
+			"internal/procfdname.c",
 			"internal/shgetc.c",
 			"internal/syscall_ret.c",
 			"internal/vdso.c",
@@ -153,8 +154,10 @@ var libMusl = Library{
 			"misc/*.c",
 			"multibyte/*.c",
 			"sched/*.c",
+			"select/*.c",
 			"signal/" + arch + "/*.s",
 			"signal/*.c",
+			"stat/*.c",
 			"stdio/*.c",
 			"stdlib/*.c",
 			"string/*.c",
@@ -165,14 +168,13 @@ var libMusl = Library{
 			"process/*.c",
 		}
 
-		if arch == "arm" {
-			// These files need to be added to the start for some reason.
-			globs = append([]string{"thread/arm/*.c"}, globs...)
+		if arch == "arm" || arch == "aarch64" {
+			// These files must come first to override the generic files.
+			globs = append([]string{"thread/" + arch + "/*.c"}, globs...)
 		}
 
-		if arch != "aarch64" && arch != "mips" {
-			//aarch64 and mips have no architecture specific code, either they
-			// are not supported or don't need any?
+		if arch != "mips" {
+			// There is no process/mips directory.
 			globs = append([]string{"process/" + arch + "/*.s"}, globs...)
 		}
 

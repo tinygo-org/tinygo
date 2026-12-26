@@ -239,6 +239,9 @@ func main() {
 	println("CGo fmax(1, 2):", C.fmax(1, 2))
 	println("CGo fmin(1, 2):", C.fmin(1, 2))
 
+	// libc: test localtime, which reads the time zone file.
+	println("C localtime year:", C.localYear())
+
 	// libc: test basic stdio functionality
 	putsBuf := []byte("line written using C puts\x00")
 	C.puts((*C.char)(unsafe.Pointer(&putsBuf[0])))
