@@ -255,11 +255,26 @@ func TestTinyGoRWMutex(t *testing.T) {
 	if m.TryLock() {
 		t.Fatalf("TryLock succeeded with mutex locked")
 	}
+	if m.TryRLock() {
+		t.Fatalf("TryRLock succeeded with mutex locked")
+	}
 	m.Unlock()
 	if !m.TryLock() {
 		t.Fatalf("TryLock failed with mutex unlocked")
 	}
 	m.Unlock()
+
+	if !m.TryRLock() {
+		t.Fatalf("TryRLock failed with mutex unlocked")
+	}
+	if !m.TryRLock() {
+		t.Fatalf("TryRLock failed with mutex rlocked")
+	}
+	if m.TryLock() {
+		t.Fatalf("TryLock succeeded with mutex rlocked")
+	}
+	m.RUnlock()
+	m.RUnlock()
 
 	c := make(chan bool)
 	for range 10 {

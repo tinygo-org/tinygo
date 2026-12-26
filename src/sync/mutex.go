@@ -172,7 +172,7 @@ func (rw *RWMutex) rUnlockSlow(readers int32) {
 func (rw *RWMutex) TryRLock() bool {
 	for {
 		c := rw.readers.Load()
-		if c < 0 {
+		if int32(c) < 0 {
 			// There is a writer waiting or writing.
 			return false
 		}
