@@ -737,9 +737,9 @@ var (
 // SPIConfig configures a SPI peripheral on the ESP32. Make sure to set at least
 // SCK, SDO and SDI (possibly to NoPin if not in use). The default for LSBFirst
 // (false) and Mode (0) are good for most applications. The frequency defaults
-// to 1MHz if not set but can be configured up to 40MHz. Possible values are
-// 40MHz and integer divisions from 40MHz such as 20MHz, 13.3MHz, 10MHz, 8MHz,
-// etc.
+// to 4MHz if not set but can be configured from 4883Hz up to 40MHz. Possible
+// values are 40MHz and integer divisions from 40MHz such as 20MHz, 13.3MHz,
+// 10MHz, 8MHz, etc. The frequency is rounded down to the next possible value.
 type SPIConfig struct {
 	Frequency uint32
 	SCK       Pin
@@ -755,38 +755,9 @@ func (spi *SPI) Configure(config SPIConfig) error {
 		config.Frequency = 4e6 // default to 4MHz
 	}
 
-	// Configure the SPI clock. This assumes a peripheral clock of 80MHz.
-	var clockReg uint32
-	if config.Frequency > 40e6 {
-		// Don't use a prescaler, but directly connect to the APB clock. This
-		// results in a SPI clock frequency of 40MHz.
-		clockReg |= esp.SPI_CLOCK_CLK_EQU_SYSCLK
-	} else {
-		// Use a prescaler for frequencies below 40MHz. They will get rounded
-		// down to the next possible frequency (20MHz, 13.3MHz, 10MHz, 8MHz,
-		// 6.7MHz, 5.7MHz, 5MHz, etc).
-		// This code is much simpler than how ESP-IDF configures the frequency,
-		// but should be just as accurate. The only exception is for frequencies
-		// below 4883Hz, which will need special support.
-		if config.Frequency < 4883 {
-			// The current lower limit is 4883Hz.
-			// The hardware supports lower frequencies by setting the h and n
-			// variables, but that's not yet implemented.
-			config.Frequency = 4883
-		}
-		// The prescaler value is 40e6 / config.Frequency, but rounded up so
-		// that the actual frequency is never higher than the frequency
-		// requested in config.Frequency.
-		var (
-			pre uint32 = (40e6 + config.Frequency - 1) / config.Frequency
-			n   uint32 = 2 // this value seems to equal the number of ticks per SPI clock tick
-			h   uint32 = 1 // must be half of n according to the formula in the reference manual
-			l   uint32 = n // must equal n according to the reference manual
-		)
-		clockReg |= (pre - 1) << esp.SPI_CLOCK_CLKDIV_PRE_Pos
-		clockReg |= (n - 1) << esp.SPI_CLOCK_CLKCNT_N_Pos
-		clockReg |= (h - 1) << esp.SPI_CLOCK_CLKCNT_H_Pos
-		clockReg |= (l - 1) << esp.SPI_CLOCK_CLKCNT_L_Pos
+	clockReg, ok := spiClockReg(config.Frequency)
+	if !ok {
+		return errSPIFrequencyTooLow
 	}
 	spi.Bus.CLOCK.Set(clockReg)
 
@@ -837,6 +808,49 @@ func (spi *SPI) Configure(config SPIConfig) error {
 	}
 
 	return nil
+}
+
+// spiClockFreq is the APB clock, which runtime_esp32.go sets to 80MHz.
+const spiClockFreq = 80e6
+
+var errSPIFrequencyTooLow = errors.New("spi: frequency too low")
+
+// spiClockReg returns the SPI_CLOCK_REG value for the fastest SCK at or below
+// hz. SCK is fAPB / ((N+1) * (PRE+1)), ESP32 TRM section 20.4.
+func spiClockReg(hz uint32) (uint32, bool) {
+	// N+1 = 2 with H = 0 and L = N gives a 50% duty cycle.
+	const n = 2
+	pre := spiClockFreq / n / hz
+	if (spiClockFreq/n)%hz != 0 {
+		pre++
+	}
+	if pre > 8192 {
+		return 0, false
+	}
+	return (pre-1)<<esp.SPI_CLOCK_CLKDIV_PRE_Pos |
+		(n-1)<<esp.SPI_CLOCK_CLKCNT_N_Pos |
+		(n/2-1)<<esp.SPI_CLOCK_CLKCNT_H_Pos |
+		(n-1)<<esp.SPI_CLOCK_CLKCNT_L_Pos, true
+}
+
+// SetBaudRate sets the SPI clock to the fastest rate at or below br.
+func (spi *SPI) SetBaudRate(br uint32) error {
+	clockReg, ok := spiClockReg(br)
+	if !ok {
+		return errSPIFrequencyTooLow
+	}
+	for spi.Bus.CMD.Get() != 0 {
+	}
+	spi.Bus.CLOCK.Set(clockReg)
+	return nil
+}
+
+// GetBaudRate returns the current SPI clock rate.
+func (spi *SPI) GetBaudRate() uint32 {
+	if spi.Bus.GetCLOCK_CLK_EQU_SYSCLK() != 0 {
+		return spiClockFreq
+	}
+	return spiClockFreq / ((spi.Bus.GetCLOCK_CLKDIV_PRE() + 1) * (spi.Bus.GetCLOCK_CLKCNT_N() + 1))
 }
 
 // Transfer writes/reads a single byte using the SPI interface. If you need to
