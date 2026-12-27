@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 type ruleSet struct {
@@ -562,9 +563,21 @@ func run(goTool, tinygo string, extra []string, opts options) error {
 	if selected == 0 {
 		return errors.New("no standard library test packages selected")
 	}
+	var mu sync.Mutex // protects failures and summary
 	var failures []error
 	var summary failureSummary
-	for _, command := range commands {
+	finish := func(cmd *exec.Cmd, command []string, err error) {
+		if !opts.json {
+			summary.finish(command, err)
+		}
+		if err != nil {
+			failures = append(failures, fmt.Errorf("%s: %w", cmd, err))
+		}
+	}
+	// Linking one package uses one CPU, so commands with one package overlap.
+	var wg sync.WaitGroup
+	sema := make(chan struct{}, 2)
+	for i, command := range commands {
 		args := append(append([]string{"test"}, extra...), command...)
 		if opts.bench {
 			args = append([]string{"test", "-bench=."}, args[1:]...)
@@ -589,24 +602,34 @@ func run(goTool, tinygo string, extra []string, opts options) error {
 		}
 		cmd := exec.Command(executable, args...)
 		cmd.Env = env
-		if opts.json {
+		sema <- struct{}{}
+		mu.Lock()
+		stop := opts.failfast && len(failures) != 0
+		mu.Unlock()
+		if stop {
+			break
+		}
+		if opts.json || opts.bench || i == 0 && len(defaults) != 0 {
 			cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-		} else {
-			// One writer keeps stdout and stderr lines in order for the summary.
-			out := summary.writer(os.Stdout)
-			cmd.Stdout, cmd.Stderr = out, out
-		}
-		err := cmd.Run()
-		if !opts.json {
-			summary.finish(command, err)
-		}
-		if err != nil {
-			failures = append(failures, fmt.Errorf("%s: %w", cmd, err))
-			if opts.failfast {
-				break
+			if !opts.json {
+				// One writer keeps stdout and stderr lines in order for the summary.
+				out := summary.writer(os.Stdout)
+				cmd.Stdout, cmd.Stderr = out, out
 			}
+			finish(cmd, command, cmd.Run())
+			<-sema
+			continue
 		}
+		wg.Go(func() {
+			defer func() { <-sema }()
+			out, err := cmd.CombinedOutput()
+			mu.Lock()
+			defer mu.Unlock()
+			summary.writer(os.Stdout).Write(out)
+			finish(cmd, command, err)
+		})
 	}
+	wg.Wait()
 	summary.print(os.Stderr)
 	return errors.Join(failures...)
 }
