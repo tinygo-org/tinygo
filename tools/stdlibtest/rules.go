@@ -452,6 +452,11 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 		r.short("crypto/mldsa")
 		r.short("crypto/rsa")
 		r.short("encoding/xml")
+		if baremetal {
+			r.short("slices")
+			r.short("sort")
+			r.short("strings")
+		}
 	}
 	if hosted && !opts.bench {
 		r.short("index/suffixarray")
