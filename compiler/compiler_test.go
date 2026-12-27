@@ -568,8 +568,8 @@ func TestLargeAggregateCompare(t *testing.T) {
 			t.Errorf("%s allocates memory for comparison:\n%s", name, ir)
 		}
 	}
-	if ir := mod.NamedFunction("main.compareStorage").String(); !strings.Contains(ir, "@runtime.memCompareBytes(") {
-		t.Errorf("compareStorage does not use memCompareBytes:\n%s", ir)
+	if ir := mod.NamedFunction("main.compareStorage").String(); !strings.Contains(ir, "@runtime.memEqualBytes(") {
+		t.Errorf("compareStorage does not use memEqualBytes:\n%s", ir)
 	}
 	if ir := mod.NamedFunction("main.compareZeroStorage").String(); !strings.Contains(ir, "@runtime.memIsZeroBytes(") {
 		t.Errorf("compareZeroStorage does not use memIsZeroBytes:\n%s", ir)

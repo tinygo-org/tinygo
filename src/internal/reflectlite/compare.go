@@ -29,19 +29,19 @@ func (t *RawType) hashmapEqualSlow(x, y unsafe.Pointer, n uintptr) bool {
 
 func (t *RawType) equal(x, y unsafe.Pointer) bool {
 	if t.isBinary() {
-		return memCompareBytes(x, y, t.Size())
+		return memEqualBytes(x, y, t.Size())
 	}
 	switch t.Kind() {
 	case Float32:
-		return memCompareFloat32(x, y, 4)
+		return memEqualFloat32(x, y, 4)
 	case Float64:
-		return memCompareFloat64(x, y, 8)
+		return memEqualFloat64(x, y, 8)
 	case Complex64:
 		return *(*complex64)(x) == *(*complex64)(y)
 	case Complex128:
 		return *(*complex128)(x) == *(*complex128)(y)
 	case String:
-		return memCompareString(x, y, unsafe.Sizeof(""))
+		return memEqualString(x, y, unsafe.Sizeof(""))
 	case Array:
 		len := t.Len()
 		if len > 0 {
@@ -74,7 +74,7 @@ func (t *RawType) equal(x, y unsafe.Pointer) bool {
 		}
 		return true
 	case Interface:
-		return memCompareInterface(x, y, unsafe.Sizeof(any(nil)))
+		return memEqualInterface(x, y, unsafe.Sizeof(any(nil)))
 	}
 	panicUncomparable()
 	return false
@@ -82,19 +82,19 @@ func (t *RawType) equal(x, y unsafe.Pointer) bool {
 
 func (t *RawType) reflectEqual(x, y unsafe.Pointer) bool {
 	if t.isBinary() {
-		return memCompareBytes(x, y, t.Size())
+		return memEqualBytes(x, y, t.Size())
 	}
 	switch t.Kind() {
 	case Float32:
-		return memCompareFloat32(x, y, 4)
+		return memEqualFloat32(x, y, 4)
 	case Float64:
-		return memCompareFloat64(x, y, 8)
+		return memEqualFloat64(x, y, 8)
 	case Complex64:
 		return *(*complex64)(x) == *(*complex64)(y)
 	case Complex128:
 		return *(*complex128)(x) == *(*complex128)(y)
 	case String:
-		return memCompareString(x, y, unsafe.Sizeof(""))
+		return memEqualString(x, y, unsafe.Sizeof(""))
 	case Array:
 		len := t.Len()
 		if len > 0 {
@@ -156,23 +156,23 @@ func reflectPanicUncomparable(t *RawType) {
 //go:linkname panicUncomparable runtime.panicUncomparable
 func panicUncomparable()
 
-//go:linkname memCompareBytes runtime.memCompareBytes
-func memCompareBytes(x, y unsafe.Pointer, size uintptr) bool
+//go:linkname memEqualBytes runtime.memEqualBytes
+func memEqualBytes(x, y unsafe.Pointer, size uintptr) bool
 
-//go:linkname memCompareFloat32 runtime.memCompareFloat32
-func memCompareFloat32(x, y unsafe.Pointer, size uintptr) bool
+//go:linkname memEqualFloat32 runtime.memEqualFloat32
+func memEqualFloat32(x, y unsafe.Pointer, size uintptr) bool
 
-//go:linkname memCompareFloat64 runtime.memCompareFloat64
-func memCompareFloat64(x, y unsafe.Pointer, size uintptr) bool
+//go:linkname memEqualFloat64 runtime.memEqualFloat64
+func memEqualFloat64(x, y unsafe.Pointer, size uintptr) bool
 
-//go:linkname memCompareString runtime.memCompareString
-func memCompareString(x, y unsafe.Pointer, size uintptr) bool
+//go:linkname memEqualString runtime.memEqualString
+func memEqualString(x, y unsafe.Pointer, size uintptr) bool
 
-//go:linkname memCompareInterface runtime.memCompareInterface
-func memCompareInterface(x, y unsafe.Pointer, size uintptr) bool
+//go:linkname memEqualInterface runtime.memEqualInterface
+func memEqualInterface(x, y unsafe.Pointer, size uintptr) bool
 
-//go:linkname hashmapInterfaceHash runtime.hashmapInterfaceHash
-func hashmapInterfaceHash(ptr unsafe.Pointer, size uintptr, seed uintptr) uint32 {
+//go:linkname hashInterface runtime.hashInterface
+func hashInterface(state hashState, ptr unsafe.Pointer, size uintptr) hashState {
 	typecode, value := decomposeInterface(*(*any)(ptr))
 	t := (*RawType)(typecode)
 	if t == nil {
@@ -182,38 +182,36 @@ func hashmapInterfaceHash(ptr unsafe.Pointer, size uintptr, seed uintptr) uint32
 	if !t.Comparable() {
 		panicUncomparable()
 	}
-	typeHash := hash32(unsafe.Pointer(new(t)), unsafe.Sizeof(t), seed)
+	state = hashUintptr(state, uintptr(unsafe.Pointer(t)))
 	if t.Size() <= unsafe.Sizeof(unsafe.Pointer(nil)) {
 		value = unsafe.Pointer(new(value))
 	}
-	return hashCombine(typeHash, t.hash(value, seed))
+	return t.hash(state, value)
 }
 
-func (t *RawType) hashmapHashSlow(ptr unsafe.Pointer, size uintptr, seed uintptr) uint32 {
-	return t.hash(ptr, seed)
+func (t *RawType) hashmapHashSlow(state hashState, ptr unsafe.Pointer, size uintptr) hashState {
+	return t.hash(state, ptr)
 }
 
-func (t *RawType) hash(ptr unsafe.Pointer, seed uintptr) uint32 {
+func (t *RawType) hash(state hashState, ptr unsafe.Pointer) hashState {
 	if t.isBinary() {
-		return hash32(ptr, t.Size(), seed)
+		return hashBytes(state, ptr, t.Size())
 	}
 	switch t.Kind() {
 	case Float32:
-		return hashmapFloat32Hash(ptr, 4, seed)
+		return hashFloat32(state, ptr, 4)
 	case Float64:
-		return hashmapFloat64Hash(ptr, 8, seed)
+		return hashFloat64(state, ptr, 8)
 	case Complex64:
-		return hashCombine(
-			hashmapFloat32Hash(ptr, 4, seed),
-			hashmapFloat32Hash(unsafe.Add(ptr, 4), 4, seed),
-		)
+		state = hashFloat32(state, ptr, 4)
+		state = hashFloat32(state, unsafe.Add(ptr, 4), 4)
+		return state
 	case Complex128:
-		return hashCombine(
-			hashmapFloat64Hash(ptr, 8, seed),
-			hashmapFloat64Hash(unsafe.Add(ptr, 8), 8, seed),
-		)
+		state = hashFloat64(state, ptr, 8)
+		state = hashFloat64(state, unsafe.Add(ptr, 8), 8)
+		return state
 	case String:
-		return hashmapStringPtrHash(ptr, unsafe.Sizeof(""), seed)
+		return hashStringPtr(state, ptr, unsafe.Sizeof(""))
 	case Array:
 		len := t.Len()
 		var hash uint32
@@ -221,7 +219,7 @@ func (t *RawType) hash(ptr unsafe.Pointer, seed uintptr) uint32 {
 			elem := t.elem()
 			elemSize := elem.Size()
 			for {
-				hash = hashCombine(hash, elem.hash(ptr, seed))
+				hash = elem.hash(state, ptr)
 				len--
 				if len == 0 {
 					break
@@ -239,27 +237,30 @@ func (t *RawType) hash(ptr unsafe.Pointer, seed uintptr) uint32 {
 			if name == "_" {
 				continue
 			}
-			hash = hashCombine(hash, field.fieldType.hash(unsafe.Add(ptr, offset), seed))
+			hash = field.fieldType.hash(state, unsafe.Add(ptr, offset))
 		}
 		return hash
 	case Interface:
-		return hashmapInterfaceHash(ptr, unsafe.Sizeof(any(nil)), seed)
+		return hashInterface(state, ptr, unsafe.Sizeof(any(nil)))
 	}
 	panicUncomparable()
 	return 0
 }
 
-//go:linkname hash32 runtime.hash32
-func hash32(ptr unsafe.Pointer, n, seed uintptr) uint32
+// NOTE: This must be kept in sync with runtime.
+type hashState = uint32
 
-//go:linkname hashmapStringPtrHash runtime.hashmapStringPtrHash
-func hashmapStringPtrHash(sptr unsafe.Pointer, size uintptr, seed uintptr) uint32
+//go:linkname hashStringPtr runtime.hashStringPtr
+func hashStringPtr(state hashState, ptr unsafe.Pointer, size uintptr) hashState
 
-//go:linkname hashmapFloat32Hash runtime.hashmapFloat32Hash
-func hashmapFloat32Hash(ptr unsafe.Pointer, size uintptr, seed uintptr) uint32
+//go:linkname hashUintptr runtime.hashUintptr
+func hashUintptr(state hashState, v uintptr) hashState
 
-//go:linkname hashmapFloat64Hash runtime.hashmapFloat64Hash
-func hashmapFloat64Hash(ptr unsafe.Pointer, size uintptr, seed uintptr) uint32
+//go:linkname hashBytes runtime.hashBytes
+func hashBytes(state hashState, ptr unsafe.Pointer, size uintptr) hashState
 
-//go:linkname hashCombine runtime.hashCombine
-func hashCombine(a, b uint32) uint32
+//go:linkname hashFloat32 runtime.hashFloat32
+func hashFloat32(state hashState, ptr unsafe.Pointer, size uintptr) hashState
+
+//go:linkname hashFloat64 runtime.hashFloat64
+func hashFloat64(state hashState, ptr unsafe.Pointer, size uintptr) hashState
