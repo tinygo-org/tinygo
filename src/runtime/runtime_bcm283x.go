@@ -67,6 +67,16 @@ func nanosecondsToTicks(ns int64) timeUnit {
 	return timeUnit(ns / 1000)
 }
 
+// There are no interrupt handlers yet, so these can be empty.
+
+//go:linkname procPin sync/atomic.runtime_procPin
+func procPin() {
+}
+
+//go:linkname procUnpin sync/atomic.runtime_procUnpin
+func procUnpin() {
+}
+
 func sleepTicks(d timeUnit) {
 	core := currentCPU()
 	end := ticks() + d
