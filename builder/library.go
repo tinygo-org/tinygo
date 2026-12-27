@@ -142,6 +142,9 @@ func (l *Library) load(config *compileopts.Config, tmpdir string) (job *compileJ
 	if config.Target.Arch != "" {
 		args = append(args, "-march="+config.Target.Arch)
 	}
+	if model := config.LibraryCodeModel(); model != "" {
+		args = append(args, "-mcmodel="+model)
+	}
 	switch compileopts.CanonicalArchName(target) {
 	case "arm":
 		if strings.Split(target, "-")[2] == "linux" {

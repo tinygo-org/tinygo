@@ -38,6 +38,13 @@ SECTIONS
         _edata = .;        /* used by startup code */
     } >RAM
 
+    /* The heap starts at _ebss, so .got may not follow .bss. */
+    .got :
+    {
+        *(.got)
+        *(.got.plt)
+    } >RAM
+
     /* Zero-initialized globals  */
     .bss :
     {
