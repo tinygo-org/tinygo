@@ -217,6 +217,12 @@ func (l *Library) load(config *compileopts.Config, tmpdir string) (job *compileJ
 	if err != nil {
 		return nil, nil, err
 	}
+	type sourceGroup struct {
+		flags []string   // extra flags for these files
+		files [][]string // -o, object path, source path
+	}
+	var groups []sourceGroup
+	groupSize := compileGroupSize(len(paths), cap(config.Options.Semaphore))
 	for _, path := range paths {
 		// Strip leading "../" parts off the path.
 		cleanpath := path
@@ -227,26 +233,38 @@ func (l *Library) load(config *compileopts.Config, tmpdir string) (job *compileJ
 		objpath := filepath.Join(dir, cleanpath+".o")
 		os.MkdirAll(filepath.Dir(objpath), 0o777)
 		objs = append(objs, objpath)
-		objfile := &compileJob{
-			description: "compile " + srcpath,
+
+		var flags []string
+		if l.cflagsForFile != nil {
+			flags = l.cflagsForFile(path)
+		}
+		if n := len(groups); n == 0 || len(groups[n-1].files) == groupSize || !slices.Equal(groups[n-1].flags, flags) {
+			groups = append(groups, sourceGroup{flags: flags})
+		}
+		group := &groups[len(groups)-1]
+		group.files = append(group.files, []string{"-o", objpath, srcpath})
+	}
+	for _, group := range groups {
+		name := group.files[0][2]
+		if len(group.files) > 1 {
+			name = l.name
+		}
+		job.dependencies = append(job.dependencies, &compileJob{
+			description: "compile " + name,
 			run: func(*compileJob) error {
-				var compileArgs []string
-				compileArgs = append(compileArgs, args...)
-				if l.cflagsForFile != nil {
-					compileArgs = append(compileArgs, l.cflagsForFile(path)...)
-				}
-				compileArgs = append(compileArgs, "-o", objpath, srcpath)
+				compileArgs := slices.Concat(args, group.flags)
 				if config.Options.PrintCommands != nil {
-					config.Options.PrintCommands("clang", compileArgs...)
+					for _, file := range group.files {
+						config.Options.PrintCommands("clang", slices.Concat(compileArgs, file)...)
+					}
 				}
-				err := runCCompiler(compileArgs...)
+				err := runCCompiler(append(compileArgs, slices.Concat(group.files...)...)...)
 				if err != nil {
-					return &commandError{"failed to build", srcpath, err}
+					return &commandError{"failed to build", name, err}
 				}
 				return nil
 			},
-		}
-		job.dependencies = append(job.dependencies, objfile)
+		})
 	}
 
 	// Create crt1.o job, if needed.
@@ -283,6 +301,15 @@ func (l *Library) load(config *compileopts.Config, tmpdir string) (job *compileJ
 	return job, func() {
 		once.Do(unlock)
 	}, nil
+}
+
+// compileGroupSize returns how many C files one clang process compiles. Small
+// libraries use small groups, so that all processors have work.
+func compileGroupSize(files, parallelism int) int {
+	if !hasBuiltinTools {
+		return 1 // other clang binaries accept only one -o flag
+	}
+	return min(max(files/(4*max(parallelism, 1)), 1), 16)
 }
 
 // makeHeaderDir creates the library header files if they don't exist yet.

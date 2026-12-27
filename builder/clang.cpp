@@ -44,7 +44,7 @@ bool tinygo_clang_driver(int argc, char **argv) {
 
 	// Create the set of actions to perform
 	std::unique_ptr<clang::driver::Compilation> C(TheDriver.BuildCompilation(args));
-	if (!C) {
+	if (!C || Diags.hasErrorOccurred()) {
 		return false;
 	}
 	const clang::driver::JobList &Jobs = C->getJobs();
