@@ -19,13 +19,8 @@ const (
 
 // See runtime_cortexm_hardfault.go
 //
-//export HardFault_Handler
-func HardFault_Handler() {
-	// Obtain the stack pointer as it was on entry to the HardFault. It contains
-	// the registers that were pushed by the NVIC and that we can now read back
-	// to print the PC value at the time of the hard fault, for example.
-	sp := (*interruptStack)(llvm_sponentry())
-
+//export handleHardFault
+func handleHardFault(sp *interruptStack) {
 	fault := GetFaultStatus()
 	spValid := !fault.Bus().ImpreciseDataBusError()
 
@@ -110,21 +105,8 @@ func HardFault_Handler() {
 			// Only print the PC if it points into memory.
 			// It may not point into memory during a stack overflow, so check that
 			// first before accessing the stack.
-			print(" pc=", sp.PC)
+			print(" pc=", sp.PC, " lr=", sp.LR)
 		}
-	}
-
-	// PSP holds the actual exception frame when the fault occurred in a
-	// goroutine (thread mode, PSP active). The MSP-based sp above is the
-	// scheduler's stack and its PC is garbage in that case.
-	pspVal := task.GoroutineStack()
-
-	// heapEndSymbol is defined in baremetal.go; we also ensure that the goroutine exception frame is within addressable memory.
-	if pspVal >= 0x20000000 && pspVal < (uintptr(unsafe.Pointer(&heapEndSymbol))-uintptr(unsafe.Sizeof(interruptStack{}))) {
-		pspFrame := (*interruptStack)(unsafe.Pointer(pspVal))
-		print(" psp=", pspFrame)
-		print(" psp_pc=", pspFrame.PC)
-		print(" psp_lr=", pspFrame.LR)
 	}
 
 	println()
