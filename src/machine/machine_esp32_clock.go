@@ -22,7 +22,7 @@ const (
 	pll480MHz   = 480
 
 	dbias1V10 = 4 // RTC_CNTL_DBIAS_1V10, used while running from XTAL.
-	dbias1V25 = 7 // RTC_CNTL_DBIAS_1V25, used for PLL and 240MHz.
+	dbias1V25 = 7 // RTC_CNTL_DBIAS_1V25, adjusted by the eFuse HP voltage field.
 
 	// Internal I2C bus of the BBPLL, see ESP-IDF soc/regi2c_bbpll.h.
 	i2cBBPLL         = 0x66
@@ -58,6 +58,10 @@ var ticksPerUsApp uint32
 func setTicksPerUs(mhz uint32) {
 	ticksPerUsPro = mhz
 	ticksPerUsApp = mhz
+}
+
+func dbiasHighPerf() uint32 {
+	return uint32(dbias1V25 - esp.EFUSE.GetBLK0_RDATA5_RD_VOL_LEVEL_HP_INV())
 }
 
 // GetCPUFrequency returns the current CPU frequency.
@@ -114,7 +118,7 @@ func SetCPUFrequency(frequency uint32) error {
 	// Keep BBPLL powered while changing its frequency. Powering BBPLL down
 	// breaks the WiFi data path after the clock switch.
 	cpuToXTAL()
-	esp.RTC_CNTL.SetREG_DIG_DBIAS_WAK(dbias1V25)
+	esp.RTC_CNTL.SetREG_DIG_DBIAS_WAK(dbiasHighPerf())
 	romDelayUs(3)
 	bbpllConfigure(pllMHz)
 	romDelayUs(160)
@@ -135,7 +139,7 @@ func cpuToXTAL() {
 
 //go:section .iram
 func cpuToPLL(mhz, cpuSel uint32) {
-	esp.RTC_CNTL.SetREG_DIG_DBIAS_WAK(dbias1V25)
+	esp.RTC_CNTL.SetREG_DIG_DBIAS_WAK(dbiasHighPerf())
 	romDelayUs(3)
 	esp.DPORT.SetCPU_PER_CONF_CPUPERIOD_SEL(cpuSel)
 	esp.APB_CTRL.PLL_TICK_CONF.Set(79) // APB 80MHz divided by 80 gives 1MHz REF_TICK.

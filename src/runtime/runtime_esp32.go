@@ -37,23 +37,9 @@ func main() {
 	esp.TIMG0.WDTWPROTECT.Set(0x50D83AA1)
 	esp.TIMG0.WDTCONFIG0.Set(0)
 
-	// Switch SoC clock source to PLL (instead of the default which is XTAL).
-	// This switches the CPU (and APB) clock from 40MHz to 80MHz.
-	// Options:
-	//   RTC_CNTL_CLK_CONF_SOC_CLK_SEL:       PLL (1)       (default XTAL)
-	//   RTC_CNTL_CLK_CONF_CK8M_DIV_SEL:      2             (default)
-	//   RTC_CNTL_CLK_CONF_DIG_CLK8M_D256_EN: Enable        (default)
-	//   RTC_CNTL_CLK_CONF_CK8M_DIV:          divide by 256 (default)
-	// The only real change made here is modifying RTC_CNTL_CLK_CONF_SOC_CLK_SEL,
-	// but setting a fixed value produces smaller code.
-	esp.RTC_CNTL.CLK_CONF.Set((1 << esp.RTC_CNTL_CLK_CONF_SOC_CLK_SEL_Pos) |
-		(2 << esp.RTC_CNTL_CLK_CONF_CK8M_DIV_SEL_Pos) |
-		(1 << esp.RTC_CNTL_CLK_CONF_DIG_CLK8M_D256_EN_Pos) |
-		(1 << esp.RTC_CNTL_CLK_CONF_CK8M_DIV_Pos))
-
-	// Switch CPU from 80MHz to 160MHz. This doesn't affect the APB clock,
-	// which is still running at 80MHz.
-	esp.DPORT.CPU_PER_CONF.Set(1) // PLL_CLK / 2, see table 3-3 in the reference manual
+	// Start the CPU at 160MHz and the APB clock at 80MHz. This resets the
+	// BBPLL to 320MHz, which is needed after a reset at 240MHz.
+	initClock()
 
 	// Clear .bss section. .data has already been loaded by the ROM bootloader.
 	// Do this after increasing the CPU clock to possibly make startup slightly
