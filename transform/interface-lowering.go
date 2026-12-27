@@ -534,28 +534,44 @@ func (p *lowerInterfacesPass) run(reflectMethods bool) error {
 			if initializer.Type().TypeKind() != llvm.StructTypeKind {
 				continue
 			}
-			keepInterfaceMethods := strings.HasPrefix(name, "interface:")
+			isInterface := strings.HasPrefix(name, "interface:")
 			numFields := initializer.Type().StructElementTypesCount()
 			changed := false
 			fields := make([]llvm.Value, 0, numFields)
 			for i := range numFields {
 				field := initializer.AggregateElement(i)
 				filtered := field
-				if !keepInterfaceMethods {
-					if keepAllMethods {
-						filtered = p.filterMethodFunctions(field)
-					} else {
-						filtered = p.filterMethodSet(field, methodFilter, ifaceMethodSets)
-					}
+				switch {
+				case isInterface && usage.interfaceMethods:
+				case isInterface:
+					filtered = p.filterMethodSet(field, nil, nil)
+				case keepAllMethods:
+					filtered = p.filterMethodFunctions(field)
+				default:
+					filtered = p.filterMethodSet(field, methodFilter, ifaceMethodSets)
 				}
 				if filtered.C != field.C {
 					changed = true
 				}
 				fields = append(fields, filtered)
 			}
-			if changed {
-				t.typecode.SetInitializer(p.ctx.ConstStruct(fields, false))
+			if !changed {
+				continue
 			}
+			newInitializer := p.ctx.ConstStruct(fields, false)
+			if newInitializer.Type() != initializer.Type() {
+				// A smaller method set needs a new global.
+				newGlobal := llvm.AddGlobal(p.mod, newInitializer.Type(), "")
+				newGlobal.SetLinkage(t.typecode.Linkage())
+				newGlobal.SetGlobalConstant(true)
+				newGlobal.SetAlignment(t.typecode.Alignment())
+				t.typecode.ReplaceAllUsesWith(newGlobal)
+				typecodeName := t.typecode.Name()
+				t.typecode.EraseFromParentAsGlobal()
+				newGlobal.SetName(typecodeName)
+				t.typecode = newGlobal
+			}
+			t.typecode.SetInitializer(newInitializer)
 		}
 	}
 
@@ -648,9 +664,10 @@ func isBoxable(value llvm.Value) bool {
 }
 
 type reflectionUsage struct {
-	methods     bool
-	methodNames map[string]struct{} // nil selects all exported methods
-	makeFunc    bool
+	methods          bool
+	methodNames      map[string]struct{} // nil selects all exported methods
+	makeFunc         bool
+	interfaceMethods bool
 }
 
 type interfaceLoweringStage bool
@@ -726,6 +743,9 @@ func analyzeReflection(mod llvm.Module, stage interfaceLoweringStage) reflection
 			attrs := llvmutil.ReadFunctionUsageAttributes(v)
 			if _, ok := attrs["tinygo-reflect-makefunc"]; ok || v.Name() == "reflect.MakeFunc" {
 				usage.makeFunc = true
+			}
+			if v.Name() == "internal/reflectlite.interfaceMethods" {
+				usage.interfaceMethods = true
 			}
 			if _, ok := attrs["tinygo-reflect-method"]; ok {
 				usage.methods = true

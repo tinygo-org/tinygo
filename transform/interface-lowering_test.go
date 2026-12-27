@@ -400,3 +400,108 @@ func checkNilBeforeTypeID(t *testing.T, fn, failLabel string) {
 		t.Errorf("nil typecode does not branch to %s before the type ID load:\n%s", failLabel, fn)
 	}
 }
+
+// TestInterfaceLoweringInterfaceMethods checks that interface method sets are
+// kept only when internal/reflectlite.interfaceMethods is reachable.
+func TestInterfaceLoweringInterfaceMethods(t *testing.T) {
+	t.Parallel()
+
+	const header = `
+target datalayout = "e-m:e-p:32:32-i64:64-v128:64:128-a:0:32-n32-S64"
+target triple = "armv7m-none-eabi"
+
+@"reflect/types.type:basic:string" = linkonce_odr constant { i8, ptr } { i8 17, ptr null }, align 4
+@"reflect/types.type:func:{}{basic:string}" = linkonce_odr constant { i8, i8, i16, ptr, [1 x ptr] } { i8 24, i8 0, i16 1, ptr null, [1 x ptr] [ptr @"reflect/types.type:basic:string"] }, align 4
+@"reflect/types.signature:Error:func:{}{basic:string}" = linkonce_odr constant i8 0
+@"reflect/types.methodname:Error:func:{}{basic:string}" = linkonce_odr unnamed_addr constant [8 x i8] c"\00\00Error\00", align 1
+@"reflect/types.type:interface:{Error:func:{}{basic:string}}" = linkonce_odr constant { i8, ptr, { i32, [1 x ptr], [1 x ptr], [1 x ptr], [1 x i32] } } { i8 20, ptr null, { i32, [1 x ptr], [1 x ptr], [1 x ptr], [1 x i32] } { i32 1, [1 x ptr] [ptr @"reflect/types.signature:Error:func:{}{basic:string}"], [1 x ptr] [ptr @"reflect/types.methodname:Error:func:{}{basic:string}"], [1 x ptr] [ptr @"reflect/types.type:func:{}{basic:string}"], [1 x i32] zeroinitializer } }, align 4
+
+define ptr @errorType() {
+  ret ptr @"reflect/types.type:interface:{Error:func:{}{basic:string}}"
+}
+`
+	const reader = `
+define internal ptr @"internal/reflectlite.interfaceMethods"(ptr %t) {
+  %methods = getelementptr inbounds { i8, ptr, { i32 } }, ptr %t, i32 0, i32 2
+  ret ptr %methods
+}
+`
+
+	tests := []struct {
+		name string
+		ir   string
+		keep bool
+	}{{
+		name: "no reader",
+	}, {
+		name: "unreachable reader",
+		ir: reader + `
+define internal ptr @unused(ptr %t) {
+  %methods = call ptr @"internal/reflectlite.interfaceMethods"(ptr %t)
+  ret ptr %methods
+}
+`,
+	}, {
+		name: "reachable reader",
+		ir: reader + `
+define ptr @methods(ptr %t) {
+  %methods = call ptr @"internal/reflectlite.interfaceMethods"(ptr %t)
+  ret ptr %methods
+}
+`,
+		keep: true,
+	}}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := llvm.NewContext()
+			defer ctx.Dispose()
+			path := filepath.Join(t.TempDir(), "in.ll")
+			if err := os.WriteFile(path, []byte(header+tc.ir), 0o666); err != nil {
+				t.Fatal(err)
+			}
+			buf, err := llvm.NewMemoryBufferFromFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mod, err := ctx.ParseIR(buf)
+			if err != nil {
+				t.Fatalf("could not load module:\n%v", err)
+			}
+			defer mod.Dispose()
+
+			if err := transform.LowerInterfaces(mod, defaultTestConfig); err != nil {
+				t.Fatal(err)
+			}
+			po := llvm.NewPassBuilderOptions()
+			defer po.Dispose()
+			if err := mod.RunPasses("globaldce", llvm.TargetMachine{}, po); err != nil {
+				t.Fatal(err)
+			}
+			if err := llvm.VerifyModule(mod, llvm.PrintMessageAction); err != nil {
+				t.Fatal("IR verification failed")
+			}
+
+			iface := mod.NamedGlobal("reflect/types.type:interface:{Error:func:{}{basic:string}}")
+			if iface.IsNil() {
+				t.Fatal("interface type was removed")
+			}
+			numMethods := iface.Initializer().AggregateElement(2).AggregateElement(0).ZExtValue()
+			if want := map[bool]uint64{false: 0, true: 1}[tc.keep]; numMethods != want {
+				t.Errorf("interface method count: got %d, want %d\n%s", numMethods, want, iface)
+			}
+			for _, name := range []string{
+				"reflect/types.methodname:Error:func:{}{basic:string}",
+				"reflect/types.type:func:{}{basic:string}",
+			} {
+				if got := !mod.NamedGlobal(name).IsNil(); got != tc.keep {
+					t.Errorf("%s kept: got %v, want %v", name, got, tc.keep)
+				}
+			}
+			if fn := mod.NamedFunction("errorType"); !strings.Contains(fn.String(), `@"reflect/types.type:interface:`) {
+				t.Errorf("errorType does not return the interface type:\n%s", fn)
+			}
+		})
+	}
+}
