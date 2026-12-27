@@ -40,8 +40,20 @@ func setFlashSize() {
 }
 
 func (f flashBlockDevice) writeAt(p []byte, off int64) (n int, err error) {
+	// esp_rom_spiflash_write needs a word aligned address and length, see
+	// esp-idf components/esp_rom/include/esp_rom_spiflash.h.
+	padded := p
+	if off%writeBlockSize != 0 || len(p)%writeBlockSize != 0 {
+		start := off &^ (writeBlockSize - 1)
+		end := (off + int64(len(p)) + writeBlockSize - 1) &^ (writeBlockSize - 1)
+		padded = make([]byte, end-start)
+		for i := range padded {
+			padded[i] = 0xff
+		}
+		copy(padded[off-start:], p)
+		off = start
+	}
 	address := writeAddress(off)
-	padded := flashPad(p, int(f.WriteBlockSize()))
 
 	state, multicore := flashSafeEnter()
 	defer flashSafeExit(state, multicore)
@@ -54,7 +66,7 @@ func (f flashBlockDevice) writeAt(p []byte, off int64) (n int, err error) {
 		return 0, errFlashCannotWriteData
 	}
 
-	return len(padded), nil
+	return len(p), nil
 }
 
 func (f flashBlockDevice) eraseBlocks(start, length int64) error {
