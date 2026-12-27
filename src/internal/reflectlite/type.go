@@ -202,10 +202,20 @@ var pointerTypeLinks **RawType
 //go:extern internal/reflectlite.pointerTypeLinksLen
 var pointerTypeLinksLen uintptr
 
+// The method set follows interfaceType. Read it with interfaceMethods.
 type interfaceType struct {
 	RawType
-	ptrTo   *RawType
-	methods methodSet
+	ptrTo *RawType
+}
+
+// interfaceMethods returns the method set of the interface type t. The compiler
+// empties interface method sets when this function is unreachable.
+func interfaceMethods(t *RawType) *methodSet {
+	type withMethods struct {
+		interfaceType
+		methods methodSet
+	}
+	return &(*withMethods)(unsafe.Pointer(t)).methods
 }
 
 type arrayType struct {
@@ -603,7 +613,7 @@ func (t *RawType) String() string {
 		s += " }"
 		return s
 	case Interface:
-		methods := &(*interfaceType)(unsafe.Pointer(t)).methods
+		methods := interfaceMethods(t)
 		if methods.length == 0 {
 			return "interface {}"
 		}
@@ -1175,8 +1185,7 @@ func haveIdenticalUnderlyingType(t, u *RawType, compareTags bool) bool {
 	case Chan:
 		return t.ChanDir() == u.ChanDir() && haveIdenticalType(t.elem(), u.elem(), compareTags)
 	case Interface:
-		return (*interfaceType)(unsafe.Pointer(t)).methods.length == 0 &&
-			(*interfaceType)(unsafe.Pointer(u)).methods.length == 0
+		return interfaceMethods(t).length == 0 && interfaceMethods(u).length == 0
 	case Map:
 		return haveIdenticalType(t.key(), u.key(), compareTags) &&
 			haveIdenticalType(t.elem(), u.elem(), compareTags)
@@ -1214,8 +1223,7 @@ func (t *RawType) AssignableTo(u Type) bool {
 
 	if u.Kind() == Interface {
 		// T is an interface type and x implements T.
-		u_itf := (*interfaceType)(unsafe.Pointer(u_raw.underlying()))
-		return typeImplementsMethodSet(unsafe.Pointer(t), unsafe.Pointer(&u_itf.methods))
+		return typeImplementsMethodSet(unsafe.Pointer(t), unsafe.Pointer(interfaceMethods(u_raw.underlying())))
 	}
 
 	t_named := t.isNamedForAssign()
@@ -1246,8 +1254,7 @@ func (t *RawType) Implements(u Type) bool {
 	if u.Kind() != Interface {
 		panic("reflect: non-interface type passed to Type.Implements")
 	}
-	u_itf := (*interfaceType)(unsafe.Pointer(u.(*RawType).underlying()))
-	return typeImplementsMethodSet(unsafe.Pointer(t), unsafe.Pointer(&u_itf.methods))
+	return typeImplementsMethodSet(unsafe.Pointer(t), unsafe.Pointer(interfaceMethods(u.(*RawType).underlying())))
 }
 
 // typeImplementsMethodSet checks whether the concrete type (identified by its
@@ -1280,8 +1287,7 @@ func typeImplementsMethodSet(concreteType, assertedMethodSet unsafe.Pointer) boo
 		}
 		methods = (*methodSet)(unsafe.Add(unsafe.Pointer(ct), unsafe.Sizeof(*ct)))
 	} else if metaByte&kindMask == uint8(Interface) {
-		ct := (*interfaceType)(concreteType)
-		methods = &ct.methods
+		methods = interfaceMethods((*RawType)(concreteType))
 	} else if metaByte&kindMask == uint8(Pointer) {
 		ct := (*ptrType)(concreteType)
 		if ct.numMethod&numMethodHasMethodSet == 0 {
@@ -1430,7 +1436,7 @@ func (t *RawType) NumMethod() int {
 	case Struct:
 		return int((*structType)(unsafe.Pointer(t)).numMethod & ^uint16(numMethodHasMethodSet))
 	case Interface:
-		return int((*interfaceType)(unsafe.Pointer(t.underlying())).methods.length)
+		return int(interfaceMethods(t.underlying()).length)
 	}
 
 	// Other types have no methods attached.  Note we don't panic here.
@@ -1450,7 +1456,7 @@ func (t *RawType) getMethodSet() *methodSet {
 	}
 	switch t.Kind() {
 	case Interface:
-		return &(*interfaceType)(unsafe.Pointer(t.underlying())).methods
+		return interfaceMethods(t.underlying())
 	case Pointer:
 		typ := (*ptrType)(unsafe.Pointer(t))
 		if typ.numMethod&numMethodHasMethodSet == 0 {
