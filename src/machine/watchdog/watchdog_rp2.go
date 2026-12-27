@@ -21,10 +21,8 @@ var loadValue uint32
 // some platforms attempting to reconfigure after starting the watchdog
 // is explicitly forbidden / will not work.
 func Configure(config Config) error {
-	loadValue = config.TimeoutMillis * 1000 * xFactor
-	if loadValue > rp.WATCHDOG_LOAD_LOAD_Msk {
-		loadValue = rp.WATCHDOG_LOAD_LOAD_Msk
-	}
+	timeout := min(config.TimeoutMillis, MaxTimeout)
+	loadValue = timeout * 1000 * xFactor
 
 	rp.WATCHDOG.CTRL.ClearBits(rp.WATCHDOG_CTRL_ENABLE)
 

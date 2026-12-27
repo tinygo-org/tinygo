@@ -15,8 +15,10 @@ const (
 // some platforms attempting to reconfigure after starting the watchdog
 // is explicitly forbidden / will not work.
 func Configure(config Config) error {
+	timeout := min(config.TimeoutMillis, MaxTimeout)
+
 	// 32.768kHz counter
-	crv := int32((int64(config.TimeoutMillis) * 32768) / 1000)
+	crv := int32((int64(timeout) * 32768) / 1000)
 	nrf.WDT.CRV.Set(uint32(crv))
 
 	// One source
