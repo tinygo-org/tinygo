@@ -10,6 +10,10 @@ import (
 )
 
 const NumberOfUSBEndpoints = 8
+const (
+	usbEP0InBufferStatus   uint32 = 1 << 0
+	usbEP0BufferStatusMask uint32 = usbEP0InBufferStatus | 1<<1
+)
 
 var (
 	sendOnEP0DATADONE struct {
@@ -18,6 +22,31 @@ var (
 		pid    uint32
 	}
 )
+
+func discardEP0Continuation() {
+	sendOnEP0DATADONE.offset = 0
+	sendOnEP0DATADONE.data = nil
+}
+
+func disableUSBDataEndpoints() {
+	// Preserve the buffer addresses and leave buffer ownership to USB during reset.
+	for ep := 1; ep < len(_usbDPSRAM.EPxControl); ep++ {
+		_usbDPSRAM.EPxControl[ep].In.ClearBits(usbEpControlEnable)
+		_usbDPSRAM.EPxControl[ep].Out.ClearBits(usbEpControlEnable)
+	}
+}
+
+func handleRP2Setup(setup usb.Setup, addressed bool) bool {
+	requestType := setup.BmRequestType & usb.REQUEST_TYPE
+	if requestType == usb.REQUEST_STANDARD {
+		if !addressed && setup.BRequest == usb.SET_CONFIGURATION {
+			return false
+		}
+		return handleStandardSetup(setup)
+	}
+	return setup.WIndex < uint16(len(usbSetupHandler)) && usbSetupHandler[setup.WIndex] != nil &&
+		usbSetupHandler[setup.WIndex](setup)
+}
 
 func initEndpoint(ep, config uint32) {
 	val := uint32(usbEpControlEnable) | uint32(usbEpControlInterruptPerBuff)
@@ -37,37 +66,40 @@ func initEndpoint(ep, config uint32) {
 	}
 
 	switch config {
-	case usb.ENDPOINT_TYPE_INTERRUPT | usb.EndpointIn:
+	case usb.ENDPOINT_TYPE_BULK | usb.EndpointIn, usb.ENDPOINT_TYPE_INTERRUPT | usb.EndpointIn:
 		epXPIDResetIn[ep] = true
 		epXdata0In[ep] = false
 		val |= offset + usbBufferLen
-		val |= usbEpControlEndpointTypeInterrupt
-		_usbDPSRAM.EPxControl[ep].In.Set(val)
+		if config == usb.ENDPOINT_TYPE_BULK|usb.EndpointIn {
+			val |= usbEpControlEndpointTypeBulk
+		} else {
+			val |= usbEpControlEndpointTypeInterrupt
+		}
+		ctrl := &_usbDPSRAM.EPxControl[ep].In
+		// SET_CONFIGURATION arrives after any previous transaction has ended.
+		// A disabled endpoint could not start a new transfer.
+		if !ctrl.HasBits(usbEpControlEnable) {
+			_usbDPSRAM.EPxBufferControl[ep].In.Set(0)
+		}
+		ctrl.Set(val)
 
-	case usb.ENDPOINT_TYPE_BULK | usb.EndpointOut:
+	case usb.ENDPOINT_TYPE_BULK | usb.EndpointOut, usb.ENDPOINT_TYPE_INTERRUPT | usb.EndpointOut:
 		epXPIDResetOut[ep] = true
 		epXdata0Out[ep] = false
 		val |= offset
-		val |= usbEpControlEndpointTypeBulk
-		_usbDPSRAM.EPxControl[ep].Out.Set(val)
-		_usbDPSRAM.EPxBufferControl[ep].Out.Set(usbBufferLen & usbBuf0CtrlLenMask)
-		_usbDPSRAM.EPxBufferControl[ep].Out.SetBits(usbBuf0CtrlAvail)
-
-	case usb.ENDPOINT_TYPE_INTERRUPT | usb.EndpointOut:
-		epXPIDResetOut[ep] = true
-		epXdata0Out[ep] = false
-		val |= offset
-		val |= usbEpControlEndpointTypeInterrupt
-		_usbDPSRAM.EPxControl[ep].Out.Set(val)
-		_usbDPSRAM.EPxBufferControl[ep].Out.Set(usbBufferLen & usbBuf0CtrlLenMask)
-		_usbDPSRAM.EPxBufferControl[ep].Out.SetBits(usbBuf0CtrlAvail)
-
-	case usb.ENDPOINT_TYPE_BULK | usb.EndpointIn:
-		epXPIDResetIn[ep] = true
-		epXdata0In[ep] = false
-		val |= offset + usbBufferLen
-		val |= usbEpControlEndpointTypeBulk
-		_usbDPSRAM.EPxControl[ep].In.Set(val)
+		if config == usb.ENDPOINT_TYPE_BULK|usb.EndpointOut {
+			val |= usbEpControlEndpointTypeBulk
+		} else {
+			val |= usbEpControlEndpointTypeInterrupt
+		}
+		ctrl := &_usbDPSRAM.EPxControl[ep].Out
+		buf := &_usbDPSRAM.EPxBufferControl[ep].Out
+		if !ctrl.HasBits(usbEpControlEnable) {
+			buf.Set(0)
+		}
+		ctrl.Set(val)
+		buf.Set(usbBufferLen & usbBuf0CtrlLenMask)
+		buf.SetBits(usbBuf0CtrlAvail)
 
 	case usb.ENDPOINT_TYPE_CONTROL:
 		val |= offset

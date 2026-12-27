@@ -334,10 +334,7 @@ func usbBusReset() {
 	u.NRDYENB.ClearBits(usbDataPipes)
 	usbEP0.active = false
 	usbStopConfiguration()
-	usbConfiguration = 0
-	usbSetInterface = 0
-	isEndpointHalt = false
-	isRemoteWakeUpEnabled = false
+	usbUpdateConfigurationState(0, true)
 	// Bus reset sets PID to NAK, so polling PBUSY is unnecessary
 	// (R01UH0887 27.2.30, p. 641).
 	if usbDeselectDataFIFOs() {
