@@ -402,11 +402,8 @@ func (p *lowerInterfacesPass) run(reflectMethods bool) error {
 	// chains, the only remaining callers would be from reflect
 	// (AssignableTo/Implements). If none remain, we can strip the inline
 	// method-set data from type descriptors to save binary size.
-	stripMethodSets := false
 	typeImplementsFn := p.mod.NamedFunction("runtime.typeImplementsMethodSet")
-	if !typeImplementsFn.IsNil() && !hasUses(typeImplementsFn) {
-		stripMethodSets = true
-	}
+	stripMethodSets := typeImplementsFn.IsNil() || !hasUses(typeImplementsFn)
 
 	usage := analyzeReflection(p.mod, afterInterfaceLowering)
 	if p.dynamicMethods {

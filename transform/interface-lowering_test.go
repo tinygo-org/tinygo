@@ -505,3 +505,92 @@ define ptr @methods(ptr %t) {
 		})
 	}
 }
+
+// TestInterfaceLoweringStripMethodSets checks that the method sets of concrete
+// types are only kept when runtime.typeImplementsMethodSet is called.
+func TestInterfaceLoweringStripMethodSets(t *testing.T) {
+	t.Parallel()
+
+	const header = `
+target datalayout = "e-m:e-p:32:32-i64:64-v128:64:128-a:0:32-n32-S64"
+target triple = "armv7m-none-eabi"
+
+@"reflect/types.type:basic:float64" = linkonce_odr constant { i8, ptr } { i8 78, ptr null }, align 4
+@"reflect/types.type:func:{basic:float64}{}" = linkonce_odr constant { i8, i8, i16, ptr, [1 x ptr] } { i8 83, i8 1, i16 0, ptr null, [1 x ptr] [ptr @"reflect/types.type:basic:float64"] }, align 4
+@"reflect/methods.Set(float64)" = linkonce_odr constant i8 0
+@"reflect/types.type:interface:{Set:func:{basic:float64}{}}" = linkonce_odr constant { i8, ptr, { i32, [1 x ptr], [1 x ptr], [1 x ptr], [1 x i32] } } { i8 20, ptr null, { i32, [1 x ptr], [1 x ptr], [1 x ptr], [1 x i32] } { i32 1, [1 x ptr] [ptr @"reflect/methods.Set(float64)"], [1 x ptr] zeroinitializer, [1 x ptr] [ptr @"reflect/types.type:func:{basic:float64}{}"], [1 x i32] zeroinitializer } }, align 4
+@"Value$methodset" = linkonce_odr unnamed_addr constant { i32, [1 x ptr], { ptr } } { i32 1, [1 x ptr] [ptr @"reflect/methods.Set(float64)"], { ptr } { ptr @"Value.Set$invoke" } }
+@"reflect/types.type:struct:value" = linkonce_odr constant { ptr, i8, i16, { i32, [1 x ptr], [1 x ptr], [1 x ptr], [1 x i32] } } { ptr @"Value$methodset", i8 25, i16 -32768, { i32, [1 x ptr], [1 x ptr], [1 x ptr], [1 x i32] } { i32 1, [1 x ptr] [ptr @"reflect/methods.Set(float64)"], [1 x ptr] zeroinitializer, [1 x ptr] [ptr @"reflect/types.type:func:{basic:float64}{}"], [1 x i32] zeroinitializer } }, align 4
+
+define void @"Value.Set$invoke"(ptr %receiver, double %arg, ptr %context) {
+  ret void
+}
+
+define ptr @valueType() {
+  ret ptr getelementptr inbounds ({ ptr, i8, i16, { i32, [1 x ptr], [1 x ptr], [1 x ptr], [1 x i32] } }, ptr @"reflect/types.type:struct:value", i32 0, i32 1)
+}
+
+define ptr @setterType() {
+  ret ptr @"reflect/types.type:interface:{Set:func:{basic:float64}{}}"
+}
+`
+
+	tests := []struct {
+		name string
+		ir   string
+		keep bool
+	}{{
+		name: "no typeImplementsMethodSet",
+	}, {
+		name: "unused typeImplementsMethodSet",
+		ir:   "declare i1 @runtime.typeImplementsMethodSet(ptr, ptr)\n",
+	}, {
+		name: "used typeImplementsMethodSet",
+		ir: `
+declare i1 @runtime.typeImplementsMethodSet(ptr, ptr)
+
+define i1 @implements(ptr %t, ptr %methods) {
+  %ok = call i1 @runtime.typeImplementsMethodSet(ptr %t, ptr %methods)
+  ret i1 %ok
+}
+`,
+		keep: true,
+	}}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := llvm.NewContext()
+			defer ctx.Dispose()
+			path := filepath.Join(t.TempDir(), "in.ll")
+			if err := os.WriteFile(path, []byte(header+tc.ir), 0o666); err != nil {
+				t.Fatal(err)
+			}
+			buf, err := llvm.NewMemoryBufferFromFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mod, err := ctx.ParseIR(buf)
+			if err != nil {
+				t.Fatalf("could not load module:\n%v", err)
+			}
+			defer mod.Dispose()
+
+			if err := transform.LowerInterfaces(mod, defaultTestConfig); err != nil {
+				t.Fatal(err)
+			}
+			if err := llvm.VerifyModule(mod, llvm.PrintMessageAction); err != nil {
+				t.Fatal("IR verification failed")
+			}
+
+			value := mod.NamedGlobal("reflect/types.type:struct:value")
+			if value.IsNil() {
+				t.Fatal("struct type was removed")
+			}
+			numMethod := value.Initializer().AggregateElement(1).ZExtValue()
+			if got := numMethod&0x8000 != 0; got != tc.keep {
+				t.Errorf("method set kept: got %v, want %v\n%s", got, tc.keep, value)
+			}
+		})
+	}
+}
