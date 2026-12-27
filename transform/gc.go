@@ -448,11 +448,15 @@ func allocaMayHoldPointers(alloca llvm.Value) bool {
 	return false
 }
 
+// minBitmapSavings is the number of entries that bitmaps must remove.
+const minBitmapSavings = 4
+
 func makeGCGlobalRoots(mod llvm.Module) bool {
 	rootCount := mod.NamedFunction("runtime.gcGlobalRootCount")
 	rootAt := mod.NamedFunction("runtime.gcGlobalRoot")
 	rootSize := mod.NamedFunction("runtime.gcGlobalRootSize")
 	rootValues := mod.NamedFunction("runtime.gcGlobalRootValues")
+	hasBitmaps := mod.NamedFunction("runtime.gcGlobalRootHasBitmaps")
 	if rootCount.IsNil() || rootAt.IsNil() || rootSize.IsNil() ||
 		!rootCount.FirstBasicBlock().IsNil() ||
 		!rootAt.FirstBasicBlock().IsNil() ||
@@ -467,18 +471,28 @@ func makeGCGlobalRoots(mod llvm.Module) bool {
 	uintptrType := rootCount.GlobalValueType().ReturnType()
 	targetData := llvm.NewTargetData(mod.DataLayout())
 	defer targetData.Dispose()
-	var roots []gcGlobalRootRange
-	for global := range llvmutil.Globals(mod) {
-		if strings.HasPrefix(global.Name(), "llvm.") ||
-			global.IsGlobalConstant() ||
-			global.Initializer().IsNil() ||
-			!typeHasPointers(global.GlobalValueType()) {
-			continue
+	ptrType := rootAt.GlobalValueType().ReturnType()
+	findRoots := func(useBitmaps bool) (roots []gcGlobalRootRange) {
+		for global := range llvmutil.Globals(mod) {
+			if strings.HasPrefix(global.Name(), "llvm.") ||
+				global.IsGlobalConstant() ||
+				global.Initializer().IsNil() ||
+				!typeHasPointers(global.GlobalValueType()) {
+				continue
+			}
+			roots = appendGCGlobalRootRanges(roots, global, global.GlobalValueType(), targetData, ctx.Int8Type(), uintptrType, useBitmaps)
 		}
-		roots = appendGCGlobalRootRanges(roots, global, global.GlobalValueType(), targetData, ctx.Int8Type(), uintptrType)
+		return roots
+	}
+	roots := findRoots(false)
+	// The low bit of a size marks a bitmap, which has one bit per aligned word.
+	if !hasBitmaps.IsNil() && targetData.ABITypeAlignment(ptrType) == targetData.PointerSize() {
+		// The code to read bitmaps is larger than a few entries.
+		if bitmapRoots := findRoots(true); len(roots)-len(bitmapRoots) >= minBitmapSavings {
+			roots = bitmapRoots
+		}
 	}
 
-	ptrType := rootAt.GlobalValueType().ReturnType()
 	rootType := ctx.StructType([]llvm.Type{ptrType, uintptrType}, false)
 	rootInitializers := make([]llvm.Value, len(roots))
 	for i, root := range roots {
@@ -495,6 +509,15 @@ func makeGCGlobalRoots(mod llvm.Module) bool {
 
 	builder := mod.NewBuilder()
 	defer builder.Dispose()
+
+	if !hasBitmaps.IsNil() {
+		var bitmaps uint64
+		for _, root := range roots {
+			bitmaps |= root.size & 1
+		}
+		builder.SetInsertPointAtEnd(ctx.AddBasicBlock(hasBitmaps, "entry"))
+		builder.CreateRet(llvm.ConstInt(hasBitmaps.GlobalValueType().ReturnType(), bitmaps, false))
+	}
 
 	entry := ctx.AddBasicBlock(rootCount, "entry")
 	builder.SetInsertPointAtEnd(entry)
@@ -538,14 +561,14 @@ func makeGCGlobalRoots(mod llvm.Module) bool {
 	return true
 }
 
-// gcGlobalRootRange is a contiguous range of pointer slots.
-// It never includes padding or non-pointer fields.
+// gcGlobalRootRange is a contiguous range of pointer slots, or a bitmap of the
+// pointer slots at address if the low bit of size is set.
 type gcGlobalRootRange struct {
 	address llvm.Value
 	size    uint64
 }
 
-func appendGCGlobalRootRanges(roots []gcGlobalRootRange, global llvm.Value, typ llvm.Type, targetData llvm.TargetData, i8Type, uintptrType llvm.Type) []gcGlobalRootRange {
+func appendGCGlobalRootRanges(roots []gcGlobalRootRange, global llvm.Value, typ llvm.Type, targetData llvm.TargetData, i8Type, uintptrType llvm.Type, useBitmaps bool) []gcGlobalRootRange {
 	var offsets []uint64
 	offsets = appendGCGlobalRootOffsets(offsets, typ, targetData, 0)
 	if len(offsets) == 0 {
@@ -553,18 +576,34 @@ func appendGCGlobalRootRanges(roots []gcGlobalRootRange, global llvm.Value, typ 
 	}
 
 	pointerSize := uint64(targetData.PointerSize())
-	rangeStart := offsets[0]
-	rangeEnd := rangeStart + pointerSize
-	for _, offset := range offsets[1:] {
-		if offset == rangeEnd {
-			rangeEnd += pointerSize
-			continue
+	for len(offsets) != 0 {
+		start := offsets[0]
+		n := 1
+		for n < len(offsets) && offsets[n] == start+uint64(n)*pointerSize {
+			n++
 		}
-		roots = appendGCGlobalRootRange(roots, global, rangeStart, rangeEnd-rangeStart, i8Type, uintptrType)
-		rangeStart = offset
-		rangeEnd = offset + pointerSize
+		size := uint64(n) * pointerSize
+		if useBitmaps {
+			// Use a bitmap if it covers more pointers than the contiguous range.
+			var bitmap uint64
+			covered := 0
+			for _, offset := range offsets {
+				bit := (offset-start)/pointerSize + 1
+				if bit >= pointerSize*8 {
+					break
+				}
+				bitmap |= 1 << bit
+				covered++
+			}
+			if covered > n {
+				n = covered
+				size = bitmap | 1
+			}
+		}
+		roots = appendGCGlobalRootRange(roots, global, start, size, i8Type, uintptrType)
+		offsets = offsets[n:]
 	}
-	return appendGCGlobalRootRange(roots, global, rangeStart, rangeEnd-rangeStart, i8Type, uintptrType)
+	return roots
 }
 
 func appendGCGlobalRootRange(roots []gcGlobalRootRange, global llvm.Value, offset, size uint64, i8Type, uintptrType llvm.Type) []gcGlobalRootRange {

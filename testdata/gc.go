@@ -24,6 +24,7 @@ func main() {
 	testNonPointerHeap()
 	testGlobalMapRoots()
 	testGlobalChannelRoots()
+	testGlobalMixedRoots()
 	testReflectRoots()
 	testKeepAlive()
 }
@@ -144,6 +145,38 @@ func testGlobalMapRoots() {
 		if object.marker != 800+i {
 			panic("global slice value was collected")
 		}
+	}
+}
+
+// The pointers are not adjacent, and there are more than fit in one bitmap.
+var globalMixed [40]struct {
+	object *int
+	number int
+}
+
+//go:noinline
+func populateGlobalMixed() {
+	for i := range globalMixed {
+		globalMixed[i].object = new(int)
+		*globalMixed[i].object = 500 + i
+		globalMixed[i].number = i
+	}
+}
+
+func testGlobalMixedRoots() {
+	populateGlobalMixed()
+
+	runtime.GC()
+	for i := 0; i < 100; i++ {
+		globalGCClobber = new(int)
+	}
+	runtime.GC()
+
+	for i := range globalMixed {
+		if *globalMixed[i].object != 500+globalMixed[i].number {
+			panic("global struct field was collected")
+		}
+		globalMixed[i].object = nil
 	}
 }
 
