@@ -289,6 +289,10 @@ PROVIDE ( ets_efuse_get_spiconfig = 0x40008658 );
 PROVIDE ( g_rom_spiflash_dummy_len_plus = 0x3ffae290 );
 PROVIDE ( rom_gpio_matrix_in = 0x40009edc );
 PROVIDE ( rom_gpio_matrix_out = 0x40009f0c );
+PROVIDE ( rom_i2c_writeReg = 0x400041a4 );
+PROVIDE ( ets_delay_us = 0x40008534 );
+PROVIDE ( g_ticks_per_us_pro = 0x3ffe01e0 );
+PROVIDE ( g_ticks_per_us_app = 0x3ffe40f0 );
 
 /* ROM SPI flash functions for machine.Flash, from ESP-IDF
  * components/esp_rom/esp32/ld/esp32.rom.spiflash_legacy.ld and esp32.rom.ld. */

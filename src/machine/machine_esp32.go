@@ -31,9 +31,11 @@ func CurrentCore() int {
 func NumCores() int { return numCores }
 
 // CPUFrequency returns the current CPU frequency of the chip.
-// Currently it is a fixed frequency but it may allow changing in the future.
 func CPUFrequency() uint32 {
-	return 160e6 // 160MHz
+	if frequency, err := GetCPUFrequency(); err == nil {
+		return frequency
+	}
+	return 160e6 // 160MHz, the boot default.
 }
 
 var (
