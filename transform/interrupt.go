@@ -161,6 +161,19 @@ func LowerInterrupts(mod llvm.Module) []error {
 	return errs
 }
 
+func hasInterruptHandles(mod llvm.Module) bool {
+	handleType := mod.GetTypeByName("runtime/interrupt.handle")
+	if handleType.IsNil() {
+		return false
+	}
+	for global := range llvmutil.Globals(mod) {
+		if global.GlobalValueType() == handleType {
+			return true
+		}
+	}
+	return false
+}
+
 func packageFromInterruptHandle(handle llvm.Value) string {
 	return strings.Split(handle.Name(), "$")[0]
 }

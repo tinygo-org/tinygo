@@ -117,6 +117,14 @@ func Optimize(mod llvm.Module, config *compileopts.Config) []error {
 		return []error{err}
 	}
 
+	if speedLevel > 0 && hasInterruptHandles(mod) {
+		// Remove the handles of unused interrupts. One ipsccp run does not pass
+		// a constant pointer beyond a comparison of that pointer, such as a nil check.
+		if err := mod.RunPasses("ipsccp,ipsccp,globaldce", llvm.TargetMachine{}, opts); err != nil {
+			return []error{fmt.Errorf("could not build pass pipeline: %w", err)}
+		}
+	}
+
 	errs := LowerInterrupts(mod)
 	if len(errs) > 0 {
 		return errs
