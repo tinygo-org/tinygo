@@ -4,6 +4,7 @@ package builder
 
 import (
 	"errors"
+	"slices"
 	"unsafe"
 )
 
@@ -22,7 +23,25 @@ const hasBuiltinTools = true
 //
 // This version actually runs the tools because TinyGo was compiled while
 // linking statically with LLVM (with the byollvm build tag).
+//
+// Unlike the clang command, clang accepts more than one "-o object source" at
+// the end of its arguments. The other arguments apply to every source.
 func RunTool(tool string, args ...string) error {
+	if i := slices.Index(args, "-o"); tool == "clang" && i >= 0 {
+		flags, files := args[:i], args[i:]
+		for len(files) > 3 && files[3] == "-o" {
+			err := runTool(tool, slices.Concat(flags, files[:3]))
+			if err != nil {
+				return err
+			}
+			files = files[3:]
+		}
+		args = slices.Concat(flags, files)
+	}
+	return runTool(tool, args)
+}
+
+func runTool(tool string, args []string) error {
 	args = append([]string{tool}, args...)
 
 	var cflag *C.char
