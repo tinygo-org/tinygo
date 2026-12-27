@@ -388,6 +388,9 @@ func (c *Config) LibraryPath(name string) string {
 	if c.Target.SoftFloat {
 		archname += "-softfloat"
 	}
+	if model := c.LibraryCodeModel(); model != "" {
+		archname += "-" + model
+	}
 	if name == "bdwgc" {
 		// Boehm GC is compiled against a particular libc.
 		archname += "-" + c.Target.Libc
@@ -803,6 +806,15 @@ func (c *Config) CodeModel() string {
 	}
 
 	return "default"
+}
+
+// LibraryCodeModel returns the code model for the C libraries, or "" for the
+// Clang default. Clang rejects -mcmodel on ARM, so only RISC-V passes it on.
+func (c *Config) LibraryCodeModel() string {
+	if model := c.CodeModel(); model != "default" && strings.HasPrefix(c.Triple(), "riscv") {
+		return model
+	}
+	return ""
 }
 
 // RelocationModel returns the relocation model in use on this platform. Valid
