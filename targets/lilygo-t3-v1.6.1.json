@@ -1,0 +1,5 @@
+{
+	"inherits": ["esp32"],
+	"build-tags": ["lilygo_t3_v1_6_1"],
+	"serial-port": ["1a86:55d4", "10c4:ea60"]
+}
