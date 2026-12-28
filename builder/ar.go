@@ -129,21 +129,13 @@ func makeArchive(arfile *os.File, objs []string) error {
 	// Create the symbol table buffer.
 	// For some (sparse) details on the file format:
 	// https://en.wikipedia.org/wiki/Ar_(Unix)#System_V_(or_GNU)_variant
-	buf := &bytes.Buffer{}
-	binary.Write(buf, binary.BigEndian, int32(len(symbolTable)))
-	for range symbolTable {
-		// This is a placeholder index, it will be updated after all files have
-		// been written to the archive (see the end of this function).
-		err = binary.Write(buf, binary.BigEndian, int32(0))
-		if err != nil {
-			return err
-		}
-	}
+	indexEnd := 4 + 4*len(symbolTable)
+	header := make([]byte, indexEnd)
+	binary.BigEndian.PutUint32(header, uint32(len(symbolTable)))
+	buf := bytes.NewBuffer(header)
 	for _, sym := range symbolTable {
-		_, err := buf.Write([]byte(sym.name + "\x00"))
-		if err != nil {
-			return err
-		}
+		buf.WriteString(sym.name)
+		buf.WriteByte(0)
 	}
 	for buf.Len()%2 != 0 {
 		// The symbol table must be aligned.
@@ -234,16 +226,11 @@ func makeArchive(arfile *os.File, objs []string) error {
 		objfile.Close()
 	}
 
-	// Create symbol indices.
-	indicesBuf := &bytes.Buffer{}
-	for _, sym := range symbolTable {
-		err = binary.Write(indicesBuf, binary.BigEndian, archiveOffsets[sym.fileIndex])
-		if err != nil {
-			return err
-		}
+	// Fill the placeholder indices in the symbol table buffer.
+	indices := buf.Bytes()[4:indexEnd]
+	for i, sym := range symbolTable {
+		binary.BigEndian.PutUint32(indices[4*i:], uint32(archiveOffsets[sym.fileIndex]))
 	}
-
-	// Overwrite placeholder indices.
-	_, err = arfile.WriteAt(indicesBuf.Bytes(), symbolTableStart+4)
+	_, err = arfile.WriteAt(indices, symbolTableStart+4)
 	return err
 }
