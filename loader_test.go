@@ -41,6 +41,7 @@ func TestTest(t *testing.T) {
 			// Node/Wasmtime
 			targ{"WASM", optionsFromTarget("wasm", sema)},
 			targ{"WASI", optionsFromTarget("wasip1", sema)},
+			targ{"WASIp2", optionsFromTarget("wasip2", sema)},
 		)
 	}
 	for _, targ := range targs {
