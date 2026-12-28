@@ -37,7 +37,7 @@ var libVersions = map[string]int{
 	"bdwgc":            5,
 	"picolibc":         3,
 	"wasmbuiltins":     1,
-	"compiler-rt":      1,
+	"compiler-rt":      2,
 	"wasi-libc":        3,
 	"wasi-libc-wasip2": 3,
 	"wasi-libc-wasip3": 3,
