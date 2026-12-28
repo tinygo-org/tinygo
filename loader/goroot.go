@@ -3,13 +3,10 @@ package loader
 // This file constructs a new temporary GOROOT directory by merging both the
 // standard Go GOROOT and the GOROOT from TinyGo using symlinks.
 //
-// The goal is to replace specific packages from Go with a TinyGo version. It's
-// never a partial replacement, either a package is fully replaced or it is not.
-// This is important because if we did allow to merge packages (e.g. by adding
-// files to a package), it would lead to a dependency on implementation details
-// with all the maintenance burden that results in. Only allowing to replace
-// packages as a whole avoids this as packages are already designed to have a
-// public (backwards-compatible) API.
+// Most overrides replace whole packages, which have a stable public API. A few
+// replace single GOROOT files, or rename one declaration so that a TinyGo file
+// can wrap it. Those depend on upstream internals, so the loader fails when a
+// named file or declaration is missing instead of building something else.
 
 import (
 	"crypto/sha512"
@@ -17,6 +14,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
 	"io/fs"
 	"os"
@@ -42,20 +42,33 @@ const gorootLinkFormat = "relative-1"
 // GetCachedGoroot creates a new GOROOT by merging both the standard GOROOT and
 // the GOROOT from TinyGo using lots of symbolic links.
 func GetCachedGoroot(config *compileopts.Config) (string, error) {
-	goroot, _, err := getCachedGoroot(config)
-	return goroot, err
+	goroot, err := getCachedGoroot(config)
+	return goroot.dir, err
+}
+
+// cachedGoroot describes a merged GOROOT.
+type cachedGoroot struct {
+	dir string
+
+	// links maps each entry, relative to dir, to the file or directory it
+	// comes from. A generated file maps to the upstream file it was made from.
+	links map[string]string
+
+	// generated holds the entries, relative to dir, that are rewritten
+	// copies of GOROOT files instead of links.
+	generated map[string][]byte
 }
 
 // getCachedGoroot is like GetCachedGoroot, but also returns where each entry
-// of the merged GOROOT comes from, keyed by its path relative to that GOROOT.
-func getCachedGoroot(config *compileopts.Config) (string, map[string]string, error) {
+// of the merged GOROOT comes from.
+func getCachedGoroot(config *compileopts.Config) (cachedGoroot, error) {
 	goroot := goenv.Get("GOROOT")
 	if goroot == "" {
-		return "", nil, errors.New("could not determine GOROOT")
+		return cachedGoroot{}, errors.New("could not determine GOROOT")
 	}
 	tinygoroot := goenv.Get("TINYGOROOT")
 	if tinygoroot == "" {
-		return "", nil, errors.New("could not determine TINYGOROOT")
+		return cachedGoroot{}, errors.New("could not determine TINYGOROOT")
 	}
 
 	// Find the overrides needed for the goroot.
@@ -64,21 +77,37 @@ func getCachedGoroot(config *compileopts.Config) (string, map[string]string, err
 	// Resolve the merge links within the goroot.
 	merge, err := listGorootMergeLinks(goroot, tinygoroot, overrides)
 	if err != nil {
-		return "", nil, err
+		return cachedGoroot{}, err
 	}
-	cachedgoroot, err := createCachedGoroot(overrides, merge)
-	return cachedgoroot, merge, err
+	generated, err := listGorootRenamedFiles(goroot, overrides, merge)
+	if err != nil {
+		return cachedGoroot{}, err
+	}
+	dir, err := createCachedGoroot(goenv.Get("GOCACHE"), overrides, merge, generated)
+	return cachedGoroot{dir: dir, links: merge, generated: generated}, err
 }
 
-// createCachedGoroot creates the merged GOROOT for these links, or returns an
-// existing one.
-func createCachedGoroot(overrides map[string]gorootOverride, merge map[string]string) (string, error) {
-	// Hash the merge links to create a cache key.
-	data, err := json.Marshal(merge)
+// gorootCacheKey returns the name of the cached GOROOT for these entries.
+func gorootCacheKey(merge map[string]string, generated map[string][]byte) (string, error) {
+	data, err := json.Marshal(struct {
+		Format    string
+		Links     map[string]string
+		Generated map[string][]byte
+	}{gorootLinkFormat, merge, generated})
 	if err != nil {
 		return "", err
 	}
-	hash := sha512.Sum512_256(append(data, gorootLinkFormat...))
+	hash := sha512.Sum512_256(data)
+	return "goroot-" + hex.EncodeToString(hash[:]), nil
+}
+
+// createCachedGoroot creates the merged GOROOT for these entries in cacheDir,
+// or returns an existing one.
+func createCachedGoroot(cacheDir string, overrides map[string]gorootOverride, merge map[string]string, generated map[string][]byte) (string, error) {
+	cachedGorootName, err := gorootCacheKey(merge, generated)
+	if err != nil {
+		return "", err
+	}
 
 	// Do not try to create the cached GOROOT in parallel, that's only a waste
 	// of I/O bandwidth and thus speed. Instead, use a mutex to make sure only
@@ -90,20 +119,19 @@ func createCachedGoroot(overrides map[string]gorootOverride, merge map[string]st
 	defer gorootCreateMutex.Unlock()
 
 	// Check if the goroot already exists.
-	cachedGorootName := "goroot-" + hex.EncodeToString(hash[:])
-	cachedgoroot := filepath.Join(goenv.Get("GOCACHE"), cachedGorootName)
+	cachedgoroot := filepath.Join(cacheDir, cachedGorootName)
 	if _, err := os.Stat(cachedgoroot); err == nil {
 		return cachedgoroot, nil
 	}
 
 	// Create the cache directory if it does not already exist.
-	err = os.MkdirAll(goenv.Get("GOCACHE"), 0777)
+	err = os.MkdirAll(cacheDir, 0777)
 	if err != nil {
 		return "", err
 	}
 
 	// Create a temporary directory to construct the goroot within.
-	tmpgoroot, err := os.MkdirTemp(goenv.Get("GOCACHE"), cachedGorootName+".tmp")
+	tmpgoroot, err := os.MkdirTemp(cacheDir, cachedGorootName+".tmp")
 	if err != nil {
 		return "", err
 	}
@@ -141,7 +169,16 @@ func createCachedGoroot(overrides map[string]gorootOverride, merge map[string]st
 			return "", err
 		}
 	}
+	for dst, data := range generated {
+		err := os.WriteFile(filepath.Join(tmpgoroot, dst), data, 0666)
+		if err != nil {
+			return "", err
+		}
+	}
 	for dst, src := range merge {
+		if _, ok := generated[dst]; ok {
+			continue
+		}
 		target := src
 		if runtime.GOOS != "windows" {
 			target, err = filepath.Rel(filepath.Dir(filepath.Join(linkBase, dst)), src)
@@ -331,6 +368,93 @@ func mergeFileLinks(merges map[string]string, goSrc, tinygoSrc, dir string, over
 	return nil
 }
 
+// listGorootRenamedFiles returns the GOROOT files with renamed declarations,
+// keyed by their path in the merged GOROOT.
+func listGorootRenamedFiles(goroot string, overrides map[string]gorootOverride, merge map[string]string) (map[string][]byte, error) {
+	generated := make(map[string][]byte)
+	for dir, override := range overrides {
+		byFile := make(map[string]map[string]string)
+		for _, r := range override.renames {
+			if byFile[r.file] == nil {
+				byFile[r.file] = make(map[string]string)
+			}
+			byFile[r.file][r.from] = r.to
+		}
+		for file, renames := range byFile {
+			dst := filepath.Join("src", dir, file)
+			src := filepath.Join(goroot, "src", dir, file)
+			if merge[dst] != src {
+				return nil, fmt.Errorf("goroot merge: %s has renames but is not linked from GOROOT", path.Join(dir, file))
+			}
+			data, err := os.ReadFile(src)
+			if err != nil {
+				return nil, err
+			}
+			data, err = renameDecls(src, data, renames)
+			if err != nil {
+				return nil, err
+			}
+			generated[dst] = data
+		}
+	}
+	return generated, nil
+}
+
+// renameDecls renames top-level functions without a receiver and constants
+// in a Go source file. Only the declaring identifiers change, so build
+// constraints, directives and the rest of the file stay as they are.
+func renameDecls(filename string, src []byte, renames map[string]string) ([]byte, error) {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, filename, src, parser.SkipObjectResolution)
+	if err != nil {
+		return nil, err
+	}
+	var idents []*ast.Ident
+	add := func(id *ast.Ident) {
+		if _, ok := renames[id.Name]; ok {
+			idents = append(idents, id)
+		}
+	}
+	for _, decl := range f.Decls {
+		switch decl := decl.(type) {
+		case *ast.FuncDecl:
+			if decl.Recv == nil {
+				add(decl.Name)
+			}
+		case *ast.GenDecl:
+			if decl.Tok == token.CONST {
+				for _, spec := range decl.Specs {
+					for _, name := range spec.(*ast.ValueSpec).Names {
+						add(name)
+					}
+				}
+			}
+		}
+	}
+	for from := range renames {
+		n := 0
+		for _, id := range idents {
+			if id.Name == from {
+				n++
+			}
+		}
+		if n != 1 {
+			return nil, fmt.Errorf("%s: found %d top-level funcs or consts named %s to rename, want 1", filename, n, from)
+		}
+	}
+
+	// The identifiers are in source order, so the offsets only grow.
+	out := make([]byte, 0, len(src)+64)
+	last := 0
+	for _, id := range idents {
+		off := fset.Position(id.Pos()).Offset
+		out = append(out, src[last:off]...)
+		out = append(out, renames[id.Name]...)
+		last = off + len(id.Name)
+	}
+	return append(out, src[last:]...), nil
+}
+
 // needsSyscallPackage returns whether the syscall package should be overridden
 // with the TinyGo version. This is the case on some targets.
 func needsSyscallPackage(buildTags []string) bool {
@@ -356,6 +480,16 @@ type gorootOverride struct {
 	testsOnly bool     // gorootMergeFiles: link only *_test.go files from GOROOT
 	skipFiles []string // gorootMergeFiles: GOROOT files to leave out
 	addFiles  []string // gorootMergeFiles without testsOnly: TinyGo files to link
+
+	// renames lists GOROOT declarations to rename so that a TinyGo file can
+	// wrap or replace them (gorootMergeFiles only).
+	renames []declRename
+}
+
+// declRename renames the top-level function or constant from to to in the
+// GOROOT file. References keep the old name, so they use TinyGo's version.
+type declRename struct {
+	file, from, to string
 }
 
 func gorootMergeTestsWith(skipFiles ...string) gorootOverride {
@@ -379,6 +513,7 @@ func addOverride(paths map[string]gorootOverride, dir string, o gorootOverride) 
 	}
 	old.skipFiles = append(slices.Clip(old.skipFiles), o.skipFiles...)
 	old.addFiles = append(slices.Clip(old.addFiles), o.addFiles...)
+	old.renames = append(slices.Clip(old.renames), o.renames...)
 	paths[dir] = old
 }
 
@@ -479,7 +614,11 @@ func pathsToOverride(config *compileopts.Config) map[string]gorootOverride {
 		addOverride(paths, "time/", gorootOverride{
 			mode:      gorootMergeFiles,
 			skipFiles: []string{"zoneinfo_unix.go", "zoneinfo_unix_test.go"},
-			addFiles:  []string{"zoneinfo_tinygo.go"},
+			addFiles:  []string{"zoneinfo_tinygo.go", "tzset_tinygo.go", "tzset_tinygo_test.go"},
+			renames: []declRename{
+				{"zoneinfo.go", "tzset", "tzsetGo"},
+				{"zoneinfo_read.go", "LoadLocationFromTZData", "loadLocationFromTZData"},
+			},
 		})
 	}
 
