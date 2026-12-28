@@ -594,3 +594,54 @@ define i1 @implements(ptr %t, ptr %methods) {
 		})
 	}
 }
+
+// TestInterfaceLoweringMethodNames checks that lookups by constant name keep
+// only the methods with that name.
+func TestInterfaceLoweringMethodNames(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name  string
+		attr  string
+		names string
+		other bool
+	}{
+		{"constant name", "tinygo-reflect-method-names", "Keep", false},
+		{"dynamic name", "tinygo-reflect-method", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := llvm.NewContext()
+			defer ctx.Dispose()
+			buf, err := llvm.NewMemoryBufferFromFile("testdata/interface-method-names.ll")
+			if err != nil {
+				t.Fatal(err)
+			}
+			mod, err := ctx.ParseIR(buf)
+			if err != nil {
+				t.Fatalf("could not load module:\n%v", err)
+			}
+			defer mod.Dispose()
+			mod.NamedFunction("lookup").AddFunctionAttr(ctx.CreateStringAttribute(tc.attr, tc.names))
+
+			if err := transform.LowerInterfaces(mod, defaultTestConfig); err != nil {
+				t.Fatal(err)
+			}
+			po := llvm.NewPassBuilderOptions()
+			defer po.Dispose()
+			if err := mod.RunPasses("globaldce", llvm.TargetMachine{}, po); err != nil {
+				t.Fatal(err)
+			}
+			if err := llvm.VerifyModule(mod, llvm.PrintMessageAction); err != nil {
+				t.Fatal("IR verification failed")
+			}
+
+			if mod.NamedFunction("Keep").IsNil() {
+				t.Error("method Keep was removed")
+			}
+			if got := !mod.NamedFunction("Other").IsNil(); got != tc.other {
+				t.Errorf("method Other kept: got %v, want %v", got, tc.other)
+			}
+		})
+	}
+}
