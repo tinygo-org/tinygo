@@ -14,7 +14,7 @@ define internal void @Other() {
   ret void
 }
 
-define ptr @lookup() {
+define ptr @lookup() "tinygo-reads-type-data" {
   ret ptr @"reflect/types.type:struct:target"
 }
 

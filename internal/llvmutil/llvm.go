@@ -435,6 +435,10 @@ const WritesArgsOnlyAttrName = "tinygo-writes-args-only"
 // cannot reach without unsafe.
 const WritesConsoleOnlyAttrName = "tinygo-writes-console-only"
 
+// ReadsTypeDataAttrName is set on functions with //go:attribute reads-type-data.
+// They read fields of a type descriptor after the kind and the type ID.
+const ReadsTypeDataAttrName = "tinygo-reads-type-data"
+
 // NoHeapAttrName is a string function attribute set by the compiler on
 // functions with the //go:noheap pragma. LLVM ignores it.
 const NoHeapAttrName = "tinygo-noheap"
