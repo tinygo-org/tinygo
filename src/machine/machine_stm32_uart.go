@@ -13,21 +13,22 @@ import (
 
 // UART representation
 type UART struct {
-	Buffer            *RingBuffer
-	Bus               *stm32.USART_Type
-	Interrupt         interrupt.Interrupt
-	TxAltFuncSelector uint8
-	RxAltFuncSelector uint8
+	Buffer *RingBuffer
+	Bus    *stm32.USART_Type
 
 	// Registers specific to the chip
-	rxReg       *volatile.Register32
-	txReg       *volatile.Register32
-	statusReg   *volatile.Register32
-	txEmptyFlag uint32
+	rxReg     *volatile.Register32
+	txReg     *volatile.Register32
+	statusReg *volatile.Register32
 	// errClearReg points to the ICR register on newer STM32 USART peripherals
 	// (L0, L4, L5, G0, F7, U5, WL, etc.) for clearing error flags. Nil for
 	// older peripherals (F1, F4) where errors are cleared by reading SR+DR.
 	errClearReg *volatile.Register32
+	txEmptyFlag uint32
+
+	Interrupt         interrupt.Interrupt
+	TxAltFuncSelector uint8
+	RxAltFuncSelector uint8
 }
 
 // Configure the UART.
