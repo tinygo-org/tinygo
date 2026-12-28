@@ -226,8 +226,9 @@ func (p Pin) SetInterrupt(change PinChange, callback func(Pin)) error {
 	}
 	core := CurrentCore()
 	if callback == nil {
-		// disable current interrupt
-		p.setInterrupt(change, false)
+		// Disable all four events of the pin, both levels and both edges.
+		// RP2040 datasheet section 2.19.3, RP2350 datasheet section 9.5.
+		p.setInterrupt(0xf, false)
 		pinCallbacks[core][p] = nil
 		return nil
 	}
