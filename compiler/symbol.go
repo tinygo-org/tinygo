@@ -110,31 +110,40 @@ const (
 )
 
 // integerExtension returns the attribute for a small integer in a C function.
-// See https://github.com/riscv-non-isa/riscv-elf-psabi-doc/blob/master/riscv-cc.adoc#integer-cc
-func integerExtension(typ types.Type) string {
+// Clang uses the same ones on most architectures.
+func (c *context) integerExtension(typ types.Type) string {
 	if basic, ok := typ.Underlying().(*types.Basic); ok {
 		switch basic.Kind() {
 		case types.Bool, types.Uint8, types.Uint16:
 			return "zeroext"
-		case types.Int8, types.Int16, types.Int32, types.Uint32:
-			// Unsigned 32-bit integers are sign-extended too.
+		case types.Int8, types.Int16:
 			return "signext"
+		case types.Int32, types.Uint32:
+			// https://github.com/riscv-non-isa/riscv-elf-psabi-doc/blob/master/riscv-cc.adoc#integer-cc
+			if c.archFamily() == "riscv64" {
+				return "signext"
+			}
 		}
 	}
 	return ""
 }
 
-// extendCallIntegers copies the integerExtension attributes to all calls. LLVM
-// ignores those of the function if linking changes its signature.
+// extendCallIntegers keeps integerExtension attributes for values Go passes to C.
+// Calls need a copy, as linking can replace the function's attributes.
 func (c *context) extendCallIntegers() {
-	if c.archFamily() != "riscv64" {
-		return
-	}
+	kinds := []uint{llvm.AttributeKindID("signext"), llvm.AttributeKindID("zeroext")}
 	for fn := c.mod.FirstFunction(); !fn.IsNil(); fn = llvm.NextFunction(fn) {
 		for i := 0; i <= fn.ParamsCount(); i++ {
-			for _, name := range []string{"signext", "zeroext"} {
-				attr := fn.GetEnumAttributeAtIndex(i, llvm.AttributeKindID(name))
+			isResult := i == 0
+			for _, kind := range kinds {
+				attr := fn.GetEnumAttributeAtIndex(i, kind)
 				if attr.IsNil() {
+					continue
+				}
+				// Go receives results of declarations and parameters of definitions.
+				// JavaScript, and C on some architectures, may not extend those.
+				if isResult == fn.IsDeclaration() {
+					fn.RemoveEnumAttributeAtIndex(i, kind)
 					continue
 				}
 				for use := fn.FirstUse(); !use.IsNil(); use = use.NextUse() {
@@ -182,7 +191,7 @@ func (c *context) getFunction(fn *ssa.Function) (llvm.Type, llvm.Value) {
 				flags:    paramIsGoParam | paramIsReadonly | paramIsIndirect,
 			})
 		} else {
-			extensions[len(paramInfos)+1] = integerExtension(param.Type())
+			extensions[len(paramInfos)+1] = c.integerExtension(param.Type())
 			paramInfos = append(paramInfos, c.expandDirectFormalParamType(abi.params[i].llvmType, param.Name(), param.Type())...)
 		}
 	}
@@ -236,9 +245,9 @@ func (c *context) getFunction(fn *ssa.Function) (llvm.Type, llvm.Value) {
 	}
 	c.addStandardDeclaredAttributes(llvmFn)
 	// LLVM rejects these attributes on some of its intrinsics.
-	if c.archFamily() == "riscv64" && info.isExported() && !strings.HasPrefix(info.linkName, "llvm.") {
+	if info.isExported() && !strings.HasPrefix(info.linkName, "llvm.") {
 		if results := fn.Signature.Results(); results.Len() == 1 {
-			extensions[0] = integerExtension(results.At(0).Type())
+			extensions[0] = c.integerExtension(results.At(0).Type())
 		}
 		for i, name := range extensions {
 			if name != "" {
