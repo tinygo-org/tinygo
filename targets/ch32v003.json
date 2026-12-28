@@ -1,0 +1,15 @@
+{
+	"inherits": ["riscv32"],
+	"inheritable-only": true,
+	"target-abi": "ilp32e",
+	"features": "+32bit,+c,+e",
+	"arch": "rv32ec",
+	"build-tags": ["ch32v003", "ch32"],
+	"serial": "none",
+	"scheduler": "none",
+	"gc": "leaking",
+	"linkerscript": "targets/ch32v003.ld",
+	"extra-files": ["src/device/ch32/ch32v003.S"],
+	"flash-method": "probe-rs",
+	"probe-rs-chip": "CH32V003F4U6"
+}

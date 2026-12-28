@@ -276,6 +276,8 @@ var libCompilerRT = Library{
 			if isWindowsTriple(target) {
 				builtins = append(builtins, windowsARM64Builtins...)
 			}
+		case "riscv32":
+			builtins = append(builtins, "riscv/mulsi3.S")
 		case "riscv64":
 			builtins = append(builtins, genericBuiltins128...)
 		case "i386":

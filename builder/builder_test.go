@@ -169,6 +169,7 @@ func TestClangAttributes(t *testing.T) {
 		"atmega1284p",
 		"atmega2560",
 		"attiny85",
+		"ch32v003",
 		"cortex-m0",
 		"cortex-m0plus",
 		"cortex-m3",

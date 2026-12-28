@@ -50,6 +50,7 @@ tinygo_swapTaskRISC:
     // Push all callee-saved registers.
     addi sp, sp, -13*REGSIZE
     SREG ra,  12*REGSIZE(sp)
+#ifndef __riscv_32e
     SREG s11, 11*REGSIZE(sp)
     SREG s10, 10*REGSIZE(sp)
     SREG s9,   9*REGSIZE(sp)
@@ -60,6 +61,7 @@ tinygo_swapTaskRISC:
     SREG s4,   4*REGSIZE(sp)
     SREG s3,   3*REGSIZE(sp)
     SREG s2,   2*REGSIZE(sp)
+#endif
     SREG s1,   1*REGSIZE(sp)
     SREG s0,   0*REGSIZE(sp)
 
@@ -76,6 +78,7 @@ tinygo_swapTaskRISC:
 
     // Pop all saved registers from this new stack.
     LREG ra,  12*REGSIZE(sp)
+#ifndef __riscv_32e
     LREG s11, 11*REGSIZE(sp)
     LREG s10, 10*REGSIZE(sp)
     LREG s9,   9*REGSIZE(sp)
@@ -86,6 +89,7 @@ tinygo_swapTaskRISC:
     LREG s4,   4*REGSIZE(sp)
     LREG s3,   3*REGSIZE(sp)
     LREG s2,   2*REGSIZE(sp)
+#endif
     LREG s1,   1*REGSIZE(sp)
     LREG s0,   0*REGSIZE(sp)
     addi sp, sp, 13*REGSIZE
