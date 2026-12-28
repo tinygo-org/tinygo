@@ -26,15 +26,14 @@ type TimerChannel struct {
 }
 
 type TIM struct {
-	EnableRegister *volatile.Register32
-	EnableFlag     uint32
-	Device         *stm32.TIM_Type
-	Channels       [4]TimerChannel
-	UpInterrupt    interrupt.Interrupt
-	OCInterrupt    interrupt.Interrupt
-
+	EnableRegister     *volatile.Register32
+	Device             *stm32.TIM_Type
 	wraparoundCallback TimerCallback
 	channelCallbacks   [4]ChannelCallback
+	Channels           [4]TimerChannel
+	EnableFlag         uint32
+	UpInterrupt        interrupt.Interrupt
+	OCInterrupt        interrupt.Interrupt
 
 	busFreq uint64
 }

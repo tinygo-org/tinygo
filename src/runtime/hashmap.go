@@ -14,6 +14,8 @@ import (
 type hashmap struct {
 	buckets       unsafe.Pointer // pointer to array of buckets
 	typeInfo      *hashmapTypeInfo
+	keyEqual      func(x, y unsafe.Pointer, n uintptr) bool
+	keyHash       func(key unsafe.Pointer, size, seed uintptr) uint32
 	seed          uintptr
 	count         uintptr
 	keySize       uintptr
@@ -22,8 +24,6 @@ type hashmap struct {
 	valueSlotSize uintptr // == valueSize, or sizeof(ptr) if indirect
 	bucketBits    uint8
 	flags         uint8
-	keyEqual      func(x, y unsafe.Pointer, n uintptr) bool
-	keyHash       func(key unsafe.Pointer, size, seed uintptr) uint32
 }
 
 type hashmapTypeInfo struct {

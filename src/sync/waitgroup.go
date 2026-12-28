@@ -11,9 +11,9 @@ type WaitGroup struct {
 	futex    task.Futex
 	lock     task.PMutex
 	waiters  task.Stack
+	synctest unsafe.Pointer
 	counter  int
 	waiting  int
-	synctest unsafe.Pointer
 }
 
 func (wg *WaitGroup) Add(delta int) {
