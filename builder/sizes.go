@@ -534,8 +534,10 @@ func loadProgramSize(path string, packagePathMap map[string]string) (*programSiz
 					Align:   section.Addralign,
 					Type:    memoryCode,
 				})
-			} else if section.Type == elf.SHT_PROGBITS && section.Flags&elf.SHF_WRITE != 0 {
-				// .data
+			} else if section.Type == elf.SHT_PROGBITS && (section.Flags&elf.SHF_WRITE != 0 || section.Name == ".data") {
+				// .data. On AVR, .rodata is linked into .data in RAM; when no input
+				// section is writable the linker clears SHF_WRITE on .data, but the
+				// startup code still copies it from flash to RAM, so it counts as RAM.
 				sections = append(sections, memorySection{
 					Address: section.Addr,
 					Size:    section.Size,
