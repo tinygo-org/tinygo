@@ -1065,6 +1065,7 @@ func (p *Package) extractEmbedLines(addError func(error)) {
 type embedPattern struct {
 	pattern       string // glob pattern without "all:" prefix
 	includeHidden bool   // true if "all:" prefix was present
+	literal       bool
 }
 
 // newEmbedPattern parses and validates a //go:embed pattern.
@@ -1076,6 +1077,7 @@ func newEmbedPattern(s string) (embedPattern, error) {
 		ep.pattern = s[4:]
 		ep.includeHidden = true
 	}
+	ep.literal = !strings.ContainsAny(ep.pattern, "*?[\\")
 	if _, err := path.Match(ep.pattern, ""); err != nil {
 		return embedPattern{}, err
 	}
@@ -1088,9 +1090,16 @@ func newEmbedPattern(s string) (embedPattern, error) {
 func (ep embedPattern) Match(name string) bool {
 	pattern := ep.pattern
 	includeHidden := ep.includeHidden
+	matches := func(name string) bool {
+		if ep.literal {
+			return name == pattern
+		}
+		matched, _ := path.Match(pattern, name)
+		return matched
+	}
 
 	// Match this file.
-	if matched, _ := path.Match(pattern, name); matched {
+	if matches(name) {
 		return true
 	}
 
@@ -1102,7 +1111,7 @@ func (ep embedPattern) Match(name string) bool {
 			return false
 		}
 		dir = path.Clean(dir)
-		if matched, _ := path.Match(pattern, dir); matched {
+		if matches(dir) {
 			// Pattern matches the directory.
 			if !includeHidden {
 				suffix := name[len(dir):]
