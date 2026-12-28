@@ -2,7 +2,6 @@ package keyboard
 
 import (
 	"errors"
-	"machine"
 	"machine/usb/hid"
 )
 
@@ -41,9 +40,6 @@ type keyboard struct {
 
 	// wideChar holds high bits for the UTF-8 decoder.
 	wideChar uint16
-
-	buf     *hid.RingBuffer
-	waitTxc bool
 }
 
 // decodeState represents a state in the UTF-8 decode state machine.
@@ -84,25 +80,16 @@ func Port() *keyboard {
 }
 
 func newKeyboard() *keyboard {
-	return &keyboard{
-		buf: hid.NewRingBuffer(),
-	}
+	return &keyboard{}
 }
 
 func (kb *keyboard) TxHandler() bool {
-	kb.waitTxc = false
-	if b, ok := kb.buf.Get(); ok {
-		kb.waitTxc = true
-		hid.SendUSBPacket(b)
-		return true
-	}
 	return false
 }
 
-// StopTx resets the transmit state and discards all queued reports.
+// StopTx discards queued reports on the shared HID IN endpoint.
 func (kb *keyboard) StopTx() {
-	kb.waitTxc = false
-	kb.buf.Clear()
+	hid.StopTx()
 }
 
 func (kb *keyboard) RxHandler(b []byte) bool {
@@ -113,9 +100,7 @@ func (kb *keyboard) RxHandler(b []byte) bool {
 }
 
 func (kb *keyboard) tx(b []byte) {
-	if machine.USBDev.InitEndpointComplete {
-		kb.queue(b)
-	}
+	hid.SendReport(b)
 }
 
 func (kb *keyboard) NumLockLed() bool {

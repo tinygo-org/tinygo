@@ -27,61 +27,64 @@ type hidDevicer interface {
 	RxHandler([]byte) bool
 }
 
-// txStopper is an optional interface for resetting the transmit state.
-type txStopper interface {
-	StopTx()
-}
-
 var devices [5]hidDevicer
 var size int
 
 // SetHandler sets the handler. Only the first time it is called, it
-// calls machine.EnableHID for USB configuration
+// calls Configure to set up the HID endpoints.
 func SetHandler(d hidDevicer) {
 	if size == 0 {
-		machine.ConfigureUSBEndpoint(descriptor.CDCHID,
-			[]usb.EndpointConfig{
-				{
-					Index:     usb.HID_ENDPOINT_OUT,
-					IsIn:      false,
-					Type:      usb.ENDPOINT_TYPE_INTERRUPT,
-					RxHandler: rxHandler,
-				},
-				{
-					Index:     usb.HID_ENDPOINT_IN,
-					IsIn:      true,
-					Type:      usb.ENDPOINT_TYPE_INTERRUPT,
-					TxHandler: txHandler,
-				},
-			},
-			[]usb.SetupConfig{
-				{
-					Index:       usb.HID_INTERFACE,
-					Handler:     setupHandler,
-					StopHandler: stopHandler,
-				},
-			})
+		Configure(descriptor.CDCHID, rxHandler, setupHandler)
 	}
 
 	devices[size] = d
 	size++
 }
 
+// Configure sets up the HID endpoints and registers the transmit
+// lifecycle handlers.
+func Configure(desc descriptor.Descriptor, rxHandler func([]byte), setupHandler func(usb.Setup) bool) {
+	machine.ConfigureUSBEndpoint(desc,
+		[]usb.EndpointConfig{
+			{
+				Index:     usb.HID_ENDPOINT_OUT,
+				IsIn:      false,
+				Type:      usb.ENDPOINT_TYPE_INTERRUPT,
+				RxHandler: rxHandler,
+			},
+			{
+				Index:     usb.HID_ENDPOINT_IN,
+				IsIn:      true,
+				Type:      usb.ENDPOINT_TYPE_INTERRUPT,
+				TxHandler: txHandler,
+			},
+		},
+		[]usb.SetupConfig{
+			{
+				Index:        usb.HID_INTERFACE,
+				Handler:      setupHandler,
+				ResetHandler: startTx,
+				StopHandler:  stopTx,
+			},
+		})
+}
+
+// startTx runs after the host has configured the device.
+func startTx() { tx.reset(true) }
+
+// stopTx drops transmit state when a USB configuration stops or is replaced.
+func stopTx() { tx.reset(false) }
+
 func txHandler() {
+	if tx.complete() {
+		return
+	}
 	for _, d := range devices {
 		if d == nil {
 			continue
 		}
 		if done := d.TxHandler(); done {
 			return
-		}
-	}
-}
-
-func stopHandler() {
-	for _, d := range devices {
-		if s, ok := d.(txStopper); ok {
-			s.StopTx()
 		}
 	}
 }
@@ -108,7 +111,8 @@ func setupHandler(setup usb.Setup) bool {
 	return ok
 }
 
-// SendUSBPacket sends a HIDPacket.
+// SendUSBPacket sends a HIDPacket right away, without checking whether another
+// one is in flight. Use SendReport to share the endpoint with other devices.
 func SendUSBPacket(b []byte) {
 	machine.SendUSBInPacket(hidEndpoint, b)
 }

@@ -1,7 +1,6 @@
 package mouse
 
 import (
-	"machine"
 	"machine/usb/hid"
 )
 
@@ -18,9 +17,7 @@ const (
 )
 
 type mouse struct {
-	buf     *hid.RingBuffer
-	button  Button
-	waitTxc bool
+	button Button
 }
 
 func init() {
@@ -42,25 +39,16 @@ func Port() *mouse {
 }
 
 func newMouse() *mouse {
-	return &mouse{
-		buf: hid.NewRingBuffer(),
-	}
+	return &mouse{}
 }
 
 func (m *mouse) TxHandler() bool {
-	m.waitTxc = false
-	if b, ok := m.buf.Get(); ok {
-		m.waitTxc = true
-		hid.SendUSBPacket(b[:5])
-		return true
-	}
 	return false
 }
 
-// StopTx resets the transmit state and discards all queued reports.
+// StopTx discards queued reports on the shared HID IN endpoint.
 func (m *mouse) StopTx() {
-	m.waitTxc = false
-	m.buf.Clear()
+	hid.StopTx()
 }
 
 func (m *mouse) RxHandler(b []byte) bool {
@@ -68,14 +56,7 @@ func (m *mouse) RxHandler(b []byte) bool {
 }
 
 func (m *mouse) tx(b []byte) {
-	if machine.USBDev.InitEndpointComplete {
-		if m.waitTxc {
-			m.buf.Put(b)
-		} else {
-			m.waitTxc = true
-			hid.SendUSBPacket(b)
-		}
-	}
+	hid.SendReport(b)
 }
 
 // Move is a function that moves the mouse cursor.
