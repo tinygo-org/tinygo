@@ -631,12 +631,20 @@ func (p *Package) RecordedPath(filename string) string {
 		}
 	}
 
+	cleanFilename := filepath.Clean(filename)
+	absUnixPath := filepath.Separator == '/' && filepath.IsAbs(cleanFilename)
+	mayContainFilename := func(dir string) bool {
+		return !absUnixPath || !filepath.IsAbs(dir) || strings.HasPrefix(cleanFilename, filepath.Clean(dir))
+	}
 	var recordedPath string
 	var matchedDirLength int
 	for _, mapping := range p.program.packagePaths {
 		dir := mapping.original
 		if len(dir) < matchedDirLength {
 			break
+		}
+		if !mayContainFilename(dir) {
+			continue
 		}
 		rel, err := filepath.Rel(dir, filename)
 		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
@@ -655,6 +663,9 @@ func (p *Package) RecordedPath(filename string) string {
 		dir := mapping.original
 		if len(dir) < matchedDirLength {
 			break
+		}
+		if !mayContainFilename(dir) {
+			continue
 		}
 		rel, err := filepath.Rel(dir, filename)
 		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
