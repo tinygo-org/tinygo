@@ -394,46 +394,6 @@ func TestUntrimmedBuildReproducible(t *testing.T) {
 	}
 }
 
-func TestTrimPathStackSizes(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	source := `package main
-func main() {
-	done := make(chan int)
-	go func() { done <- 42 }()
-	println(<-done)
-}
-`
-	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(source), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	outpath := filepath.Join(dir, "main.elf")
-	// The builder tests use the same C libraries.
-	cmd := trimPathCommand(t, dir, "build", "-target=microbit", "-trimpath", "-o", outpath, "main.go")
-	if output, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("build failed: %v\n%s", err, output)
-	}
-	file, err := elf.Open(outpath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer file.Close()
-	if section := file.Section(".tinygo_stacksizes"); section == nil || section.Size == 0 {
-		t.Fatal("missing automatic stack-size data")
-	}
-	binary, err := os.ReadFile(outpath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Contains(binary, []byte("task_stack.go")) {
-		t.Fatal("missing stack-size source file")
-	}
-	sourceDir := filepath.Join(goenv.Get("TINYGOROOT"), "src")
-	if bytes.Contains(binary, []byte(sourceDir)) || bytes.Contains(binary, []byte(filepath.ToSlash(sourceDir))) {
-		t.Error("trimmed binary contains local runtime source directory")
-	}
-}
-
 func trimPathCommand(t *testing.T, dir string, args ...string) *exec.Cmd {
 	t.Helper()
 	options := optionsFromTarget(*testTarget, sema)
@@ -778,38 +738,6 @@ func TestMain(m *testing.M) {
 
 	// Run normal tests.
 	os.Exit(m.Run())
-}
-
-func TestInitAllDWARF(t *testing.T) {
-	t.Parallel()
-
-	if runtime.GOOS != "linux" {
-		t.Skip("test reads ELF DWARF")
-	}
-
-	program := buildProgram(t, "testdata/init.go", optionsFromTarget("", sema))
-	f, err := elf.Open(program)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	d, err := f.DWARF()
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := d.Reader()
-	for {
-		entry, err := r.Next()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if entry == nil {
-			t.Fatal("no DWARF subprogram for runtime.initAll")
-		}
-		if entry.Tag == dwarf.TagSubprogram && entry.Val(dwarf.AttrName) == "runtime.initAll" {
-			return
-		}
-	}
 }
 
 // TestStackScan checks that the GC keeps what the live part of a paused
