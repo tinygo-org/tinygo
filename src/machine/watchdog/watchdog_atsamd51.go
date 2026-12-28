@@ -9,13 +9,8 @@ const (
 	MaxTimeout = (16384 * 1000) / 1024 // CYC16384/1024kHz
 )
 
-// Configure the watchdog.
-//
-// This function should not be called after the watchdog is started and on
-// some platforms attempting to reconfigure after starting the watchdog
-// is explicitly forbidden / will not work.
-func Configure(config Config) error {
-	sam.WDT.CONFIG.Set(period(config.TimeoutMillis) << sam.WDT_CONFIG_PER_Pos)
+func configure(timeoutMillis uint32) error {
+	sam.WDT.CONFIG.Set(period(timeoutMillis) << sam.WDT_CONFIG_PER_Pos)
 	return nil
 }
 

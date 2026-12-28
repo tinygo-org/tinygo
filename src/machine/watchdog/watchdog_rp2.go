@@ -15,16 +15,8 @@ const (
 // The value to reset the counter to on each Update.
 var loadValue uint32
 
-// Configure the watchdog.
-//
-// This function should not be called after the watchdog is started and on
-// some platforms attempting to reconfigure after starting the watchdog
-// is explicitly forbidden / will not work.
-func Configure(config Config) error {
-	loadValue = config.TimeoutMillis * 1000 * xFactor
-	if loadValue > rp.WATCHDOG_LOAD_LOAD_Msk {
-		loadValue = rp.WATCHDOG_LOAD_LOAD_Msk
-	}
+func configure(timeoutMillis uint32) error {
+	loadValue = timeoutMillis * 1000 * xFactor
 
 	rp.WATCHDOG.CTRL.ClearBits(rp.WATCHDOG_CTRL_ENABLE)
 

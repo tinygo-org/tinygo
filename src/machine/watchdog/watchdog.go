@@ -15,11 +15,17 @@ type Config struct {
 	TimeoutMillis uint32
 }
 
+// Configure the watchdog.
+//
+// This function should not be called after the watchdog is started and on
+// some platforms attempting to reconfigure after starting the watchdog
+// is explicitly forbidden / will not work.
+func Configure(config Config) error {
+	return configure(min(config.TimeoutMillis, MaxTimeout))
+}
+
 // Ensure every supported chip implements the full API.
 var (
-	_ func(Config) error = Configure
-	_ func() error       = Start
-	_ func()             = Update
+	_ func() error = Start
+	_ func()       = Update
 )
-
-const _ = MaxTimeout
