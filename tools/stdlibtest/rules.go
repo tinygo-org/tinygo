@@ -424,9 +424,6 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	if opts.mode == modeFull && !opts.bench && hosted && !wasi {
 		r.includePackage("./testdata/escapeallocs")
 	}
-	if !opts.bench && (wasip1 || ((wasip2 || wasip3) && opts.mode == modeFast)) {
-		r.includePackage("./testdata/runtime_wasi")
-	}
 	if hosted && !opts.bench {
 		r.includePackage("machine")
 	}

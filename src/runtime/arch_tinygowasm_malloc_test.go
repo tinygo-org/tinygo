@@ -1,6 +1,6 @@
 //go:build tinygo.wasm
 
-package runtime_wasi
+package runtime_test
 
 import (
 	"reflect"
