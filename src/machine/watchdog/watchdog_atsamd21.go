@@ -9,12 +9,7 @@ const (
 	MaxTimeout = (16384 * 1000) / 1024
 )
 
-// Configure the watchdog.
-//
-// This function should not be called after the watchdog is started and on
-// some platforms attempting to reconfigure after starting the watchdog
-// is explicitly forbidden / will not work.
-func Configure(config Config) error {
+func configure(timeoutMillis uint32) error {
 	// Use OSCULP32K as source for Generic Clock Generator 8, divided by 32 to get 1.024kHz
 	sam.GCLK.GENDIV.Set(sam.GCLK_CLKCTRL_GEN_GCLK8 | (32 << sam.GCLK_GENDIV_DIV_Pos))
 	sam.GCLK.GENCTRL.Set(sam.GCLK_CLKCTRL_GEN_GCLK8 | (sam.GCLK_GENCTRL_SRC_OSCULP32K << sam.GCLK_GENCTRL_SRC_Pos) | sam.GCLK_GENCTRL_GENEN)
@@ -27,7 +22,7 @@ func Configure(config Config) error {
 	// Power on the watchdog peripheral
 	sam.PM.APBAMASK.SetBits(sam.PM_APBAMASK_WDT_)
 
-	sam.WDT.CONFIG.Set(period(config.TimeoutMillis) << sam.WDT_CONFIG_PER_Pos)
+	sam.WDT.CONFIG.Set(period(timeoutMillis) << sam.WDT_CONFIG_PER_Pos)
 
 	return nil
 }

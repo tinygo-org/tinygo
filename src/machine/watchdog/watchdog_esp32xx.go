@@ -23,22 +23,14 @@ const (
 	wdtResetLength      = 7
 )
 
-// Configure configures the watchdog.
-//
-// This function should not be called after the watchdog is started.
-func Configure(config Config) error {
-	ms := config.TimeoutMillis
-	if ms > MaxTimeout {
-		ms = MaxTimeout
-	}
-
+func configure(timeoutMillis uint32) error {
 	wdtClockInit()
 
 	esp.TIMG1.WDTWPROTECT.Set(wdtWriteKey)
 	esp.TIMG1.WDTCONFIG0.Set(wdtResetLength<<esp.TIMG_WDTCONFIG0_WDT_SYS_RESET_LENGTH_Pos |
 		wdtResetLength<<esp.TIMG_WDTCONFIG0_WDT_CPU_RESET_LENGTH_Pos)
 	esp.TIMG1.WDTCONFIG1.Set(wdtPrescaler << esp.TIMG_WDTCONFIG1_WDT_CLK_PRESCALE_Pos)
-	esp.TIMG1.WDTCONFIG2.Set(ms * wdtTicksPerMs)
+	esp.TIMG1.WDTCONFIG2.Set(timeoutMillis * wdtTicksPerMs)
 	esp.TIMG1.WDTCONFIG0.SetBits(wdtConfUpdate)
 	esp.TIMG1.WDTWPROTECT.Set(0)
 	return nil

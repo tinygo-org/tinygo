@@ -23,13 +23,7 @@ const (
 	iwdgDiv256 = 6
 )
 
-// Configure the watchdog.
-//
-// This function should not be called after the watchdog is started and on
-// some platforms attempting to reconfigure after starting the watchdog
-// is explicitly forbidden / will not work.
-func Configure(config Config) error {
-
+func configure(timeoutMillis uint32) error {
 	// Enable configuration of IWDG
 	stm32.IWDG.KR.Set(iwdgKeyEnable)
 
@@ -37,13 +31,8 @@ func Configure(config Config) error {
 	// less than 8ms
 	stm32.IWDG.PR.Set(iwdgDiv256)
 
-	timeout := config.TimeoutMillis
-	if timeout > MaxTimeout {
-		timeout = MaxTimeout
-	}
-
 	// Set reload value based on /256 divider
-	stm32.IWDG.RLR.Set(((timeout*32768 + (256 * 1024) - 1) / (256 * 1024)) - 1)
+	stm32.IWDG.RLR.Set(((timeoutMillis*32768 + (256 * 1024) - 1) / (256 * 1024)) - 1)
 	return nil
 }
 

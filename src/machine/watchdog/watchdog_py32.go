@@ -20,14 +20,9 @@ var lsiFrequency uint32 = 32_768
 // The value to reset the counter to on each Update.
 var reload uint32 = 0xfff
 
-// Configure the watchdog.
-//
-// This function should not be called after the watchdog is started.
-func Configure(config Config) error {
-	timeout := min(config.TimeoutMillis, MaxTimeout)
-
+func configure(timeoutMillis uint32) error {
 	// The counter runs at LSI/256. Round up to the next count.
-	reload = (timeout*lsiFrequency+256_000-1)/256_000 - 1
+	reload = (timeoutMillis*lsiFrequency+256_000-1)/256_000 - 1
 	return nil
 }
 
