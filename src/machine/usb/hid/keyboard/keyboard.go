@@ -91,6 +91,12 @@ func (kb *keyboard) TxHandler() bool {
 	return false
 }
 
+// StopTx resets the transmit state and discards all queued reports.
+func (kb *keyboard) StopTx() {
+	kb.waitTxc = false
+	kb.buf.Clear()
+}
+
 func (kb *keyboard) RxHandler(b []byte) bool {
 	if len(b) >= 2 && b[0] == 2 /* ReportID */ {
 		kb.led = b[1]
