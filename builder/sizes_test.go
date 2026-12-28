@@ -1,7 +1,9 @@
 package builder
 
 import (
+	"debug/elf"
 	"debug/pe"
+	"encoding/binary"
 	"fmt"
 	"os"
 	"os/exec"
@@ -215,4 +217,68 @@ func buildBinaryInDir(targetString, pkgName, opt, tmpdir string, trimPath bool) 
 		return nil, fmt.Errorf("could not build: %w", err)
 	}
 	return result, nil
+}
+
+// TestSizeAVRDataWithoutWriteFlag checks that a read-only .data section in RAM
+// (as produced by targets/avr.ld, which puts .rodata into .data) is counted in
+// RAM even when the linker clears SHF_WRITE on .data.
+func TestSizeAVRDataWithoutWriteFlag(t *testing.T) {
+	t.Parallel()
+
+	// Minimal ELF64 with .text (code), .stack (RAM), .data (in RAM, no SHF_WRITE)
+	// and .bss (RAM). Built by hand so the test needs no AVR toolchain.
+	const shstr = ".shstrtab\x00.symtab\x00.strtab\x00.text\x00.stack\x00.data\x00.bss\x00"
+	symtabName := len(".shstrtab\x00")
+	strtabName := symtabName + len(".symtab\x00")
+	textName := strtabName + len(".strtab\x00")
+	stackName := textName + len(".text\x00")
+	dataName := stackName + len(".stack\x00")
+	bssName := dataName + len(".data\x00")
+
+	var buf [0x1000]byte
+	b := buf[:]
+	copy(b[0x100:], shstr)
+	b[0], b[1], b[2], b[3] = 0x7f, 'E', 'L', 'F'
+	b[4], b[5], b[6] = 2, 1, 1
+	binary.LittleEndian.PutUint16(b[16:], 2)        // ET_EXEC
+	binary.LittleEndian.PutUint16(b[18:], 0x3e)     // EM_X86_64
+	binary.LittleEndian.PutUint32(b[20:], 1)        // EV_CURRENT
+	binary.LittleEndian.PutUint64(b[24:], 0x400000) // entry
+	binary.LittleEndian.PutUint64(b[40:], 0x200)    // section header offset
+	binary.LittleEndian.PutUint16(b[52:], 64)       // ELF header size
+	binary.LittleEndian.PutUint16(b[58:], 64)       // section header entry size
+	binary.LittleEndian.PutUint16(b[60:], 8)        // 8 sections
+	binary.LittleEndian.PutUint16(b[62:], 1)        // .shstrtab index
+
+	sh := func(off int, name int, typ uint32, flags, addr, size uint64, link uint32) {
+		s := b[0x200+off*64 : 0x200+(off+1)*64]
+		binary.LittleEndian.PutUint32(s[0:], uint32(name))
+		binary.LittleEndian.PutUint32(s[4:], typ)
+		binary.LittleEndian.PutUint64(s[8:], flags)
+		binary.LittleEndian.PutUint64(s[16:], addr)
+		binary.LittleEndian.PutUint64(s[24:], 0x100)
+		binary.LittleEndian.PutUint64(s[32:], size)
+		binary.LittleEndian.PutUint32(s[40:], link)
+		binary.LittleEndian.PutUint64(s[48:], 1)
+	}
+	sh(0, 0, 0, 0, 0, 0, 0)
+	sh(1, 1, uint32(elf.SHT_STRTAB), 0, 0, uint64(len(shstr)), 0)
+	sh(2, symtabName, uint32(elf.SHT_SYMTAB), 0, 0, 24, 3)
+	sh(3, strtabName, uint32(elf.SHT_STRTAB), 0, 0, 1, 0)
+	sh(4, textName, uint32(elf.SHT_PROGBITS), uint64(elf.SHF_ALLOC|elf.SHF_EXECINSTR), 0, 924, 0)
+	sh(5, stackName, uint32(elf.SHT_NOBITS), uint64(elf.SHF_ALLOC), 0x800100, 512, 0)
+	sh(6, dataName, uint32(elf.SHT_PROGBITS), uint64(elf.SHF_ALLOC), 0x800300, 12, 0)
+	sh(7, bssName, uint32(elf.SHT_NOBITS), uint64(elf.SHF_ALLOC|elf.SHF_WRITE), 0x80030c, 48, 0)
+
+	path := filepath.Join(t.TempDir(), "avr.elf")
+	if err := os.WriteFile(path, b[:], 0o666); err != nil {
+		t.Fatal(err)
+	}
+	sizes, err := loadProgramSize(path, map[string]string{})
+	if err != nil {
+		t.Fatal("could not read program size:", err)
+	}
+	if sizes.Data != 12 || sizes.BSS != 48 || sizes.RAM() != 60 {
+		t.Errorf("got data=%d bss=%d RAM=%d, want data=12 bss=48 RAM=60", sizes.Data, sizes.BSS, sizes.RAM())
+	}
 }
