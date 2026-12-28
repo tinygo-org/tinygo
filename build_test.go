@@ -144,6 +144,10 @@ func TestBuild(t *testing.T) {
 				options.Scheduler = "tasks"
 				runTest("gcstacks-blocked.go", options, t, nil, nil)
 			})
+			t.Run("stringfrombytes_threads.go", func(t *testing.T) {
+				t.Parallel()
+				runTest("stringfrombytes_threads.go", hostOptions, t, nil, nil)
+			})
 			for _, scheduler := range []string{"threads", "none"} {
 				t.Run("finalizerinvariants.go-gc-conservative-scheduler-"+scheduler, func(t *testing.T) {
 					t.Parallel()
