@@ -76,8 +76,8 @@ func initEndpoint(ep, config uint32) {
 			val |= usbEpControlEndpointTypeInterrupt
 		}
 		ctrl := &_usbDPSRAM.EPxControl[ep].In
-		// SET_CONFIGURATION arrives after any previous transaction has ended.
-		// A disabled endpoint could not start a new transfer.
+		// An enabled endpoint may still have a pending IN packet.
+		// Only clear the buffer control when the endpoint is disabled.
 		if !ctrl.HasBits(usbEpControlEnable) {
 			_usbDPSRAM.EPxBufferControl[ep].In.Set(0)
 		}

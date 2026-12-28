@@ -68,15 +68,7 @@ func handleUSBIRQ(intr interrupt.Interrupt) {
 	status := rp.USB.INTS.Get()
 
 	if status&rp.USB_INTS_BUS_RESET != 0 {
-		// A pending SETUP may have arrived after reset. Leave its interrupt pending.
-		rp.USB.SIE_STATUS.Set(rp.USB_SIE_STATUS_BUS_RESET)
-		discardEP0Continuation()
-		usbStopConfiguration()
-		usbUpdateConfigurationState(0, true)
-		disableUSBDataEndpoints()
-		rp.USB.BUFF_STATUS.Set(rp.USB.BUFF_STATUS.Get())
-		rp.USB.ADDR_ENDP.Set(0)
-		initEndpoint(0, usb.ENDPOINT_TYPE_CONTROL)
+		handleUSBBusReset()
 		return
 	}
 
@@ -145,6 +137,18 @@ func handleUSBIRQ(intr interrupt.Interrupt) {
 		}
 
 	}
+}
+
+func handleUSBBusReset() {
+	// A pending SETUP may have arrived after reset. Leave its interrupt pending.
+	rp.USB.SIE_STATUS.Set(rp.USB_SIE_STATUS_BUS_RESET)
+	discardEP0Continuation()
+	usbStopConfiguration()
+	usbUpdateConfigurationState(0, true)
+	disableUSBDataEndpoints()
+	rp.USB.BUFF_STATUS.Set(rp.USB.BUFF_STATUS.Get())
+	rp.USB.ADDR_ENDP.Set(0)
+	initEndpoint(0, usb.ENDPOINT_TYPE_CONTROL)
 }
 
 func handleUSBSetAddress(setup usb.Setup) bool {
