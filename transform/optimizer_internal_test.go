@@ -1,6 +1,7 @@
 package transform
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/tinygo-org/tinygo/compileopts"
@@ -57,6 +58,40 @@ func TestOptimizeGCGlobalRoots(t *testing.T) {
 			}
 			if !used && !mod.NamedGlobal("queue").IsNil() {
 				t.Error("unused queue was retained")
+			}
+		})
+	}
+}
+
+// A //go:noheap function can take the address of a local at every -opt level.
+func TestOptimizeNoHeapLocals(t *testing.T) {
+	t.Parallel()
+	for _, opt := range []string{"0", "1", "2", "s", "z"} {
+		t.Run(opt, func(t *testing.T) {
+			t.Parallel()
+			ctx := llvm.NewContext()
+			defer ctx.Dispose()
+			buf, err := llvm.NewMemoryBufferFromFile("testdata/optimizer-noheap.ll")
+			if err != nil {
+				t.Fatal(err)
+			}
+			mod, err := ctx.ParseIR(buf)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer mod.Dispose()
+
+			config := &compileopts.Config{
+				Options: &compileopts.Options{Opt: opt},
+				Target:  &compileopts.TargetSpec{},
+			}
+			if errs := Optimize(mod, config); len(errs) != 0 {
+				t.Fatal(errs)
+			}
+			for _, name := range []string{"main.direct", "main.interface"} {
+				if fn := mod.NamedFunction(name).String(); strings.Contains(fn, "@runtime.alloc_noheap(") {
+					t.Errorf("%s allocates on the heap:\n%s", name, fn)
+				}
 			}
 		})
 	}
