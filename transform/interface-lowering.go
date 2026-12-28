@@ -558,15 +558,8 @@ func (p *lowerInterfacesPass) run(reflectMethods bool) error {
 			newInitializer := p.ctx.ConstStruct(fields, false)
 			if newInitializer.Type() != initializer.Type() {
 				// A smaller method set needs a new global.
-				newGlobal := llvm.AddGlobal(p.mod, newInitializer.Type(), "")
-				newGlobal.SetLinkage(t.typecode.Linkage())
-				newGlobal.SetGlobalConstant(true)
-				newGlobal.SetAlignment(t.typecode.Alignment())
-				t.typecode.ReplaceAllUsesWith(newGlobal)
-				typecodeName := t.typecode.Name()
-				t.typecode.EraseFromParentAsGlobal()
-				newGlobal.SetName(typecodeName)
-				t.typecode = newGlobal
+				t.typecode = p.replaceTypecode(t.typecode, newInitializer)
+				continue
 			}
 			t.typecode.SetInitializer(newInitializer)
 		}
@@ -575,7 +568,51 @@ func (p *lowerInterfacesPass) run(reflectMethods bool) error {
 	// The changes since the analysis cannot make reflect.MakeFunc reachable.
 	p.createReflectMakeFuncLinks(typeNames, usage.makeFunc)
 
+	if !usage.typeData {
+		p.stripTypeData(typeNames)
+	}
+
 	return nil
+}
+
+// stripTypeData removes all fields except the kind and the type ID from each
+// type descriptor.
+func (p *lowerInterfacesPass) stripTypeData(typeNames []string) {
+	i8 := p.ctx.Int8Type()
+	for _, name := range typeNames {
+		old := p.types[name].typecode
+		init := old.Initializer()
+		if init.Type().TypeKind() != llvm.StructTypeKind {
+			continue
+		}
+		// getTypeCode adds up to MaxTypePointerDepth-1 to the descriptor address.
+		fields := make([]llvm.Value, compileopts.MaxTypePointerDepth-1)
+		for i := range fields {
+			fields[i] = llvm.ConstNull(i8)
+		}
+		for i := range min(2, init.Type().StructElementTypesCount()) {
+			field := init.AggregateElement(i)
+			if field.Type() != i8 {
+				break
+			}
+			fields[i] = field
+		}
+		p.types[name].typecode = p.replaceTypecode(old, p.ctx.ConstStruct(fields, false))
+	}
+}
+
+// replaceTypecode replaces a type descriptor with one that has another type.
+func (p *lowerInterfacesPass) replaceTypecode(old, initializer llvm.Value) llvm.Value {
+	global := llvm.AddGlobal(p.mod, initializer.Type(), "")
+	global.SetInitializer(initializer)
+	global.SetLinkage(old.Linkage())
+	global.SetGlobalConstant(true)
+	global.SetAlignment(old.Alignment())
+	old.ReplaceAllUsesWith(global)
+	name := old.Name()
+	old.EraseFromParentAsGlobal()
+	global.SetName(name)
+	return global
 }
 
 func (p *lowerInterfacesPass) pruneUnusedMethodMetadata(reflectMethods bool) error {
@@ -665,6 +702,7 @@ type reflectionUsage struct {
 	methodNames      map[string]struct{} // nil selects all exported methods
 	makeFunc         bool
 	interfaceMethods bool
+	typeData         bool
 }
 
 type interfaceLoweringStage bool
@@ -743,6 +781,9 @@ func analyzeReflection(mod llvm.Module, stage interfaceLoweringStage) reflection
 			}
 			if v.Name() == "internal/reflectlite.interfaceMethods" {
 				usage.interfaceMethods = true
+			}
+			if !v.GetStringAttributeAtIndex(-1, llvmutil.ReadsTypeDataAttrName).IsNil() {
+				usage.typeData = true
 			}
 			if _, ok := attrs["tinygo-reflect-method"]; ok {
 				usage.methods = true

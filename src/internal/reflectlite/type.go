@@ -210,6 +210,8 @@ type interfaceType struct {
 
 // interfaceMethods returns the method set of the interface type t. The compiler
 // empties interface method sets when this function is unreachable.
+//
+//go:attribute reads-type-data
 func interfaceMethods(t *RawType) *methodSet {
 	type withMethods struct {
 		interfaceType
@@ -403,6 +405,8 @@ type methodSet struct {
 
 // Equivalent to (go/types.Type).Underlying(): if this is a named type return
 // the underlying type, else just return the type itself.
+//
+//go:attribute reads-type-data
 func (t *RawType) underlying() *RawType {
 	if t.isNamed() {
 		return (*elemType)(unsafe.Pointer(t)).elem
@@ -449,6 +453,7 @@ var sliceTypeLinks **RawType
 //go:extern internal/reflectlite.sliceTypeLinksLen
 var sliceTypeLinksLen uintptr
 
+//go:attribute reads-type-data
 func SliceOf(t Type) Type {
 	elem := t.(*RawType)
 	key := cacheKey{kind: Slice, t1: elem}
@@ -470,6 +475,7 @@ func SliceOf(t Type) Type {
 	return loadOrStoreCachedType(key, &typ.RawType)
 }
 
+//go:attribute reads-type-data
 func loadLinkedPointerType(elem *RawType) *RawType {
 	for _, typ := range unsafe.Slice(pointerTypeLinks, pointerTypeLinksLen) {
 		if (*ptrType)(unsafe.Pointer(typ)).elem == elem {
@@ -497,6 +503,7 @@ func isDynamicPointerType(typ *RawType) bool {
 	return false
 }
 
+//go:attribute reads-type-data
 func pointerTo(t *RawType) *RawType {
 	if t.isNamed() {
 		return (*elemType)(unsafe.Pointer(t)).ptrTo
@@ -700,6 +707,7 @@ func (t *RawType) Elem() Type {
 	return t.elem()
 }
 
+//go:attribute reads-type-data
 func (t *RawType) elem() *RawType {
 	if tag := t.ptrtag(); tag != 0 {
 		return (*RawType)(unsafe.Add(unsafe.Pointer(t), -1))
@@ -719,6 +727,7 @@ func (t *RawType) elem() *RawType {
 	}
 }
 
+//go:attribute reads-type-data
 func (t *RawType) key() *RawType {
 	underlying := t.underlying()
 	if underlying.Kind() != Map {
@@ -789,6 +798,7 @@ func (t *RawType) rawField(n int) rawStructField {
 	return rawStructFieldOf(t.rawFieldDescriptor(n))
 }
 
+//go:attribute reads-type-data
 func (t *RawType) rawFieldDescriptor(n int) (*structType, *structField) {
 	if t.Kind() != Struct {
 		panic(errTypeField)
@@ -808,6 +818,7 @@ func (field *structField) decode() (flagsByte uint8, name string, offset uint32)
 	return *(*uint8)(field.data), readStringZ(unsafe.Add(data, lenOffs)), offset
 }
 
+//go:attribute reads-type-data
 func structFieldAt(descriptor *structType, n int) *structField {
 	if descriptor.ptrTo == (*RawType)(unsafe.Add(unsafe.Pointer(&descriptor.RawType), 1)) {
 		return &(*dynamicStructType)(unsafe.Pointer(descriptor)).dynamicFields[n]
@@ -819,6 +830,8 @@ func structFieldAt(descriptor *structType, n int) *structField {
 // Type member to an interface.
 //
 // For internal use only.
+//
+//go:attribute reads-type-data
 func (t *RawType) rawFieldByNameFunc(match func(string) bool) (rawStructField, []int, bool) {
 	if t.Kind() != Struct {
 		panic(errTypeField)
@@ -910,6 +923,8 @@ func (t *RawType) Bits() int {
 
 // Len returns the number of elements in this array. It panics of the type kind
 // is not Array.
+//
+//go:attribute reads-type-data
 func (t *RawType) Len() int {
 	if t.Kind() != Array {
 		panic(errTypeLen)
@@ -920,6 +935,8 @@ func (t *RawType) Len() int {
 
 // NumField returns the number of fields of a struct type. It panics for other
 // type kinds.
+//
+//go:attribute reads-type-data
 func (t *RawType) NumField() int {
 	if t.Kind() != Struct {
 		panic(errTypeNumField)
@@ -929,6 +946,8 @@ func (t *RawType) NumField() int {
 
 // Size returns the size in bytes of a given type. It is similar to
 // unsafe.Sizeof.
+//
+//go:attribute reads-type-data
 func (t *RawType) Size() uintptr {
 	switch t.Kind() {
 	case Bool, Int8, Uint8:
@@ -1024,6 +1043,7 @@ func (t *RawType) Align() int {
 	}
 }
 
+//go:attribute reads-type-data
 func (r *RawType) gcLayout() unsafe.Pointer {
 	r = r.underlying()
 	kind := r.Kind()
@@ -1050,6 +1070,7 @@ func (r *RawType) gcLayout() unsafe.Pointer {
 	}
 }
 
+//go:attribute reads-type-data
 func (r *RawType) hashmapTypeInfo() unsafe.Pointer {
 	r = r.underlying()
 	return (*mapType)(unsafe.Pointer(r)).typeInfo
@@ -1215,6 +1236,8 @@ func haveIdenticalUnderlyingType(t, u *RawType, compareTags bool) bool {
 
 // AssignableTo returns whether a value of type t can be assigned to a variable
 // of type u.
+//
+//go:attribute reads-type-data
 func (t *RawType) AssignableTo(u Type) bool {
 	u_raw := u.(*RawType)
 	if t == u_raw {
@@ -1262,6 +1285,7 @@ func (t *RawType) Implements(u Type) bool {
 // sorted by signature, so comparison is O(n+m).
 //
 //go:linkname typeImplementsMethodSet runtime.typeImplementsMethodSet
+//go:attribute reads-type-data
 func typeImplementsMethodSet(concreteType, assertedMethodSet unsafe.Pointer) bool {
 	if concreteType == nil {
 		return false
@@ -1360,6 +1384,7 @@ func (t *RawType) isBinary() bool {
 	return (t.meta & flagIsBinary) == flagIsBinary
 }
 
+//go:attribute reads-type-data
 func (t *RawType) ChanDir() ChanDir {
 	if t.Kind() != Chan {
 		panic(errTypeChanDir)
@@ -1371,6 +1396,7 @@ func (t *RawType) ChanDir() ChanDir {
 	return ChanDir(dir)
 }
 
+//go:attribute reads-type-data
 func (t *RawType) funcDescriptor() *funcType {
 	return (*funcType)(unsafe.Pointer(t.underlying()))
 }
@@ -1423,6 +1449,7 @@ func (t *RawType) Out(i int) Type {
 	return unsafe.Slice((**RawType)(out), numOut)[i]
 }
 
+//go:attribute reads-type-data
 func (t *RawType) NumMethod() int {
 	if t.isNamed() {
 		return int((*namedType)(unsafe.Pointer(t)).numMethod & ^uint16(numMethodHasMethodSet))
@@ -1443,6 +1470,7 @@ func (t *RawType) NumMethod() int {
 	return 0
 }
 
+//go:attribute reads-type-data
 func (t *RawType) getMethodSet() *methodSet {
 	if t.isNamed() {
 		typ := (*namedType)(unsafe.Pointer(t))
@@ -1517,6 +1545,7 @@ func isDynamicStructType(typ *structType) bool {
 	return typ.ptrTo == (*RawType)(unsafe.Add(unsafe.Pointer(&typ.RawType), 1))
 }
 
+//go:attribute reads-type-data
 func (t *RawType) dynamicMethods() []dynamicMethod {
 	if t.ptrtag() != 0 || t.isNamed() {
 		return nil
@@ -1532,6 +1561,7 @@ func (t *RawType) dynamicMethods() []dynamicMethod {
 	return nil
 }
 
+//go:attribute reads-type-data
 func dynamicPointerMethods(typ *RawType) []dynamicMethod {
 	if typ.ptrtag() != 0 || typ.isNamed() {
 		return nil
@@ -1673,6 +1703,7 @@ func readStringZ(data unsafe.Pointer) string {
 	return unsafe.String((*byte)(start), len)
 }
 
+//go:attribute reads-type-data
 func (t *RawType) name() string {
 	ntype := (*namedType)(unsafe.Pointer(t))
 	// The name follows after the fixed fields (and optionally the method set).
@@ -1761,6 +1792,7 @@ func (t *RawType) OverflowUint(x uint64) bool {
 	panic("reflect: OverflowUint of non-uint type")
 }
 
+//go:attribute reads-type-data
 func (t *RawType) PkgPath() string {
 	if t.isNamed() {
 		ntype := (*namedType)(unsafe.Pointer(t))
@@ -1899,6 +1931,7 @@ func align(offset uintptr, alignment uintptr) uintptr {
 	return (offset + alignment - 1) &^ (alignment - 1)
 }
 
+//go:attribute reads-type-data
 func ChanOf(dir ChanDir, t Type) Type {
 	elem := t.(*RawType)
 	lookupKey := cacheKey{kind: Chan, t1: elem, extra: uintptr(dir)}
@@ -1931,6 +1964,7 @@ func ChanOf(dir ChanDir, t Type) Type {
 	return loadOrStoreCachedType(lookupKey, &typ.RawType)
 }
 
+//go:attribute reads-type-data
 func ArrayOf(n int, t Type) Type {
 	if n < 0 {
 		panic("reflect: negative length passed to ArrayOf")
@@ -2377,6 +2411,7 @@ func setGCBitmapBit(bitmap []byte, offset uintptr) {
 	bitmap[bit/8] |= 1 << (bit % 8)
 }
 
+//go:attribute reads-type-data
 func MapOf(key, value Type) Type {
 	keyType := key.(*RawType)
 	if !keyType.Comparable() {
@@ -2429,6 +2464,7 @@ func FuncOf(in, out []Type, variadic bool) Type {
 	return funcOf(rawIn, rawOut, variadic)
 }
 
+//go:attribute reads-type-data
 func funcOf(rawIn, rawOut []*RawType, variadic bool) *RawType {
 	hash := hashFuncType(rawIn, rawOut, variadic)
 	match := func(entry any) bool { return funcTypeMatches(entry.(*funcCacheEntry).typ, rawIn, rawOut, variadic) }
@@ -2463,6 +2499,7 @@ func funcOf(rawIn, rawOut []*RawType, variadic bool) *RawType {
 	}).(*funcCacheEntry).typ
 }
 
+//go:attribute reads-type-data
 func funcTypeMatches(typ *RawType, in, out []*RawType, variadic bool) bool {
 	if typ.Kind() != Func {
 		return false

@@ -1,12 +1,9 @@
 target datalayout = "e-m:e-p:32:32-i64:64-v128:64:128-a:0:32-n32-S64"
 target triple = "armv7m-none-eabi"
 
-@"reflect/types.type:basic:uint8" = linkonce_odr constant { i8, ptr } { i8 8, ptr @"reflect/types.type:pointer:basic:uint8" }, align 4
-@"reflect/types.type:pointer:basic:uint8" = linkonce_odr constant { i8, ptr } { i8 21, ptr @"reflect/types.type:basic:uint8" }, align 4
-@"reflect/types.type:basic:int" = linkonce_odr constant { i8, ptr } { i8 2, ptr @"reflect/types.type:pointer:basic:int" }, align 4
-@"reflect/types.type:pointer:basic:int" = linkonce_odr constant { i8, ptr } { i8 21, ptr @"reflect/types.type:basic:int" }, align 4
-@"reflect/types.type:pointer:named:Number" = linkonce_odr constant { i8, ptr } { i8 21, ptr @"reflect/types.type:named:Number" }, align 4
-@"reflect/types.type:named:Number" = linkonce_odr constant { i8, ptr, ptr } { i8 34, ptr @"reflect/types.type:pointer:named:Number", ptr @"reflect/types.type:basic:int" }, align 4
+@"reflect/types.type:basic:int" = linkonce_odr constant { i8, i8, i8, i8 } { i8 2, i8 0, i8 0, i8 0 }, align 4
+@"reflect/types.type:basic:uint8" = linkonce_odr constant { i8, i8, i8, i8 } { i8 8, i8 0, i8 0, i8 0 }, align 4
+@"reflect/types.type:named:Number" = linkonce_odr constant { i8, i8, i8, i8 } { i8 34, i8 0, i8 0, i8 0 }, align 4
 
 declare void @runtime.printuint8(i8)
 

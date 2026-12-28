@@ -27,6 +27,7 @@ func (t *RawType) hashmapEqualSlow(x, y unsafe.Pointer, n uintptr) bool {
 	return t.equal(x, y)
 }
 
+//go:attribute reads-type-data
 func (t *RawType) equal(x, y unsafe.Pointer) bool {
 	if t.isBinary() {
 		return memCompareBytes(x, y, t.Size())
@@ -80,6 +81,7 @@ func (t *RawType) equal(x, y unsafe.Pointer) bool {
 	return false
 }
 
+//go:attribute reads-type-data
 func (t *RawType) reflectEqual(x, y unsafe.Pointer) bool {
 	if t.isBinary() {
 		return memCompareBytes(x, y, t.Size())
@@ -193,6 +195,7 @@ func (t *RawType) hashmapHashSlow(ptr unsafe.Pointer, size uintptr, seed uintptr
 	return t.hash(ptr, seed)
 }
 
+//go:attribute reads-type-data
 func (t *RawType) hash(ptr unsafe.Pointer, seed uintptr) uint32 {
 	if t.isBinary() {
 		return hash32(ptr, t.Size(), seed)

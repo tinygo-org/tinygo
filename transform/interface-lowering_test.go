@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tinygo-org/tinygo/compileopts"
 	"github.com/tinygo-org/tinygo/transform"
 	"tinygo.org/x/go-llvm"
 )
@@ -419,6 +420,10 @@ target triple = "armv7m-none-eabi"
 define ptr @errorType() {
   ret ptr @"reflect/types.type:interface:{Error:func:{}{basic:string}}"
 }
+
+define void @readTypeData() "tinygo-reads-type-data" {
+  ret void
+}
 `
 	const reader = `
 define internal ptr @"internal/reflectlite.interfaceMethods"(ptr %t) {
@@ -533,6 +538,10 @@ define ptr @valueType() {
 define ptr @setterType() {
   ret ptr @"reflect/types.type:interface:{Set:func:{basic:float64}{}}"
 }
+
+define void @readTypeData() "tinygo-reads-type-data" {
+  ret void
+}
 `
 
 	tests := []struct {
@@ -641,6 +650,106 @@ func TestInterfaceLoweringMethodNames(t *testing.T) {
 			}
 			if got := !mod.NamedFunction("Other").IsNil(); got != tc.other {
 				t.Errorf("method Other kept: got %v, want %v", got, tc.other)
+			}
+		})
+	}
+}
+
+// TestInterfaceLoweringStripTypeData checks that type descriptors keep the
+// fields after the type ID only when a reachable function reads them.
+func TestInterfaceLoweringStripTypeData(t *testing.T) {
+	t.Parallel()
+
+	const header = `
+target datalayout = "e-m:e-p:32:32-i64:64-v128:64:128-a:0:32-n32-S64"
+target triple = "armv7m-none-eabi"
+
+@"reflect/types.type:pointer:basic:int" = linkonce_odr constant { i8, i8, i16, ptr } { i8 -43, i8 7, i16 0, ptr @"reflect/types.type:basic:int" }, align 4
+@"reflect/types.type:basic:int" = linkonce_odr constant { i8, ptr } { i8 -62, ptr @"reflect/types.type:pointer:basic:int" }, align 4
+
+define ptr @pointerType() {
+  ret ptr @"reflect/types.type:pointer:basic:int"
+}
+
+define ptr @deepPointerType() {
+  ret ptr getelementptr inbounds (i8, ptr @"reflect/types.type:pointer:basic:int", i32 3)
+}
+`
+	const reader = `
+define internal ptr @elem(ptr %t) "tinygo-reads-type-data" {
+  %field = getelementptr inbounds { i8, i8, i16, ptr }, ptr %t, i32 0, i32 3
+  %elem = load ptr, ptr %field, align 4
+  ret ptr %elem
+}
+`
+
+	tests := []struct {
+		name string
+		ir   string
+		keep bool
+	}{{
+		name: "no reader",
+	}, {
+		name: "unreachable reader",
+		ir:   reader,
+	}, {
+		name: "reachable reader",
+		ir: reader + `
+define ptr @useElem(ptr %t) {
+  %elem = call ptr @elem(ptr %t)
+  ret ptr %elem
+}
+`,
+		keep: true,
+	}}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := llvm.NewContext()
+			defer ctx.Dispose()
+			path := filepath.Join(t.TempDir(), "in.ll")
+			if err := os.WriteFile(path, []byte(header+tc.ir), 0o666); err != nil {
+				t.Fatal(err)
+			}
+			buf, err := llvm.NewMemoryBufferFromFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mod, err := ctx.ParseIR(buf)
+			if err != nil {
+				t.Fatalf("could not load module:\n%v", err)
+			}
+			defer mod.Dispose()
+
+			if err := transform.LowerInterfaces(mod, defaultTestConfig); err != nil {
+				t.Fatal(err)
+			}
+			po := llvm.NewPassBuilderOptions()
+			defer po.Dispose()
+			if err := mod.RunPasses("globaldce", llvm.TargetMachine{}, po); err != nil {
+				t.Fatal(err)
+			}
+			if err := llvm.VerifyModule(mod, llvm.PrintMessageAction); err != nil {
+				t.Fatal("IR verification failed")
+			}
+
+			pointer := mod.NamedGlobal("reflect/types.type:pointer:basic:int")
+			if pointer.IsNil() {
+				t.Fatal("pointer type was removed")
+			}
+			for i, want := range []uint64{0xd5, 7} {
+				if got := pointer.Initializer().AggregateElement(i).ZExtValue(); got != want {
+					t.Errorf("field %d: got %d, want %d", i, got, want)
+				}
+			}
+			if got := !mod.NamedGlobal("reflect/types.type:basic:int").IsNil(); got != tc.keep {
+				t.Errorf("element type kept: got %v, want %v", got, tc.keep)
+			}
+			targetData := llvm.NewTargetData(mod.DataLayout())
+			defer targetData.Dispose()
+			if size := targetData.TypeAllocSize(pointer.GlobalValueType()); size < compileopts.MaxTypePointerDepth-1 {
+				t.Errorf("descriptor has %d bytes, which is too small for the pointer depth", size)
 			}
 		})
 	}

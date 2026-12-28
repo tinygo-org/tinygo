@@ -622,6 +622,7 @@ func (v Value) Bytes() []byte {
 	panic(&ValueError{Method: "Bytes", Kind: v.Kind()})
 }
 
+//go:attribute reads-type-data
 func (v Value) Slice(i, j int) Value {
 	var sliceType *RawType
 	var ptr unsafe.Pointer
@@ -661,6 +662,7 @@ func (v Value) Slice(i, j int) Value {
 	return slice(sliceType, ptr, v.flags&^valueFlagIndirect, uintptr(i), uintptr(j), cap)
 }
 
+//go:attribute reads-type-data
 func (v Value) Slice3(i, j, k int) Value {
 	var sliceType *RawType
 	var ptr unsafe.Pointer
