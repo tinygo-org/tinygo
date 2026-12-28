@@ -57,6 +57,12 @@ func (m *mouse) TxHandler() bool {
 	return false
 }
 
+// StopTx resets the transmit state and discards all queued reports.
+func (m *mouse) StopTx() {
+	m.waitTxc = false
+	m.buf.Clear()
+}
+
 func (m *mouse) RxHandler(b []byte) bool {
 	return false
 }

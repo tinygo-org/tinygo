@@ -65,8 +65,9 @@ func UseSettings(def Definitions, rxHandlerFunc func(b []byte), setupFunc func(s
 		},
 		[]usb.SetupConfig{
 			{
-				Index:   usb.HID_INTERFACE,
-				Handler: setupFunc,
+				Index:       usb.HID_INTERFACE,
+				Handler:     setupFunc,
+				StopHandler: js.StopTx,
 			},
 		},
 	)
@@ -91,6 +92,12 @@ func (m *joystick) handler() {
 		m.waitTxc = true
 		hid.SendUSBPacket(b)
 	}
+}
+
+// StopTx resets the transmit state and discards all queued reports.
+func (m *joystick) StopTx() {
+	m.waitTxc = false
+	m.buf.Clear()
 }
 
 func (m *joystick) tx(b []byte) {
