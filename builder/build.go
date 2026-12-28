@@ -341,6 +341,9 @@ func Build(pkgName, outpath, tmpdir string, config *compileopts.Config) (*BuildR
 	result.PackagePathMap = make(map[string]string, len(lprogram.Packages))
 	for _, pkg := range lprogram.Sorted() {
 		result.PackagePathMap[pkg.OriginalDir()] = pkg.Pkg.Path()
+		for _, dir := range pkg.OriginalSourceDirs() {
+			result.PackagePathMap[dir] = pkg.Pkg.Path()
+		}
 		if pkg.Pkg.Path() == "runtime/pprof" {
 			result.ImportsPprof = true
 		}
