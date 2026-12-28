@@ -1,6 +1,7 @@
 package builder
 
 import (
+	"bytes"
 	"debug/dwarf"
 	"debug/elf"
 	"os"
@@ -97,4 +98,50 @@ func readELFCompileUnit(t *testing.T, path string) *dwarf.Entry {
 		t.Fatalf("expected a DWARF compile unit, got %v", unit)
 	}
 	return unit
+}
+
+// TestTrimPathDebugInfo checks the debug info that TinyGo creates itself.
+func TestTrimPathDebugInfo(t *testing.T) {
+	t.Parallel()
+	result := buildBinary(t, "microbit", "examples/serial", true)
+	binary, err := os.ReadFile(result.Executable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sourceDir := filepath.Join(goenv.Get("TINYGOROOT"), "src")
+	if bytes.Contains(binary, []byte(sourceDir)) || bytes.Contains(binary, []byte(filepath.ToSlash(sourceDir))) {
+		t.Error("trimmed binary contains local runtime source directory")
+	}
+
+	file, err := elf.NewFile(bytes.NewReader(binary))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if section := file.Section(".tinygo_stacksizes"); section == nil || section.Size == 0 {
+		t.Error("missing automatic stack-size data")
+	}
+	data, err := file.DWARF()
+	if err != nil {
+		t.Fatal(err)
+	}
+	missing := map[string]dwarf.Tag{
+		"runtime.initAll":          dwarf.TagSubprogram,
+		"internal/task.stackSizes": dwarf.TagVariable,
+	}
+	r := data.Reader()
+	for {
+		entry, err := r.Next()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if entry == nil {
+			break
+		}
+		if name, ok := entry.Val(dwarf.AttrName).(string); ok && missing[name] == entry.Tag {
+			delete(missing, name)
+		}
+	}
+	for name, tag := range missing {
+		t.Errorf("no DWARF %v for %s", tag, name)
+	}
 }
