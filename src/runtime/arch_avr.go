@@ -41,10 +41,8 @@ func procUnpin() {
 	interrupt.Restore(procPinnedMask)
 }
 
-// The following functions are workarounds for things missing in compiler-rt.
-// They will likely need special assembly implementations.
-// They are treated specially: they're added to @llvm.compiler.used so that the
-// linker won't eliminate them.
+// __mulsi3 is missing from compiler-rt on AVR. It is added to
+// @llvm.compiler.used so that the linker won't eliminate it.
 
 //export __mulsi3
 func __mulsi3(a, b uint32) uint32 {
@@ -57,24 +55,4 @@ func __mulsi3(a, b uint32) uint32 {
 		b <<= 1
 	}
 	return r
-}
-
-//export __divsi3
-func __divsi3(a, b int32) int32
-
-//export __udivsi3
-func __udivsi3(a, b uint32) uint32
-
-//export __divmodsi4
-func __divmodsi4(a, b int32) uint64 {
-	d := __divsi3(a, b)
-	rem := a - (d * b)
-	return uint64(uint32(d)) | uint64(uint32(rem))<<32
-}
-
-//export __udivmodsi4
-func __udivmodsi4(a, b uint32) uint64 {
-	d := __udivsi3(a, b)
-	rem := a - (d * b)
-	return uint64(d) | uint64(rem)<<32
 }

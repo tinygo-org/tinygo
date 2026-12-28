@@ -315,12 +315,11 @@ func (c *context) getFunction(fn *ssa.Function) (llvm.Type, llvm.Value) {
 		// that the only thing we'll do is read the pointer.
 		llvmFn.AddAttributeAtIndex(1, c.nocapture)
 		llvmFn.AddAttributeAtIndex(1, c.ctx.CreateEnumAttribute(llvm.AttributeKindID("readonly"), 0))
-	case "__mulsi3", "__divmodsi4", "__udivmodsi4":
+	case "__mulsi3":
 		if strings.Split(c.Triple, "-")[0] == "avr" {
-			// These functions are compiler-rt/libgcc functions that are
-			// currently implemented in Go. Assembly versions should appear in
-			// LLVM 17 hopefully. Until then, they need to be made available to
-			// the linker and the best way to do that is llvm.compiler.used.
+			// This is a compiler-rt/libgcc function that is currently
+			// implemented in Go. It needs to be made available to the linker
+			// and the best way to do that is llvm.compiler.used.
 			// I considered adding a pragma for this, but the LLVM language
 			// reference explicitly says that this feature should not be exposed
 			// to source languages:

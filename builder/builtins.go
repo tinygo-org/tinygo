@@ -3,6 +3,7 @@ package builder
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/tinygo-org/tinygo/compileopts"
@@ -206,6 +207,20 @@ var avrBuiltins = []string{
 	"avr/udivmodqi4.S",
 }
 
+// Generic builtins replaced on AVR by smaller versions in src/runtime/div_avr.c.
+var avrReplacedBuiltins = []string{
+	"divdi3.c",
+	"divmoddi4.c",
+	"divsi3.c",
+	"moddi3.c",
+	"modsi3.c",
+	"udivdi3.c",
+	"udivmoddi4.c",
+	"udivsi3.c",
+	"umoddi3.c",
+	"umodsi3.c",
+}
+
 // Builtins needed specifically for windows/386.
 var windowsI386Builtins = []string{
 	"i386/chkstk.S",  // __chkstk_ms
@@ -247,6 +262,9 @@ var libCompilerRT = Library{
 		case "arm":
 			builtins = append(builtins, aeabiBuiltins...)
 		case "avr":
+			builtins = slices.DeleteFunc(builtins, func(name string) bool {
+				return slices.Contains(avrReplacedBuiltins, name)
+			})
 			builtins = append(builtins, avrBuiltins...)
 		case "x86_64":
 			builtins = append(builtins, genericBuiltins128...)
