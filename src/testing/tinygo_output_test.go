@@ -2,6 +2,8 @@ package testing
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"regexp"
 	"time"
 )
@@ -63,9 +65,99 @@ func TestFailureOutput(t *T) {
 	if !root.Failed() {
 		t.Error("the parent of the failed tests did not fail")
 	}
-	got := regexp.MustCompile(`\([0-9]\.[0-9][0-9]s\)`).ReplaceAllLiteralString(root.output.b.String(), "(0.00s)")
+	got := stripTestTimes(root.output.b.String())
 	if got != wantFailureOutput {
 		t.Errorf("output:\n%s\nwant:\n%s", got, wantFailureOutput)
+	}
+}
+
+func stripTestTimes(output string) string {
+	return regexp.MustCompile(`\([0-9]\.[0-9][0-9]s\)`).ReplaceAllLiteralString(output, "(0.00s)")
+}
+
+// captureStdout returns what f writes to os.Stdout.
+func captureStdout(t *T, f func()) string {
+	t.Helper()
+	name := filepath.Join(t.TempDir(), "stdout")
+	file, err := os.Create(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout := os.Stdout
+	os.Stdout = file
+	func() {
+		defer func() { os.Stdout = stdout }()
+		f()
+	}()
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	output, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(output)
+}
+
+func TestVerboseOutput(t *T) {
+	verbose, parallel, count, run, skip := flagVerbose, flagParallel, flagCount, flagRunRegexp, flagSkipRegexp
+	defer func() {
+		flagVerbose, flagParallel, flagCount, flagRunRegexp, flagSkipRegexp = verbose, parallel, count, run, skip
+	}()
+	flagVerbose, flagParallel, flagCount, flagRunRegexp, flagSkipRegexp = true, 1, 1, "TestParent", ""
+
+	var ran, ok bool
+	output := captureStdout(t, func() {
+		ran, ok = runTests(fakeMatchString, []InternalTest{
+			{"TestParent", func(t *T) {
+				t.Run("parallel", func(t *T) {
+					t.Parallel()
+				})
+			}},
+			{"TestFiltered", func(t *T) {
+				t.Error("-test.run did not filter this test")
+			}},
+		}, time.Time{})
+	})
+	if !ran || !ok {
+		t.Errorf("runTests() = %t, %t, want true, true", ran, ok)
+	}
+	const want = `=== RUN   TestParent
+=== RUN   TestParent/parallel
+=== PAUSE TestParent/parallel
+=== CONT  TestParent/parallel
+--- PASS: TestParent (0.00s)
+    --- PASS: TestParent/parallel (0.00s)
+`
+	if got := stripTestTimes(output); got != want {
+		t.Errorf("output:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestBenchmarkOutput(t *T) {
+	verbose, skip, bench := flagVerbose, flagSkipRegexp, *matchBenchmarks
+	defer func() { flagVerbose, flagSkipRegexp, *matchBenchmarks = verbose, skip, bench }()
+	flagVerbose, flagSkipRegexp, *matchBenchmarks = false, "", ".*"
+
+	var ok bool
+	output := captureStdout(t, func() {
+		ok = runBenchmarks(fakeMatchString, []InternalBenchmark{
+			{"BenchmarkSkip", func(b *B) { b.Skip("skip message") }},
+			{"BenchmarkSkipf", func(b *B) { b.Skipf("skip message %d", 2) }},
+			{"BenchmarkSubSkip", func(b *B) {
+				b.Run("skipped", func(b *B) { b.Skip("sub skip message") })
+			}},
+			{"BenchmarkFail", func(b *B) { b.Fatal("fail message") }},
+		})
+	})
+	if ok {
+		t.Error("runBenchmarks() = true, want false")
+	}
+	const want = `--- FAIL: BenchmarkFail
+    fail message
+`
+	if output != want {
+		t.Errorf("output:\n%s\nwant:\n%s", output, want)
 	}
 }
 

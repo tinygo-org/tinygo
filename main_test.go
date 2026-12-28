@@ -681,11 +681,6 @@ func runProgramTest(name string, t *testing.T, options compileopts.Options, cmdA
 	if config.EmulatorName() == "qemu-system-xtensa" {
 		actual = cleanESP32QEMUOutput(actual)
 	}
-	if name == "testing-verbose.go" {
-		// Strip actual time.
-		re := regexp.MustCompile(`\([0-9]\.[0-9][0-9]s\)`)
-		actual = re.ReplaceAllLiteral(actual, []byte{'(', '0', '.', '0', '0', 's', ')'})
-	}
 
 	checkOutput(t, expectedOutputPath, actual)
 
