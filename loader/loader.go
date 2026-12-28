@@ -593,6 +593,7 @@ func (p *Program) initRecordedPaths() {
 	sorted := func(paths map[recordedPathMapping]struct{}) []recordedPathMapping {
 		result := make([]recordedPathMapping, 0, len(paths))
 		for mapping := range paths {
+			mapping.original = filepath.Clean(mapping.original)
 			result = append(result, mapping)
 		}
 		slices.SortFunc(result, func(a, b recordedPathMapping) int {
@@ -631,48 +632,42 @@ func (p *Package) RecordedPath(filename string) string {
 		}
 	}
 
-	var recordedPath string
-	var matchedDirLength int
-	for _, mapping := range p.program.packagePaths {
-		dir := mapping.original
-		if len(dir) < matchedDirLength {
-			break
-		}
-		rel, err := filepath.Rel(dir, filename)
-		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			continue
-		}
-		candidate := path.Join(mapping.recorded, filepath.ToSlash(rel))
-		if len(dir) > matchedDirLength || len(dir) == matchedDirLength && candidate < recordedPath {
-			matchedDirLength = len(dir)
-			recordedPath = candidate
-		}
+	cleanFilename := filepath.Clean(filename)
+	if recorded := matchRecordedPath(cleanFilename, p.program.packagePaths); recorded != "" {
+		return recorded
 	}
-	if recordedPath != "" {
-		return recordedPath
-	}
-	for _, mapping := range p.program.modulePaths {
-		dir := mapping.original
-		if len(dir) < matchedDirLength {
-			break
-		}
-		rel, err := filepath.Rel(dir, filename)
-		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			continue
-		}
-		candidate := path.Join(mapping.recorded, filepath.ToSlash(rel))
-		if len(dir) > matchedDirLength || len(dir) == matchedDirLength && candidate < recordedPath {
-			matchedDirLength = len(dir)
-			recordedPath = candidate
-		}
-	}
-	if recordedPath != "" {
-		return recordedPath
+	if recorded := matchRecordedPath(cleanFilename, p.program.modulePaths); recorded != "" {
+		return recorded
 	}
 	if filepath.IsAbs(filename) {
 		return filename
 	}
 	return filepath.ToSlash(filename)
+}
+
+func matchRecordedPath(filename string, paths []recordedPathMapping) string {
+	var recordedPath string
+	var matchedDirLength int
+	for _, mapping := range paths {
+		dir := mapping.original
+		if len(dir) < matchedDirLength {
+			break
+		}
+		// On Unix, an absolute path is only in dir if dir is a prefix of it.
+		if filepath.Separator == '/' && filepath.IsAbs(dir) && !strings.HasPrefix(filename, dir) {
+			continue
+		}
+		rel, err := filepath.Rel(dir, filename)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			continue
+		}
+		candidate := path.Join(mapping.recorded, filepath.ToSlash(rel))
+		if len(dir) > matchedDirLength || len(dir) == matchedDirLength && candidate < recordedPath {
+			matchedDirLength = len(dir)
+			recordedPath = candidate
+		}
+	}
+	return recordedPath
 }
 
 // DebugPrefixMap returns the Clang flag that maps this package to its recorded
