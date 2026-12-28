@@ -11,30 +11,7 @@ static inline uint16_t read_flash(uint16_t addr) {
 */
 import "C"
 
-import (
-	"machine/usb/hid"
-	"runtime/interrupt"
-	"unsafe"
-)
-
-// queue waits for space, because the queue is small on AVR. It drops the report
-// after about 0.2s if the host does not read.
-func (kb *keyboard) queue(b []byte) {
-	for i := uint32(0); i < 100000; i++ {
-		mask := interrupt.Disable()
-		done := true
-		if kb.waitTxc {
-			done = kb.buf.Put(b)
-		} else {
-			kb.waitTxc = true
-			hid.SendUSBPacket(b)
-		}
-		interrupt.Restore(mask)
-		if done {
-			return
-		}
-	}
-}
+import "unsafe"
 
 // Constants use RAM on AVR, so keep the tables in flash.
 //
