@@ -62,12 +62,12 @@ func TestBuild(t *testing.T) {
 		{name: "oldgo/", wasmTargets: oneWasmTarget, one64BitLinux: true},
 		{name: "print.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
 		{name: "promoted.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
-		{name: "reflect.go", wasmTargets: oneWasmTarget},
+		{name: "reflect.go", wasmTargets: oneWasmTarget, stdlibTested: true},
 		{name: "signal.go"},
 		{name: "signalnotify.go", schedulers: allSchedulers},
 		{name: "slicegrow.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
 		{name: "sort.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
-		{name: "stdlib.go", schedulers: allSchedulers, wasmTargets: []string{"wasip3"}},
+		{name: "stdlib.go", schedulers: allSchedulers, stdlibTested: true},
 		{name: "string.go", wasmTargets: oneWasmTarget},
 		{name: "timer_node_reuse_gc.go", schedulers: allSchedulers},
 		{name: "timers.go", schedulers: allSchedulers},
@@ -640,7 +640,15 @@ type platTest struct {
 	// one64BitLinux skips the program on the 64-bit Linux architecture that is
 	// not the host. Its main package has the same IR on linux/amd64 and linux/arm64.
 	one64BitLinux bool
+
+	// stdlibTested skips the program on the targets where CI runs the
+	// standard library tests. The -target flag ignores this field.
+	stdlibTested bool
 }
+
+// stdlibTestTargets lists the targets, besides the host, where CI runs the
+// standard library tests.
+var stdlibTestTargets = []string{"riscv-qemu", "wasip1", "wasip2", "wasm"}
 
 func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
 	emuCheck(t, options)
@@ -687,8 +695,7 @@ func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
 				continue
 			}
 		}
-		if name == "stdlib.go" && *testTarget == "" && (isHost || options.Target == "riscv-qemu") {
-			// CI runs the standard library tests on these targets.
+		if test.stdlibTested && *testTarget == "" && (isHost || slices.Contains(stdlibTestTargets, options.Target)) {
 			continue
 		}
 		if name == "slicegrow.go" && (isBaremetal || spec.GC == "leaking") {
