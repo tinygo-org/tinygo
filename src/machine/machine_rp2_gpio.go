@@ -152,7 +152,6 @@ func (p Pin) init() {
 		mask := uint32(1) << p
 		rp.SIO.GPIO_OE_CLR.Set(mask)
 	}
-	p.clr()
 }
 
 // Set drives the pin high if value is true else drives it low.
