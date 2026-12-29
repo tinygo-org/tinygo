@@ -1,4 +1,4 @@
-package main
+package rawlayout
 
 import "unsafe"
 
@@ -29,7 +29,7 @@ func newAligned() *[2]uintptr {
 }
 
 // newMisaligned and newStraddle use a byte array store, as storeSplit in
-// init_writeback.go does. It does not tell LLVM the address is aligned.
+// package writeback does. It does not tell LLVM the address is aligned.
 func newMisaligned() *[2]uintptr {
 	p := new([2]uintptr)
 	v := uintptr(unsafe.Pointer(&x))
@@ -67,7 +67,8 @@ func holdsX(p unsafe.Pointer, n uintptr, offsets ...uintptr) bool {
 	return string(unsafe.Slice((*byte)(p), n)) == string(want)
 }
 
-func main() {
+// Print compares the initial values with values from run time.
+func Print() {
 	println("aligned:", holdsX(unsafe.Pointer(aligned), 2*size, size))
 	println("misaligned:", holdsX(unsafe.Pointer(misaligned), 2*size, size/2))
 	println("one:", holdsX(unsafe.Pointer(one), size, 0))

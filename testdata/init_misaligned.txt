@@ -1,2 +1,0 @@
-load: true
-copy: true

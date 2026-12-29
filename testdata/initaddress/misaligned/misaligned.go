@@ -1,4 +1,4 @@
-package main
+package misaligned
 
 // Interp must not read a pointer from bytes that start inside a pointer.
 
@@ -34,7 +34,8 @@ func copyMid() (v uintptr) {
 	return
 }
 
-func main() {
+// Print compares the initial values with values from run time.
+func Print() {
 	println("load:", loaded == loadMid())
 	println("copy:", copied == copyMid())
 }

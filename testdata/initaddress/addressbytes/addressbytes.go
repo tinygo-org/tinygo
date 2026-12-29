@@ -1,4 +1,4 @@
-package main
+package addressbytes
 
 import "unsafe"
 
@@ -22,7 +22,8 @@ func compareAddressBytes() bool {
 	return *(*byte)(unsafe.Pointer(&addrA)) == *(*byte)(unsafe.Pointer(&addrB))
 }
 
-func main() {
+// Print compares the initial values with values from run time.
+func Print() {
 	// The result of the comparison depends on the target.
 	println("address bytes:", initEqual == compareAddressBytes())
 }

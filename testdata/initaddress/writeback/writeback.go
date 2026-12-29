@@ -1,4 +1,4 @@
-package main
+package writeback
 
 // Interp must not write a whole pointer into the initializer of a global if
 // the global type has no pointer-sized element at that position.
@@ -79,7 +79,8 @@ func bits(f float64) uint64 {
 	return *(*uint64)(unsafe.Pointer(&f))
 }
 
-func main() {
+// Print compares the initial values with values from run time.
+func Print() {
 	println("split:", split == runtimeSplit())
 	println("copied:", copied == runtimeCopied())
 	println("float:", bits(float) == bits(runtimeFloat()))
