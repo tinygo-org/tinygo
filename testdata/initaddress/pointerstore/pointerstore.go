@@ -1,4 +1,4 @@
-package main
+package pointerstore
 
 import "unsafe"
 
@@ -58,7 +58,8 @@ func init() {
 	whole = *(*uintptr)(unsafe.Pointer(&p5))
 }
 
-func main() {
+// Print compares the initial values with values from run time.
+func Print() {
 	println("first byte:", firstByte == byteOf(&p1))
 	println("struct field:", field.b == byteOf(&p2), field.n)
 	println("array:", array[0] == byteOf(&p3), array[1])

@@ -1,4 +1,4 @@
-package main
+package wideaddress
 
 import "unsafe"
 
@@ -13,6 +13,7 @@ var s = struct {
 // n holds a and the address of x.
 var n = *(*uint64)(unsafe.Pointer(&s))
 
-func main() {
+// Print compares the initial values with values from run time.
+func Print() {
 	println(n == *(*uint64)(unsafe.Pointer(&s)), n != 0)
 }

@@ -1,0 +1,24 @@
+addressbytes
+address bytes: true
+misaligned
+load: true
+copy: true
+pointerstore
+first byte: true
+struct field: true 5
+array: true 6
+heap object: true 7
+whole pointer: true
+rawlayout
+aligned: true
+misaligned: true
+one: true
+self: true
+straddle: true
+wideaddress
+true true
+writeback
+split: true
+copied: true
+float: true
+bytes: true
