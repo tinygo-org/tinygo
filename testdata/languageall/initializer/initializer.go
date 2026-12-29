@@ -1,4 +1,4 @@
-package main
+package initializer
 
 import (
 	"sync"
@@ -9,7 +9,8 @@ func init() {
 	println("init")
 }
 
-func main() {
+//go:noinline
+func Test() {
 	println("main")
 	println("v1:", v1)
 	println("v2:", v2.x, v2.y)

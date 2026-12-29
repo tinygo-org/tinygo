@@ -1,13 +1,14 @@
-package main
+package interfaces
 
 import (
 	"time"
 	"unsafe"
 
-	"github.com/tinygo-org/tinygo/testdata/interfacepkg"
+	"github.com/tinygo-org/tinygo/testdata/languageall/interfaces/interfacepkg"
 )
 
-func main() {
+//go:noinline
+func Test() {
 	testEmptyInterfaceAssertions()
 	thing := &Thing{"foo"}
 	println("thing:", thing.String())

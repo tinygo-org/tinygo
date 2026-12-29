@@ -1,4 +1,4 @@
-package main
+package atomics
 
 import (
 	"sync/atomic"
@@ -7,7 +7,8 @@ import (
 	"runtime/volatile"
 )
 
-func main() {
+//go:noinline
+func Test() {
 	i32 := int32(-5)
 	println("AddInt32:", atomic.AddInt32(&i32, 8), i32)
 

@@ -30,7 +30,6 @@ func TestBuild(t *testing.T) {
 	tests := []platTest{
 		{name: "aggregatestorage.go", wasmTargets: oneWasmTarget},
 		{name: "alias.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
-		{name: "atomic.go", schedulers: allSchedulers, wasmTargets: oneWasmTarget},
 		{name: "calls.go", wasmTargets: oneWasmTarget},
 		{name: "cgo/", schedulers: allSchedulers},
 		{name: "channel.go", schedulers: allSchedulers},
@@ -48,18 +47,16 @@ func TestBuild(t *testing.T) {
 		{name: "gcstacks.go"},
 		{name: "generics.go", wasmTargets: oneWasmTarget},
 		{name: "go1.22/", wasmTargets: oneWasmTarget, one64BitLinux: true},
-		{name: "go1.23/", schedulers: allSchedulers, wasmTargets: oneWasmTarget},
 		{name: "go1.27/", wasmTargets: oneWasmTarget, one64BitLinux: true},
 		{name: "go1.27.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
 		{name: "goroutine-waves.go", schedulers: allSchedulers},
 		// This test compares output order, which needs a cooperative scheduler.
 		{name: "goroutines.go", schedulers: []string{"asyncify", "tasks"}},
-		{name: "init.go", schedulers: allSchedulers},
 		{name: "init_multi.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
 		{name: "initaddress/", wasmTargets: oneWasmTarget, one64BitLinux: true},
 		{name: "interface-blank.go", wasmTargets: oneWasmTarget},
-		{name: "interface.go", schedulers: allSchedulers},
 		{name: "language/", wasmTargets: oneWasmTarget},
+		{name: "languageall/", schedulers: allSchedulers},
 		{name: "localtypes/"},
 		{name: "localtypes.go", wasmTargets: oneWasmTarget},
 		{name: "map.go", wasmTargets: oneWasmTarget},
@@ -800,7 +797,7 @@ func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
 			t.Parallel()
 			testOptions := options
 			switch name {
-			case "chanrecover.go", "finalizerinvariants.go", "finalizerlarge.go", "interface.go", "interface-blank.go":
+			case "chanrecover.go", "finalizerinvariants.go", "finalizerlarge.go", "interface-blank.go", "languageall/":
 				testOptions.Tags = append(append([]string(nil), options.Tags...), "runtime_asserts")
 			}
 			if testOptions.Target == "simavr" && (name == "math.go" || name == "string.go") {
