@@ -57,9 +57,14 @@ func newMidi() *midi {
 				TxHandler: m.TxHandler,
 			},
 		},
-		[]usb.SetupConfig{},
+		[]usb.SetupConfig{{Index: 2, StopHandler: m.stopTx}},
 	)
 	return m
+}
+
+func (m *midi) stopTx() {
+	m.waitTxc = false
+	m.buf.Clear()
 }
 
 // SetHandler is now deprecated, please use SetRxHandler().
