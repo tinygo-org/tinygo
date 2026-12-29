@@ -160,7 +160,7 @@ func (b *builder) createChanBoundsCheck(elementSize uint64, bufSize llvm.Value, 
 	}
 
 	// Do the check for a too large (or negative) buffer size.
-	bufSizeTooBig := b.CreateICmp(llvm.IntUGE, bufSize, maxBufSize, "")
+	bufSizeTooBig := b.CreateICmp(llvm.IntUGT, bufSize, maxBufSize, "")
 	b.createRuntimeAssert(bufSizeTooBig, "chan", "chanMakePanic")
 }
 

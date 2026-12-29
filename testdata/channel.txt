@@ -10,6 +10,7 @@ received num: 6
 received num: 7
 received num: 8
 recv from closed channel: 0 false
+cap of chan struct{} is max size: true
 complex128: (+7.000000e+000+1.050000e+001i)
 sum of n: 149
 sum of sums: 87

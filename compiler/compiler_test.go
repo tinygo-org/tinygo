@@ -659,12 +659,12 @@ func TestLargeChanElement(t *testing.T) {
 	}
 }
 
-// chanBufferLimit returns the constant operand of the icmp uge instruction
+// chanBufferLimit returns the constant operand of the icmp ugt instruction
 // of the channel buffer size check in fn.
 func chanBufferLimit(fn llvm.Value) (uint64, bool) {
 	for bb := fn.FirstBasicBlock(); !bb.IsNil(); bb = llvm.NextBasicBlock(bb) {
 		for inst := bb.FirstInstruction(); !inst.IsNil(); inst = llvm.NextInstruction(inst) {
-			if inst.IsAICmpInst().IsNil() || inst.IntPredicate() != llvm.IntUGE {
+			if inst.IsAICmpInst().IsNil() || inst.IntPredicate() != llvm.IntUGT {
 				continue
 			}
 			if limit := inst.Operand(1); !limit.IsAConstantInt().IsNil() {
