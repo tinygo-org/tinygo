@@ -1,16 +1,13 @@
-package main
+package mapbigkey
 
 // Test maps with keys and values larger than 128 bytes, which triggers
 // indirect storage in the bucket (pointers instead of inline data).
-//
-// This is a separate file from map.go because the compiler generates many
-// large stack temporaries for map operations on [256]byte keys, which
-// overflows the goroutine stack on AVR (384 bytes). AVR skips this test.
+// The large stack temporaries overflow the 384 byte goroutine stack on AVR.
 
 type BigKey [256]byte
 type BigValue [256]byte
 
-func main() {
+func Test() {
 	// Large key, small value.
 	m1 := make(map[BigKey]int)
 	var k1 BigKey

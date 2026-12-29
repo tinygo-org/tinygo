@@ -1,4 +1,4 @@
-package main
+package localtypes
 
 import (
 	"reflect"
@@ -324,7 +324,7 @@ func localPromoted() valuer {
 	return Promoted{"local", promotedInner{[]int{1, 2}}}
 }
 
-func main() {
+func Test() {
 	expect("issue5180 TestCopy1", issue5180Copy1())
 	expect("issue5180 TestCopyIgnoreNilMembers", issue5180CopyIgnoreNilMembers())
 

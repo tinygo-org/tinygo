@@ -28,7 +28,6 @@ func TestBuild(t *testing.T) {
 	// wasm, wasip1 and wasip2 generate the same code for these programs.
 	oneWasmTarget := []string{"wasip1", "wasip3"}
 	tests := []platTest{
-		{name: "aggregatestorage.go", wasmTargets: oneWasmTarget},
 		{name: "alias.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
 		{name: "calls.go", wasmTargets: oneWasmTarget},
 		{name: "cgo/", schedulers: allSchedulers},
@@ -57,9 +56,8 @@ func TestBuild(t *testing.T) {
 		{name: "language/", wasmTargets: oneWasmTarget},
 		{name: "languageall/", schedulers: allSchedulers},
 		{name: "localtypes/"},
-		{name: "localtypes.go", wasmTargets: oneWasmTarget},
+		{name: "languagelarge/", wasmTargets: oneWasmTarget},
 		{name: "map.go", wasmTargets: oneWasmTarget},
-		{name: "map_bigkey.go", wasmTargets: oneWasmTarget},
 		{name: "math.go"},
 		{name: "oldgo/", wasmTargets: oneWasmTarget, one64BitLinux: true},
 		{name: "print.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
@@ -67,7 +65,6 @@ func TestBuild(t *testing.T) {
 		{name: "reflect.go", wasmTargets: oneWasmTarget},
 		{name: "signal.go"},
 		{name: "signalnotify.go", schedulers: allSchedulers},
-		{name: "slicebounds.go", wasmTargets: oneWasmTarget},
 		{name: "slicegrow.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
 		{name: "sort.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
 		{name: "stdlib.go", schedulers: allSchedulers},
@@ -727,24 +724,15 @@ func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
 				// limited amount of memory.
 				continue
 
-			case "aggregatestorage.go", "concurrency/", "gc.go":
+			case "concurrency/", "gc.go":
 				// Needs more RAM than AVR has.
-				continue
-
-			case "slicebounds.go":
-				// Reslicing returns wrong lengths on AVR, also without the len <= cap assume.
-				continue
-
-			case "map_bigkey.go":
-				// Compiler generates many large stack temporaries for [256]byte
-				// map keys, overflowing the goroutine stack (384 bytes).
 				continue
 
 			case "gcstacks.go":
 				// Too many goroutines for the available RAM.
 				continue
 
-			case "buildinfo.go", "localtypes.go", "stdlib.go":
+			case "buildinfo.go", "languagelarge/", "stdlib.go":
 				// Too big for AVR. Doesn't fit in flash/RAM.
 				continue
 
