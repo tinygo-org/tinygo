@@ -29,9 +29,6 @@ const (
 		rp.RESETS_RESET_PADS_QSPI |
 		rp.RESETS_RESET_IO_QSPI |
 		rp.RESETS_RESET_JTAG
-	padEnableMask = rp.PADS_BANK0_GPIO0_IE_Msk |
-		rp.PADS_BANK0_GPIO0_OD_Msk |
-		rp.PADS_BANK0_GPIO0_ISO_Msk
 )
 
 const (
@@ -93,32 +90,32 @@ type clocksType struct {
 // GPIO function selectors
 const (
 	// Connect the high-speed transmit peripheral (HSTX) to GPIO.
-	fnHSTX pinFunc = 0
-	fnSPI  pinFunc = 1 // Connect one of the internal PL022 SPI peripherals to GPIO
-	fnUART pinFunc = 2
-	fnI2C  pinFunc = 3
+	fnHSTX = 0
+	fnSPI  = 1 // Connect one of the internal PL022 SPI peripherals to GPIO
+	fnUART = 2
+	fnI2C  = 3
 	// Connect a PWM slice to GPIO. There are eight PWM slices,
 	// each with two outputchannels (A/B). The B pin can also be used as an input,
 	// for frequency and duty cyclemeasurement
-	fnPWM pinFunc = 4
+	fnPWM = 4
 	// Software control of GPIO, from the single-cycle IO (SIO) block.
 	// The SIO function (F5)must be selected for the processors to drive a GPIO,
 	// but the input is always connected,so software can check the state of GPIOs at any time.
-	fnSIO pinFunc = 5
+	fnSIO = 5
 	// Connect one of the programmable IO blocks (PIO) to GPIO. PIO can implement a widevariety of interfaces,
 	// and has its own internal pin mapping hardware, allowing flexibleplacement of digital interfaces on bank 0 GPIOs.
 	// The PIO function (F6, F7, F8) must beselected for PIO to drive a GPIO, but the input is always connected,
 	// so the PIOs canalways see the state of all pins.
-	fnPIO0, fnPIO1, fnPIO2 pinFunc = 6, 7, 8
+	fnPIO0, fnPIO1, fnPIO2 = 6, 7, 8
 	// General purpose clock outputs. Can drive a number of internal clocks (including PLL
 	// 	outputs) onto GPIOs, with optional integer divide.
-	fnGPCK pinFunc = 9
+	fnGPCK = 9
 	// QSPI memory interface peripheral, used for execute-in-place from external QSPI flash or PSRAM memory devices.
-	fnQMI pinFunc = 9
+	fnQMI = 9
 	// USB power control signals to/from the internal USB controller.
-	fnUSB     pinFunc = 10
-	fnUARTAlt pinFunc = 11
-	fnNULL    pinFunc = 0x1f
+	fnUSB     = 10
+	fnUARTAlt = 11
+	fnNULL    = 0x1f
 )
 
 // Configure configures the gpio pin as per mode.
@@ -128,9 +125,9 @@ func (p Pin) Configure(config PinConfig) {
 	}
 	p.init()
 
+	// GPIOSetFunction releases the pad, so the other settings come first.
 	switch config.Mode {
 	case PinOutput:
-		p.setFunc(fnSIO)
 		if is48Pin && p >= 32 {
 			mask := uint32(1) << (p % 32)
 			rp.SIO.GPIO_HI_OE_SET.Set(mask)
@@ -138,38 +135,39 @@ func (p Pin) Configure(config PinConfig) {
 			mask := uint32(1) << p
 			rp.SIO.GPIO_OE_SET.Set(mask)
 		}
+		rp.GPIOSetFunction(uint8(p), fnSIO)
 	case PinInput:
-		p.setFunc(fnSIO)
 		p.pulloff()
+		rp.GPIOSetFunction(uint8(p), fnSIO)
 	case PinInputPulldown:
-		p.setFunc(fnSIO)
 		p.pulldown()
+		rp.GPIOSetFunction(uint8(p), fnSIO)
 	case PinInputPullup:
-		p.setFunc(fnSIO)
 		p.pullup()
+		rp.GPIOSetFunction(uint8(p), fnSIO)
 	case PinAnalog:
-		p.setFunc(fnNULL)
 		p.pulloff()
+		rp.GPIOSetFunction(uint8(p), fnNULL)
 		// Disable digital input.
 		p.padCtrl().ClearBits(rp.PADS_BANK0_GPIO0_IE)
 	case PinUART:
-		p.setFunc(fnUART)
+		rp.GPIOSetFunction(uint8(p), fnUART)
 	case PinPWM:
-		p.setFunc(fnPWM)
+		rp.GPIOSetFunction(uint8(p), fnPWM)
 	case PinI2C:
 		// IO config according to 4.3.1.3 of rp2040 datasheet.
-		p.setFunc(fnI2C)
 		p.pullup()
 		p.setSchmitt(true)
 		p.setSlew(false)
+		rp.GPIOSetFunction(uint8(p), fnI2C)
 	case PinSPI:
-		p.setFunc(fnSPI)
+		rp.GPIOSetFunction(uint8(p), fnSPI)
 	case PinPIO0:
-		p.setFunc(fnPIO0)
+		rp.GPIOSetFunction(uint8(p), fnPIO0)
 	case PinPIO1:
-		p.setFunc(fnPIO1)
+		rp.GPIOSetFunction(uint8(p), fnPIO1)
 	case PinPIO2:
-		p.setFunc(fnPIO2)
+		rp.GPIOSetFunction(uint8(p), fnPIO2)
 	}
 }
 

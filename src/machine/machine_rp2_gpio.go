@@ -50,14 +50,6 @@ type padsBank0Type struct {
 
 var padsBank0 = (*padsBank0Type)(unsafe.Pointer(rp.PADS_BANK0))
 
-// pinFunc represents a GPIO function.
-//
-// Each GPIO can have one function selected at a time.
-// Likewise, each peripheral input (e.g. UART0 RX) should only be  selected
-// on one GPIO at a time. If the same peripheral input is connected to multiple GPIOs,
-// the peripheral sees the logical OR of these GPIO inputs.
-type pinFunc uint8
-
 func (p Pin) PortMaskSet() (*uint32, uint32) {
 	return (*uint32)(unsafe.Pointer(&rp.SIO.GPIO_OUT_SET)), 1 << p
 }
@@ -149,16 +141,6 @@ func (p Pin) setOutOver(over uint32) {
 // setInOver sets the input override (INOVER field) for the pin.
 func (p Pin) setInOver(over uint32) {
 	p.ioCtrl().ReplaceBits(over<<rp.IO_BANK0_GPIO0_CTRL_INOVER_Pos, rp.IO_BANK0_GPIO0_CTRL_INOVER_Msk, 0)
-}
-
-// setFunc will set pin function to fn.
-func (p Pin) setFunc(fn pinFunc) {
-	// Set input enable, Clear output disable
-	p.padCtrl().ReplaceBits(rp.PADS_BANK0_GPIO0_IE, padEnableMask, 0)
-
-	// Zero all fields apart from fsel; we want this IO to do what the peripheral tells it.
-	// This doesn't affect e.g. pullup/pulldown, as these are in pad controls.
-	p.ioCtrl().Set(uint32(fn) << rp.IO_BANK0_GPIO0_CTRL_FUNCSEL_Pos)
 }
 
 // init initializes the gpio pin

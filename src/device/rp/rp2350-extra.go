@@ -64,3 +64,10 @@ const (
 	DREQ_CORESIGHT  = 53
 	DREQ_SHA256     = 54
 )
+
+const (
+	numPins = 48
+
+	// A reset isolates a pad from its function, RP2350 datasheet section 9.7.
+	padIsolation = PADS_BANK0_GPIO0_ISO
+)
