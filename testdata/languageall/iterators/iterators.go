@@ -1,8 +1,9 @@
-package main
+package iterators
 
 import "iter"
 
-func main() {
+//go:noinline
+func Test() {
 	testFuncRange(counter)
 	testIterPull(counter)
 	println("go1.23 has lift-off!")

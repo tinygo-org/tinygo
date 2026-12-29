@@ -1,3 +1,76 @@
+shift
+init
+escape loaded: true
+escape: 1
+# atomics
+AddInt32: 3 3
+AddInt64: 3 3
+AddUint32: 13 13
+AddUint64: 13 13
+AddUintptr: 13 13
+AndInt32: 12 8
+AndInt64: 12 8
+AndUint32: 12 8
+AndUint64: 12 8
+AndUintptr: 12 8
+OrInt32: 8 11
+OrInt64: 8 11
+OrUint32: 8 11
+OrUint64: 8 11
+OrUintptr: 8 11
+SwapInt32: 3 33
+SwapInt64: 3 33
+SwapUint32: 13 33
+SwapUint64: 13 33
+SwapUintptr: 13 33
+SwapPointer: true true
+CompareAndSwapInt32: false -5
+CompareAndSwapInt32: true 3
+CompareAndSwapInt64: false -5
+CompareAndSwapInt64: true 3
+CompareAndSwapUint32: false 5
+CompareAndSwapUint32: true 3
+CompareAndSwapUint64: false 5
+CompareAndSwapUint64: true 3
+CompareAndSwapUintptr: false 5
+CompareAndSwapUintptr: true 3
+CompareAndSwapPointer: false true
+CompareAndSwapPointer: true true
+LoadInt32: 3
+LoadInt64: 3
+LoadUint32: 3
+LoadUint64: 3
+LoadUintptr: 3
+LoadPointer: true
+StoreInt32: -20
+StoreInt64: -20
+StoreUint32: 20
+StoreUint64: 20
+StoreUintptr: 20
+StorePointer: true
+deferred atomic add: 8
+deferred volatile store: 22
+# initializer
+main
+v1: 3
+v2: 2 5
+v3: 4 4 2 7
+v4: 0 true
+v5: 0 false
+v6: false
+v7: 3 foo
+v8: barba
+v9: 3 2 3 4
+deferred init: 41
+once init: 1 1
+atomic init: 10126 7 true
+3
+3
+5
+5
+loaded: 1
+shifted: AABC 1
+# interfaces
 empty assertion: nil any true false true
 empty assertion: nil error true false true
 empty assertion: typed nil false true false
@@ -60,3 +133,25 @@ channel equality: false
 channel map keys: 2 1 2
 exported equality: true
 exported map keys: 1 2 2
+# iterators
+10
+9
+8
+7
+6
+5
+4
+3
+2
+1
+10
+9
+8
+7
+6
+5
+4
+3
+2
+1
+go1.23 has lift-off!
