@@ -433,7 +433,7 @@ func TypeOf(i any) Type {
 	if i == nil {
 		return nil
 	}
-	typecode, _ := decomposeInterface(i)
+	typecode, _ := abi.DecomposeInterface(i)
 	return (*RawType)(typecode)
 }
 

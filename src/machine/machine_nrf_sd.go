@@ -57,9 +57,6 @@ var sdFlashBuf [256]byte
 
 var sdEvent uint32
 
-//go:linkname nanotime runtime.nanotime
-func nanotime() int64
-
 func sdFlashWrite(address uintptr, p []byte) (int, error) {
 	buf := sdFlashBuf[:]
 	written := 0

@@ -3,6 +3,7 @@
 package os
 
 import (
+	"runtime"
 	_ "unsafe"
 )
 
@@ -66,7 +67,7 @@ func (f stdioFileHandle) Read(b []byte) (n int, err error) {
 
 	size := buffered()
 	for size == 0 {
-		gosched()
+		runtime.Gosched()
 		size = buffered()
 	}
 
@@ -127,9 +128,6 @@ func getchar() byte
 
 //go:linkname buffered runtime.buffered
 func buffered() int
-
-//go:linkname gosched runtime.Gosched
-func gosched() int
 
 func Pipe() (r *File, w *File, err error) {
 	return nil, nil, ErrNotImplemented

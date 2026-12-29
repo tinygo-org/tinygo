@@ -5,6 +5,7 @@ package rmt
 import (
 	"device/esp"
 	"machine"
+	"runtime"
 	"runtime/interrupt"
 	"runtime/volatile"
 	"unsafe"
@@ -114,14 +115,11 @@ func (c *Channel) transmit(n int) error {
 
 	c.start()
 	for c.done.Get() == 0 {
-		gosched()
+		runtime.Gosched()
 	}
 	c.symbols, c.bits = nil, nil
 	return c.err
 }
-
-//go:linkname gosched runtime.Gosched
-func gosched()
 
 func (c *Channel) mem() *[memWords]volatile.Register32 {
 	return (*[memWords]volatile.Register32)(unsafe.Pointer(memBase + uintptr(c.ch)*memWords*4))

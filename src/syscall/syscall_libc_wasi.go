@@ -444,11 +444,6 @@ type Utsname struct {
 	Domainname [65]int8
 }
 
-//go:linkname faccessat syscall.Faccessat
-func faccessat(dirfd int, path string, mode uint32, flags int) (err error) {
-	return ENOSYS
-}
-
 // Stub Utsname, needed because WASI pretends to be linux/arm.
 func Uname(buf *Utsname) (err error)
 
