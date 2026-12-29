@@ -298,7 +298,7 @@ entry:
 
 declare %runtime._string @"interface:{Error:func:{}{basic:string}}.Error$invoke"(ptr, ptr, ptr) #6
 
-declare { ptr, ptr } @runtime.decomposeInterface(ptr, ptr, ptr) #0
+declare { ptr, ptr } @"internal/abi.DecomposeInterface"(ptr, ptr, ptr) #0
 
 ; Function Attrs: nounwind
 define hidden { ptr, ptr } @main.interfaceWords(ptr %itf.typecode, ptr %itf.value, ptr %context) unnamed_addr #1 {

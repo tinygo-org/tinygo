@@ -6,6 +6,7 @@ package runtime
 //     https://golang.org/src/runtime/map.go
 
 import (
+	"internal/abi"
 	"tinygo"
 	"unsafe"
 )
@@ -377,10 +378,9 @@ func hashmapGrow(m *hashmap) {
 
 //go:linkname hashmapClone maps.clone
 func hashmapClone(intf _interface) _interface {
-	typ, val := decomposeInterface(intf)
-	m := (*hashmap)(val)
+	m := (*hashmap)(intf.value)
 	n := hashmapCopy(m, m.bucketBits)
-	return composeInterface(typ, unsafe.Pointer(&n))
+	return composeInterface(intf.typecode, unsafe.Pointer(&n))
 }
 
 //go:linkname maps_grow maps.grow
@@ -388,7 +388,7 @@ func maps_grow(intf any, n int) {
 	if n <= 0 {
 		return
 	}
-	_, val := decomposeAny(intf)
+	_, val := abi.DecomposeInterface(intf)
 	m := (*hashmap)(val)
 	if m == nil {
 		nilMapPanic()

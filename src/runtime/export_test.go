@@ -1,5 +1,7 @@
 package runtime
 
+import "internal/abi"
+
 // HeapTimer and TimerHeap expose the timer heap to the runtime_test package.
 type HeapTimer = timer
 
@@ -94,6 +96,6 @@ func MapsGrow(m any, n int) {
 }
 
 func MapBucketBits(m any) uint8 {
-	_, val := decomposeAny(m)
+	_, val := abi.DecomposeInterface(m)
 	return (*hashmap)(val).bucketBits
 }

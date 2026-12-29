@@ -27,7 +27,7 @@ func redeclared1() {}
 //export redeclared
 func redeclared2() {}
 
-//go:linkname badDecompose runtime.decomposeInterface
+//go:linkname badDecompose internal/abi.DecomposeInterface
 func badDecompose(itf interface{}) int
 
 func callBadDecompose() int {
@@ -46,5 +46,5 @@ func goPrintStruct() {
 // ERROR: compiler.go:15:23: missing function body
 // ERROR: compiler.go:28:6: redeclared redeclared in this program
 // ERROR: {{\s}}previous declaration at {{.*}}compiler.go:25
-// ERROR: compiler.go:34:21: unsupported signature for runtime.decomposeInterface
+// ERROR: compiler.go:34:21: unsupported signature for internal/abi.DecomposeInterface
 // ERROR: compiler.go:40:2: unknown arg type: struct{a int; b int}

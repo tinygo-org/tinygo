@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"internal/abi"
 	"unsafe"
 )
 
@@ -364,7 +365,7 @@ func printitf(msg any) {
 		printstring(msg.String())
 	default:
 		// cast to underlying type
-		typecode, value := decomposeAny(msg)
+		typecode, value := abi.DecomposeInterface(msg)
 		putchar('(')
 		printuintptr(uintptr(typecode))
 		putchar(':')
