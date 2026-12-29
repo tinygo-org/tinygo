@@ -1,64 +1,29 @@
-package main
+//go:build !baremetal && (gc.boehm || gc.conservative || gc.precise)
+
+package runtime_test
 
 import (
 	"runtime"
 	"sync"
+	"testing"
 	"time"
 )
 
 // Goroutines that can only be reached through a wait queue (timers, mutexes,
 // condition variables, wait groups, selects) while the main goroutine collects.
 
-type object struct {
-	id   int
-	data [14]int
-}
-
-//go:noinline
-func newObject(id int) *object {
-	o := &object{id: id}
-	for i := range o.data {
-		o.data[i] = id*31 + i
-	}
-	return o
-}
-
-func (o *object) check(what string) {
-	if o.id < 0 {
-		panic(what + ": object was freed and reused")
-	}
-	for i, v := range o.data {
-		if v != o.id*31+i {
-			panic(what + ": object was corrupted")
-		}
-	}
-}
-
-func churn() {
-	var all [][]*object
-	for i := 0; i < 64; i++ {
-		var batch []*object
-		for j := 0; j < 16; j++ {
-			batch = append(batch, newObject(-1-j))
-		}
-		all = append(all, batch)
-	}
-	runtime.KeepAlive(all)
-}
-
-func collect() {
+func collectParked() {
 	for i := 0; i < 3; i++ {
 		runtime.Gosched()
-		runtime.GC()
-		churn()
+		collect()
 	}
 }
 
-const n = 12
+const queueWaiters = 12
 
 func sleepers() {
 	var wg sync.WaitGroup
-	for i := 0; i < n; i++ {
+	for i := 0; i < queueWaiters; i++ {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
@@ -67,16 +32,15 @@ func sleepers() {
 			a.check("sleeper")
 		}(i)
 	}
-	collect()
+	collectParked()
 	wg.Wait()
-	println("sleepers ok")
 }
 
 func mutexWaiters() {
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	mu.Lock()
-	for i := 0; i < n; i++ {
+	for i := 0; i < queueWaiters; i++ {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
@@ -86,10 +50,9 @@ func mutexWaiters() {
 			mu.Unlock()
 		}(i)
 	}
-	collect()
+	collectParked()
 	mu.Unlock()
 	wg.Wait()
-	println("mutex waiters ok")
 }
 
 func condWaiters() {
@@ -97,7 +60,7 @@ func condWaiters() {
 	cond := sync.NewCond(&mu)
 	ready := false
 	var wg sync.WaitGroup
-	for i := 0; i < n; i++ {
+	for i := 0; i < queueWaiters; i++ {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
@@ -110,19 +73,18 @@ func condWaiters() {
 			a.check("cond waiter")
 		}(i)
 	}
-	collect()
+	collectParked()
 	mu.Lock()
 	ready = true
 	mu.Unlock()
 	cond.Broadcast()
 	wg.Wait()
-	println("cond waiters ok")
 }
 
 func waitGroupWaiters() {
 	var gate, done sync.WaitGroup
 	gate.Add(1)
-	for i := 0; i < n; i++ {
+	for i := 0; i < queueWaiters; i++ {
 		done.Add(1)
 		go func(i int) {
 			defer done.Done()
@@ -131,10 +93,9 @@ func waitGroupWaiters() {
 			a.check("wait group waiter")
 		}(i)
 	}
-	collect()
+	collectParked()
 	gate.Done()
 	done.Wait()
-	println("wait group waiters ok")
 }
 
 // Each goroutine selects on one shared channel and several channels that only
@@ -142,7 +103,7 @@ func waitGroupWaiters() {
 func selectWaiters() {
 	live := make(chan int)
 	var wg sync.WaitGroup
-	for i := 0; i < n; i++ {
+	for i := 0; i < queueWaiters; i++ {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
@@ -162,17 +123,16 @@ func selectWaiters() {
 			a.check("select waiter")
 		}(i)
 	}
-	collect()
-	for i := 0; i < n; i++ {
+	collectParked()
+	for i := 0; i < queueWaiters; i++ {
 		live <- 1
 	}
 	wg.Wait()
-	println("select waiters ok")
 }
 
 func timerWaiters() {
 	var wg sync.WaitGroup
-	for i := 0; i < n; i++ {
+	for i := 0; i < queueWaiters; i++ {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
@@ -193,16 +153,15 @@ func timerWaiters() {
 			a.check("timer waiter")
 		}(i)
 	}
-	collect()
+	collectParked()
 	wg.Wait()
-	println("timer waiters ok")
 }
 
-func main() {
-	sleepers()
-	mutexWaiters()
-	condWaiters()
-	waitGroupWaiters()
-	selectWaiters()
-	timerWaiters()
+func TestGCStackQueues(t *testing.T) {
+	t.Run("Sleep", func(t *testing.T) { sleepers() })
+	t.Run("Mutex", func(t *testing.T) { mutexWaiters() })
+	t.Run("Cond", func(t *testing.T) { condWaiters() })
+	t.Run("WaitGroup", func(t *testing.T) { waitGroupWaiters() })
+	t.Run("Select", func(t *testing.T) { selectWaiters() })
+	t.Run("Timer", func(t *testing.T) { timerWaiters() })
 }
