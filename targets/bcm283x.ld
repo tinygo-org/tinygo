@@ -35,8 +35,7 @@ SECTIONS
     {
         . = ALIGN(4);
         _sdata = .;
-        *(.data)
-        *(.data.*)
+        *(SORT_BY_ALIGNMENT(.data .data.*))
         . = ALIGN(4);
         _edata = .;
     } >ram
@@ -45,8 +44,7 @@ SECTIONS
     {
         . = ALIGN(4);
         _sbss = .;
-        *(.bss)
-        *(.bss.*)
+        *(SORT_BY_ALIGNMENT(.bss .bss.*))
         *(COMMON)
         . = ALIGN(4);
         _ebss = .;

@@ -55,8 +55,7 @@ SECTIONS
     {
         . = ALIGN(4);
         _sdata = .;        /* used by startup code */
-        *(.data)
-        *(.data.*)
+        *(SORT_BY_ALIGNMENT(.data .data.*))
         . = ALIGN(4);
         *(.ramfuncs*)      /* Functions that must execute from RAM */
         . = ALIGN(4);
@@ -68,8 +67,7 @@ SECTIONS
     {
         . = ALIGN(4);
         _sbss = .;         /* used by startup code */
-        *(.bss)
-        *(.bss.*)
+        *(SORT_BY_ALIGNMENT(.bss .bss.*))
         *(COMMON)
         . = ALIGN(4);
         _ebss = .;         /* used by startup code */

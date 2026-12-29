@@ -83,7 +83,7 @@ SECTIONS
     FILL(0xFFFFFFFF);
 
     _sdata = .;
-    *(.data*);
+    *(SORT_BY_ALIGNMENT(.data*));
     . = ALIGN(8);
     _edata = .;
 
@@ -92,7 +92,7 @@ SECTIONS
   .bss : ALIGN(8) {
 
     _sbss = .;
-    *(.bss*);
+    *(SORT_BY_ALIGNMENT(.bss*));
     *(COMMON);
     . = ALIGN(8);
     _ebss = .;

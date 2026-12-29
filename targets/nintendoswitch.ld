@@ -51,7 +51,7 @@ SECTIONS
   .data : {
     HIDDEN(__data_start = .);
 
-    *(.data .data.*)
+    *(SORT_BY_ALIGNMENT(.data .data.*))
     *(.got .got.*)
     *(.got.plt .got.plt.*)
 
@@ -69,7 +69,7 @@ SECTIONS
   .bss : {
     HIDDEN(__bss_start = .);
 
-    *(.bss .bss.*)
+    *(SORT_BY_ALIGNMENT(.bss .bss.*))
     *(COMMON)
     . = ALIGN(8);
 
