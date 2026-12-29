@@ -69,9 +69,12 @@ func (f flashBlockDevice) WriteAt(p []byte, off int64) (n int, err error) {
 	if len(p) == 0 {
 		return 0, nil
 	}
+	// XIP (0x10000000 to 0x1fffffff) cannot be read while the ROM programs the flash
+	// (RP2040 datasheet 2.2.1 and 2.8.3.1.3, RP2350 datasheet 2.2 and 5.4.8.9).
+	inXIP := uintptr(unsafe.Pointer(&p[0]))>>28 == memoryStart>>28
 	// flash_range_program needs a 256-byte aligned address and length
 	// (RP2040 datasheet 2.8.3.1.3, RP2350 datasheet 5.4.8.11).
-	if off%writeBlockSize == 0 && len(p)%writeBlockSize == 0 {
+	if !inXIP && off%writeBlockSize == 0 && len(p)%writeBlockSize == 0 {
 		f.writePages(p, off)
 		return len(p), nil
 	}
