@@ -158,6 +158,10 @@ func main() {
 	_ = make(chan int, uint32(2))
 	_ = make(chan int, uint64(2))
 
+	// Zero-size elements allow the largest buffer size the channel can store.
+	maxSize := int(^uintptr(0) >> 1)
+	println("cap of chan struct{} is max size:", cap(make(chan struct{}, maxSize)) == maxSize)
+
 	// Test that named channels don't crash the compiler.
 	named := make(intchan, 1)
 	named <- 3
