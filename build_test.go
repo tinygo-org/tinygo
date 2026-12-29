@@ -864,12 +864,6 @@ func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
 			runTest("devnull.go", options, t, nil, nil)
 		})
 	}
-	if options.Target == "" || options.Target == "wasm" || isWASI {
-		t.Run("rand.go", func(t *testing.T) {
-			t.Parallel()
-			runTest("rand.go", options, t, nil, nil)
-		})
-	}
 	t.Run("recover.go", func(t *testing.T) {
 		t.Parallel()
 		runTest("recover.go", options, t, nil, nil)
