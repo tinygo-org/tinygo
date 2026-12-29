@@ -129,6 +129,26 @@ func Test() {
 	}
 	println((*int)(nil) == nil)
 	println(map[int]int(nil) != nil)
+
+	println("uint64 comparison")
+	println(high8(0xffffffff), high8(0x100000000))
+	println(high16(0xffffffff), high16(0x100000000))
+}
+
+//go:noinline
+func high8(x uint64) uint8 {
+	if x > 0xffffffff {
+		return 25
+	}
+	return 3
+}
+
+//go:noinline
+func high16(x uint64) int16 {
+	if x > 0xffffffff {
+		return 25
+	}
+	return 3
 }
 
 var x = true

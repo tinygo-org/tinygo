@@ -82,6 +82,9 @@ func: nil
 unsafe.Pointer: nil
 true
 false
+uint64 comparison
+3 25
+3 25
 # clearloop
 nil and empty ok
 subslice: 1 2 0 0 5 6
