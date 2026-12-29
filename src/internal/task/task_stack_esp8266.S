@@ -1,8 +1,14 @@
 //go:build tinygo
 
 .section .text.tinygo_startTask,"ax",@progbits
+.literal_position
+.align 4
+.Ltinygo_task_exit:
+    .long tinygo_task_exit
+
 .global  tinygo_startTask
 .type    tinygo_startTask, %function
+.align 4
 tinygo_startTask:
     // Small assembly stub for starting a goroutine. This is already run on the
     // new stack, with the callee-saved registers already loaded.
@@ -17,8 +23,10 @@ tinygo_startTask:
     // Branch to the "goroutine start" function.
     callx0 a12
 
-    // After return, exit this goroutine. This is a tail call.
-    call0  tinygo_task_exit
+    // After return, exit this goroutine. This is a tail call. A direct call0
+    // only reaches 512KB, see the Xtensa ISA reference, CALL0.
+    l32r   a3, .Ltinygo_task_exit
+    callx0 a3
 .size tinygo_startTask, .-tinygo_startTask
 
 .global tinygo_swapTask

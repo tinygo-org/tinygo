@@ -138,6 +138,19 @@ func makeESPFirmwareImage(infile, outfile, format string) error {
 		}
 		segments = ramSegments
 
+	case "esp8266":
+		// Cache_Read_Enable maps one MB of flash at 0x40200000, see
+		// targets/esp8266.ld.
+		var ramSegments []*espImageSegment
+		for _, seg := range segments {
+			if seg.addr >= 0x40200000 && seg.addr < 0x40300000 {
+				flashSegments = append(flashSegments, seg)
+			} else {
+				ramSegments = append(ramSegments, seg)
+			}
+		}
+		segments = ramSegments
+
 	case "esp32p4":
 		// Flash window from SOC_IROM_LOW to SOC_IROM_HIGH in ESP-IDF soc.h.
 		var ramSegments []*espImageSegment
@@ -550,14 +563,17 @@ func makeESPFirmwareImage(infile, outfile, format string) error {
 	}
 
 	// The startup code maps flash 1:1 at windowBase and this image starts at
-	// flash offset imageStart. See src/device/esp/esp32c6.S and esp32p4.S.
-	if chip == "esp32c5" || chip == "esp32c6" || chip == "esp32h2" || chip == "esp32p4" {
+	// flash offset imageStart. See src/device/esp/esp32c6.S, esp32p4.S and
+	// esp8266.S.
+	if chip == "esp32c5" || chip == "esp32c6" || chip == "esp32h2" || chip == "esp32p4" || chip == "esp8266" {
 		windowBase, imageStart := uint32(0x42000000), 0
 		switch chip {
 		case "esp32c5":
 			imageStart = 0x2000
 		case "esp32p4":
 			windowBase, imageStart = 0x40000000, 0x2000
+		case "esp8266":
+			windowBase = 0x40200000
 		}
 		sort.SliceStable(flashSegments, func(i, j int) bool {
 			return flashSegments[i].addr < flashSegments[j].addr
