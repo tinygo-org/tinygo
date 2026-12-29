@@ -28,6 +28,7 @@ func TestBuild(t *testing.T) {
 	// wasm, wasip1 and wasip2 generate the same code for these programs.
 	oneWasmTarget := []string{"wasip1", "wasip3"}
 	tests := []platTest{
+		{name: "aggregate.go", wasmTargets: oneWasmTarget},
 		{name: "aggregatestorage.go", wasmTargets: oneWasmTarget},
 		{name: "alias.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
 		{name: "calls.go", wasmTargets: oneWasmTarget},
@@ -733,6 +734,10 @@ func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
 
 			case "slicebounds.go":
 				// Reslicing returns wrong lengths on AVR, also without the len <= cap assume.
+				continue
+
+			case "aggregate.go":
+				// Its 33 byte values and goroutines overflow the small AVR stack.
 				continue
 
 			case "map_bigkey.go":

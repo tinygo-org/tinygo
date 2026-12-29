@@ -75,6 +75,18 @@ func (b *builder) createMemCopy(kind string, dst, src, len llvm.Value) llvm.Valu
 	return b.CreateCall(llvmFn.GlobalValueType(), llvmFn, []llvm.Value{dst, src, len, b.i1False}, "")
 }
 
+// addMemCopyAlignment sets the alignment of typ on both pointers of a memory
+// copy. LLVM may turn the copy into loads and stores with this alignment. An
+// unaligned pointer load can be split into bytes, which hides it from the GC.
+func (b *builder) addMemCopyAlignment(call llvm.Value, typ llvm.Type) {
+	align := b.targetData.ABITypeAlignment(typ)
+	if align > 1 {
+		alignAttr := b.ctx.CreateEnumAttribute(llvm.AttributeKindID("align"), uint64(align))
+		call.AddCallSiteAttribute(1, alignAttr)
+		call.AddCallSiteAttribute(2, alignAttr)
+	}
+}
+
 // createMemoryZeroImpl creates calls to llvm.memset.* to zero a block of
 // memory, declaring the function if needed. These calls will be lowered to
 // regular libc memset calls if they aren't optimized out in a different way.
