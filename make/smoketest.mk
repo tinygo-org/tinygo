@@ -26,6 +26,7 @@ SMOKETEST_SUBTARGETS = \
 	smoketest-bcm \
 	smoketest-riscv \
 	smoketest-wasm \
+	smoketest-picolibc \
 	smoketest-flags
 
 .PHONY: smoketest $(SMOKETEST_SUBTARGETS)
@@ -1032,6 +1033,60 @@ ifneq ($(WASM), 0)
 	$(TINYGO) build -size short -o $(SMOKE_OUT).wasm -target=wasm                examples/wasm/main
 	$(TINYGO) build -size short -o $(SMOKE_OUT).wasm -target=wasm-unknown        examples/hello-wasm-unknown
 	$(TINYGO) build -size short -o $(SMOKE_OUT).wasm -target=wasm-unknown -opt=2 ./testdata/wasm-unknown-opt
+endif
+
+# The picolibc math functions on one target for each architecture.
+smoketest-picolibc: SMOKE_OUT = build/smoke/picolibc
+smoketest-picolibc: | build/smoke
+	# AVR
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=arduino-mega2560    ./testdata/picolibc-math.go
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	# ARMv4T
+	$(TINYGO) build -size short -o $(SMOKE_OUT).gba -target=gameboy-advance     ./testdata/picolibc-math.go
+	@$(MD5SUM) $(SMOKE_OUT).gba
+	# ARMv6
+	$(TINYGO) build -size short -o $(SMOKE_OUT).elf -target=raspberrypi-1b      ./testdata/picolibc-math.go
+	@$(MD5SUM) $(SMOKE_OUT).elf
+	# ARMv6-M
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=microbit            ./testdata/picolibc-math.go
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	# ARMv7-A
+	$(TINYGO) build -size short -o $(SMOKE_OUT).elf -target=raspberrypi-2b      ./testdata/picolibc-math.go
+	@$(MD5SUM) $(SMOKE_OUT).elf
+	# ARMv7-M
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=arduino-due         ./testdata/picolibc-math.go
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	# ARMv7E-M with single precision floating point
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=feather-m4          ./testdata/picolibc-math.go
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	# ARMv7E-M with double precision floating point
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=teensy41            ./testdata/picolibc-math.go
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	# ARMv8-A
+	$(TINYGO) build -size short -o $(SMOKE_OUT).elf -target=raspberrypi-3b      ./testdata/picolibc-math.go
+	@$(MD5SUM) $(SMOKE_OUT).elf
+	# ARMv8-A, 64 bit
+	$(TINYGO) build -size short -o $(SMOKE_OUT).nro -target=nintendoswitch      ./testdata/picolibc-math.go
+	@$(MD5SUM) $(SMOKE_OUT).nro
+	# ARMv8-M
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=pico2               ./testdata/picolibc-math.go
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	# RISC-V 32 bit
+	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=esp32c3-supermini   ./testdata/picolibc-math.go
+	@$(MD5SUM) $(SMOKE_OUT).bin
+	# RISC-V 64 bit
+	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=maixbit             ./testdata/picolibc-math.go
+	@$(MD5SUM) $(SMOKE_OUT).hex
+	# x86-64
+	$(TINYGO) build -size short -o $(SMOKE_OUT).efi -target=uefi-amd64          ./testdata/picolibc-math.go
+	@$(MD5SUM) $(SMOKE_OUT).efi
+ifneq ($(XTENSA), 0)
+	# Xtensa LX6
+	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=esp32-coreboard-v2  ./testdata/picolibc-math.go
+	@$(MD5SUM) $(SMOKE_OUT).bin
+	# Xtensa LX7
+	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=esp32s3-generic     ./testdata/picolibc-math.go
+	@$(MD5SUM) $(SMOKE_OUT).bin
 endif
 
 smoketest-flags: SMOKE_OUT = build/smoke/flags

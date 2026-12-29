@@ -336,6 +336,7 @@ func TestBuild(t *testing.T) {
 		t.Run("EmulatedCortexM3", func(t *testing.T) {
 			t.Parallel()
 			runPlatTests(optionsFromTarget("cortex-m-qemu", sema), tests, t)
+			runPicolibcMathTest(optionsFromTarget("cortex-m-qemu", sema), t)
 		})
 
 		t.Run("EmulatedRISCV", func(t *testing.T) {
@@ -348,6 +349,7 @@ func TestBuild(t *testing.T) {
 					runPlatTests(opts, tests, t)
 				})
 			}
+			runPicolibcMathTest(optionsFromTarget("riscv-qemu", sema), t)
 		})
 
 		t.Run("AVR", func(t *testing.T) {
@@ -361,6 +363,9 @@ func TestBuild(t *testing.T) {
 				t.Parallel()
 				runTest("avr-progmem.go", optionsFromTarget("simavr", sema), t, nil, nil)
 			})
+			avrOptions := optionsFromTarget("simavr", sema)
+			avrOptions.StackSize = 1024
+			runPicolibcMathTest(avrOptions, t)
 		})
 
 		t.Run("WebAssembly", func(t *testing.T) {
@@ -871,6 +876,13 @@ func runGCLivenessTest(options compileopts.Options, t *testing.T) {
 			runTest(name, options, t, nil, nil)
 		})
 	}
+}
+
+func runPicolibcMathTest(options compileopts.Options, t *testing.T) {
+	t.Run("picolibc-math.go", func(t *testing.T) {
+		t.Parallel()
+		runTest("picolibc-math.go", options, t, nil, nil)
+	})
 }
 
 func TestWASINoSchedulerPoll(t *testing.T) {
