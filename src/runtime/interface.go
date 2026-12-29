@@ -18,20 +18,6 @@ func composeInterface(typecode, value unsafe.Pointer) _interface {
 	return _interface{typecode, value}
 }
 
-// The compiler lowers each call inline to the two words of the interface.
-func decomposeInterface(i _interface) (unsafe.Pointer, unsafe.Pointer)
-
-// decomposeAny splits an interface value into its type code and value word.
-//
-// The usual way to do this inside the runtime is
-// *(*_interface)(unsafe.Pointer(&i)), but that takes the address of a local,
-// which escapes and therefore allocates at -opt=0. Reach decomposeInterface by
-// linkname instead. The compiler lowers the call inline, so it takes no address
-// and does not allocate.
-//
-//go:linkname decomposeAny runtime.decomposeInterface
-func decomposeAny(i any) (typecode, value unsafe.Pointer)
-
 // Return true iff both interfaces are equal.
 // NOTE: This is implemented with a linkname in internal/reflectlite.
 func interfaceEqual(x, y any) bool

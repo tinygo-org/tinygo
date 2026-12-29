@@ -76,7 +76,7 @@ func callErrorMethod(itf error) string {
 	return itf.Error()
 }
 
-//go:linkname decomposeInterface runtime.decomposeInterface
+//go:linkname decomposeInterface internal/abi.DecomposeInterface
 func decomposeInterface(itf interface{}) (unsafe.Pointer, unsafe.Pointer)
 
 // The compiler lowers this call inline to the two words of the interface.

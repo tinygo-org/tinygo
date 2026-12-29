@@ -106,8 +106,7 @@ func (k Kind) String() string {
 }
 
 // DecomposeInterface returns the type code and value word of i.
-//
-//go:linkname DecomposeInterface runtime.decomposeInterface
+// The compiler lowers each call inline, so it does not allocate at -opt=0.
 func DecomposeInterface(i any) (typecode, value unsafe.Pointer)
 
 // KindOf returns the kind of the dynamic type of x, or Invalid if x is nil.
