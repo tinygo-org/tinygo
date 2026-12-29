@@ -12,7 +12,7 @@ import (
 //
 //go:linkname initPSRAM runtime.machineInitPSRAM
 func initPSRAM() bool {
-	psramCSPin.setFunc(fnQMI)
+	rp.GPIOSetFunction(uint8(psramCSPin), fnQMI)
 	state := interrupt.Disable()
 	ok := psramSetup()
 	interrupt.Restore(state)

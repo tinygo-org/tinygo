@@ -177,10 +177,10 @@ func (spi *SPI) Configure(config SPIConfig) error {
 		config.Frequency = defaultBaud
 	}
 	// SPI pin configuration
-	config.SCK.setFunc(fnSPI)
-	config.SDO.setFunc(fnSPI)
+	rp.GPIOSetFunction(uint8(config.SCK), fnSPI)
+	rp.GPIOSetFunction(uint8(config.SDO), fnSPI)
 	if config.SDI != NoPin {
-		config.SDI.setFunc(fnSPI)
+		rp.GPIOSetFunction(uint8(config.SDI), fnSPI)
 	}
 
 	return spi.initSPI(config)

@@ -49,3 +49,8 @@ const (
 	DREQ_XIP_SSITX  = 38
 	DREQ_XIP_SSIRX  = 39
 )
+
+const (
+	numPins      = 30
+	padIsolation = 0
+)
