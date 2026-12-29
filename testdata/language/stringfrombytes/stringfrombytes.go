@@ -1,4 +1,4 @@
-package main
+package stringfrombytes
 
 import "unicode/utf8"
 
@@ -14,7 +14,8 @@ func count(b []byte) int {
 	return utf8.RuneCountInString(string(b))
 }
 
-func main() {
+//go:noinline
+func Test() {
 	// Changing the slice during the loop must not change the iteration.
 	b := []byte("a\xc3\xa9")
 	for i := range string(b) {
