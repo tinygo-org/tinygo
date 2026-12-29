@@ -23,6 +23,8 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: golang:1.27-alpine
+      # musl stops a DNS lookup after 5 seconds by default, see src/network/resolvconf.c in musl.
+      options: --dns-option timeout:30 --dns-option attempts:6
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
