@@ -1,4 +1,4 @@
-package main
+package mathbits
 
 import (
 	"math/bits"
@@ -12,7 +12,8 @@ func load(i int) uint64 {
 	return volatile.LoadUint64(&inputs[i])
 }
 
-func main() {
+//go:noinline
+func Test() {
 	for i := range inputs {
 		for j := range inputs {
 			x, y := load(i), load(j)

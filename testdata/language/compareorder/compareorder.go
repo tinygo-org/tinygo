@@ -1,4 +1,4 @@
-package main
+package compareorder
 
 // Struct fields are compared in source order and array elements in index
 // order, stopping at the first mismatch.
@@ -73,7 +73,8 @@ var (
 	structArrY     = [3]elem{{A: 2}, {X: sl}}
 )
 
-func main() {
+//go:noinline
+func Test() {
 	nestedX.Inner.A = 1
 
 	try("small struct, int then interface", func() bool { return smallIntFirstX == smallIntFirstY })

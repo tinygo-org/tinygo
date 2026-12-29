@@ -1,4 +1,4 @@
-package main
+package makeslice
 
 import "unsafe"
 
@@ -55,7 +55,8 @@ func mustPanic(name string, f func()) {
 	f()
 }
 
-func main() {
+//go:noinline
+func Test() {
 	s := zeroLenCapOfSlice(bytes)
 	show("zeroLenCapOfSlice", len(s), cap(s))
 	s = lenOfSlice(bytes)

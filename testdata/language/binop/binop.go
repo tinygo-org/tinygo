@@ -1,8 +1,9 @@
-package main
+package binop
 
 import "unsafe"
 
-func main() {
+//go:noinline
+func Test() {
 	println("string equality")
 	println(a == "a")
 	println(a == "b")

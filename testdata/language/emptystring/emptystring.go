@@ -1,4 +1,4 @@
-package main
+package emptystring
 
 import "unsafe"
 
@@ -25,7 +25,8 @@ func isEmptyRev(s string) bool { return "" == s }
 //go:noinline
 func notEmptyRev(s string) bool { return "" != s }
 
-func main() {
+//go:noinline
+func Test() {
 	for _, tc := range []struct {
 		name string
 		s    string

@@ -1,4 +1,4 @@
-package main
+package structs
 
 // TODO: add .ll test files to check the output
 
@@ -117,7 +117,8 @@ func test9(s s9) {
 	println("test9", s.next.next)
 }
 
-func main() {
+//go:noinline
+func Test() {
 	test0(s0{})
 	test1(s1{1})
 	test2(s2{1, 2})

@@ -1,3 +1,192 @@
+# binop
+string equality
+true
+false
+false
+true
+string inequality
+false
+true
+false
+true
+false
+true
+false
+true
+false
+true
+false
+true
+true
+false
+false
+true
+h < h false
+h <= h true
+h == h true
+h >= h true
+h > h false
+array equality
+true
+false
+false
+false
+false
+true
+struct equality
+true
+false
+false
+false
+false
+true
+true
+true
+blank fields in structs
+true
+false
+true
+false
+complex numbers
+true
+false
+false
+false
+true
+true
+false
+false
+false
+true
+true
+true
+shifts
+true
+true
+true
+true
+true
+true
+true
+constant number
+0
+-2147483648 / -1: -2147483648
+-2147483648 % -1: 0
+interface equality
+a==b false
+b==b2 true
+constant nil comparison
+pointer: nil
+slice: nil
+func: nil
+unsafe.Pointer: nil
+true
+false
+# clearloop
+nil and empty ok
+subslice: 1 2 0 0 5 6
+empty subslice: 2
+bytes: hello 0 0
+floats: true true true true
+pointers: true true true
+alias: 0 0 0
+global: 0 0 0
+reset: 1 0 0 4
+rangeint: 1 0 0 4
+for: 1 0 0 4
+empty receiver ok
+records: 0 true true 0 6 d
+complex: true true
+strings: x true true 0
+self-referential: recovered: false cleared: true
+recovered: true
+recovered: true
+recovered: true
+# compareorder
+small struct, int then interface: false
+small struct, interface then int: panic
+large struct, int then interface: false
+large struct, interface then int: panic
+string then interface: false
+interface then interface: false
+nested struct then interface: false
+small array: false
+small array, panic first: panic
+large array: false
+large array, panic first: panic
+array of structs: false
+not equal: true
+# emptystring
+empty true false true false true false
+nonEmpty false true false true false true
+sliced true false true false true false
+nilData true false true false true false
+concat true false true false true false
+named true false false true
+const true false false true
+branch empty
+branch nonempty
+# float
++3.141593e+000
++6.666667e-001
++1.666667e+000
+-3.333333e-001
++1.333333e+000
++3.333333e-001
++6.666667e-001
++1.666667e+000
+-3.333333e-001
++1.333333e+000
++3.333333e-001
++6.666667e-001
++6.666667e-001
+3 5 -2 -11
+0 255 -128 127 4294967295 -2147483648 2147483647 255 0 127 -128 0 0
+2147483520 4294967040 9223372036854774784 18446744073709549568
++5.300000e+001 -8.000000e+000 +2.000000e+001
+(+6.666667e-001+1.200000e+000i)
++6.666667e-001
++1.200000e+000
+(+6.666667e-001-2.000000e+000i)
++6.666667e-001
+-2.000000e+000
+(+2.000000e+000+1.000000e+000i)
+(+2.000000e+000-2.000000e+000i)
+(+6.666667e-001-2.000000e+000i)
+(+6.666667e-001+1.200000e+000i)
+complex64 add:  (+2.000000e+000+1.000000e+001i)
+complex64 sub:  (+8.000000e+000+1.000000e+001i)
+complex64 mul:  (-1.500000e+001+2.000000e+000i)
+complex64 div:  (-1.666667e+000+7.333333e+000i)
+complex64 neg:  (-5.000000e+000-2.000000e+000i)
+complex128 add: (-3.000000e+000+8.000000e+000i)
+complex128 sub: (-7.000000e+000+8.000000e+000i)
+complex128 mul: (-1.000000e+001+1.000000e+001i)
+complex128 div: (-2.500000e+000+7.000000e+000i)
+complex128 neg: (+5.000000e+000-2.000000e+000i)
+init float to int: 1
+# builtins
+min/max: -3 5
+min/max: -3.000000e+000 +5.000000e+000
+min/max: -0.000000e+000 +0.000000e+000
+min/max: NaN NaN
+cleared s[:3]: 0 0 0 4 5
+cleared map:    0
+added to cleared map:    four 1
+# makeslice
+zeroLenCapOfSlice 0 4
+lenOfSlice 4 4
+lenAndCapOfSlice 4 4
+zeroLenCapOfCap 0 2
+zeroLenCapOfString 0 5
+zeroLenCapOfArray 0 5
+narrowUnsigned 7 7
+constants 2 8
+stringToTriples 0 5
+bytesToWords 0 4
+stringToTriplesHuge true
+bytesToWordsHuge true
+# mathbits
 mul64 0 0 0 0
 addsub64 0 0 0 0 0 0 0
 addsub64 0 0 1 1 0 18446744073709551615 1
@@ -298,3 +487,63 @@ addsub64 18446744073709551615 18446744073709551614 1 18446744073709551614 1 0 0
 mul64 18446744073709551615 18446744073709551615 18446744073709551614 1
 addsub64 18446744073709551615 18446744073709551615 0 18446744073709551614 1 0 0
 addsub64 18446744073709551615 18446744073709551615 1 18446744073709551615 1 18446744073709551615 1
+# slice
+foo is nil? false false
+foo: len=4 cap=4 data: 1 2 4 5
+bar: len=3 cap=5 data: 0 0 0
+foo[1:2]: len=1 cap=3 data: 2
+sum foo: 12
+copy foo -> bar: 3
+bar: len=3 cap=5 data: 1 2 4
+slice is nil? true true
+grow: len=0 cap>=len=true data:
+grow: len=1 cap>=len=true data: 42
+grow: len=3 cap>=len=true data: 42 -1 -2
+grow: len=7 cap>=len=true data: 42 -1 -2 1 2 4 5
+grow: len=7 cap>=len=true data: 42 -1 -2 1 2 4 5
+grow: len=14 cap>=len=true data: 42 -1 -2 1 2 4 5 42 -1 -2 1 2 4 5
+bytes: len=6 cap>=len=true data: 1 2 3 102 111 111
+slice to array pointer: 1 -2 20 4
+unsafe.Add array: 1 5 8 4
+unsafe.Slice array: 3 3 9 15 4
+len: 0
+range count: 0 0 5 0 4 3
+range append: 5 10
+range reassign: 70 0
+range continue break: 8
+range write: 51
+range nested: 10
+b[len:] false
+b[len+1:] true
+b[:cap] false
+b[:cap+1] true
+b[low:high] false
+b[high:low] true
+b[low:high:max] false
+b[low:high:cap+1] true
+b[low:max:high] true
+b[-1:] true
+b[:-1] true
+# stringfrombytes
+0
+1
+1
+2
+0
+2
+4
+# structs
+test0
+test1 1
+test2 1 2
+test3 1 2 3
+test4 1 2 3 4
+test4b 1 2 3 4
+test4bp 1 2 3 4
+test5 1 2 3
+test6 foo 3 5
+test7 (0:nil) 8
+test8 2 3 12 13 6
+test9 nil
+# typealias
+1

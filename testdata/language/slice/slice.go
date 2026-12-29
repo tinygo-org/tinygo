@@ -1,4 +1,4 @@
-package main
+package slice
 
 import (
 	"reflect"
@@ -16,7 +16,8 @@ var array = [4]int{
 	myUint8(2): 3,
 }
 
-func main() {
+//go:noinline
+func Test() {
 	l := 5
 	foo := []int{1, 2, 4, 5}
 	bar := make([]int, l-2, l)

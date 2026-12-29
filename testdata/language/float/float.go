@@ -1,10 +1,11 @@
-package main
+package float
 
 // Package initialization converts a float variable to a signed integer.
 var initFloat = 1.5
 var initInt = int(initFloat)
 
-func main() {
+//go:noinline
+func Test() {
 	// sanity
 	println(3.14159265358979323846)
 

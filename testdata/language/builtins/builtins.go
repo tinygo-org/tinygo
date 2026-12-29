@@ -1,8 +1,9 @@
-package main
+package builtins
 
 import "math"
 
-func main() {
+//go:noinline
+func Test() {
 	// The new min/max builtins.
 	// With int:
 	ia := 1

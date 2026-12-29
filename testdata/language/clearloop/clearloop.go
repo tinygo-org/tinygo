@@ -1,4 +1,4 @@
-package main
+package clearloop
 
 // Loops that zero a slice are lowered to a memset. Check that the result is
 // the same as running the loop.
@@ -101,7 +101,8 @@ func clearVia(w **selfRef) {
 	}
 }
 
-func main() {
+//go:noinline
+func Test() {
 	// Nil and empty slices.
 	clearInts(nil)
 	clearInts([]int{})
