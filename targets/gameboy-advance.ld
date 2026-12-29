@@ -51,8 +51,7 @@ SECTIONS
     {
         . = ALIGN(4);
         _sdata = .;        /* used by startup code */
-        *(.data)
-        *(.data.*)
+        *(SORT_BY_ALIGNMENT(.data .data.*))
         *(.iwram .iwram.*)
         . = ALIGN(4);
         _edata = .;        /* used by startup code */
@@ -63,8 +62,7 @@ SECTIONS
     {
         . = ALIGN(4);
         _sbss = .;         /* used by startup code */
-        *(.bss)
-        *(.bss.*)
+        *(SORT_BY_ALIGNMENT(.bss .bss.*))
         *(COMMON)
         . = ALIGN(4);
         _ebss = .;         /* used by startup code */

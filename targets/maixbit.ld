@@ -33,7 +33,7 @@ SECTIONS
         PROVIDE( __global_pointer$ = . + (4K / 2) );
         _sdata = .;        /* used by startup code */
         *(.sdata)
-        *(.data .data.*)
+        *(SORT_BY_ALIGNMENT(.data .data.*))
         . = ALIGN(16);
         _edata = .;        /* used by startup code */
     } >RAM
@@ -51,7 +51,7 @@ SECTIONS
         . = ALIGN(16);
         _sbss = .;         /* used by startup code */
         *(.sbss)
-        *(.bss .bss.*)
+        *(SORT_BY_ALIGNMENT(.bss .bss.*))
         *(COMMON)
         . = ALIGN(16);
         _ebss = .;         /* used by startup code */

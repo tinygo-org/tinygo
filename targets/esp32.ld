@@ -98,7 +98,7 @@ SECTIONS
     {
         . = ALIGN (4);
         _sbss = ABSOLUTE(.);
-        *(.bss .bss.*)
+        *(SORT_BY_ALIGNMENT(.bss .bss.*))
         *(COMMON)
         . = ALIGN (4);
         _ebss = ABSOLUTE(.);
@@ -156,7 +156,7 @@ SECTIONS
     {
         . = ALIGN (4);
         _sdata = ABSOLUTE(.);
-        *(.data .data.*)
+        *(SORT_BY_ALIGNMENT(.data .data.*))
         *(.dram*)
         . = ALIGN (4);
         /* DROM flash physical address, patched by the TinyGo ESP image builder

@@ -20,8 +20,7 @@ SECTIONS
     .data : ALIGN(4)
     {
         _sdata = ABSOLUTE(.);
-        *(.data)
-        *(.data.*)
+        *(SORT_BY_ALIGNMENT(.data .data.*))
     } >DRAM
 
     /* Constant global variables.
@@ -40,8 +39,7 @@ SECTIONS
     {
         . = ALIGN (4);
         _sbss = ABSOLUTE(.);
-        *(.bss)
-        *(.bss.*)
+        *(SORT_BY_ALIGNMENT(.bss .bss.*))
         . = ALIGN (4);
         _ebss = ABSOLUTE(.);
     } >DRAM

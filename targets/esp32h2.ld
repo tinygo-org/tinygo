@@ -52,7 +52,7 @@ SECTIONS
         . = ALIGN (4);
         _sbss = ABSOLUTE(.);
         *(.sbss)
-        *(.bss .bss.*)
+        *(SORT_BY_ALIGNMENT(.bss .bss.*))
         *(COMMON)
         . = ALIGN (4);
         _ebss = ABSOLUTE(.);
@@ -66,7 +66,7 @@ SECTIONS
         . = ALIGN (4);
         _sdata = ABSOLUTE(.);
         *(.sdata)
-        *(.data .data.*)
+        *(SORT_BY_ALIGNMENT(.data .data.*))
         *(.dram*)
         . = ALIGN (4);
         _edata = ABSOLUTE(.);
