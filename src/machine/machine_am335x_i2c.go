@@ -286,6 +286,3 @@ func (i2c *I2C) reset() {
 	i2c.Bus.STATUS.Set(0xffff)
 	i2c.Bus.CON.Set(i2cEN)
 }
-
-//go:linkname nanotime runtime.nanotime
-func nanotime() int64

@@ -105,13 +105,15 @@ func (k Kind) String() string {
 	}
 }
 
-//go:linkname decomposeInterface runtime.decomposeInterface
-func decomposeInterface(i any) (typecode, value unsafe.Pointer)
+// DecomposeInterface returns the type code and value word of i.
+//
+//go:linkname DecomposeInterface runtime.decomposeInterface
+func DecomposeInterface(i any) (typecode, value unsafe.Pointer)
 
 // KindOf returns the kind of the dynamic type of x, or Invalid if x is nil.
 // It must match RawType.Kind in internal/reflectlite.
 func KindOf(x any) Kind {
-	typecode, _ := decomposeInterface(x)
+	typecode, _ := DecomposeInterface(x)
 	if typecode == nil {
 		return Invalid
 	}

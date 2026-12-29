@@ -66,7 +66,6 @@ func nanosecondsToTicks(ns int64) timeUnit {
 	return timeUnit(value)
 }
 
-//go:linkname ticks runtime.ticks
 func ticks() timeUnit {
 	mask := interrupt.Disable()
 	overflows := py32TimerOverflows.Get()

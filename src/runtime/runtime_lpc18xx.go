@@ -39,7 +39,6 @@ func nanosecondsToTicks(ns int64) timeUnit {
 	return timeUnit(ns / 1000_000)
 }
 
-//go:linkname ticks runtime.ticks
 func ticks() timeUnit {
 	return timeUnit(tickCounter.Get())
 }

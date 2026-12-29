@@ -176,7 +176,9 @@ func Ftruncate(fd int, length int64) (err error) {
 	return
 }
 
-func Faccessat(dirfd int, path string, mode uint32, flags int) (err error)
+func Faccessat(dirfd int, path string, mode uint32, flags int) (err error) {
+	return ENOSYS
+}
 
 func Kill(pid int, sig Signal) (err error) {
 	return ENOSYS // TODO

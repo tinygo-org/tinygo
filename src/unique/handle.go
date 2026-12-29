@@ -5,6 +5,7 @@
 package unique
 
 import (
+	"internal/abi"
 	"sync"
 	"unsafe"
 )
@@ -45,7 +46,7 @@ func Make[T comparable](value T) Handle[T] {
 	globalMapMutex.Lock()
 
 	// Retrieve the type-specific map, creating it if not yet present.
-	typeptr, _ := decomposeInterface(value)
+	typeptr, _ := abi.DecomposeInterface(value)
 	var typeSpecificMap map[T]Handle[T]
 	for _, tm := range globalMap {
 		if tm.typ == typeptr {
@@ -72,6 +73,3 @@ func Make[T comparable](value T) Handle[T] {
 
 	return handle
 }
-
-//go:linkname decomposeInterface runtime.decomposeInterface
-func decomposeInterface(i any) (unsafe.Pointer, unsafe.Pointer)
