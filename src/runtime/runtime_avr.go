@@ -52,9 +52,13 @@ func preinit() {
 	}
 }
 
+// Serial over USB needs the heap, which is not ready in initHardware.
+func init() {
+	initStdio()
+}
+
 func initHardware() {
 	initUSB()
-	initStdio()
 	initMonotonicTimer()
 	nextTimerRecalibrate = ticks() + timerRecalibrateInterval
 

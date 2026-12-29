@@ -74,7 +74,6 @@ const (
 	CONTROL_ENDPOINT  = 0
 	CDC_ENDPOINT_ACM  = 1
 	CDC_ENDPOINT_OUT  = 2
-	CDC_ENDPOINT_IN   = 2
 	HID_ENDPOINT_IN   = 3 // for Interrupt In
 	HID_ENDPOINT_OUT  = 3 // for Interrupt Out
 	MIDI_ENDPOINT_IN  = 3 // for Bulk In

@@ -1,5 +1,7 @@
 package descriptor
 
+import "machine/usb"
+
 const (
 	cdcFunctionalHeader         = 0
 	cdcFunctionalCallManagement = 0x1
@@ -152,7 +154,7 @@ var InterfaceCDCData = InterfaceType{
 
 // EP1 IN : CDC Call Management
 // EP2 OUT: CDC OUT
-// EP2 IN : CDC IN
+// EP2 IN : CDC IN (EP3 on the ATmega32U4)
 var CDC = Descriptor{
 	Device: DeviceCDC.Bytes(),
 	Configuration: Append([][]byte{
@@ -166,6 +168,6 @@ var CDC = Descriptor{
 		EndpointIN(EndpointEP1, TransferTypeInterrupt, 0x10, 0x10).Bytes(),
 		InterfaceCDCData.Bytes(),
 		EndpointOUT(EndpointEP2, TransferTypeBulk, 0x40, 0x00).Bytes(),
-		EndpointIN(EndpointEP2, TransferTypeBulk, 0x40, 0x00).Bytes(),
+		EndpointIN(usb.CDC_ENDPOINT_IN-1, TransferTypeBulk, 0x40, 0x00).Bytes(),
 	}),
 }

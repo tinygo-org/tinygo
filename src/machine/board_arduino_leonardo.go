@@ -30,6 +30,15 @@ const (
 // LED on the Arduino
 const LED Pin = D13
 
+// USB identifiers
+const (
+	usb_STRING_PRODUCT      = "Arduino Leonardo"
+	usb_STRING_MANUFACTURER = "Arduino"
+
+	usb_VID uint16 = 0x2341
+	usb_PID uint16 = 0x8036
+)
+
 // ADC on the Arduino
 const (
 	ADC0 Pin = PF7
