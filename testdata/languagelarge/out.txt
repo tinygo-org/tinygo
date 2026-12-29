@@ -1,3 +1,14 @@
+# aggregatestorage
+copy: 7 9 true 7
+reset: true true 42 9
+reset array: true
+reset small array: true
+compare: true 42
+zero storage: true false
+zero floats: true false
+zero mixed: true false
+blank oversized: true false
+# localtypes
 ok: issue5180 TestCopy1
 ok: issue5180 TestCopyIgnoreNilMembers
 ok: siblingA.Foo accepts own
@@ -61,3 +72,14 @@ ok: aliasMethod[float32] rejects [float64]
 ok: aliasMethod[float64] rejects [float32]
 ok: Promoted.Value
 ok: local Promoted.Value
+# mapbigkey
+bigkey get: 100
+bigkey get same: 100
+bigkey get diff: 0
+bigkey overwrite: 200
+bigval get: 7 99
+bigboth get: 7 99
+bigboth deleted: 0
+bigkey len: 2 iterated: 2
+# slicebounds
+cases: 70785 failures: 0

@@ -1,4 +1,4 @@
-package main
+package slicebounds
 
 import (
 	"reflect"
@@ -8,6 +8,7 @@ import (
 // This test checks that slicing a slice panics exactly when the Go spec says
 // it must, and otherwise gives the right len and cap. The expected output is
 // the same for gc and TinyGo.
+// Reslicing returns wrong lengths on AVR.
 
 var sink []byte
 
@@ -53,7 +54,7 @@ func check(name string, l, c, low, high, max int, s []byte, panicked bool) {
 	}
 }
 
-func main() {
+func Test() {
 	for c := 0; c <= 6; c++ {
 		for l := 0; l <= c; l++ {
 			// The slice has spare capacity after its length.

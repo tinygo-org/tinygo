@@ -1,4 +1,4 @@
-package main
+package aggregatestorage
 
 import "math"
 
@@ -57,7 +57,7 @@ func allZero(data *[4096]byte) bool {
 	return true
 }
 
-func main() {
+func Test() {
 	var src, dst storageValue
 	src.data[0] = 7
 	src.data[len(src.data)-1] = 9
