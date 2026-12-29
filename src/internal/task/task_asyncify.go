@@ -28,11 +28,7 @@ type state struct {
 
 	// finishing marks a goroutine that paused after it completed.
 	// Resume uses this per task flag to clear the stack.
-	finishing      bool
-	panicCapturing bool
-	panicOrigin    stackState
-	panicReplay    uintptr
-	panicTarget    uintptr
+	finishing bool
 
 	// stackEnd is the address after the last byte of the stack buffer.
 	stackEnd uintptr
@@ -129,6 +125,9 @@ var currentTask *Task
 // without switching tasks. A single transient header is therefore sufficient.
 var panicStackState stackState
 
+// panicStackStart is where the panic unwind started writing Asyncify data.
+var panicStackStart unsafe.Pointer
+
 // Current returns the current active task.
 func Current() *Task {
 	return currentTask
@@ -149,61 +148,20 @@ func Pause() {
 //
 //go:noheap
 func PanicUnwind() {
-	currentTask.state.panicCapturing = true
-	panicStackState.asyncifysp = currentTask.state.asyncifysp
-	if currentTask.state.panicReplay != 0 {
-		// Preserve the first unwind segment while later defer frames unwind.
-		panicStackState.asyncifysp = currentTask.state.panicOrigin.asyncifysp
-	}
+	panicStackStart = currentTask.state.asyncifysp
+	panicStackState.asyncifysp = panicStackStart
 	panicStackState.csp = currentTask.state.csp
 	panicStackState.unwind()
 }
 
-func StopPanicUnwind(replay, target uintptr) {
-	if !currentTask.state.panicCapturing {
-		return
-	}
-	currentTask.state.panicCapturing = false
-	if currentTask.state.panicReplay == 0 {
-		currentTask.state.panicOrigin = panicStackState
-		currentTask.state.panicReplay = replay
-		currentTask.state.panicTarget = target
-	}
-	panicStackState = stackState{}
-}
-
+// ResetPanicUnwind discards the saved state of the frames a panic unwind has
+// passed, since they are never rewound. It runs during the unwind, so it must
+// not make calls that would let Asyncify instrument it.
+//
 //go:noheap
-func ClearPanicReplay() {
-	if currentTask == nil {
-		return
-	}
-	// An older continuation may reference stack memory reused while handling a
-	// nested panic, so discard it instead of attempting an unsafe replay.
-	currentTask.state.panicCapturing = false
-	currentTask.state.panicOrigin = stackState{}
-	currentTask.state.panicReplay = 0
-	currentTask.state.panicTarget = 0
-	panicStackState = stackState{}
+func ResetPanicUnwind() {
+	panicStackState.asyncifysp = panicStackStart
 }
-
-func PanicRewindData() unsafe.Pointer {
-	return unsafe.Pointer(&currentTask.state.panicOrigin)
-}
-
-func PanicRewindStackPointer() unsafe.Pointer {
-	return currentTask.state.panicOrigin.csp
-}
-
-func RewindPanic() bool {
-	if currentTask.state.panicReplay == 0 {
-		return false
-	}
-	tinygoPanicReplay(currentTask.state.panicReplay, currentTask.state.panicTarget)
-	return true
-}
-
-//go:linkname tinygoPanicReplay tinygo_panic_replay
-func tinygoPanicReplay(replay, target uintptr)
 
 //export tinygo_unwind
 func (*stackState) unwind()

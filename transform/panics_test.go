@@ -94,7 +94,6 @@ func TestUnwindOnlyPanics(t *testing.T) {
 	notHelpers := map[string]bool{
 		"runtime.printPanic":        true,
 		"runtime.printRuntimePanic": true,
-		"runtime.rewindPanic":       true,
 		"runtime.runtimePanic":      true,
 	}
 	for fn := mod.FirstFunction(); !fn.IsNil(); fn = llvm.NextFunction(fn) {

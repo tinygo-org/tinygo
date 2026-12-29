@@ -8,11 +8,3 @@ func startUnwind(frame *deferFrame) bool {
 	setUnwindSignal(true)
 	return true
 }
-
-//go:noheap
-func clearPanicReplay() {
-}
-
-func rewindPanic() bool {
-	return false
-}
