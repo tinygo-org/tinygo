@@ -137,16 +137,16 @@ func (p Pin) Configure(config PinConfig) {
 		}
 		rp.GPIOSetFunction(uint8(p), fnSIO)
 	case PinInput:
-		p.pulloff()
+		rp.GPIOSetPulls(uint8(p), false, false)
 		rp.GPIOSetFunction(uint8(p), fnSIO)
 	case PinInputPulldown:
-		p.pulldown()
+		rp.GPIOSetPulls(uint8(p), false, true)
 		rp.GPIOSetFunction(uint8(p), fnSIO)
 	case PinInputPullup:
-		p.pullup()
+		rp.GPIOSetPulls(uint8(p), true, false)
 		rp.GPIOSetFunction(uint8(p), fnSIO)
 	case PinAnalog:
-		p.pulloff()
+		rp.GPIOSetPulls(uint8(p), false, false)
 		rp.GPIOSetFunction(uint8(p), fnNULL)
 		// Disable digital input.
 		p.padCtrl().ClearBits(rp.PADS_BANK0_GPIO0_IE)
@@ -156,7 +156,7 @@ func (p Pin) Configure(config PinConfig) {
 		rp.GPIOSetFunction(uint8(p), fnPWM)
 	case PinI2C:
 		// IO config according to 4.3.1.3 of rp2040 datasheet.
-		p.pullup()
+		rp.GPIOSetPulls(uint8(p), true, false)
 		p.setSchmitt(true)
 		p.setSlew(false)
 		rp.GPIOSetFunction(uint8(p), fnI2C)

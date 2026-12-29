@@ -23,3 +23,16 @@ func GPIOSetFunction(pin uint8, function uint32) {
 		pads[pin].ClearBits(padIsolation)
 	}
 }
+
+// GPIOSetPulls enables or disables the pull-up and the pull-down of a pin. It panics if the pin does not exist.
+func GPIOSetPulls(pin uint8, up, down bool) {
+	var pulls uint32
+	if up {
+		pulls |= PADS_BANK0_GPIO0_PUE
+	}
+	if down {
+		pulls |= PADS_BANK0_GPIO0_PDE
+	}
+	pads := (*[numPins]volatile.Register32)(unsafe.Pointer(&PADS_BANK0.GPIO0))
+	pads[pin].ReplaceBits(pulls, PADS_BANK0_GPIO0_PUE|PADS_BANK0_GPIO0_PDE, 0)
+}

@@ -160,16 +160,16 @@ func (p Pin) Configure(config PinConfig) {
 		rp.SIO.GPIO_OE_SET.Set(mask)
 	case PinInput:
 		rp.GPIOSetFunction(uint8(p), fnSIO)
-		p.pulloff()
+		rp.GPIOSetPulls(uint8(p), false, false)
 	case PinInputPulldown:
 		rp.GPIOSetFunction(uint8(p), fnSIO)
-		p.pulldown()
+		rp.GPIOSetPulls(uint8(p), false, true)
 	case PinInputPullup:
 		rp.GPIOSetFunction(uint8(p), fnSIO)
-		p.pullup()
+		rp.GPIOSetPulls(uint8(p), true, false)
 	case PinAnalog:
 		rp.GPIOSetFunction(uint8(p), fnNULL)
-		p.pulloff()
+		rp.GPIOSetPulls(uint8(p), false, false)
 	case PinUART:
 		rp.GPIOSetFunction(uint8(p), fnUART)
 	case PinPWM:
@@ -177,7 +177,7 @@ func (p Pin) Configure(config PinConfig) {
 	case PinI2C:
 		// IO config according to 4.3.1.3 of rp2040 datasheet.
 		rp.GPIOSetFunction(uint8(p), fnI2C)
-		p.pullup()
+		rp.GPIOSetPulls(uint8(p), true, false)
 		p.setSchmitt(true)
 		p.setSlew(false)
 	case PinSPI:
