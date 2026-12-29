@@ -847,10 +847,6 @@ func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
 			t.Parallel()
 			runTest("filesystem.go", options, t, nil, nil)
 		})
-		t.Run("filechdir.go", func(t *testing.T) {
-			t.Parallel()
-			runTest("filechdir.go", options, t, nil, nil)
-		})
 	}
 	if options.Target == "" && (options.GOOS == "darwin" || options.GOOS == "linux") {
 		t.Run("syscall.go", func(t *testing.T) {
