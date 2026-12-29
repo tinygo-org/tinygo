@@ -83,6 +83,42 @@ func TestChdir(t *testing.T) {
 	}
 }
 
+// A file that was opened as "." must restore its directory.
+func TestFileChdirRelative(t *testing.T) {
+	start, err := Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const dir = "_os_test_TestFileChdirRelative"
+	if err := Mkdir(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	defer Remove(dir)
+	defer Chdir(start)
+	f, err := Open(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+
+	if err := Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	if moved, err := Getwd(); err != nil || moved == start {
+		t.Fatalf("Getwd() after Chdir = %q, %v", moved, err)
+	}
+	if err := f.Chdir(); err != nil {
+		t.Fatal(err)
+	}
+	if back, err := Getwd(); err != nil || back != start {
+		t.Errorf("Getwd() after File.Chdir = %q, %v, want %q", back, err, start)
+	}
+	// A relative name must resolve in the restored directory.
+	if _, err := Stat(dir); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestStandardFd(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Log("TODO: TestFd fails on Windows, skipping")
