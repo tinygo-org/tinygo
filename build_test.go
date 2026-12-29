@@ -70,7 +70,7 @@ func TestBuild(t *testing.T) {
 		{name: "slicebounds.go", wasmTargets: oneWasmTarget},
 		{name: "slicegrow.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
 		{name: "sort.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
-		{name: "stdlib.go", schedulers: allSchedulers},
+		{name: "stdlib.go", schedulers: allSchedulers, wasmTargets: []string{"wasip3"}},
 		{name: "string.go", wasmTargets: oneWasmTarget},
 		{name: "timer_node_reuse_gc.go", schedulers: allSchedulers},
 		{name: "timers.go", schedulers: allSchedulers},
@@ -663,6 +663,7 @@ func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
 	isWASI := strings.HasPrefix(options.Target, "wasi")
 	isWebAssembly := isWASI || strings.HasPrefix(options.Target, "wasm") || (options.Target == "" && strings.HasPrefix(options.GOARCH, "wasm"))
 	isBaremetal := options.Target == "simavr" || options.Target == "cortex-m-qemu" || options.Target == "riscv-qemu"
+	isHost := options.Target == "" && options.GOOS == goenv.Get("GOOS") && options.GOARCH == goenv.Get("GOARCH")
 	_, goMinor, err := goenv.GetGorootVersion()
 	if err != nil {
 		t.Fatal("could not get version:", goMinor)
@@ -685,10 +686,13 @@ func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
 		}
 		if name == "timer_node_reuse_gc.go" {
 			// Other targets are too slow or lack 64-bit atomics.
-			isHost := options.Target == "" && options.GOOS == goenv.Get("GOOS") && options.GOARCH == goenv.Get("GOARCH")
 			if !isHost && options.Target != "wasip1" && options.Target != "riscv-qemu" {
 				continue
 			}
+		}
+		if name == "stdlib.go" && *testTarget == "" && (isHost || options.Target == "riscv-qemu") {
+			// CI runs the standard library tests on these targets.
+			continue
 		}
 		if name == "slicegrow.go" && (isBaremetal || spec.GC == "leaking") {
 			// These targets grow slices to the next power of two.
