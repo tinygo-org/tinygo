@@ -33,7 +33,7 @@ func TestBuild(t *testing.T) {
 		{name: "calls.go", wasmTargets: oneWasmTarget},
 		{name: "cgo/", schedulers: allSchedulers},
 		{name: "channel.go", schedulers: allSchedulers},
-		{name: "chanrecover.go", schedulers: allSchedulers, wasmTargets: oneWasmTarget},
+		{name: "concurrency/", schedulers: allSchedulers},
 		{name: "coreassign.go", schedulers: []string{"cores"}},
 		{name: "coreswake.go", schedulers: []string{"cores"}},
 		{name: "finalizer.go"},
@@ -49,7 +49,6 @@ func TestBuild(t *testing.T) {
 		{name: "go1.22/", wasmTargets: oneWasmTarget, one64BitLinux: true},
 		{name: "go1.27/", wasmTargets: oneWasmTarget, one64BitLinux: true},
 		{name: "go1.27.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
-		{name: "goroutine-waves.go", schedulers: allSchedulers},
 		// This test compares output order, which needs a cooperative scheduler.
 		{name: "goroutines.go", schedulers: []string{"asyncify", "tasks"}},
 		{name: "init_multi.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
@@ -73,8 +72,6 @@ func TestBuild(t *testing.T) {
 		{name: "sort.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
 		{name: "stdlib.go", schedulers: allSchedulers},
 		{name: "string.go", wasmTargets: oneWasmTarget},
-		{name: "stringfrombytes_stress.go", schedulers: allSchedulers},
-		{name: "sync-contention.go", schedulers: allSchedulers, wasmTargets: oneWasmTarget},
 		{name: "timer_node_reuse_gc.go", schedulers: allSchedulers},
 		{name: "timers.go", schedulers: allSchedulers},
 		{name: "zeroalloc.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
@@ -730,7 +727,7 @@ func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
 				// limited amount of memory.
 				continue
 
-			case "aggregatestorage.go", "stringfrombytes_stress.go", "sync-contention.go", "goroutine-waves.go", "gc.go", "chanrecover.go":
+			case "aggregatestorage.go", "concurrency/", "gc.go":
 				// Needs more RAM than AVR has.
 				continue
 
@@ -797,7 +794,7 @@ func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
 			t.Parallel()
 			testOptions := options
 			switch name {
-			case "chanrecover.go", "finalizerinvariants.go", "finalizerlarge.go", "interface-blank.go", "languageall/":
+			case "concurrency/", "finalizerinvariants.go", "finalizerlarge.go", "interface-blank.go", "languageall/":
 				testOptions.Tags = append(append([]string(nil), options.Tags...), "runtime_asserts")
 			}
 			if testOptions.Target == "simavr" && (name == "math.go" || name == "string.go") {

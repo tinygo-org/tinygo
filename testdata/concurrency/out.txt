@@ -1,3 +1,19 @@
+# waves
+waves sum ok: true
+goroutines after waves: 0
+goexit runs: true
+recovered panics: true
+woken: true
+goroutines at end: 0
+# contention
+mutex: true
+rwmutex: true
+cond: true
+once: true
+pingpong: true
+fan-in: true
+select: true
+# chanrecover
 plain send: runtime error: send on closed channel
 after plain send: select ok
 reuse plain send: runtime error: send on closed channel
@@ -35,3 +51,15 @@ after blocked select sender: select ok
 goroutine stress ok: true
 after goroutine stress: select ok
 done
+# stringfrombytes
+ok mapDifferential
+ok runeCountDifferential
+ok mutationBetweenCalls
+ok argumentOrder
+ok stringOutlivesCall
+ok capture
+ok resultAliasesKey
+ok subslices
+ok largeKeys
+ok goroutines
+ok mustKeepCopy
