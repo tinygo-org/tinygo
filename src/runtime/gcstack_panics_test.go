@@ -1,63 +1,17 @@
-package main
+//go:build !baremetal && (gc.boehm || gc.conservative || gc.precise)
+
+package runtime_test
 
 import (
 	"errors"
 	"runtime"
 	"sync"
+	"testing"
 	"time"
 )
 
 // Panics are recovered at different depths, re-panicked and replaced, while
 // every level holds an object and the deferred functions park and collect.
-
-type object struct {
-	id   int
-	data [14]int
-}
-
-//go:noinline
-func newObject(id int) *object {
-	o := &object{id: id}
-	for i := range o.data {
-		o.data[i] = id*31 + i
-	}
-	return o
-}
-
-func (o *object) check(what string) {
-	if o.id < 0 {
-		panic(what + ": object was freed and reused")
-	}
-	for i, v := range o.data {
-		if v != o.id*31+i {
-			panic(what + ": object was corrupted")
-		}
-	}
-}
-
-// Baremetal targets report GOARCH arm and have little RAM.
-var small = runtime.GOARCH == "arm"
-
-func churn() {
-	batches := 48
-	if small {
-		batches = 6
-	}
-	var all [][]*object
-	for i := 0; i < batches; i++ {
-		var batch []*object
-		for j := 0; j < 8; j++ {
-			batch = append(batch, newObject(-1-j))
-		}
-		all = append(all, batch)
-	}
-	runtime.KeepAlive(all)
-}
-
-func collect() {
-	runtime.GC()
-	churn()
-}
 
 func park(i int) {
 	switch i % 3 {
@@ -199,7 +153,7 @@ func worker(id int, wg *sync.WaitGroup, results *[4]int, mu *sync.Mutex) {
 	mu.Unlock()
 }
 
-func main() {
+func TestGCStackPanics(t *testing.T) {
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	var results [4]int
@@ -208,5 +162,7 @@ func main() {
 		go worker(id, &wg, &results, &mu)
 	}
 	wg.Wait()
-	println("recovered:", results[0], "repanicked:", results[1], "replaced:", results[2], "loops:", results[3])
+	if want := [4]int{72, 12, 12, 492}; results != want {
+		t.Errorf("recovered, repanicked, replaced, loops = %v, want %v", results, want)
+	}
 }

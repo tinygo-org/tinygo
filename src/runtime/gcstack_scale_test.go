@@ -1,19 +1,17 @@
-package main
+//go:build tinygo.wasm && (gc.conservative || gc.precise)
+
+package runtime_test
 
 import (
 	"runtime"
+	"testing"
 	"time"
 )
 
 // Collection time must grow linearly with the goroutine count. Each goroutine
 // holds the only reference to the channel of the next one.
 
-const (
-	small = 400
-	large = 1600
-)
-
-var head chan int
+var chainHead chan int
 
 //go:noinline
 func startChain(n int) chan int {
@@ -28,7 +26,7 @@ func startChain(n int) chan int {
 			next <- 1
 		}()
 	}
-	head = chans[0]
+	chainHead = chans[0]
 	return chans[n]
 }
 
@@ -46,27 +44,23 @@ func bestGC(n int) time.Duration {
 	return best
 }
 
-func measure(n int) time.Duration {
+func measureChain(n int) time.Duration {
 	last := startChain(n)
 	d := bestGC(n)
-	head <- 1
+	chainHead <- 1
 	<-last
-	head = nil
+	chainHead = nil
 	runtime.GC()
 	return d
 }
 
-func main() {
-	measure(50) // warm up the heap
-	a := measure(small)
-	b := measure(large)
+func TestGCStackScale(t *testing.T) {
+	measureChain(50) // warm up the heap
+	small := measureChain(400)
+	large := measureChain(1600)
 	// 4 times the goroutines gives a ratio near 4 when linear, near 16 when
 	// quadratic. The limit leaves room for a busy machine.
-	ratio := float64(b) / float64(a)
-	if ratio > 12 {
-		println("collection time grew too fast")
-		println("ratio x100:", int(ratio*100))
-	} else {
-		println("collection time scales linearly")
+	if ratio := float64(large) / float64(small); ratio > 12 {
+		t.Errorf("collection time grew %.1f times for 4 times the goroutines", ratio)
 	}
 }
