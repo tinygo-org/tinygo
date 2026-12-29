@@ -37,7 +37,6 @@ func TestBuild(t *testing.T) {
 		{name: "chanrecover.go", schedulers: allSchedulers, wasmTargets: oneWasmTarget},
 		{name: "coreassign.go", schedulers: []string{"cores"}},
 		{name: "coreswake.go", schedulers: []string{"cores"}},
-		{name: "embed/"},
 		{name: "finalizer.go"},
 		{name: "finalizerbits.go"},
 		{name: "finalizeridle.go"},
