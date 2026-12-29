@@ -81,3 +81,6 @@ func: nil
 unsafe.Pointer: nil
 true
 false
+uint64 comparison
+3 25
+3 25
