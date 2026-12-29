@@ -1,4 +1,4 @@
-package main
+package waves
 
 import (
 	"runtime"
@@ -19,7 +19,7 @@ var (
 	exitRuns = 20
 )
 
-// base is the goroutine count when main starts, which is not 1 on every target.
+// base is the goroutine count when Test starts, which is not 1 on every target.
 var base int
 
 func waitForBase() {
@@ -28,7 +28,7 @@ func waitForBase() {
 	}
 }
 
-func main() {
+func Test() {
 	base = runtime.NumGoroutine()
 	if small {
 		waves, perWave, exitRuns = 8, 20, 10

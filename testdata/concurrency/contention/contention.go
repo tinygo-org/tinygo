@@ -1,4 +1,4 @@
-package main
+package contention
 
 import (
 	"runtime"
@@ -18,7 +18,7 @@ var (
 	pings   = 20000
 )
 
-func main() {
+func Test() {
 	if small {
 		workers, iters, pings = 6, 200, 2000
 	}

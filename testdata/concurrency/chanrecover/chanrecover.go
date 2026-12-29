@@ -1,4 +1,4 @@
-package main
+package chanrecover
 
 import (
 	"runtime"
@@ -297,7 +297,7 @@ func goroutineStress() {
 	checkSelectWorks("after goroutine stress")
 }
 
-func main() {
+func Test() {
 	sendPlain()
 	reuseAfterRecover()
 	sendSelectDefault()

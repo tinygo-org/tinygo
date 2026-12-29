@@ -1,4 +1,4 @@
-package main
+package stringfrombytes
 
 import (
 	"runtime"
@@ -487,7 +487,7 @@ func testMustKeepCopy() {
 	println("ok mustKeepCopy")
 }
 
-func main() {
+func Test() {
 	testMapDifferential()
 	testRuneCountDifferential()
 	testMutationBetweenCalls()
