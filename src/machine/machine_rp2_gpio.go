@@ -107,21 +107,6 @@ func (p Pin) padCtrl() *volatile.Register32 {
 	return &padsBank0.io[p]
 }
 
-func (p Pin) pullup() {
-	p.padCtrl().SetBits(rp.PADS_BANK0_GPIO0_PUE)
-	p.padCtrl().ClearBits(rp.PADS_BANK0_GPIO0_PDE)
-}
-
-func (p Pin) pulldown() {
-	p.padCtrl().SetBits(rp.PADS_BANK0_GPIO0_PDE)
-	p.padCtrl().ClearBits(rp.PADS_BANK0_GPIO0_PUE)
-}
-
-func (p Pin) pulloff() {
-	p.padCtrl().ClearBits(rp.PADS_BANK0_GPIO0_PDE)
-	p.padCtrl().ClearBits(rp.PADS_BANK0_GPIO0_PUE)
-}
-
 // setSlew sets pad slew rate control.
 // true sets to fast. false sets to slow.
 func (p Pin) setSlew(sr bool) {
