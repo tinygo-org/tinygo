@@ -465,20 +465,15 @@ func TestGCStacksBridge(t *testing.T) {
 		t.Skip("node not found")
 	}
 
-	options := optionsFromTarget("wasm", sema)
-	buildConfig, err := builder.NewConfig(&options)
+	program := buildProgram(t, "testdata/gcstacks-bridge.go", optionsFromTarget("wasm", sema))
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "node", "--expose-gc", "testdata/gcstacks-bridge.js", program)
+	output, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("failed to run node: %v\n%s", err, output)
 	}
-	buildConfig.Target.Emulator = "node --expose-gc testdata/gcstacks-bridge.js {}"
-	output := &bytes.Buffer{}
-	_, err = buildAndRun("testdata/gcstacks-bridge.go", buildConfig, output, nil, nil, time.Minute, func(cmd *exec.Cmd, result *builder.BuildResult) error {
-		return cmd.Run()
-	})
-	if err != nil {
-		t.Error(err)
-	}
-	checkOutputData(t, []byte("bridge slots released\n"), output.Bytes())
+	checkOutputData(t, []byte("bridge slots released\n"), output)
 }
 
 func TestWasmReleaseBridgeReactor(t *testing.T) {
@@ -488,15 +483,10 @@ func TestWasmReleaseBridgeReactor(t *testing.T) {
 	}
 	options := optionsFromTarget("wasm", sema)
 	options.BuildMode = "c-shared"
-	config, err := builder.NewConfig(&options)
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := builder.Build("testdata/gcstacks-bridge.go", ".wasm", t.TempDir(), config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command("node", "testdata/gcstacks-bridge.js", result.Binary, "reactor")
+	program := buildProgram(t, "testdata/gcstacks-bridge.go", options)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "node", "testdata/gcstacks-bridge.js", program, "reactor")
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v\n%s", err, output)
