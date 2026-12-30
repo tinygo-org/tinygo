@@ -286,17 +286,6 @@ func syscall_getprocaddress(handle uintptr, procname *byte) (outhandle, err uint
 	return
 }
 
-// TinyGo does not yet support any form of parallelism on Windows, so these can
-// be left empty.
-
-//go:linkname procPin sync/atomic.runtime_procPin
-func procPin() {
-}
-
-//go:linkname procUnpin sync/atomic.runtime_procUnpin
-func procUnpin() {
-}
-
 func hardwareRand() (n uint64, ok bool) {
 	// Use the old RtlGenRandom, introduced in Windows XP.
 	// See the rationale in src/crypto/rand/rand_windows.go for why we use this

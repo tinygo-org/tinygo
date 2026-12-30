@@ -2,8 +2,6 @@
 
 package runtime
 
-import "device/xtensa"
-
 const GOARCH = "arm" // xtensa pretends to be arm
 
 const zeroSizeAllocPtr uintptr = 16 // part of early flash: partition table, etc
@@ -24,16 +22,4 @@ func align(ptr uintptr) uintptr {
 
 func getCurrentStackPointer() uintptr {
 	return uintptr(stacksave())
-}
-
-var procPinnedMask uintptr
-
-//go:linkname procPin sync/atomic.runtime_procPin
-func procPin() {
-	procPinnedMask = xtensa.DisableInterrupts()
-}
-
-//go:linkname procUnpin sync/atomic.runtime_procUnpin
-func procUnpin() {
-	xtensa.EnableInterrupts(procPinnedMask)
 }
