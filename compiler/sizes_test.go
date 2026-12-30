@@ -10,21 +10,29 @@ import (
 // TestSizes checks that the Go type checker and LLVM agree on the size, the
 // alignment and the field offsets of types.
 func TestSizes(t *testing.T) {
-	for _, test := range []struct{ triple, cpu string }{
-		{"avr", "atmega328p"},
-		{"i386-unknown-linux", "pentium4"},
-		{"thumbv7m-unknown-unknown-eabi", "cortex-m3"},
-		{"x86_64-unknown-linux", "x86-64"},
+	for _, test := range []struct{ triple, cpu, layout string }{
+		{"avr", "atmega328p", ""},
+		{"i386-unknown-linux", "pentium4", ""},
+		{"thumbv7m-unknown-unknown-eabi", "cortex-m3", ""},
+		{"x86_64-unknown-linux", "x86-64", ""},
+		// LLVM 22 has no M68k backend. The layout is from computeM68kDataLayout
+		// in llvm/lib/TargetParser/TargetDataLayout.cpp.
+		{"m68k", "", "E-m:e-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-n8:16:32-a:0:16-S16"},
 	} {
 		t.Run(test.triple, func(t *testing.T) {
-			machine, err := NewTargetMachine(&Config{Triple: test.triple, CPU: test.cpu, CodeModel: "default", RelocationModel: "static"})
-			if err != nil {
-				t.Fatal(err)
+			var targetData llvm.TargetData
+			if test.layout != "" {
+				targetData = llvm.NewTargetData(test.layout)
+			} else {
+				machine, err := NewTargetMachine(&Config{Triple: test.triple, CPU: test.cpu, CodeModel: "default", RelocationModel: "static"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer machine.Dispose()
+				targetData = machine.CreateTargetData()
 			}
-			defer machine.Dispose()
-			sizes := Sizes(machine)
-			targetData := machine.CreateTargetData()
 			defer targetData.Dispose()
+			sizes := sizesFromLayout(targetData)
 			ctx := llvm.NewContext()
 			defer ctx.Dispose()
 
@@ -48,8 +56,11 @@ func TestSizes(t *testing.T) {
 				{types.Typ[types.Complex128], group(double, double)},
 				{types.Typ[types.String], group(ptr, uintptr)},
 				{types.Typ[types.UnsafePointer], ptr},
+				{types.NewPointer(types.Typ[types.Int64]), ptr},
 				{types.NewSlice(types.Typ[types.Int64]), group(ptr, uintptr, uintptr)},
 				{types.NewArray(types.Typ[types.Int64], 3), llvm.ArrayType(i64, 3)},
+				{types.NewStruct(nil, nil), group()},
+				{types.NewStruct([]*types.Var{types.NewField(0, nil, "x", types.Typ[types.Int64], false)}, nil), group(i64)},
 				{types.NewInterfaceType(nil, nil), group(ptr, ptr)},
 				{types.NewSignatureType(nil, nil, nil, nil, nil, false), group(ptr, ptr)},
 			} {
