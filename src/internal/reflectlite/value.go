@@ -366,16 +366,19 @@ func (v Value) Comparable() bool {
 		return false
 
 	case Array:
-		switch v.Type().Elem().Kind() {
+		t := v.Type()
+		if !t.Comparable() {
+			return false
+		}
+		switch t.Elem().Kind() {
 		case Interface, Array, Struct:
-			for i := 0; i < v.Type().Len(); i++ {
+			for i := range t.Len() {
 				if !v.Index(i).Comparable() {
 					return false
 				}
 			}
-			return true
 		}
-		return v.Type().Comparable()
+		return true
 
 	case Interface:
 		return v.IsNil() || v.Elem().Comparable()
@@ -1441,7 +1444,9 @@ func convertOp(src Value, typ Type) (Value, bool) {
 		switch rtype := typ.(*RawType); rtype.Kind() {
 		case Int, Int8, Int16, Int32, Int64, Uint, Uint8, Uint16, Uint32, Uint64, Uintptr:
 			return cvtInt(src, rtype), true
-		case Float32, Float64:
+		case Float32:
+			return cvtIntFloat32(src, rtype), true
+		case Float64:
 			return cvtIntFloat(src, rtype), true
 		case String:
 			return cvtIntString(src, rtype), true
@@ -1451,7 +1456,9 @@ func convertOp(src Value, typ Type) (Value, bool) {
 		switch rtype := typ.(*RawType); rtype.Kind() {
 		case Int, Int8, Int16, Int32, Int64, Uint, Uint8, Uint16, Uint32, Uint64, Uintptr:
 			return cvtUint(src, rtype), true
-		case Float32, Float64:
+		case Float32:
+			return cvtUintFloat32(src, rtype), true
+		case Float64:
 			return cvtUintFloat(src, rtype), true
 		case String:
 			return cvtUintString(src, rtype), true
@@ -1551,6 +1558,14 @@ func cvtUintFloat(v Value, t *RawType) Value {
 	return makeFloat(v.flags&^valueFlagIndirect, float64(v.Uint()), t)
 }
 
+func cvtIntFloat32(v Value, t *RawType) Value {
+	return makeFloat32(v.flags&^valueFlagIndirect, float32(v.Int()), t)
+}
+
+func cvtUintFloat32(v Value, t *RawType) Value {
+	return makeFloat32(v.flags&^valueFlagIndirect, float32(v.Uint()), t)
+}
+
 func cvtFloatInt(v Value, t *RawType) Value {
 	return makeInt(v.flags&^valueFlagIndirect, uint64(int64(v.Float())), t)
 }
@@ -1627,6 +1642,15 @@ func makeFloat(flags valueFlags, f float64, t *RawType) Value {
 		v = f
 	}
 	_, value := abi.DecomposeInterface(v)
+	return Value{
+		typecode: t,
+		value:    value,
+		flags:    flags,
+	}
+}
+
+func makeFloat32(flags valueFlags, f float32, t *RawType) Value {
+	_, value := decomposeInterface(f)
 	return Value{
 		typecode: t,
 		value:    value,
