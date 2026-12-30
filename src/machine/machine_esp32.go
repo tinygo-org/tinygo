@@ -722,8 +722,14 @@ func (uart *UART) enableReceiver() {
 	uart.Bus.SetINT_ENA_RXFIFO_OVF(1)
 }
 
+// txStatus reads STATUS by the AHB address, as writeByte writes the FIFO. DPORT does not keep the order
+// of reads and writes, see ESP32 TRM v5.9 on page 73.
+func (uart *UART) txStatus() uint32 {
+	return (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&uart.Bus.STATUS), 0x200C0000)).Get()
+}
+
 func (uart *UART) writeByte(b byte) error {
-	for uart.Bus.GetSTATUS_TXFIFO_CNT() >= 128 {
+	for (uart.txStatus()&esp.UART_STATUS_TXFIFO_CNT_Msk)>>esp.UART_STATUS_TXFIFO_CNT_Pos >= 128 {
 		// Read UART_TXFIFO_CNT from the status register, which indicates how
 		// many bytes there are in the transmit buffer. Wait until there are
 		// less than 128 bytes in this buffer (the default buffer size).
@@ -739,7 +745,7 @@ func (uart *UART) writeByte(b byte) error {
 // flush waits until the TX FIFO is empty and the transmitter is idle, the test
 // ESP-IDF uses in uart_ll_is_tx_idle (esp32 uart_ll.h).
 func (uart *UART) flush() {
-	for uart.Bus.GetSTATUS_TXFIFO_CNT() != 0 || uart.Bus.GetSTATUS_ST_UTX_OUT() != 0 {
+	for uart.txStatus()&(esp.UART_STATUS_TXFIFO_CNT_Msk|esp.UART_STATUS_ST_UTX_OUT_Msk) != 0 {
 		if !interrupt.In() {
 			gosched()
 		}
