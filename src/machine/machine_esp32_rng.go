@@ -4,6 +4,7 @@ package machine
 
 import (
 	"device/esp"
+	"runtime/volatile"
 )
 
 // Wi-Fi and Bluetooth clock bits in DPORT_WIFI_CLK_EN, see ESP-IDF soc/esp32/include/soc/dport_reg.h.
@@ -12,13 +13,13 @@ const dportWifiClkRF = 0x406 | 0x61<<11
 // GetRNG returns 32 bits from the hardware RNG. The noise source is the radio when it is on, else the SAR ADC.
 // See ESP32 TRM v5.9 section 18.4 and ESP-IDF bootloader_random_esp32.c.
 func GetRNG() (uint32, error) {
-	if esp.DPORT.WIFI_CLK_EN.Get()&dportWifiClkRF != 0 {
+	if readDPORT(&esp.DPORT.WIFI_CLK_EN)&dportWifiClkRF != 0 {
 		// Wait 16 APB cycles as in ESP-IDF hw_random.c.
 		return readRNG(CPUFrequency() / peripheralClock * 16), nil
 	}
 
 	// The SAR ADC entropy source needs I2S0, so leave it alone if a driver has its clock on.
-	if esp.DPORT.GetPERIP_CLK_EN_I2S0_CLK_EN() != 0 {
+	if readDPORT(&esp.DPORT.PERIP_CLK_EN)&esp.DPORT_PERIP_CLK_EN_I2S0_CLK_EN != 0 {
 		return 0, ErrClockRNG
 	}
 
@@ -37,7 +38,7 @@ func GetRNG() (uint32, error) {
 	esp.RTC_CNTL.SetTEST_MUX_DTEST_RTC(2)
 	esp.RTC_CNTL.SetTEST_MUX_ENT_RTC(1)
 	esp.SENS.SetSAR_START_FORCE_SAR2_EN_TEST(1)
-	esp.DPORT.SetPERIP_CLK_EN_I2S0_CLK_EN(1)
+	esp.DPORT.PERIP_CLK_EN.Set(readDPORT(&esp.DPORT.PERIP_CLK_EN) | esp.DPORT_PERIP_CLK_EN_I2S0_CLK_EN)
 	esp.SENS.SetSAR_START_FORCE_ULP_CP_FORCE_START_TOP(0)
 	esp.SENS.SetSAR_START_FORCE_ULP_CP_START_TOP(0)
 
@@ -70,9 +71,9 @@ func GetRNG() (uint32, error) {
 	v := readRNG(CPUFrequency() / 1000000 * 64)
 
 	esp.I2S0.SetCONF_RX_START(0)
-	esp.DPORT.SetPERIP_RST_EN_I2S0_RST(1)
-	esp.DPORT.SetPERIP_RST_EN_I2S0_RST(0)
-	esp.DPORT.SetPERIP_CLK_EN_I2S0_CLK_EN(0)
+	esp.DPORT.PERIP_RST_EN.Set(readDPORT(&esp.DPORT.PERIP_RST_EN) | esp.DPORT_PERIP_RST_EN_I2S0_RST)
+	esp.DPORT.PERIP_RST_EN.Set(readDPORT(&esp.DPORT.PERIP_RST_EN) &^ esp.DPORT_PERIP_RST_EN_I2S0_RST)
+	esp.DPORT.PERIP_CLK_EN.Set(readDPORT(&esp.DPORT.PERIP_CLK_EN) &^ esp.DPORT_PERIP_CLK_EN_I2S0_CLK_EN)
 
 	esp.APB_CTRL.APB_SARADC_SAR2_PATT_TAB1.Set(patt1)
 	esp.APB_CTRL.APB_SARADC_SAR2_PATT_TAB2.Set(patt2)
@@ -88,6 +89,11 @@ func GetRNG() (uint32, error) {
 
 	return v, nil
 }
+
+// readDPORT reads a DPORT register without disturbing the other core. It is in esp32.S.
+//
+//export tinygo_esp32ReadDPORT
+func readDPORT(reg *volatile.Register32) uint32
 
 func readRNG(cycles uint32) uint32 {
 	v := esp.RNG.DATA.Get()

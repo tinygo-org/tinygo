@@ -386,6 +386,25 @@ tinygo_flashPark:
     memw
     retw
 
+// Read the DPORT register at a2. Keep the read of UART0_DATE_REG right before it and the code in IRAM, or a read of
+// the other core can be wrong. See ESP32 Series SoC Errata v3.1, CPU-3.10 on pages 11 and 12.
+.section .iram1.tinygo_esp32ReadDPORT, "ax"
+    .balign 4
+.Luart0_date:
+    .long 0x3FF40078         // UART0_DATE_REG
+.global tinygo_esp32ReadDPORT
+    .balign 4
+tinygo_esp32ReadDPORT:
+    entry  a1, 16
+    l32r   a3, .Luart0_date
+    rsil   a4, 15
+    memw
+    l32i.n a3, a3, 0
+    l32i.n a2, a2, 0
+    wsr.ps a4
+    rsync
+    retw.n
+
 // Run fn(a, b, c) with the flash cache off. a6 set also stops the APP CPU cache.
 // See spi_flash_disable_interrupts_caches_and_other_cpu in esp-idf components/spi_flash/cache_utils.c.
 .section .iram1.tinygo_esp32FlashCall, "ax"
