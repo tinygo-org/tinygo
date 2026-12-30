@@ -52,9 +52,13 @@ func preinit() {
 	}
 }
 
+// Serial over USB needs the heap, which is not ready in initHardware.
+func init() {
+	initStdio()
+}
+
 func initHardware() {
 	initUSB()
-	initStdio()
 	initMonotonicTimer()
 	nextTimerRecalibrate = ticks() + timerRecalibrateInterval
 
@@ -107,15 +111,6 @@ func ticks() (ticksReturn timeUnit) {
 
 func exit(code int) {
 	abort()
-}
-
-func abort() {
-	// Disable interrupts and go to sleep.
-	// This can never be awoken except for reset, and is recognized as termination by simavr.
-	avr.CLI()
-	for {
-		avr.Sleep()
-	}
 }
 
 var ticksCount int64 // nanoseconds since start

@@ -2,7 +2,10 @@
 
 package runtime
 
-import "device/avr"
+import (
+	"device/avr"
+	_ "machine/usb/cdc"
+)
 
 // The bootloader can start the program with USB and its interrupts still on.
 // Reset USB to its power-on state, see datasheet 21.6.2 and 21.13.1 (pages 260, 267).

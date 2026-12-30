@@ -7,7 +7,6 @@ import (
 	"machine/usb/descriptor"
 
 	"errors"
-	"unsafe"
 )
 
 type USBDevice struct {
@@ -135,18 +134,12 @@ var (
 //go:align 4
 var udd_ep0_out_cache_buffer [64]uint8
 
-// newEndpointBuffer allocates a word aligned packet buffer, like the go:align 4
-// static buffer above. A [64]uint8 allocation can have an alignment of 1.
-func newEndpointBuffer() *[64]uint8 {
-	return (*[64]uint8)(unsafe.Pointer(new([16]uint32)))
-}
-
 // usb_trans_buffer max size is 255 since that is max size
 // for a descriptor (bLength is 1 byte), and the biggest use
 // for this buffer is to transmit string descriptors.  If
 // this buffer is used for new purposes in future the length
 // must be revisited.
-var usb_trans_buffer [255]uint8
+var usb_trans_buffer [usbTransBufferSize]uint8
 
 var (
 	usbTxHandler    [NumberOfUSBEndpoints]func()

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"internal/bytealg"
 	"internal/byteorder"
+	"machine/usb"
 )
 
 var configurationCDCHID = [configurationTypeLen]byte{
@@ -129,11 +130,11 @@ var CDCHID = Descriptor{
 		EndpointIN(EndpointEP1, TransferTypeInterrupt, 0x10, 0x10).Bytes(),
 		InterfaceCDCData.Bytes(),
 		EndpointOUT(EndpointEP2, TransferTypeBulk, 0x40, 0x00).Bytes(),
-		EndpointIN(EndpointEP2, TransferTypeBulk, 0x40, 0x00).Bytes(),
+		EndpointIN(usb.CDC_ENDPOINT_IN-1, TransferTypeBulk, 0x40, 0x00).Bytes(),
 		InterfaceHID.Bytes(),
 		ClassHID.Bytes(),
-		EndpointIN(EndpointEP3, TransferTypeInterrupt, 0x40, 0x01).Bytes(),
-		EndpointOUT(EndpointEP3, TransferTypeInterrupt, 0x40, 0x01).Bytes(),
+		EndpointIN(usb.HID_ENDPOINT_IN-1, TransferTypeInterrupt, 0x40, 0x01).Bytes(),
+		EndpointOUT(usb.HID_ENDPOINT_OUT-1, TransferTypeInterrupt, 0x40, 0x01).Bytes(),
 	}),
 	HID: map[uint16][]byte{
 		2: Append([][]byte{ // Update ClassLength in classHID whenever the array length is modified!

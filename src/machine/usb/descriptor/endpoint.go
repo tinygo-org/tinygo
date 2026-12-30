@@ -2,6 +2,7 @@ package descriptor
 
 import (
 	"internal/byteorder"
+	"machine/usb"
 )
 
 /* Endpoint Descriptor
@@ -25,7 +26,7 @@ const (
 )
 
 const (
-	maxEndpoints = 4
+	maxEndpoints = max(4, usb.HID_ENDPOINT_OUT)
 )
 
 var (

@@ -23,8 +23,7 @@ type ring512 struct {
 }
 
 const (
-	ringBufLen = 512
-	ringMask   = ringBufLen - 1 // 0x1FF
+	ringMask = ringBufLen - 1
 )
 
 // Reset empties the ring buffer. Must not be called concurrently with

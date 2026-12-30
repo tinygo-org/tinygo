@@ -60,9 +60,17 @@ const (
 func init() {
 	if Keyboard == nil {
 		Keyboard = newKeyboard()
-		hid.SetHandler(Keyboard)
+		hid.SetHandler(handler{})
 	}
 }
+
+// handler passes the USB events to Keyboard. It has no fields, because their type
+// information would use 470 bytes of RAM on AVR.
+type handler struct{}
+
+func (handler) TxHandler() bool         { return Keyboard.TxHandler() }
+func (handler) RxHandler(b []byte) bool { return Keyboard.RxHandler(b) }
+func (handler) StopTx()                 { Keyboard.StopTx() }
 
 // New returns the USB hid-keyboard port.
 // Deprecated, better to just use Port()
@@ -106,12 +114,7 @@ func (kb *keyboard) RxHandler(b []byte) bool {
 
 func (kb *keyboard) tx(b []byte) {
 	if machine.USBDev.InitEndpointComplete {
-		if kb.waitTxc {
-			kb.buf.Put(b)
-		} else {
-			kb.waitTxc = true
-			hid.SendUSBPacket(b)
-		}
+		kb.queue(b)
 	}
 }
 

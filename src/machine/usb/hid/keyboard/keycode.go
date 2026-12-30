@@ -7,9 +7,9 @@ type Keycode uint16
 // Unicode codepoints greater than U+FFFF are unsupported.
 func keycode(p uint16) Keycode {
 	if p < 0x80 {
-		return ascii[p]
+		return asciiKeycode(p)
 	} else if p >= 0xA0 && p < 0x0100 {
-		return iso88591[p-0xA0]
+		return iso88591Keycode(p - 0xA0)
 	} else if uint16(UNICODE20AC) == p {
 		return UNICODE20AC.mask()
 	}
