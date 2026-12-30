@@ -467,6 +467,7 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 		}
 	}
 	if hosted && !opts.bench {
+		r.short("debug/elf")
 		r.short("index/suffixarray")
 	}
 
