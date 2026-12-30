@@ -1,4 +1,4 @@
-//go:build baremetal && !machine.hwrng
+//go:build baremetal && !machine.hwrng && !platform.hwrng
 
 package runtime
 

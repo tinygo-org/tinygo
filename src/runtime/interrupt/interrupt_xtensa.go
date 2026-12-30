@@ -82,6 +82,7 @@ func In() bool {
 func handleInterrupt() {
 	core := currentCPU() % maxCores
 	inInterrupt[core] = true
+	prev := cpuLoadEnterISR()
 
 	// INTERRUPT register shows pending + enabled CPU interrupts.
 	pending := readINTERRUPT()
@@ -105,6 +106,7 @@ func handleInterrupt() {
 	// Signal to sleepTicks that an interrupt has occurred.
 	signalInterrupt()
 
+	cpuLoadSwitch(prev)
 	inInterrupt[core] = false
 }
 

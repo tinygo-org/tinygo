@@ -1,4 +1,4 @@
-//go:build avr && !avrtiny && serial.usb
+//go:build avr && !avrtiny && serial.usb && !platformhooks
 
 package runtime
 

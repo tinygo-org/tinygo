@@ -62,10 +62,13 @@ func assignCore(core int) {
 // This function is called on the first core in the system. It will wake up the
 // other cores when ready.
 func run() {
+	platformInit0()
 	initRand()
 	initHeap()
 
 	go func() {
+		platformInit1()
+
 		// Package initializers are currently run single-threaded.
 		// This might help with registering interrupts and such.
 		initAll()
@@ -111,7 +114,7 @@ func setCurrentTask(task *task.Task) {
 
 func lockFutex() interrupt.State {
 	mask := interrupt.Disable()
-	futexLock.Lock()
+	futexLock.lockCounted()
 	return mask
 }
 
@@ -156,7 +159,7 @@ func printlock() {
 	// This isn't great, but the alternative would be to disable interrupts
 	// while printing which seems like a worse idea to me.
 	if !interrupt.In() {
-		printLock.Lock()
+		printLock.lockCounted()
 	}
 
 	if cpuColoredPrint {

@@ -610,7 +610,9 @@ func alloc(size uintptr, layout unsafe.Pointer) unsafe.Pointer {
 			if gcPauseStats {
 				t0 = nanotime()
 			}
+			prev := cpuLoadSwitch(cpuLoadGC)
 			sweepSome(sweepStep(neededBlocks))
+			cpuLoadSwitch(prev)
 			if gcPauseStats {
 				sweepSomeCalls++
 				pauseRecord(&sweepSomeHist, &sweepSomeMax, nanotime()-t0)
@@ -790,6 +792,7 @@ func GC() {
 //
 //go:noheap
 func runGC() (freeBytes uintptr) {
+	prev := cpuLoadSwitch(cpuLoadGC)
 	if gcDebug {
 		println("running collection cycle...")
 	}
@@ -882,6 +885,7 @@ func runGC() (freeBytes uintptr) {
 		println()
 	}
 
+	cpuLoadSwitch(prev)
 	return
 }
 
@@ -1295,7 +1299,9 @@ func sweepSome(n uintptr) {
 // finishSweep sweeps the rest of the heap.
 func finishSweep() {
 	if lazySweep && sweepActive {
+		prev := cpuLoadSwitch(cpuLoadGC)
 		sweepSome(^uintptr(0))
+		cpuLoadSwitch(prev)
 	}
 }
 

@@ -15,7 +15,7 @@ type schedulerSpinLock struct {
 
 func (l *schedulerSpinLock) Lock() {
 	state := interrupt.Disable()
-	l.spinLock.Lock()
+	l.spinLock.lockCounted()
 	l.state = state
 }
 
@@ -36,6 +36,6 @@ func (l *schedulerSpinLock) unlockMasked() interrupt.State {
 // lockMasked takes the lock with interrupts already off and records the state
 // that Unlock will restore.
 func (l *schedulerSpinLock) lockMasked(state interrupt.State) {
-	l.spinLock.Lock()
+	l.spinLock.lockCounted()
 	l.state = state
 }

@@ -1,4 +1,4 @@
-//go:build (esp32 || esp32s3 || esp32c3 || esp8266) && !scheduler.cores
+//go:build (esp32 || esp32s3 || esp32c3 || esp8266 || (xtensa && platformhooks)) && !scheduler.cores
 
 package interrupt
 
