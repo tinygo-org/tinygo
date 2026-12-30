@@ -247,9 +247,8 @@ func (p *lowerInterfacesPass) run(reflectMethods bool) error {
 
 	p.dynamicMethods = p.usesReflectStructOf()
 
-	// runtime.composeInterface can make an interface value from any typecode,
-	// for example the element typecode that reflect reads from a chan type.
-	if p.dynamicMethods || hasUses(p.mod.NamedFunction("runtime.composeInterface")) {
+	// reflect.StructOf can make a type that no other type refers to.
+	if p.dynamicMethods {
 		for _, t := range p.types {
 			t.boxed = true
 		}
@@ -690,6 +689,12 @@ func (p *lowerInterfacesPass) findBoxedTypes() {
 	}
 	invokes := make(map[invoke]struct{})
 	var boxed []*typeInfo
+
+	// runtime.composeInterface can box a type that reflect reads from the
+	// typecode of another type, for example the element type of a chan type.
+	composeInterface := p.mod.NamedFunction("runtime.composeInterface")
+	composes := false
+	var linked []*typeInfo
 	dispatch := func(t *typeInfo, call invoke) {
 		if t.implements(call.itf) {
 			enqueue(t.getMethod(call.signature).function, false)
@@ -702,6 +707,12 @@ func (p *lowerInterfacesPass) findBoxedTypes() {
 		work = work[:len(work)-1]
 		v := ref.value
 		if fn := v.IsAFunction(); !fn.IsNil() {
+			if fn == composeInterface {
+				composes = true
+				for _, t := range linked {
+					enqueue(t.typecode, false)
+				}
+			}
 			if stub := llvmutil.ReadInterfaceStub(fn); stub != nil {
 				if stub.Invoke == "" {
 					continue
@@ -729,7 +740,9 @@ func (p *lowerInterfacesPass) findBoxedTypes() {
 			t := types[global]
 			switch {
 			case t != nil:
-				if !ref.fromTypecode && !t.boxed {
+				if ref.fromTypecode && !composes {
+					linked = append(linked, t)
+				} else if !t.boxed {
 					t.boxed = true
 					boxed = append(boxed, t)
 					for call := range invokes {
