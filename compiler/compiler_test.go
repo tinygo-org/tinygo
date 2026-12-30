@@ -295,6 +295,41 @@ func TestCompiler(t *testing.T) {
 	}
 }
 
+func TestInlineAsmClobbers(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		options     compileopts.Options
+		constraints string
+	}{
+		{"arm", compileopts.Options{Target: "cortex-m-qemu"}, "~{memory},~{cpsr}"},
+		{"arm64", compileopts.Options{GOOS: "linux", GOARCH: "arm64"}, "~{memory},~{nzcv}"},
+		{"amd64", compileopts.Options{GOOS: "windows", GOARCH: "amd64"}, "~{memory},~{dirflag},~{fpsr},~{flags}"},
+		{"386", compileopts.Options{GOOS: "linux", GOARCH: "386"}, "~{memory},~{dirflag},~{fpsr},~{flags}"},
+		{"avr", compileopts.Options{Target: "arduino-uno"}, "~{memory},~{sreg}"},
+		{"riscv", compileopts.Options{Target: "riscv-qemu"}, "~{memory}"},
+		{"xtensa", compileopts.Options{Target: "adafruit-esp32-feather-v2"}, "~{memory}"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			mod, errs := testCompilePackage(t, &tc.options, "inlineasm-clobbers.go")
+			if len(errs) != 0 {
+				t.Fatal(errs)
+			}
+			defer mod.Dispose()
+			want := `asm sideeffect "nop", "` + tc.constraints + `"()`
+			for _, name := range []string{"main.asm", "main.asmFull"} {
+				got := mod.NamedFunction(name).String()
+				if !strings.Contains(got, want) {
+					t.Errorf("%s: expected %s in IR:\n%s", name, want, got)
+				}
+			}
+		})
+	}
+}
+
 func TestInlineAsmOperands(t *testing.T) {
 	// Check the IR before LLVM optimization can remove the map.
 	for _, debug := range []bool{false, true} {

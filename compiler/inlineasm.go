@@ -103,6 +103,22 @@ func (b *builder) omittedInlineAsmInstructions() map[ssa.Instruction]bool {
 	return omit
 }
 
+func (b *builder) inlineAsmClobbers() string {
+	const memory = "~{memory}"
+	switch b.archFamily() {
+	case "arm":
+		return memory + ",~{cpsr}"
+	case "aarch64", "aarch64_be":
+		return memory + ",~{nzcv}"
+	case "i386", "x86_64":
+		return memory + ",~{dirflag},~{fpsr},~{flags}"
+	case "avr":
+		return memory + ",~{sreg}"
+	default:
+		return memory
+	}
+}
+
 // This is a compiler builtin, which emits a piece of inline assembly with no
 // operands or return values. It is useful for trivial instructions, like wfi in
 // ARM or sleep in AVR.
@@ -114,7 +130,7 @@ func (b *builder) createInlineAsm(args []ssa.Value) (llvm.Value, error) {
 	// Magic function: insert inline assembly instead of calling it.
 	fnType := llvm.FunctionType(b.void, []llvm.Type{}, false)
 	asm := constant.StringVal(args[0].(*ssa.Const).Value)
-	target := llvm.InlineAsm(fnType, asm, "~{memory}", true, false, 0, false)
+	target := llvm.InlineAsm(fnType, asm, b.inlineAsmClobbers(), true, false, 0, false)
 	return b.CreateCall(fnType, target, nil, ""), nil
 }
 
@@ -208,7 +224,7 @@ func (b *builder) createInlineAsmFull(instr *ssa.CallCommon) (llvm.Value, error)
 		outputType = b.void
 	}
 	fnType := llvm.FunctionType(outputType, argTypes, false)
-	constraints = append(constraints, "~{memory}")
+	constraints = append(constraints, b.inlineAsmClobbers())
 	target := llvm.InlineAsm(fnType, asmString, strings.Join(constraints, ","), true, false, 0, false)
 	result := b.CreateCall(fnType, target, args, "")
 	if hasOutput {
