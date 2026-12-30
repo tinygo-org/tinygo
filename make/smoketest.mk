@@ -927,6 +927,8 @@ ifneq ($(XTENSA), 0)
 	@$(MD5SUM) $(SMOKE_OUT).bin
 	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=esp32s3-n16r8-devkit examples/psram
 	@$(MD5SUM) $(SMOKE_OUT).bin
+	$(TINYGO) build -size short -o $(SMOKE_OUT).bin -target=esp32s3-n16r8-devkit-heapregions examples/heapregions
+	@$(MD5SUM) $(SMOKE_OUT).bin
 endif
 
 smoketest-bcm: SMOKE_OUT = build/smoke/bcm

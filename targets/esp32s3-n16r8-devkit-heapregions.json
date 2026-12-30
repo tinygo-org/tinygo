@@ -1,0 +1,5 @@
+{
+	"inherits": ["esp32s3-n16r8-devkit"],
+	"build-tags": ["heapregions"],
+	"ldflags": ["--defsym=__psram_heap=1"]
+}

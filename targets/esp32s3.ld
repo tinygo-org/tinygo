@@ -223,7 +223,9 @@ ASSERT(LENGTH(PSRAM) <= 16M, "__psram_size is larger than the 16MB PSRAM window"
  */
 /* Goroutine stacks come from the heap and need 16 byte alignment
  * (GCC gcc/config/xtensa/xtensa.h STACK_BOUNDARY). */
-_heap_start = ALIGN(_iram_end - 0x6F0000 - (__init_end - __init_start), 16);
+_dram_heap_start = ALIGN(_iram_end - 0x6F0000 - (__init_end - __init_start), 16);
+_psram_heap_start = ALIGN(_epsram, 16);
+_heap_start = DEFINED(__psram_heap) ? _psram_heap_start : _dram_heap_start;
 /* Stop the heap before the ROM BSS/data region.
  * ESP-IDF defines SOC_ROM_STACK_START = 0x3fceb710 as the top of the ROM boot
  * stack.  Everything from 0x3fceb710 up to SOC_DIRAM_DRAM_HIGH (0x3fcf0000)
@@ -237,7 +239,10 @@ _heap_start = ALIGN(_iram_end - 0x6F0000 - (__init_end - __init_start), 16);
  *     by esp_rom_opiflash_exec_cmd() during Octal PSRAM timing calibration
  * The Go GC stores metadata at [metadataStart, heapEnd) and will corrupt
  * any blob data that overlaps this range. */
-_heap_end = 0x3fceb710;
+_dram_heap_end = 0x3fceb710;
+_psram_heap_end = ORIGIN(PSRAM) + LENGTH(PSRAM);
+_heap_end = DEFINED(__psram_heap) ? _psram_heap_end : _dram_heap_end;
+ASSERT(!DEFINED(__psram_heap) || LENGTH(PSRAM) > 0, "__psram_heap requires __psram_size to be set");
 
 PROVIDE( g_rom_spiflash_dummy_len_plus = 0x3fcefffd );
 
