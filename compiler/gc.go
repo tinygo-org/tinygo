@@ -40,7 +40,9 @@ func (b *builder) createAlloc(sizeValue, layoutValue llvm.Value, align int, comm
 // createAllocCaps heap-allocates a buffer in memory with the given caps, for
 // runtime/memory. It calls runtime.allocCaps.
 func (b *builder) createAllocCaps(sizeValue, layoutValue llvm.Value, align int, caps llvm.Value, comment string) llvm.Value {
-	if b.info.isNoHeap() || (!sizeValue.IsAConstantInt().IsNil() && sizeValue.ZExtValue() == 0) {
+	zeroSize := !sizeValue.IsAConstantInt().IsNil() && sizeValue.ZExtValue() == 0
+	zeroCaps := !caps.IsAConstantInt().IsNil() && caps.ZExtValue() == 0
+	if b.info.isNoHeap() || (zeroSize && zeroCaps) {
 		return b.createAlloc(sizeValue, layoutValue, align, comment)
 	}
 	call := b.createRuntimeCall("allocCaps", []llvm.Value{sizeValue, layoutValue, caps}, comment)

@@ -527,6 +527,7 @@ func isBlockStart(addr uintptr) bool {
 // any packages the runtime depends upon may not allocate memory during package
 // initialization.
 func initHeap() {
+	checkExtraHeapRegions()
 	layoutHeapRegions()
 	calculateHeapAddresses()
 
@@ -660,11 +661,11 @@ func allocCaps(size uintptr, layout unsafe.Pointer, caps uint32) unsafe.Pointer 
 // allocBlocks allocates size bytes in a heap region with the caps. It also
 // reports whether the memory profiler samples this allocation.
 func allocBlocks(size uintptr, layout unsafe.Pointer, caps uint32) (unsafe.Pointer, bool) {
-	if size == 0 {
-		return alloc_zero(size, layout), false
-	}
 	if caps != 0 && !heapCapsAvailable(caps) {
 		runtimeFatal("out of memory: no heap region with the requested caps")
+	}
+	if size == 0 {
+		return alloc_zero(size, layout), false
 	}
 
 	if interrupt.In() {

@@ -60,6 +60,11 @@ func allocCaps(size uintptr, layout unsafe.Pointer, caps uint32) unsafe.Pointer 
 	// much. And by using platform-native data types (e.g. *uint8 for 8-bit
 	// systems).
 	gcLock.Lock()
+	if caps != 0 && !leakingCapsAvailable(caps) {
+		// Printing the message can allocate, so do not hold the lock.
+		gcLock.Unlock()
+		runtimeFatal("out of memory: no heap region with the requested caps")
+	}
 	size = align(size)
 	gcTotalAlloc += uint64(size)
 	gcMallocs++
@@ -175,6 +180,7 @@ func SetFinalizer(obj any, finalizer any) {
 }
 
 func initHeap() {
+	checkExtraHeapRegions()
 	// Initialize this bump-pointer allocator to the start of the heap.
 	// Needed here because heapStart may not be a compile-time constant.
 	heapptr = heapStart
@@ -198,6 +204,20 @@ func heapCapsOf(ptr uintptr) uint32 {
 		return heapCapGeneral | primaryHeapCaps
 	}
 	return 0
+}
+
+// leakingCapsAvailable reports whether any region may serve an allocation
+// with the given caps. Caps 0 asks for ordinary memory.
+func leakingCapsAvailable(caps uint32) bool {
+	if heapCapsMatch(heapCapGeneral|primaryHeapCaps, caps) {
+		return true
+	}
+	for i := range leakingRegions {
+		if heapCapsMatch(leakingRegions[i].caps, caps) {
+			return true
+		}
+	}
+	return false
 }
 
 // setHeapEnd sets a new (larger) heapEnd pointer.
