@@ -307,6 +307,8 @@ func sleep(duration int64) {
 	if synctestSleep(duration) {
 		return
 	}
+	// A stack overflow can also damage other tasks in the sleep queue.
+	task.CheckStack()
 	addSleepTask(task.Current(), nanosecondsToTicks(duration))
 	task.Pause()
 }

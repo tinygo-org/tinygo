@@ -134,6 +134,9 @@ func Current() *Task {
 	return currentTask
 }
 
+// CheckStack does nothing in this scheduler. Pause checks the canary.
+func CheckStack() {}
+
 // Pause suspends the current task and returns to the scheduler.
 // This function may only be called when running on a goroutine stack, not when running on the system stack.
 func Pause() {
