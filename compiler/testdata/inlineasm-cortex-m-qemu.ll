@@ -19,21 +19,21 @@ entry:
 ; Function Attrs: nounwind
 define hidden void @main.asm(ptr %context) unnamed_addr #0 {
 entry:
-  call void asm sideeffect "nop", "~{memory}"() #1
+  call void asm sideeffect "nop", "~{memory},~{cpsr}"() #1
   ret void
 }
 
 ; Function Attrs: nounwind
 define hidden i32 @main.asmFull(ptr %context) unnamed_addr #0 {
 entry:
-  %0 = call i32 asm sideeffect "mrs $0, PRIMASK", "=&r,~{memory}"() #1
+  %0 = call i32 asm sideeffect "mrs $0, PRIMASK", "=&r,~{memory},~{cpsr}"() #1
   ret i32 %0
 }
 
 ; Function Attrs: nounwind
 define hidden void @main.asmFullInput(i32 %state, ptr %context) unnamed_addr #0 {
 entry:
-  call void asm sideeffect "msr PRIMASK, ${0}", "r,~{memory}"(i32 %state) #1
+  call void asm sideeffect "msr PRIMASK, ${0}", "r,~{memory},~{cpsr}"(i32 %state) #1
   ret void
 }
 
