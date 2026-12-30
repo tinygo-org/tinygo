@@ -11,9 +11,14 @@ import (
 //     https://golang.org/LICENSE
 
 type stdSizes struct {
-	IntSize  int64
-	PtrSize  int64
-	MaxAlign int64
+	IntSize int64
+	PtrSize int64
+
+	// Alignments from the LLVM data layout. A type can have a lower alignment
+	// than its size, for example 1 byte for a pointer on AVR.
+	PtrAlign   int64
+	IntAlign   [9]int64 // by integer size
+	FloatAlign [9]int64 // by float size
 }
 
 func (s *stdSizes) Alignof(T types.Type) int64 {
@@ -35,33 +40,25 @@ func (s *stdSizes) Alignof(T types.Type) int64 {
 			}
 		}
 		return max
-	case *types.Slice, *types.Interface:
-		// Multiword data structures are effectively structs
-		// in which each element has size WordSize.
-		return min(s.PtrSize, s.MaxAlign)
 	case *types.Basic:
-		// Strings are like slices and interfaces.
-		if t.Info()&types.IsString != 0 {
-			return min(s.PtrSize, s.MaxAlign)
+		switch {
+		case t.Kind() == types.Invalid:
+			return 1 // only relevant when there is a type error somewhere
+		case t.Info()&types.IsString != 0 || t.Kind() == types.UnsafePointer:
+			return s.PtrAlign
+		case t.Info()&types.IsComplex != 0:
+			// complex{64,128} are aligned like [2]float{32,64}.
+			return s.FloatAlign[s.Sizeof(t)/2]
+		case t.Info()&types.IsFloat != 0:
+			return s.FloatAlign[s.Sizeof(t)]
+		default:
+			return s.IntAlign[s.Sizeof(t)]
 		}
-	case *types.Signature:
-		// Even though functions in tinygo are 2 pointers, they are not 2 pointer aligned
-		return min(s.PtrSize, s.MaxAlign)
+	default:
+		// Slices, interfaces and func values are effectively structs of
+		// pointers and integers of the same size.
+		return s.PtrAlign
 	}
-
-	a := s.Sizeof(T) // may be 0
-	// spec: "For a variable x of any type: unsafe.Alignof(x) is at least 1."
-	if a < 1 {
-		return 1
-	}
-	// complex{64,128} are aligned like [2]float{32,64}.
-	if t, ok := T.Underlying().(*types.Basic); ok && t.Info()&types.IsComplex != 0 {
-		a /= 2
-	}
-	if a > s.MaxAlign {
-		return s.MaxAlign
-	}
-	return a
 }
 
 func (s *stdSizes) Offsetsof(fields []*types.Var) []int64 {
