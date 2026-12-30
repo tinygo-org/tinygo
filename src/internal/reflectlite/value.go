@@ -1650,7 +1650,7 @@ func makeFloat(flags valueFlags, f float64, t *RawType) Value {
 }
 
 func makeFloat32(flags valueFlags, f float32, t *RawType) Value {
-	_, value := decomposeInterface(f)
+	_, value := abi.DecomposeInterface(f)
 	return Value{
 		typecode: t,
 		value:    value,
