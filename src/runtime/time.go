@@ -301,7 +301,7 @@ type timerNode struct {
 
 // whenTicks returns the (absolute) time when this timer should trigger next.
 func (t *timerNode) whenTicks() timeUnit {
-	return nanosecondsToTicks(t.timer.when)
+	return nanosecondsToTicksRoundUp(t.timer.when)
 }
 
 // timerCallback is called when a timer expires. It makes sure to call the

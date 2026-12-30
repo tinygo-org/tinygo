@@ -50,6 +50,24 @@ func scaleNanosecondsFrequency(ns int64, frequency uint64) timeUnit {
 	return timeUnit(result)
 }
 
+func nanosecondsToTicksRoundUp(ns int64) timeUnit {
+	ticks := nanosecondsToTicks(ns)
+	if ticks < 1<<63-1 && ticksToNanoseconds(ticks) < ns {
+		ticks++
+	}
+	return ticks
+}
+
+func nanosecondsToSleepTicks(ns int64) timeUnit {
+	ticks := nanosecondsToTicksRoundUp(ns)
+	// Add a tick when ticks are coarser than nanoseconds because ticks()
+	// truncates the current tick.
+	if ticks < 1<<63-1 && ticksToNanoseconds(1) > 1 {
+		ticks++
+	}
+	return ticks
+}
+
 // The compiler will fill this with calls to the initialization function of each
 // package.
 func initAll()
