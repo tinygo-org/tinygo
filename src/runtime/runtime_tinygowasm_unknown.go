@@ -36,17 +36,6 @@ func exit(code int) {
 	runtimePanic(errUnsupportedExit)
 }
 
-// There is not yet any support for any form of parallelism on WebAssembly, so these
-// can be left empty.
-
-//go:linkname procPin sync/atomic.runtime_procPin
-func procPin() {
-}
-
-//go:linkname procUnpin sync/atomic.runtime_procUnpin
-func procUnpin() {
-}
-
 func hardwareRand() (n uint64, ok bool) {
 	return 0, false
 }

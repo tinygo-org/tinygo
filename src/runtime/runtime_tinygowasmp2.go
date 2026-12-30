@@ -75,17 +75,6 @@ func mainReturnExit() {
 	runtimeFatal("unreachable: _start was called")
 }
 
-// TinyGo does not yet support any form of parallelism on WebAssembly, so these
-// can be left empty.
-
-//go:linkname procPin sync/atomic.runtime_procPin
-func procPin() {
-}
-
-//go:linkname procUnpin sync/atomic.runtime_procUnpin
-func procUnpin() {
-}
-
 func hardwareRand() (n uint64, ok bool) {
 	return random.GetRandomU64(), true
 }

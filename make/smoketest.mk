@@ -226,6 +226,8 @@ smoketest-samd: | build/smoke
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).gba -target=gameboy-advance     examples/gba-display
 	@$(MD5SUM) $(SMOKE_OUT).gba
+	$(TINYGO) build -size short -o $(SMOKE_OUT).gba -target=gameboy-advance     ./testdata/atomicvalue.go
+	@$(MD5SUM) $(SMOKE_OUT).gba
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=grandcentral-m4     examples/blinky1
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=itsybitsy-m4        examples/blinky1
@@ -1101,6 +1103,8 @@ smoketest-flags: | build/smoke
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=pca10040 -serial=rtt examples/echo
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build             -o $(SMOKE_OUT).nro -target=nintendoswitch      examples/echo2
+	@$(MD5SUM) $(SMOKE_OUT).nro
+	$(TINYGO) build             -o $(SMOKE_OUT).nro -target=nintendoswitch      ./testdata/atomicvalue.go
 	@$(MD5SUM) $(SMOKE_OUT).nro
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=pca10040 -opt=0     ./testdata/stdlib.go
 	@$(MD5SUM) $(SMOKE_OUT).hex

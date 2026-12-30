@@ -316,17 +316,6 @@ func now() (sec int64, nsec int32, mono int64) {
 	return
 }
 
-// TinyGo does not yet support any form of parallelism on an OS, so these can be
-// left empty.
-
-//go:linkname procPin sync/atomic.runtime_procPin
-func procPin() {
-}
-
-//go:linkname procUnpin sync/atomic.runtime_procUnpin
-func procUnpin() {
-}
-
 var heapSize uintptr = 1024 * 1024 // small amount to start
 var heapMaxSize uintptr
 

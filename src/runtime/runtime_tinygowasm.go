@@ -94,17 +94,6 @@ func flushStdio() {
 	__stdio_exit()
 }
 
-// TinyGo does not yet support any form of parallelism on WebAssembly, so these
-// can be left empty.
-
-//go:linkname procPin sync/atomic.runtime_procPin
-func procPin() {
-}
-
-//go:linkname procUnpin sync/atomic.runtime_procUnpin
-func procUnpin() {
-}
-
 func hardwareRand() (n uint64, ok bool) {
 	n |= uint64(libc_arc4random())
 	n |= uint64(libc_arc4random()) << 32

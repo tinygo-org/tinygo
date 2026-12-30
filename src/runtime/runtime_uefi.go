@@ -6,14 +6,6 @@ import "device/uefi"
 
 const zeroSizeAllocPtr uintptr = 16
 
-//go:linkname procPin sync/atomic.runtime_procPin
-func procPin() {
-}
-
-//go:linkname procUnpin sync/atomic.runtime_procUnpin
-func procUnpin() {
-}
-
 var heapSize uintptr = 64 * 1024 * 1024
 var heapStart, heapEnd uintptr
 var stackTop uintptr
