@@ -20,6 +20,10 @@ func NewConfig(options *compileopts.Options) (*compileopts.Config, error) {
 		return nil, errors.New("cannot run 0 jobs at a time")
 	}
 
+	if err := goenv.CheckCacheDir(); err != nil {
+		return nil, err
+	}
+
 	spec, err := compileopts.LoadTarget(options)
 	if err != nil {
 		return nil, err

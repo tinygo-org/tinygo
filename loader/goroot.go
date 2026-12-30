@@ -74,19 +74,19 @@ func GetCachedGoroot(config *compileopts.Config) (string, error) {
 
 	// Check if the goroot already exists.
 	cachedGorootName := "goroot-" + hex.EncodeToString(hash[:])
-	cachedgoroot := filepath.Join(goenv.Get("GOCACHE"), cachedGorootName)
+	cachedgoroot := filepath.Join(goenv.CacheDir(), cachedGorootName)
 	if _, err := os.Stat(cachedgoroot); err == nil {
 		return cachedgoroot, nil
 	}
 
 	// Create the cache directory if it does not already exist.
-	err = os.MkdirAll(goenv.Get("GOCACHE"), 0777)
+	err = os.MkdirAll(goenv.CacheDir(), 0777)
 	if err != nil {
 		return "", err
 	}
 
 	// Create a temporary directory to construct the goroot within.
-	tmpgoroot, err := os.MkdirTemp(goenv.Get("GOCACHE"), cachedGorootName+".tmp")
+	tmpgoroot, err := os.MkdirTemp(goenv.CacheDir(), cachedGorootName+".tmp")
 	if err != nil {
 		return "", err
 	}
