@@ -68,7 +68,7 @@ func (pll *pll) init(refdiv, fbdiv, postDiv1, postDiv2 uint32) {
 	if pll.cs.HasBits(rp.PLL_SYS_CS_LOCK) &&
 		refdiv == pll.cs.Get()&rp.PLL_SYS_CS_REFDIV_Msk &&
 		fbdiv == pll.fbDivInt.Get()&rp.PLL_SYS_FBDIV_INT_FBDIV_INT_Msk &&
-		pdiv == pll.prim.Get()&(rp.PLL_SYS_PRIM_POSTDIV1_Msk&rp.PLL_SYS_PRIM_POSTDIV2_Msk) {
+		pdiv == pll.prim.Get()&(rp.PLL_SYS_PRIM_POSTDIV1_Msk|rp.PLL_SYS_PRIM_POSTDIV2_Msk) {
 		// do not disrupt PLL that is already correctly configured and operating
 		return
 	}
