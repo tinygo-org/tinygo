@@ -103,15 +103,6 @@ func exit(code int) {
 	abort()
 }
 
-func abort() {
-	// Disable interrupts and go to sleep.
-	// This can never be awoken except for reset, and is recognized as termination by simavr.
-	avr.CLI()
-	for {
-		avr.Sleep()
-	}
-}
-
 var ticksCount int64 // nanoseconds since start
 // Timer0 overflows every 256 CPU cycles.
 var nanosecondsInTick int64 = 256 * 1e9 / int64(cpuFrequency())
