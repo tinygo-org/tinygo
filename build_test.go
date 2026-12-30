@@ -615,7 +615,7 @@ func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
 	// isWebAssembly := strings.HasPrefix(spec.Triple, "wasm")
 	isWASI := strings.HasPrefix(options.Target, "wasi")
 	isWebAssembly := isWASI || strings.HasPrefix(options.Target, "wasm") || (options.Target == "" && strings.HasPrefix(options.GOARCH, "wasm"))
-	isBaremetal := options.Target == "simavr" || options.Target == "cortex-m-qemu" || options.Target == "riscv-qemu"
+	isEmulated := options.IsEmulated()
 	isHost := options.Target == "" && options.GOOS == goenv.Get("GOOS") && options.GOARCH == goenv.Get("GOARCH")
 	_, goMinor, err := goenv.GetGorootVersion()
 	if err != nil {
@@ -646,7 +646,7 @@ func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
 		if test.stdlibTested && *testTarget == "" && (isHost || slices.Contains(stdlibTestTargets, options.Target)) {
 			continue
 		}
-		if name == "slicegrow.go" && (isBaremetal || spec.GC == "leaking") {
+		if name == "slicegrow.go" && (isEmulated || spec.GC == "leaking") {
 			// These targets grow slices to the next power of two.
 			continue
 		}
@@ -726,7 +726,7 @@ func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
 				continue
 			}
 		}
-		if isWebAssembly || isBaremetal {
+		if isWebAssembly || isEmulated {
 			switch name {
 			case "signal.go":
 				// Signals only work on POSIX-like systems.
@@ -786,7 +786,7 @@ func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
 			runTest("syscall.go", options, t, nil, nil)
 		})
 	}
-	if options.Target == "wasm" || isBaremetal {
+	if options.Target == "wasm" || isEmulated {
 		t.Run("devnull.go", func(t *testing.T) {
 			t.Parallel()
 			runTest("devnull.go", options, t, nil, nil)

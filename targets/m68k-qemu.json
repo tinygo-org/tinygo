@@ -1,0 +1,11 @@
+{
+	"inherits": ["m68000"],
+	"build-tags": ["qemu", "machine.hwrng"],
+	"gc": "precise",
+	"default-stack-size": 32768,
+	"linkerscript": "targets/m68k-qemu.ld",
+	"extra-files": [
+		"targets/m68k-qemu.S"
+	],
+	"emulator": "qemu-m68k -cpu m68000 {}"
+}
