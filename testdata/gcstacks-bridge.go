@@ -6,7 +6,40 @@
 // the bridge slots those values own.
 package main
 
-import "syscall/js"
+import (
+	"syscall/js"
+	"time"
+)
+
+var held js.Value
+
+//go:wasmexport hold
+func hold() {
+	held = js.Global().Get("slot")
+}
+
+//go:wasmexport useHeld
+func useHeld() {
+	held.Get("value")
+}
+
+//go:wasmexport boxNew
+func boxNew() {
+	js.ValueOf("new value")
+}
+
+//go:wasmexport sleepAcrossRelease
+func sleepAcrossRelease(useOld bool) {
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		if useOld {
+			useHeld()
+		} else {
+			boxNew()
+		}
+		held.Set("awake", true)
+	}()
+}
 
 var halt = make(chan struct{})
 

@@ -461,6 +461,9 @@ func TestWasmExit(t *testing.T) {
 // once it is done with each instance.
 func TestGCStacksBridge(t *testing.T) {
 	t.Parallel()
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("node not found")
+	}
 
 	options := optionsFromTarget("wasm", sema)
 	buildConfig, err := builder.NewConfig(&options)
@@ -476,6 +479,29 @@ func TestGCStacksBridge(t *testing.T) {
 		t.Error(err)
 	}
 	checkOutputData(t, []byte("bridge slots released\n"), output.Bytes())
+}
+
+func TestWasmReleaseBridgeReactor(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("node not found")
+	}
+	options := optionsFromTarget("wasm", sema)
+	options.BuildMode = "c-shared"
+	config, err := builder.NewConfig(&options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := builder.Build("testdata/gcstacks-bridge.go", ".wasm", t.TempDir(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("node", "testdata/gcstacks-bridge.js", result.Binary, "reactor")
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, output)
+	}
+	checkOutputData(t, []byte("reactor bridge released\n"), output)
 }
 
 func TestWASIPanicTraceback(t *testing.T) {

@@ -3,6 +3,7 @@
 'use strict'
 
 const fs = require('fs')
+const assert = require('assert').strict
 
 require('../targets/wasm_exec.js')
 
@@ -18,7 +19,41 @@ globalThis.fetch = () => new Promise((resolve) => {
     }, 1)
 })
 
+async function testReactor(wasm) {
+    // Use a fresh instance for each case: throwing from an import
+    // interrupts the exported Go function.
+    for (const name of ['useHeld', 'boxNew']) {
+        for (const sleep of [false, true]) {
+            globalThis.slot = {value: 1}
+            const go = new Go()
+            const {instance} = await WebAssembly.instantiate(wasm, go.importObject)
+            await go.run(instance)
+            const exports = instance.exports
+            exports.hold()
+            exports[name]()
+            if (sleep) {
+                exports.sleepAcrossRelease(name === 'useHeld')
+                assert.notEqual(go._scheduledWakeup, undefined)
+            }
+            go.releaseBridge()
+            go.releaseBridge()
+            if (sleep) {
+                assert.equal(go._scheduledWakeup, undefined)
+                await tick(100)
+                assert.equal(slot.awake, undefined)
+            } else {
+                assert.throws(() => exports[name](), /Go instance has been released/)
+            }
+        }
+    }
+}
+
 async function main() {
+    if (process.argv[3] === 'reactor') {
+        await testReactor(fs.readFileSync(process.argv[2]))
+        console.log('reactor bridge released')
+        return
+    }
     if (typeof gc !== 'function') {
         console.error('gcstacks-bridge: run node with --expose-gc')
         process.exit(1)

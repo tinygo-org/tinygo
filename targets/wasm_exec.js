@@ -116,6 +116,9 @@
 					return f;
 				}
 
+				if (this._released) {
+					throw new Error("Go instance has been released");
+				}
 				const id = v_ref & 0xffffffffn;
 				return this._values[id];
 			}
@@ -151,6 +154,9 @@
 						return (nanHead << 32n) | 4n;
 				}
 
+				if (this._released) {
+					throw new Error("Go instance has been released");
+				}
 				let id = this._ids.get(v);
 				if (id === undefined) {
 					id = this._idPool.pop();
@@ -286,7 +292,7 @@
 						this._scheduledWakeupDue = due;
 						this._scheduledWakeup = setTimeout(() => {
 							this._scheduledWakeup = undefined;
-							if (this.exited) return;
+							if (this.exited || this._released) return;
 							try {
 								this._inst.exports.go_scheduler();
 							} catch (e) {
@@ -297,8 +303,7 @@
 
 					// func finalizeRef(v ref)
 					"syscall/js.finalizeRef": (v_ref) => {
-						// Note: TinyGo does not support finalizers so this is only called
-						// for one specific case, by js.go:jsString. and can/might leak memory.
+						if (this._released) return;
 						const id = v_ref & 0xffffffffn;
 						if (this._goRefCounts?.[id] !== undefined) {
 							this._goRefCounts[id]--;
@@ -541,28 +546,23 @@
 			}
 		}
 
-		// releaseBridge releases every JS value that Go has a reference to,
-		// except the predefined ones. Call it once the host is done with the
-		// instance: a stopped program never runs finalizers, so values held
-		// by its goroutines would otherwise stay pinned for as long as the
-		// module object is kept alive. Using the instance afterwards is
-		// undefined.
+		// Call releaseBridge when the host is done with this instance.
+		// It drops dynamic JS references and cancels the pending wakeup.
+		// Further access to the reference table throws, but this does not
+		// disable WebAssembly exports that run without the bridge.
 		releaseBridge() {
-			if (!this._values) {
+			if (!this._values || this._released) {
 				return;
 			}
-			// _idPool is rebuilt from scratch, so every non-predefined id lands
-			// in the pool exactly once, even ids that were already free.
-			this._idPool = [];
-			for (let id = this._predefinedValueCount; id < this._values.length; id++) {
-				const v = this._values[id];
-				if (v !== null && v !== undefined) {
-					this._ids.delete(v);
-				}
-				this._values[id] = null;
-				this._goRefCounts[id] = 0;
-				this._idPool.push(id);
+			if (this._scheduledWakeup !== undefined) {
+				clearTimeout(this._scheduledWakeup);
+				this._scheduledWakeup = undefined;
 			}
+			this._values.length = this._predefinedValueCount;
+			this._goRefCounts.length = 0;
+			this._ids = new Map();
+			this._idPool = [];
+			this._pendingEvent = null;
 			this._released = true;
 		}
 
@@ -586,6 +586,9 @@
 		_makeFuncWrapper(id) {
 			const go = this;
 			return function() {
+				if (go._released) {
+					throw new Error("Go instance has been released");
+				}
 				const event = { id: id, this: this, args: arguments };
 				go._pendingEvent = event;
 				go._resume();
