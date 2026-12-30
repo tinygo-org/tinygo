@@ -37,6 +37,13 @@ func main() {
 	esp.TIMG0.WDTWPROTECT.Set(0x50D83AA1)
 	esp.TIMG0.WDTCONFIG0.Set(0)
 
+	// The ROM can still be sending, and the baud rate depends on the clock. A core reset does not reset
+	// the RTC (ESP32 TRM v5.9 section 7.1). If the PLL is still on, waiting would lose readable text.
+	if esp.RTC_CNTL.GetCLK_CONF_SOC_CLK_SEL() == esp.RTC_CNTL_CLK_CONF_SOC_CLK_SEL_XTAL {
+		for esp.UART0.GetSTATUS_TXFIFO_CNT() != 0 || esp.UART0.GetSTATUS_ST_UTX_OUT() != 0 {
+		}
+	}
+
 	// Switch SoC clock source to PLL (instead of the default which is XTAL).
 	// This switches the CPU (and APB) clock from 40MHz to 80MHz.
 	// Options:
