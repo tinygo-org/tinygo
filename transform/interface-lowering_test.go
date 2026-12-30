@@ -816,3 +816,111 @@ define ptr @useElem(ptr %t) {
 		})
 	}
 }
+
+// A comparison reads only the descriptors of structs and arrays.
+func TestInterfaceLoweringComparedTypeData(t *testing.T) {
+	t.Parallel()
+
+	const header = `
+target datalayout = "e-m:e-p:32:32-i64:64-v128:64:128-a:0:32-n32-S64"
+target triple = "armv7m-none-eabi"
+
+@"reflect/types.type:pointer:basic:int" = linkonce_odr constant { i8, i8, i16, ptr } { i8 -43, i8 0, i16 0, ptr @"reflect/types.type:basic:int" }, align 4
+@"reflect/types.type:basic:int" = linkonce_odr constant { i8, ptr } { i8 -62, ptr null }, align 4
+@"reflect/types.type:struct:{x:basic:int8}" = linkonce_odr constant { i8, i8, i16, ptr } { i8 90, i8 0, i16 0, ptr @"reflect/types.type:basic:int8" }, align 4
+@"reflect/types.type:basic:int8" = linkonce_odr constant { i8, ptr } { i8 -61, ptr null }, align 4
+@"reflect/types.type:array:1:basic:int16" = linkonce_odr constant { i8, i8, i16, ptr } { i8 87, i8 0, i16 0, ptr @"reflect/types.type:basic:int16" }, align 4
+@"reflect/types.type:basic:int16" = linkonce_odr constant { i8, ptr } { i8 -60, ptr null }, align 4
+
+define ptr @pointerType() {
+  ret ptr @"reflect/types.type:pointer:basic:int"
+}
+
+define ptr @structType() {
+  ret ptr @"reflect/types.type:struct:{x:basic:int8}"
+}
+
+define ptr @arrayType() {
+  ret ptr @"reflect/types.type:array:1:basic:int16"
+}
+
+define internal ptr @elem(ptr %t) "tinygo-reads-type-data" {
+  %field = getelementptr inbounds { i8, i8, i16, ptr }, ptr %t, i32 0, i32 3
+  %elem = load ptr, ptr %field, align 4
+  ret ptr %elem
+}
+
+define internal ptr @size(ptr %t) "tinygo-reads-type-data" {
+  %elem = call ptr @elem(ptr %t)
+  ret ptr %elem
+}
+
+define internal ptr @other(ptr %t) {
+  %elem = call ptr @elem(ptr %t)
+  ret ptr %elem
+}
+
+define ptr @compare(ptr %t) "tinygo-compares-type-data" {
+  %elem = call ptr @size(ptr %t)
+  ret ptr %elem
+}
+`
+
+	for _, tc := range []struct {
+		name string
+		ir   string
+		keep bool // keep the data of all types
+	}{
+		{name: "compared"},
+		{
+			name: "also read",
+			ir:   "define ptr @read(ptr %t) {\n  %elem = call ptr @elem(ptr %t)\n  ret ptr %elem\n}\n",
+			keep: true,
+		},
+		{
+			name: "also read by a function that a comparison calls",
+			ir:   "define ptr @compareOther(ptr %t) \"tinygo-compares-type-data\" {\n  %elem = call ptr @other(ptr %t)\n  ret ptr %elem\n}\n",
+			keep: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := llvm.NewContext()
+			defer ctx.Dispose()
+			path := filepath.Join(t.TempDir(), "in.ll")
+			if err := os.WriteFile(path, []byte(header+tc.ir), 0o666); err != nil {
+				t.Fatal(err)
+			}
+			buf, err := llvm.NewMemoryBufferFromFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mod, err := ctx.ParseIR(buf)
+			if err != nil {
+				t.Fatalf("could not load module:\n%v", err)
+			}
+			defer mod.Dispose()
+
+			if err := transform.LowerInterfaces(mod, defaultTestConfig); err != nil {
+				t.Fatal(err)
+			}
+			po := llvm.NewPassBuilderOptions()
+			defer po.Dispose()
+			if err := mod.RunPasses("globaldce", llvm.TargetMachine{}, po); err != nil {
+				t.Fatal(err)
+			}
+			if err := llvm.VerifyModule(mod, llvm.PrintMessageAction); err != nil {
+				t.Fatal("IR verification failed")
+			}
+			for name, want := range map[string]bool{
+				"reflect/types.type:basic:int":   tc.keep,
+				"reflect/types.type:basic:int8":  true,
+				"reflect/types.type:basic:int16": true,
+			} {
+				if got := !mod.NamedGlobal(name).IsNil(); got != want {
+					t.Errorf("%s kept: got %v, want %v", name, got, want)
+				}
+			}
+		})
+	}
+}

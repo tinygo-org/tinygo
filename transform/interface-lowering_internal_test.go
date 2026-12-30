@@ -584,10 +584,10 @@ define internal void @makeFunc() "tinygo-reflect-makefunc" {
 	for _, tc := range []struct {
 		name string
 		ir   string
-		want bool
+		want typeDataUsage
 	}{
-		{"unused", ir, false},
-		{"used", ir + "define void @useMakeFunc() {\n  call void @makeFunc()\n  ret void\n}\n", true},
+		{"unused", ir, typeDataUnused},
+		{"used", ir + "define void @useMakeFunc() {\n  call void @makeFunc()\n  ret void\n}\n", typeDataRead},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

@@ -450,6 +450,12 @@ const WritesConsoleOnlyAttrName = "tinygo-writes-console-only"
 // They read fields of a type descriptor after the kind and the type ID.
 const ReadsTypeDataAttrName = "tinygo-reads-type-data"
 
+// ComparesTypeDataAttrName is set on functions with
+// //go:attribute compares-type-data. They and the functions with
+// ReadsTypeDataAttrName that they call read these fields only from the
+// descriptors of structs and arrays.
+const ComparesTypeDataAttrName = "tinygo-compares-type-data"
+
 // NoHeapAttrName is a string function attribute set by the compiler on
 // functions with the //go:noheap pragma. LLVM ignores it.
 const NoHeapAttrName = "tinygo-noheap"

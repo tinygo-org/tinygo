@@ -553,16 +553,16 @@ func (p *lowerInterfacesPass) run(reflectMethods bool) error {
 	// The changes since the analysis cannot make reflect.MakeFunc reachable.
 	p.createReflectMakeFuncLinks(typeNames, usage.makeFunc)
 
-	if !usage.typeData {
-		p.stripTypeData(typeNames)
+	if usage.typeData != typeDataRead {
+		p.stripTypeData(typeNames, usage.typeData)
 	}
 
 	return nil
 }
 
 // stripTypeData removes all fields except the kind and the type ID from each
-// type descriptor.
-func (p *lowerInterfacesPass) stripTypeData(typeNames []string) {
+// type descriptor. It keeps structs and arrays if the program compares them.
+func (p *lowerInterfacesPass) stripTypeData(typeNames []string, usage typeDataUsage) {
 	i8 := p.ctx.Int8Type()
 	for _, name := range typeNames {
 		old := p.types[name].typecode
@@ -572,6 +572,9 @@ func (p *lowerInterfacesPass) stripTypeData(typeNames []string) {
 		}
 		init := old.Initializer()
 		if init.Type().TypeKind() != llvm.StructTypeKind {
+			continue
+		}
+		if usage == typeDataCompared && isComparedByData(init.AggregateElement(0)) {
 			continue
 		}
 		// getTypeCode adds up to MaxTypePointerDepth-1 to the descriptor address.
@@ -588,6 +591,18 @@ func (p *lowerInterfacesPass) stripTypeData(typeNames []string) {
 		}
 		p.types[name].typecode = p.replaceTypecode(old, p.ctx.ConstStruct(fields, false))
 	}
+}
+
+// isComparedByData reports whether comparing or hashing a value reads more than
+// the kind of its type. The descriptor starts with the metadata byte.
+func isComparedByData(metadata llvm.Value) bool {
+	const (
+		kindMask   = 31
+		kindArray  = 23
+		kindStruct = 26
+	)
+	kind := metadata.ZExtValue() & kindMask
+	return kind == kindArray || kind == kindStruct
 }
 
 // replaceTypecode replaces a type descriptor with one that has another type.
@@ -769,9 +784,18 @@ type reflectionUsage struct {
 	methodNames      map[string]struct{} // nil selects all exported methods
 	makeFunc         bool
 	interfaceMethods bool
-	typeData         bool
+	typeData         typeDataUsage
 	reached          map[llvm.Value]reachability
 }
+
+// typeDataUsage describes which type descriptors need their data.
+type typeDataUsage uint8
+
+const (
+	typeDataUnused   typeDataUsage = iota
+	typeDataCompared               // structs and arrays, see isComparedByData
+	typeDataRead                   // all types
+)
 
 // reachability is how analyzeReflection reached a value.
 type reachability uint8
@@ -780,7 +804,7 @@ const (
 	_ reachability = iota // not reached
 
 	// partlyReachable marks a type descriptor that only other descriptors
-	// refer to.
+	// refer to, and a function that reads type data only for a comparison.
 	partlyReachable
 
 	reachable
@@ -926,8 +950,16 @@ func analyzeReflection(mod llvm.Module, stage interfaceLoweringStage) reflection
 				}
 				delete(uncalled, stub.Invoke)
 			}
-			if !v.GetStringAttributeAtIndex(-1, llvmutil.ReadsTypeDataAttrName).IsNil() {
-				usage.typeData = true
+			compares := !v.GetStringAttributeAtIndex(-1, llvmutil.ComparesTypeDataAttrName).IsNil()
+			// Only a comparison calls this function, so it reads structs and arrays only.
+			if readsTypeData(v) && seen[v] == partlyReachable {
+				compares = true
+			}
+			switch {
+			case compares:
+				usage.typeData = max(usage.typeData, typeDataCompared)
+			case readsTypeData(v):
+				usage.typeData = typeDataRead
 			}
 			_, dynamicMethod := attrs["tinygo-reflect-method"]
 			// Interface lowering keeps all methods for reflect.StructOf.
@@ -957,7 +989,13 @@ func analyzeReflection(mod llvm.Module, stage interfaceLoweringStage) reflection
 			for bb := range llvmutil.BasicBlocks(v) {
 				for inst := range llvmutil.Instructions(bb) {
 					for i := range inst.OperandsCount() {
-						enqueue(inst.Operand(i))
+						operand := inst.Operand(i)
+						// Another caller of this function can still make it reachable.
+						if compares && !operand.IsAFunction().IsNil() && readsTypeData(operand) {
+							enqueueAs(operand, partlyReachable)
+							continue
+						}
+						enqueue(operand)
 					}
 				}
 			}
@@ -1030,6 +1068,10 @@ func analyzeReflection(mod llvm.Module, stage interfaceLoweringStage) reflection
 func isMakeFuncAdapter(v llvm.Value) bool {
 	name := v.Name()
 	return strings.HasPrefix(name, "reflect/makefunc:") || strings.HasPrefix(name, "reflect/dynamicmethod.link:")
+}
+
+func readsTypeData(fn llvm.Value) bool {
+	return !fn.GetStringAttributeAtIndex(-1, llvmutil.ReadsTypeDataAttrName).IsNil()
 }
 
 func (p *lowerInterfacesPass) usesReflectStructOf() bool {

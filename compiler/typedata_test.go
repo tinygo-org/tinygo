@@ -10,7 +10,8 @@ import (
 )
 
 // TestReadsTypeData checks that each function in internal/reflectlite that
-// converts a pointer to a type descriptor has //go:attribute reads-type-data.
+// converts a pointer to a type descriptor has //go:attribute reads-type-data
+// or compares-type-data.
 // Interface lowering removes the descriptor fields if it finds no such function.
 func TestReadsTypeData(t *testing.T) {
 	t.Parallel()
@@ -83,11 +84,14 @@ func TestReadsTypeData(t *testing.T) {
 			marked := false
 			if fn.Doc != nil {
 				for _, comment := range fn.Doc.List {
-					marked = marked || comment.Text == "//go:attribute reads-type-data"
+					switch comment.Text {
+					case "//go:attribute reads-type-data", "//go:attribute compares-type-data":
+						marked = true
+					}
 				}
 			}
 			if !marked {
-				t.Errorf("%s: %s reads a type descriptor without //go:attribute reads-type-data", fset.Position(fn.Pos()), fn.Name.Name)
+				t.Errorf("%s: %s reads a type descriptor without //go:attribute reads-type-data or compares-type-data", fset.Position(fn.Pos()), fn.Name.Name)
 			}
 		}
 	}
