@@ -1,4 +1,4 @@
-//go:build atsamd21 || nrf51 || py32
+//go:build cortexm && armv6m
 
 package runtime
 
