@@ -19,14 +19,13 @@ on:
         type: boolean
         default: false
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
   llvm:
     name: build-push-llvm
     if: github.repository == 'tinygo-org/tinygo'
+    concurrency:
+      group: ${{ github.workflow }}-llvm-${{ github.ref }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       packages: write
@@ -82,6 +81,9 @@ jobs:
   push_to_registry:
     name: build-push-dev
     needs: llvm
+    concurrency:
+      group: ${{ github.workflow }}-dev-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     permissions:
       packages: write
