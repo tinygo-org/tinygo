@@ -36,7 +36,8 @@ import (
 type Program struct {
 	config               *compileopts.Config
 	typeChecker          types.Config
-	goroot               string // synthetic GOROOT
+	goroot               string            // synthetic GOROOT
+	gorootLinks          map[string]string // entries of goroot (relative path) to their source
 	workingDir           string
 	analysis             bool
 	overlay              map[string][]byte
@@ -137,7 +138,7 @@ func Load(config *compileopts.Config, inputPkg string, typeChecker types.Config)
 }
 
 func load(config *compileopts.Config, inputs []string, typeChecker types.Config, analysis bool, overlay map[string][]byte) (*Program, error) {
-	goroot, err := GetCachedGoroot(config)
+	goroot, gorootLinks, err := getCachedGoroot(config)
 	if err != nil {
 		return nil, err
 	}
@@ -157,6 +158,7 @@ func load(config *compileopts.Config, inputs []string, typeChecker types.Config,
 		config:               config,
 		typeChecker:          typeChecker,
 		goroot:               goroot,
+		gorootLinks:          gorootLinks,
 		workingDir:           wd,
 		Packages:             make(map[string]*Package),
 		fset:                 token.NewFileSet(),
@@ -319,8 +321,17 @@ func load(config *compileopts.Config, inputs []string, typeChecker types.Config,
 func (p *Program) getOriginalPath(path string) string {
 	originalPath := path
 	if strings.HasPrefix(path, p.goroot+string(filepath.Separator)) {
-		// If this file is part of the synthetic GOROOT, try to infer the
-		// original path.
+		// Use the link that contains this path. The name alone can't tell
+		// which tree a file came from when both trees have it, and on Windows
+		// the link may be a copy.
+		for dir := path[len(p.goroot)+1:]; dir != "." && dir != string(filepath.Separator); dir = filepath.Dir(dir) {
+			if src, ok := p.gorootLinks[dir]; ok {
+				return filepath.Join(src, path[len(p.goroot)+1+len(dir):])
+			}
+		}
+
+		// The path is a directory created in the synthetic GOROOT, so it has
+		// no single source. Prefer TinyGo's directory if there is one.
 		relpath := path[len(filepath.Join(p.goroot, "src"))+1:]
 		realgorootPath := filepath.Join(goenv.Get("GOROOT"), "src", relpath)
 		if _, err := os.Stat(realgorootPath); err == nil {
@@ -507,6 +518,25 @@ func (s *lockedSizes) Sizeof(typ types.Type) int64 {
 // that if it is part of the cached GOROOT, its real location is returned.
 func (p *Package) OriginalDir() string {
 	return strings.TrimSuffix(p.program.getOriginalPath(p.Dir+string(os.PathSeparator)), string(os.PathSeparator))
+}
+
+// OriginalSourceDirs returns the real directories of the package's Go files.
+// A package in a merged GOROOT directory has files in both GOROOT and
+// TINYGOROOT.
+func (p *Package) OriginalSourceDirs() []string {
+	var dirs []string
+	for _, files := range [][]string{p.GoFiles, p.CgoFiles} {
+		for _, name := range files {
+			if !filepath.IsAbs(name) {
+				name = filepath.Join(p.Dir, name)
+			}
+			dir := filepath.Dir(p.program.getOriginalPath(name))
+			if !slices.Contains(dirs, dir) {
+				dirs = append(dirs, dir)
+			}
+		}
+	}
+	return dirs
 }
 
 // OriginalModuleDir returns the real module directory.

@@ -35,16 +35,27 @@ import (
 
 var gorootCreateMutex sync.Mutex
 
+// gorootLinkFormat is part of the cache key. Change it when the way links are
+// written changes, so that old cached GOROOTs are not reused.
+const gorootLinkFormat = "relative-1"
+
 // GetCachedGoroot creates a new GOROOT by merging both the standard GOROOT and
 // the GOROOT from TinyGo using lots of symbolic links.
 func GetCachedGoroot(config *compileopts.Config) (string, error) {
+	goroot, _, err := getCachedGoroot(config)
+	return goroot, err
+}
+
+// getCachedGoroot is like GetCachedGoroot, but also returns where each entry
+// of the merged GOROOT comes from, keyed by its path relative to that GOROOT.
+func getCachedGoroot(config *compileopts.Config) (string, map[string]string, error) {
 	goroot := goenv.Get("GOROOT")
 	if goroot == "" {
-		return "", errors.New("could not determine GOROOT")
+		return "", nil, errors.New("could not determine GOROOT")
 	}
 	tinygoroot := goenv.Get("TINYGOROOT")
 	if tinygoroot == "" {
-		return "", errors.New("could not determine TINYGOROOT")
+		return "", nil, errors.New("could not determine TINYGOROOT")
 	}
 
 	// Find the overrides needed for the goroot.
@@ -53,15 +64,21 @@ func GetCachedGoroot(config *compileopts.Config) (string, error) {
 	// Resolve the merge links within the goroot.
 	merge, err := listGorootMergeLinks(goroot, tinygoroot, overrides)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
+	cachedgoroot, err := createCachedGoroot(overrides, merge)
+	return cachedgoroot, merge, err
+}
 
+// createCachedGoroot creates the merged GOROOT for these links, or returns an
+// existing one.
+func createCachedGoroot(overrides map[string]gorootOverride, merge map[string]string) (string, error) {
 	// Hash the merge links to create a cache key.
 	data, err := json.Marshal(merge)
 	if err != nil {
 		return "", err
 	}
-	hash := sha512.Sum512_256(data)
+	hash := sha512.Sum512_256(append(data, gorootLinkFormat...))
 
 	// Do not try to create the cached GOROOT in parallel, that's only a waste
 	// of I/O bandwidth and thus speed. Instead, use a mutex to make sure only
@@ -114,9 +131,25 @@ func GetCachedGoroot(config *compileopts.Config) (string, error) {
 		}
 	}
 
-	// Create all symlinks.
+	// Create all symlinks. Outside Windows they are relative, because wasmtime
+	// refuses to follow absolute symlinks inside a preopened directory. The
+	// temporary directory is renamed next to itself, so they stay valid.
+	linkBase := tmpgoroot
+	if runtime.GOOS != "windows" {
+		linkBase, err = filepath.EvalSymlinks(tmpgoroot)
+		if err != nil {
+			return "", err
+		}
+	}
 	for dst, src := range merge {
-		err := symlink(src, filepath.Join(tmpgoroot, dst))
+		target := src
+		if runtime.GOOS != "windows" {
+			target, err = filepath.Rel(filepath.Dir(filepath.Join(linkBase, dst)), src)
+			if err != nil {
+				return "", err
+			}
+		}
+		err := symlink(target, filepath.Join(tmpgoroot, dst))
 		if err != nil {
 			return "", err
 		}
@@ -151,81 +184,19 @@ func listGorootMergeLinks(goroot, tinygoroot string, overrides map[string]goroot
 	tinygoSrc := filepath.Join(tinygoroot, "src")
 	merges := make(map[string]string)
 	for dir, override := range overrides {
-		mode := override.mode
-		if mode == gorootOmit {
-			continue
-		}
-		if mode == gorootReplace {
+		var err error
+		switch override.mode {
+		case gorootOmit:
+		case gorootReplace:
 			// Use the TinyGo version.
 			merges[filepath.Join("src", dir)] = filepath.Join(tinygoSrc, dir)
-			continue
+		case gorootMergeSubdirs:
+			err = mergeSubdirLinks(merges, goSrc, tinygoSrc, dir, overrides)
+		case gorootMergeFiles:
+			err = mergeFileLinks(merges, goSrc, tinygoSrc, dir, override, overrides)
 		}
-
-		// Add files from TinyGo.
-		tinygoDir := filepath.Join(tinygoSrc, dir)
-		tinygoEntries, err := os.ReadDir(tinygoDir)
 		if err != nil {
 			return nil, err
-		}
-		var hasTinyGoFiles bool
-		for _, e := range tinygoEntries {
-			name := e.Name()
-			if e.IsDir() {
-				if mode == gorootMergeTests {
-					if _, ok := overrides[path.Join(dir, name)+"/"]; !ok {
-						merges[filepath.Join("src", dir, name)] = filepath.Join(tinygoDir, name)
-					}
-				}
-				continue
-			}
-
-			// Link this file.
-			merges[filepath.Join("src", dir, name)] = filepath.Join(tinygoDir, name)
-
-			hasTinyGoFiles = true
-		}
-
-		// Add entries from $GOROOT that are not overridden by TinyGo.
-		goDir := filepath.Join(goSrc, dir)
-		goEntries, err := os.ReadDir(goDir)
-		if err != nil {
-			return nil, err
-		}
-		for _, e := range goEntries {
-			name := e.Name()
-			if _, ok := overrides[path.Join(dir, name)+"/"]; ok {
-				// This entry is overridden by TinyGo.
-				// It has/will be merged elsewhere.
-				continue
-			}
-
-			dst := filepath.Join("src", dir, name)
-			isDir := e.IsDir()
-			if mode == gorootMergeTests {
-				if !isDir {
-					if !strings.HasSuffix(name, "_test.go") || slices.Contains(override.skipTestFiles, name) {
-						continue
-					}
-					if _, ok := merges[dst]; ok {
-						return nil, fmt.Errorf("goroot merge conflict: %s exists in both TinyGo and upstream Go; rename the TinyGo file or list %q in skipTestFiles", dst, name)
-					}
-				} else if _, ok := merges[dst]; ok {
-					continue
-				}
-			} else {
-				if _, ok := merges[dst]; ok {
-					continue
-				}
-				if hasTinyGoFiles && !isDir {
-					// Only merge files from Go if TinyGo does not have any files.
-					// Otherwise we'd end up with a weird mix from both Go
-					// implementations.
-					continue
-				}
-			}
-
-			// Add a link to this entry
-			merges[dst] = filepath.Join(goDir, name)
 		}
 	}
 
@@ -240,6 +211,124 @@ func listGorootMergeLinks(goroot, tinygoroot string, overrides map[string]goroot
 	}
 
 	return merges, nil
+}
+
+// mergeSubdirLinks links the TinyGo files of dir if there are any, and the
+// GOROOT files otherwise. GOROOT subdirectories are linked unless they are
+// overridden themselves.
+func mergeSubdirLinks(merges map[string]string, goSrc, tinygoSrc, dir string, overrides map[string]gorootOverride) error {
+	tinygoDir := filepath.Join(tinygoSrc, dir)
+	tinygoEntries, err := os.ReadDir(tinygoDir)
+	if err != nil {
+		return err
+	}
+	var hasTinyGoFiles bool
+	for _, e := range tinygoEntries {
+		if e.IsDir() {
+			continue
+		}
+		merges[filepath.Join("src", dir, e.Name())] = filepath.Join(tinygoDir, e.Name())
+		hasTinyGoFiles = true
+	}
+
+	goDir := filepath.Join(goSrc, dir)
+	goEntries, err := os.ReadDir(goDir)
+	if err != nil {
+		return err
+	}
+	for _, e := range goEntries {
+		name := e.Name()
+		if _, ok := overrides[path.Join(dir, name)+"/"]; ok {
+			// This entry is overridden by TinyGo and merged elsewhere.
+			continue
+		}
+		dst := filepath.Join("src", dir, name)
+		if _, ok := merges[dst]; ok {
+			continue
+		}
+		if hasTinyGoFiles && !e.IsDir() {
+			// Only merge files from Go if TinyGo does not have any files.
+			// Otherwise we'd end up with a weird mix from both Go
+			// implementations.
+			continue
+		}
+		merges[dst] = filepath.Join(goDir, name)
+	}
+	return nil
+}
+
+// mergeFileLinks links TinyGo files next to the GOROOT files of dir.
+//
+// With testsOnly, all TinyGo files and subdirectories are linked, and from
+// GOROOT only the *_test.go files and subdirectories. Otherwise only the
+// TinyGo files in addFiles are linked, next to every GOROOT entry. In both
+// cases the GOROOT files in skipFiles are left out, and a name that exists in
+// both trees is an error unless the GOROOT file is skipped.
+func mergeFileLinks(merges map[string]string, goSrc, tinygoSrc, dir string, override gorootOverride, overrides map[string]gorootOverride) error {
+	tinygoDir := filepath.Join(tinygoSrc, dir)
+	if override.testsOnly {
+		tinygoEntries, err := os.ReadDir(tinygoDir)
+		if err != nil {
+			return err
+		}
+		for _, e := range tinygoEntries {
+			name := e.Name()
+			if e.IsDir() {
+				if _, ok := overrides[path.Join(dir, name)+"/"]; ok {
+					continue
+				}
+			}
+			merges[filepath.Join("src", dir, name)] = filepath.Join(tinygoDir, name)
+		}
+	} else {
+		for _, name := range override.addFiles {
+			src := filepath.Join(tinygoDir, name)
+			if _, err := os.Stat(src); err != nil {
+				return fmt.Errorf("goroot merge: TinyGo file %s listed in addFiles: %w", path.Join(dir, name), err)
+			}
+			merges[filepath.Join("src", dir, name)] = src
+		}
+	}
+
+	goDir := filepath.Join(goSrc, dir)
+	goEntries, err := os.ReadDir(goDir)
+	if err != nil {
+		return err
+	}
+	skipped := make(map[string]bool, len(override.skipFiles))
+	for _, e := range goEntries {
+		name := e.Name()
+		if _, ok := overrides[path.Join(dir, name)+"/"]; ok {
+			// This entry is overridden by TinyGo and merged elsewhere.
+			continue
+		}
+		dst := filepath.Join("src", dir, name)
+		if e.IsDir() {
+			if _, ok := merges[dst]; !ok {
+				merges[dst] = filepath.Join(goDir, name)
+			}
+			continue
+		}
+		if slices.Contains(override.skipFiles, name) {
+			skipped[name] = true
+			continue
+		}
+		if override.testsOnly && !strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		if _, ok := merges[dst]; ok {
+			return fmt.Errorf("goroot merge conflict: %s exists in both TinyGo and upstream Go; rename the TinyGo file or list %q in skipFiles", dst, name)
+		}
+		merges[dst] = filepath.Join(goDir, name)
+	}
+	for _, name := range override.skipFiles {
+		// Catch upstream renames instead of silently linking both files.
+		// Test files may be missing, as Alpine ships GOROOT without them.
+		if !skipped[name] && !strings.HasSuffix(name, "_test.go") {
+			return fmt.Errorf("goroot merge: %s listed in skipFiles does not exist in %s", name, goDir)
+		}
+	}
+	return nil
 }
 
 // needsSyscallPackage returns whether the syscall package should be overridden
@@ -258,29 +347,49 @@ type gorootOverrideMode uint8
 const (
 	gorootReplace gorootOverrideMode = iota
 	gorootMergeSubdirs
-	gorootMergeTests
+	gorootMergeFiles
 	gorootOmit
 )
 
 type gorootOverride struct {
-	mode          gorootOverrideMode
-	skipTestFiles []string
+	mode      gorootOverrideMode
+	testsOnly bool     // gorootMergeFiles: link only *_test.go files from GOROOT
+	skipFiles []string // gorootMergeFiles: GOROOT files to leave out
+	addFiles  []string // gorootMergeFiles without testsOnly: TinyGo files to link
 }
 
-func gorootMergeTestsWith(skipTestFiles ...string) gorootOverride {
+func gorootMergeTestsWith(skipFiles ...string) gorootOverride {
 	return gorootOverride{
-		mode:          gorootMergeTests,
-		skipTestFiles: skipTestFiles,
+		mode:      gorootMergeFiles,
+		testsOnly: true,
+		skipFiles: skipFiles,
 	}
+}
+
+// addOverride adds an override for dir. Several features may add to the same
+// directory if they use the same mode; their file lists are combined.
+func addOverride(paths map[string]gorootOverride, dir string, o gorootOverride) {
+	old, ok := paths[dir]
+	if !ok {
+		paths[dir] = o
+		return
+	}
+	if old.mode != o.mode || old.testsOnly != o.testsOnly {
+		panic("loader: conflicting goroot overrides for " + dir)
+	}
+	old.skipFiles = append(slices.Clip(old.skipFiles), o.skipFiles...)
+	old.addFiles = append(slices.Clip(old.addFiles), o.addFiles...)
+	paths[dir] = old
 }
 
 // pathsToOverride returns the GOROOT directories overridden by TinyGo.
 //
 // gorootReplace links the TinyGo directory directly, gorootMergeSubdirs merges
-// subdirectories, and gorootMergeTests keeps TinyGo's implementation while
-// linking *_test.go files and subdirectories from GOROOT. Upstream test files
-// that TinyGo replaces or omits must be listed in skipTestFiles. gorootOmit
-// leaves the directory out of the merged GOROOT.
+// subdirectories, and gorootMergeFiles links named TinyGo files next to the
+// GOROOT files, leaving out the GOROOT files in skipFiles. The testsOnly
+// variant (gorootMergeTestsWith) keeps TinyGo's implementation while linking
+// *_test.go files and subdirectories from GOROOT. gorootOmit leaves the
+// directory out of the merged GOROOT.
 func pathsToOverride(config *compileopts.Config) map[string]gorootOverride {
 	replace := gorootOverride{mode: gorootReplace}
 	mergeSubdirs := gorootOverride{mode: gorootMergeSubdirs}
@@ -366,7 +475,22 @@ func pathsToOverride(config *compileopts.Config) map[string]gorootOverride {
 		paths["internal/syscall/unix/"] = replace
 	}
 
+	if usesNonhostedTime(config) {
+		addOverride(paths, "time/", gorootOverride{
+			mode:      gorootMergeFiles,
+			skipFiles: []string{"zoneinfo_unix.go", "zoneinfo_unix_test.go"},
+			addFiles:  []string{"zoneinfo_tinygo.go"},
+		})
+	}
+
 	return paths
+}
+
+// usesNonhostedTime returns whether the target builds time/zoneinfo_unix.go
+// although syscall.Open always fails (src/syscall/syscall_nonhosted.go).
+func usesNonhostedTime(config *compileopts.Config) bool {
+	tags := config.BuildTags()
+	return config.GOOS() == "linux" && (slices.Contains(tags, "baremetal") || slices.Contains(tags, "wasm_unknown"))
 }
 
 // symlink creates a symlink or something similar. On Unix-like systems, it
