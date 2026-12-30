@@ -366,15 +366,25 @@ func Sizes(machine llvm.TargetMachine) types.Sizes {
 		panic("unknown pointer size")
 	}
 
-	// Construct a complex128 type because that's likely the type with the
-	// biggest alignment on most/all ABIs.
 	ctx := llvm.NewContext()
 	defer ctx.Dispose()
-	complex128Type := ctx.StructType([]llvm.Type{ctx.DoubleType(), ctx.DoubleType()}, false)
+	alignment := func(t llvm.Type) int64 {
+		return int64(targetData.ABITypeAlignment(t))
+	}
 	return &stdSizes{
 		IntSize:  int64(intWidth / 8),
 		PtrSize:  int64(targetData.PointerSize()),
-		MaxAlign: int64(targetData.ABITypeAlignment(complex128Type)),
+		PtrAlign: alignment(llvm.PointerType(ctx.Int8Type(), 0)),
+		IntAlign: [...]int64{
+			1: alignment(ctx.Int8Type()),
+			2: alignment(ctx.Int16Type()),
+			4: alignment(ctx.Int32Type()),
+			8: alignment(ctx.Int64Type()),
+		},
+		FloatAlign: [...]int64{
+			4: alignment(ctx.FloatType()),
+			8: alignment(ctx.DoubleType()),
+		},
 	}
 }
 
