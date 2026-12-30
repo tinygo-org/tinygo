@@ -576,7 +576,7 @@ func run(goTool, tinygo string, extra []string, opts options) error {
 	}
 	// Linking one package uses one CPU, so commands with one package overlap.
 	var wg sync.WaitGroup
-	sema := make(chan struct{}, 2)
+	sema := make(chan struct{}, runtime.NumCPU())
 	for i, command := range commands {
 		args := append(append([]string{"test"}, extra...), command...)
 		if opts.bench {
