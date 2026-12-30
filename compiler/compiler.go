@@ -354,7 +354,10 @@ func NewTargetMachine(config *Config) (llvm.TargetMachine, error) {
 func Sizes(machine llvm.TargetMachine) types.Sizes {
 	targetData := machine.CreateTargetData()
 	defer targetData.Dispose()
+	return sizesFromLayout(targetData)
+}
 
+func sizesFromLayout(targetData llvm.TargetData) types.Sizes {
 	var intWidth int
 	if targetData.PointerSize() <= 4 {
 		// 8, 16, 32 bits targets
