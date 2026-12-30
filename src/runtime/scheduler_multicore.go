@@ -234,7 +234,9 @@ func scheduler(_ bool) {
 				setCurrentTask(sleepingTask)
 				sleepingTask.RunState = task.RunStateRunning
 				schedulerLock.Unlock() // unlock before resuming, Pause() will lock again
+				cpuLoadResume(sleepingTask)
 				sleepingTask.Resume()
+				cpuLoadSwitch(cpuLoadSched)
 				setCurrentTask(nil)
 				continue
 			}
@@ -266,7 +268,9 @@ func scheduler(_ bool) {
 			setCurrentTask(runnable)
 			runnable.RunState = task.RunStateRunning
 			schedulerLock.Unlock() // unlock before resuming, Pause() will lock again
+			cpuLoadResume(runnable)
 			runnable.Resume()
+			cpuLoadSwitch(cpuLoadSched)
 			setCurrentTask(nil)
 
 			continue

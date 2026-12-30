@@ -1,4 +1,4 @@
-//go:build (scheduler.tasks || scheduler.cores) && (esp32 || esp32s3)
+//go:build (scheduler.tasks || scheduler.cores) && (esp32 || esp32s3 || (xtensa && platformhooks))
 
 package task
 

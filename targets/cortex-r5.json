@@ -1,0 +1,38 @@
+{
+	"inheritable-only": true,
+	"llvm-target": "armv7r-unknown-none-eabihf",
+	"cpu": "cortex-r5",
+	"features": "+armv7-r,+vfp3d16,+fp64,-d32,-neon,-thumb-mode",
+	"goos": "linux",
+	"goarch": "arm",
+	"opt": "z",
+	"build-tags": ["cortexr", "baremetal", "linux", "arm", "platformhooks"],
+	"linker": "ld.lld",
+	"rtlib": "compiler-rt",
+	"libc": "picolibc",
+	"scheduler": "tasks",
+	"gc": "conservative",
+	"default-stack-size": 8192,
+	"cflags": [
+		"-mcpu=cortex-r5",
+		"-mfpu=vfpv3-d16",
+		"-mfloat-abi=hard",
+		"-marm",
+		"-Werror",
+		"-fshort-enums",
+		"-fomit-frame-pointer",
+		"-fno-exceptions",
+		"-fno-unwind-tables",
+		"-fno-asynchronous-unwind-tables",
+		"-ffunction-sections",
+		"-fdata-sections"
+	],
+	"ldflags": [
+		"--gc-sections"
+	],
+	"extra-files": [
+		"src/runtime/asm_arm.S",
+		"src/internal/task/task_stack_arm.S"
+	],
+	"gdb": ["gdb-multiarch", "arm-none-eabi-gdb", "gdb"]
+}

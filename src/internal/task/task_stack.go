@@ -101,6 +101,7 @@ var startTask [0]uint8
 func start(fn uintptr, args unsafe.Pointer, stackSize uintptr) {
 	t := &Task{}
 	inheritSynctest(t)
+	inheritWorkload(t)
 	addLiveTask(t)
 	t.state.initialize(t, fn, args, stackSize)
 	scheduleTask(t)

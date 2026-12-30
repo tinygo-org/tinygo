@@ -235,7 +235,9 @@ func scheduler(returnAtDeadlock bool) {
 					// JavaScript is treated specially, see below.
 					return
 				}
+				prev := cpuLoadSwitch(cpuLoadIdle)
 				waitForEvents()
+				cpuLoadSwitch(prev)
 				continue
 			}
 
@@ -262,7 +264,9 @@ func scheduler(returnAtDeadlock bool) {
 				}
 			}
 			if timeLeft > 0 {
+				prev := cpuLoadSwitch(cpuLoadIdle)
 				sleepTicks(timeLeft)
+				cpuLoadSwitch(prev)
 				if asyncScheduler {
 					// The sleepTicks function above only sets a timeout at
 					// which point the scheduler will be called again. It does
@@ -276,7 +280,9 @@ func scheduler(returnAtDeadlock bool) {
 
 		// Run the given task.
 		scheduleLogTask("  run:", t)
+		cpuLoadResume(t)
 		t.Resume()
+		cpuLoadSwitch(cpuLoadSched)
 
 		// The last call to Resume() was a signal to stop the scheduler since a
 		// //go:wasmexport function returned.
@@ -314,10 +320,12 @@ func sleep(duration int64) {
 // run is called by the program entry point to execute the go program.
 // With a scheduler, init and the main function are invoked in a goroutine before starting the scheduler.
 func run() {
+	platformInit0()
 	initRand()
 	initHeap()
 	go func() {
 		initAll()
+		platformInit1()
 		callMain()
 		mainExited = true
 	}()

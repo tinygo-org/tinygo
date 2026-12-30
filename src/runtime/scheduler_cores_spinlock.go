@@ -1,4 +1,4 @@
-//go:build (scheduler.cores && !rp2040 && !rp2350) || (tinygo.riscv && qemu)
+//go:build (scheduler.cores && !rp2040 && !rp2350 && !platform.hwspinlock) || (tinygo.riscv && qemu)
 
 package runtime
 

@@ -40,6 +40,10 @@ type Task struct {
 	// It fits in the padding before DeferFrame, and is empty for other schedulers.
 	Affinity Affinity
 
+	// Workload is the CPU load accounting group. Like Affinity, it uses padding,
+	// and is empty when accounting is off.
+	Workload Workload
+
 	// DeferFrame stores a pointer to the (stack allocated) defer frame of the
 	// goroutine that is used for the recover builtin.
 	DeferFrame unsafe.Pointer
