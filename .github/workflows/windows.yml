@@ -118,7 +118,7 @@ jobs:
           path: build/
         # This build is already unzipped.
       - name: Test stdlib packages
-        run: make tinygo-test TINYGO=$(PWD)/build/tinygo/bin/tinygo STDLIB_TEST_FLAGS="-shard=${{ matrix.shard }}"
+        run: make tinygo-test TINYGO=$(PWD)/build/tinygo/bin/tinygo TEST_ADDITIONAL_FLAGS=-no-debug STDLIB_TEST_FLAGS="-shard=${{ matrix.shard }}"
 
   stdlib-wasi-test-windows:
     if: github.event_name != 'pull_request'
