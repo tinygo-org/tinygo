@@ -79,8 +79,9 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	r.skipPackage("embed")
 	// BoringCrypto's cache tests reference the missing registerCache symbol.
 	r.skipPackage("crypto/internal/boring/...")
+	// These tests are for the go command, not for TinyGo.
+	r.skipPackage("internal/coverage/cfile")
 	if !linux {
-		r.skipPackage("internal/coverage/cfile")
 		r.skipPackage("internal/coverage/pods")
 		r.skipPackage("internal/coverage/test")
 	}
