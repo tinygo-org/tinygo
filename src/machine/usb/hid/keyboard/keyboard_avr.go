@@ -18,9 +18,9 @@ import (
 )
 
 // queue waits for space, because the queue is small on AVR. It drops the report
-// after about 0.1s if the host does not read.
+// after about 0.2s if the host does not read.
 func (kb *keyboard) queue(b []byte) {
-	for i := uint16(0); i < 50000; i++ {
+	for i := uint32(0); i < 100000; i++ {
 		mask := interrupt.Disable()
 		done := true
 		if kb.waitTxc {
