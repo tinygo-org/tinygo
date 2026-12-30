@@ -289,6 +289,13 @@ func TestBuild(t *testing.T) {
 			})
 		}
 
+		t.Run("panicyield.go", func(t *testing.T) {
+			t.Parallel()
+			opts := optionsFromTarget("cortex-m-qemu", sema)
+			emuCheck(t, opts)
+			runCrashTest("panicyield.go", t, opts)
+		})
+
 		t.Run("scheduler=none-uefi", func(t *testing.T) {
 			t.Parallel()
 			opts := optionsFromTarget("uefi-amd64", sema)

@@ -99,6 +99,10 @@ func scheduleTaskNoWake(t *task.Task) {
 }
 
 func Gosched() {
+	// Another goroutine could stop the program before the panic message is complete.
+	if inPanicMessage() {
+		return
+	}
 	runqueue.Push(task.Current())
 	task.Pause()
 }

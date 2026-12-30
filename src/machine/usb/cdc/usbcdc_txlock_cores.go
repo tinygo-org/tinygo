@@ -5,7 +5,11 @@ package cdc
 import (
 	"runtime/interrupt"
 	"sync/atomic"
+	_ "unsafe"
 )
+
+//go:linkname yield runtime.yield
+func yield()
 
 // txLock lets one writer at a time put into tx, which has a single producer.
 var txLock atomic.Uint32
@@ -17,7 +21,8 @@ func lockTx() bool {
 		return false
 	}
 	for !txLock.CompareAndSwap(0, 1) {
-		gosched()
+		// gosched does not yield while a panic message is printed, but the holder may need this core.
+		yield()
 	}
 	return true
 }
