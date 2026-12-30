@@ -116,6 +116,9 @@
 					return f;
 				}
 
+				if (this._released) {
+					throw new Error("Go instance has been released");
+				}
 				const id = v_ref & 0xffffffffn;
 				return this._values[id];
 			}
@@ -151,6 +154,9 @@
 						return (nanHead << 32n) | 4n;
 				}
 
+				if (this._released) {
+					throw new Error("Go instance has been released");
+				}
 				let id = this._ids.get(v);
 				if (id === undefined) {
 					id = this._idPool.pop();
@@ -286,7 +292,7 @@
 						this._scheduledWakeupDue = due;
 						this._scheduledWakeup = setTimeout(() => {
 							this._scheduledWakeup = undefined;
-							if (this.exited) return;
+							if (this.exited || this._released) return;
 							try {
 								this._inst.exports.go_scheduler();
 							} catch (e) {
@@ -297,8 +303,7 @@
 
 					// func finalizeRef(v ref)
 					"syscall/js.finalizeRef": (v_ref) => {
-						// Note: TinyGo does not support finalizers so this is only called
-						// for one specific case, by js.go:jsString. and can/might leak memory.
+						if (this._released) return;
 						const id = v_ref & 0xffffffffn;
 						if (this._goRefCounts?.[id] !== undefined) {
 							this._goRefCounts[id]--;
@@ -499,10 +504,12 @@
 				globalThis,
 				this,
 			];
+			this._predefinedValueCount = this._values.length; // releaseBridge never releases these
 			this._goRefCounts = []; // number of references that Go has to a JS value, indexed by reference id
 			this._ids = new Map();  // mapping from JS values to reference ids
 			this._idPool = [];      // unused ids that have been garbage collected
 			this.exited = false;    // whether the Go program has exited
+			this._released = false; // whether releaseBridge has run
 			// A wakeup left pending by a previous run would otherwise suppress the
 			// first one this run asks for, and the scheduler would never start.
 			if (this._scheduledWakeup !== undefined) {
@@ -539,7 +546,30 @@
 			}
 		}
 
+		// Call releaseBridge when the host is done with this instance.
+		// It drops dynamic JS references and cancels the pending wakeup.
+		// Further access to the reference table throws, but this does not
+		// disable WebAssembly exports that run without the bridge.
+		releaseBridge() {
+			if (!this._values || this._released) {
+				return;
+			}
+			if (this._scheduledWakeup !== undefined) {
+				clearTimeout(this._scheduledWakeup);
+				this._scheduledWakeup = undefined;
+			}
+			this._values.length = this._predefinedValueCount;
+			this._goRefCounts.length = 0;
+			this._ids = new Map();
+			this._idPool = [];
+			this._pendingEvent = null;
+			this._released = true;
+		}
+
 		_resume() {
+			if (this._released) {
+				throw new Error("Go instance has been released");
+			}
 			if (this.exited) {
 				throw new Error("Go program has already exited");
 			}
@@ -556,6 +586,9 @@
 		_makeFuncWrapper(id) {
 			const go = this;
 			return function() {
+				if (go._released) {
+					throw new Error("Go instance has been released");
+				}
 				const event = { id: id, this: this, args: arguments };
 				go._pendingEvent = event;
 				go._resume();

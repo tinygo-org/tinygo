@@ -456,6 +456,44 @@ func TestWasmExit(t *testing.T) {
 	}
 }
 
+// Test that stopping a module releases the bridge slots held by the stacks of
+// goroutines that will never run again. The host calls go.releaseBridge()
+// once it is done with each instance.
+func TestGCStacksBridge(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("node not found")
+	}
+
+	program := buildProgram(t, "testdata/gcstacks-bridge.go", optionsFromTarget("wasm", sema))
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "node", "--expose-gc", "testdata/gcstacks-bridge.js", program)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("failed to run node: %v\n%s", err, output)
+	}
+	checkOutputData(t, []byte("bridge slots released\n"), output)
+}
+
+func TestWasmReleaseBridgeReactor(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("node not found")
+	}
+	options := optionsFromTarget("wasm", sema)
+	options.BuildMode = "c-shared"
+	program := buildProgram(t, "testdata/gcstacks-bridge.go", options)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "node", "testdata/gcstacks-bridge.js", program, "reactor")
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, output)
+	}
+	checkOutputData(t, []byte("reactor bridge released\n"), output)
+}
+
 func TestWASIPanicTraceback(t *testing.T) {
 	t.Parallel()
 
