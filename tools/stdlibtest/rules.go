@@ -47,6 +47,15 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	r.skipPackage("crypto/internal/upki")
 	// Go 1.28 needs internal/synctest.isInBubble and internal/runtime/atomic.Loadint32.
 	r.skipPackage("internal/synctest")
+	// TinyGo turns off the simdstable experiment. That excludes every file of these packages.
+	r.skipPackage("simd")
+	r.skipPackage("simd/archsimd")
+	r.skipPackage("simd/archsimd/internal/simd_test")
+	// Go 1.28 adds these packages. They depend on hash/maphash, which does not build with TinyGo.
+	r.skipPackage("internal/analysis/gotestchecker/...")
+	r.skipPackage("go/types/exportdata")
+	// Go 1.28 adds this test. TinyGo loses NaN keys that a range over a growing map copies.
+	r.skipTests("maps", "TestCopyNaNDuringRange")
 	// Go 1.28 adds these tests. TinyGo allocates more than they allow.
 	r.skipTests("crypto/mlkem", "TestAllocations")
 	r.skipTests("encoding/base64", "TestEncodeToStringAllocs")
@@ -56,6 +65,8 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	// Go 1.28 adds these tests. reflect.Value.CanInterface reports true for values that are not in the heap.
 	r.skipTests("html/template", "TestNotInterfaceable")
 	r.skipTests("text/template", "TestPrintNotInterfaceable")
+	// Go 1.28 adds a case to this test. A type declared in a generic function has no type arguments in its name.
+	r.skipTests("reflect", "TestNames")
 	// The OutOfBounds subtests need mmap and mprotect for guard pages.
 	if baremetal || wasip2 {
 		r.skipTest("crypto", `TestChaCha20Poly1305/.*/OutOfBounds`)
@@ -698,6 +709,18 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	// The HTTP case needs Transport.DialContext and ExpectContinueTimeout.
 	r.skipTests("testing/synctest", "TestHTTPTransport100Continue")
 
+	if wasm {
+		// Go 1.28 adds this test. TinyGo aligns int64 to 4 bytes on wasm.
+		r.skipTests("internal/goarch", "TestInt64Align")
+	}
+	if browser {
+		// Go 1.28 reads GOROOT/lib/fips140 in this test.
+		r.skipTests("internal/buildcfg", "TestIsFIPSVersion")
+	}
+	// The wasm call stack runs out before encoding/json/v2 detects the cycle at depth 1000.
+	if wasi {
+		r.skipTests("html/template", "TestJSValEscaperCycles")
+	}
 	// Template depth checks run with larger stacks on Linux and macOS.
 	if !linux && !darwin {
 		r.skipTests("html/template", "TestMaxExecDepth")
