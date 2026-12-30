@@ -1104,6 +1104,8 @@ smoketest-flags: | build/smoke
 	@$(MD5SUM) $(SMOKE_OUT).nro
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=pca10040 -opt=0     ./testdata/stdlib.go
 	@$(MD5SUM) $(SMOKE_OUT).hex
+	$(TINYGO) build             -o $(SMOKE_OUT).nro -target=nintendoswitch      ./testdata/timeoffset.go
+	@$(MD5SUM) $(SMOKE_OUT).nro
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=pca10040            ./testdata/atomic-sub
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=pico                ./testdata/atomic-sub
