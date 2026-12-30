@@ -82,6 +82,7 @@ type typeInfo struct {
 	callAdapter     llvm.Value
 	makeFuncAdapter llvm.Value
 	typeID          uint8 // dense ID stored in descriptor byte 1, 0 if none
+	boxed           bool  // a value of this type can be in an interface
 }
 
 // getMethod looks up the method on this type with the given signature and
@@ -248,8 +249,13 @@ func (p *lowerInterfacesPass) run(reflectMethods bool) error {
 
 	// runtime.composeInterface can make an interface value from any typecode,
 	// for example the element typecode that reflect reads from a chan type.
-	// When it is used, all types are boxable.
-	allBoxable := hasUses(p.mod.NamedFunction("runtime.composeInterface"))
+	if p.dynamicMethods || hasUses(p.mod.NamedFunction("runtime.composeInterface")) {
+		for _, t := range p.types {
+			t.boxed = true
+		}
+	} else {
+		p.findBoxedTypes()
+	}
 
 	// Find all the interfaces that are implemented per type.
 	for _, t := range p.types {
@@ -260,7 +266,7 @@ func (p *lowerInterfacesPass) run(reflectMethods bool) error {
 
 		// A value of this type can not be in an interface, so no interface
 		// method call or type assert can match it.
-		if !allBoxable && !isBoxable(t.typecode) {
+		if !t.boxed {
 			continue
 		}
 
@@ -371,7 +377,7 @@ func (p *lowerInterfacesPass) run(reflectMethods bool) error {
 			gepOffset++
 		}
 
-		if t, ok := p.types[name]; ok && (allBoxable || isBoxable(t.typecode)) {
+		if t, ok := p.types[name]; ok && t.boxed {
 			// Values of this type can occur in an interface.
 			p.builder.SetInsertPointBefore(use)
 			typecodeGEP := t.typecodeGEP
@@ -653,27 +659,105 @@ func (p *lowerInterfacesPass) pruneUnusedMethodMetadata(reflectMethods bool) err
 	return nil
 }
 
-// isBoxable reports whether the program can put a value with this typecode
-// into an interface. This is true when the typecode has a use outside other
-// typecodes. A typecode that is only the element of a different typecode (for
-// example chan T or *T) is not boxable.
-func isBoxable(value llvm.Value) bool {
-	for use := range llvmutil.Uses(value) {
-		if !use.IsAGlobalVariable().IsNil() {
-			if !strings.HasPrefix(use.Name(), "reflect/types.type:") {
-				return true
-			}
-			continue
-		}
-		if !use.IsAConstant().IsNil() {
-			if isBoxable(use) {
-				return true
-			}
-			continue
-		}
-		return true
+// findBoxedTypes sets boxed for each type that reachable code puts in an
+// interface, by rapid type analysis (https://doi.org/10.1145/236337.236371).
+func (p *lowerInterfacesPass) findBoxedTypes() {
+	types := make(map[llvm.Value]*typeInfo, len(p.types))
+	for _, t := range p.types {
+		types[t.typecode] = t
 	}
-	return false
+
+	type reference struct {
+		value        llvm.Value
+		fromTypecode bool
+	}
+	seen := make(map[reference]struct{})
+	var work []reference
+	enqueue := func(v llvm.Value, fromTypecode bool) {
+		if v.IsNil() || v.IsNull() || v.IsAConstant().IsNil() {
+			return
+		}
+		ref := reference{v, fromTypecode}
+		if _, ok := seen[ref]; !ok {
+			seen[ref] = struct{}{}
+			work = append(work, ref)
+		}
+	}
+
+	type invoke struct {
+		itf       *interfaceInfo
+		signature *signatureInfo
+	}
+	invokes := make(map[invoke]struct{})
+	var boxed []*typeInfo
+	dispatch := func(t *typeInfo, call invoke) {
+		if t.implements(call.itf) {
+			enqueue(t.getMethod(call.signature).function, false)
+		}
+	}
+
+	visitRoots(p.mod, func(v llvm.Value) { enqueue(v, false) })
+	for len(work) != 0 {
+		ref := work[len(work)-1]
+		work = work[:len(work)-1]
+		v := ref.value
+		if fn := v.IsAFunction(); !fn.IsNil() {
+			if stub := llvmutil.ReadInterfaceStub(fn); stub != nil {
+				if stub.Invoke == "" {
+					continue
+				}
+				itf := p.interfaces[stub.Methods]
+				call := invoke{itf, itf.signatures[stub.Invoke]}
+				if _, ok := invokes[call]; !ok {
+					invokes[call] = struct{}{}
+					for _, t := range boxed {
+						dispatch(t, call)
+					}
+				}
+				continue
+			}
+			for bb := range llvmutil.BasicBlocks(fn) {
+				for inst := range llvmutil.Instructions(bb) {
+					for i := range inst.OperandsCount() {
+						enqueue(inst.Operand(i), false)
+					}
+				}
+			}
+			continue
+		}
+		if global := v.IsAGlobalVariable(); !global.IsNil() {
+			t := types[global]
+			switch {
+			case t != nil:
+				if !ref.fromTypecode && !t.boxed {
+					t.boxed = true
+					boxed = append(boxed, t)
+					for call := range invokes {
+						dispatch(t, call)
+					}
+				}
+				enqueue(global.Initializer(), true)
+			// A method set does not make its methods reachable, dispatch does.
+			case !strings.HasSuffix(global.Name(), "$methodset"):
+				enqueue(global.Initializer(), ref.fromTypecode)
+			}
+			continue
+		}
+		for i := range v.OperandsCount() {
+			enqueue(v.Operand(i), ref.fromTypecode)
+		}
+	}
+}
+
+// implements reports whether the type has all the methods of the interface.
+func (t *typeInfo) implements(itf *interfaceInfo) bool {
+	found := 0
+	for _, method := range t.methods {
+		if itf.signatures[method.name] == method.signatureInfo {
+			found++
+		}
+	}
+	return found == len(itf.signatures)
 }
 
 type reflectionUsage struct {
@@ -691,30 +775,14 @@ const (
 	afterInterfaceLowering  interfaceLoweringStage = true
 )
 
-func analyzeReflection(mod llvm.Module, stage interfaceLoweringStage) reflectionUsage {
-	ctx := mod.Context()
-	targetData := llvm.NewTargetData(mod.DataLayout())
-	defer targetData.Dispose()
-	uintptrType := ctx.IntType(targetData.PointerSize() * 8)
-	ptrType := llvm.PointerType(ctx.Int8Type(), 0)
-	usage := reflectionUsage{methodNames: make(map[string]struct{})}
-
-	var work []llvm.Value
-	seen := make(map[llvm.Value]struct{})
-	enqueue := func(v llvm.Value) {
-		if v.IsNil() || v.IsNull() || v.IsAConstant().IsNil() {
-			return
-		}
-		if _, ok := seen[v]; !ok {
-			seen[v] = struct{}{}
-			work = append(work, v)
-		}
-	}
+// visitRoots calls visit for each symbol that is reachable from outside the
+// module.
+func visitRoots(mod llvm.Module, visit func(llvm.Value)) {
 	addRoot := func(v llvm.Value) {
 		switch v.Linkage() {
 		case llvm.InternalLinkage, llvm.PrivateLinkage, llvm.LinkOnceAnyLinkage, llvm.LinkOnceODRLinkage, llvm.AvailableExternallyLinkage:
 		default:
-			enqueue(v)
+			visit(v)
 		}
 	}
 	// Aliases and ifuncs use a global or a constant expression of one.
@@ -746,6 +814,28 @@ func analyzeReflection(mod llvm.Module, stage interfaceLoweringStage) reflection
 		addRoot(global)
 		addIndirectRoots(global)
 	}
+}
+
+func analyzeReflection(mod llvm.Module, stage interfaceLoweringStage) reflectionUsage {
+	ctx := mod.Context()
+	targetData := llvm.NewTargetData(mod.DataLayout())
+	defer targetData.Dispose()
+	uintptrType := ctx.IntType(targetData.PointerSize() * 8)
+	ptrType := llvm.PointerType(ctx.Int8Type(), 0)
+	usage := reflectionUsage{methodNames: make(map[string]struct{})}
+
+	var work []llvm.Value
+	seen := make(map[llvm.Value]struct{})
+	enqueue := func(v llvm.Value) {
+		if v.IsNil() || v.IsNull() || v.IsAConstant().IsNil() {
+			return
+		}
+		if _, ok := seen[v]; !ok {
+			seen[v] = struct{}{}
+			work = append(work, v)
+		}
+	}
+	visitRoots(mod, enqueue)
 
 	// Activate callable metadata edges as reachable lookups select their names.
 	pending := make(map[string][]llvm.Value)

@@ -102,6 +102,32 @@ define { ptr, ptr } @compose(ptr %typecode, ptr %value) {
 }
 `
 
+	// The Box method of Boxer puts a Number in an interface.
+	const boxer = `
+@"reflect/methods.Box() any" = linkonce_odr constant i8 0
+@"Boxer$methodset" = linkonce_odr unnamed_addr constant { i32, [1 x ptr], { ptr } } { i32 1, [1 x ptr] [ptr @"reflect/methods.Box() any"], { ptr } { ptr @"(Boxer).Box$invoke" } }
+@"reflect/types.type:named:Boxer" = linkonce_odr constant { ptr, i8, ptr, ptr } { ptr @"Boxer$methodset", i8 34, ptr null, ptr @"reflect/types.type:basic:int" }, align 4
+
+define internal ptr @"(Boxer).Box$invoke"(ptr %receiver, ptr %context) {
+  ret ptr getelementptr inbounds ({ ptr, i8, ptr, ptr }, ptr @"reflect/types.type:named:Number", i32 0, i32 1)
+}
+
+declare ptr @"AnyBoxer.Box$invoke"(ptr %receiver, ptr %typecode, ptr %context) #2
+
+attributes #2 = { "tinygo-invoke"="reflect/methods.Box() any" "tinygo-methods"="reflect/methods.Box() any" }
+`
+	const boxBoxer = `
+define ptr @boxBoxer() {
+  ret ptr getelementptr inbounds ({ ptr, i8, ptr, ptr }, ptr @"reflect/types.type:named:Boxer", i32 0, i32 1)
+}
+`
+	const callBox = `
+define ptr @callBox(ptr %typecode, ptr %value) {
+  %ret = call ptr @"AnyBoxer.Box$invoke"(ptr %value, ptr %typecode, ptr undef)
+  ret ptr %ret
+}
+`
+
 	tests := []struct {
 		name        string
 		ir          string
@@ -188,6 +214,38 @@ define { ptr, ptr } @compose(ptr %typecode, ptr %value) {
 		name: "boxed in global",
 		ir: `
 @iface = global { ptr, ptr } { ptr getelementptr inbounds ({ ptr, i8, ptr, ptr }, ptr @"reflect/types.type:named:Number", i32 0, i32 1), ptr inttoptr (i32 3 to ptr) }
+`,
+		dispatch: true,
+	}, {
+		name: "boxed in method without calls",
+		ir:   boxer + boxBoxer,
+	}, {
+		name: "boxed in method of type that is not boxed",
+		ir:   boxer + callBox,
+	}, {
+		name:     "boxed in called method",
+		ir:       boxer + boxBoxer + callBox,
+		dispatch: true,
+	}, {
+		// The order of the functions sets the order of the analysis.
+		name:     "boxed in called method, call first",
+		ir:       boxer + callBox + boxBoxer,
+		dispatch: true,
+	}, {
+		name: "boxed in unreachable function",
+		ir: `
+define internal ptr @box() {
+  ret ptr getelementptr inbounds ({ ptr, i8, ptr, ptr }, ptr @"reflect/types.type:named:Number", i32 0, i32 1)
+}
+`,
+	}, {
+		name: "boxed in function with exported alias",
+		ir: `
+@exported = alias ptr (), ptr @box
+
+define internal ptr @box() {
+  ret ptr getelementptr inbounds ({ ptr, i8, ptr, ptr }, ptr @"reflect/types.type:named:Number", i32 0, i32 1)
+}
 `,
 		dispatch: true,
 	}}
