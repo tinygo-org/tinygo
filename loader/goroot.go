@@ -253,6 +253,20 @@ func needsSyscallPackage(buildTags []string) bool {
 	return false
 }
 
+// Keep the netdev TLS wrapper except on hosted Linux and Darwin.
+// The baremetal tag is needed because those targets also report GOOS=linux.
+func needsTLSStubPackage(goos string, buildTags []string) bool {
+	if goos != "linux" && goos != "darwin" {
+		return true
+	}
+	for _, tag := range buildTags {
+		if tag == "baremetal" || tag == "nintendoswitch" || tag == "tinygo.wasm" || tag == "wasm_unknown" {
+			return true
+		}
+	}
+	return false
+}
+
 type gorootOverrideMode uint8
 
 const (
@@ -299,7 +313,6 @@ func pathsToOverride(config *compileopts.Config) map[string]gorootOverride {
 		"crypto/internal/entropy/":        mergeSubdirs,
 		"crypto/internal/entropy/v1.0.0/": replace,
 		"crypto/rand/":                    gorootMergeTestsWith(),
-		"crypto/tls/":                     replace,
 		"crypto/x509/":                    mergeSubdirs,
 		"crypto/x509/internal/":           mergeSubdirs,
 		"crypto/x509/internal/macos/":     replace,
@@ -364,6 +377,12 @@ func pathsToOverride(config *compileopts.Config) map[string]gorootOverride {
 		paths["syscall/"] = mergeSubdirs // include syscall/js
 		paths["internal/syscall/"] = mergeSubdirs
 		paths["internal/syscall/unix/"] = replace
+	}
+
+	if needsTLSStubPackage(config.GOOS(), config.BuildTags()) {
+		// Without this entry crypto/tls falls under the "crypto/" merge above,
+		// which links in the package of the standard library.
+		paths["crypto/tls/"] = replace
 	}
 
 	return paths
