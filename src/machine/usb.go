@@ -139,7 +139,7 @@ var udd_ep0_out_cache_buffer [64]uint8
 // for this buffer is to transmit string descriptors.  If
 // this buffer is used for new purposes in future the length
 // must be revisited.
-var usb_trans_buffer [255]uint8
+var usb_trans_buffer [usbTransBufferSize]uint8
 
 var (
 	usbTxHandler    [NumberOfUSBEndpoints]func()

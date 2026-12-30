@@ -15,6 +15,9 @@ import (
 
 const NumberOfUSBEndpoints = 7
 
+// usbTransBufferSize limits USB strings to 31 characters to save RAM.
+const usbTransBufferSize = 64
+
 var (
 	// usbControlLength is wLength of the current control request.
 	usbControlLength uint16

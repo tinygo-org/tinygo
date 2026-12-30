@@ -4,6 +4,8 @@ package machine
 
 import "unsafe"
 
+const usbTransBufferSize = 255
+
 // newEndpointBuffer allocates a word aligned packet buffer, like the go:align 4
 // static buffer in usb.go. A [64]uint8 allocation can have an alignment of 1.
 func newEndpointBuffer() *[64]uint8 {
