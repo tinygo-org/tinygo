@@ -198,9 +198,13 @@ func TestGCRegionsCaps(t *testing.T) {
 	}
 
 	// The memory is collected once it is not referenced.
+	largest := runtime.GCLargestFree(special)
 	keep = nil
 	buf = nil
 	runtime.GC()
+	if after := runtime.GCLargestFree(special); after <= largest {
+		t.Errorf("caps region not collected: largest free %d after GC, want > %d", after, largest)
+	}
 	for i := 0; i < 200; i++ {
 		regionSink = memory.New[regionNode](memory.Retained)
 	}

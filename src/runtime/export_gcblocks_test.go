@@ -138,15 +138,27 @@ func GCCheckRegions() string {
 		if top > base && (top-1).state() == blockStateTail {
 			return "region ends in a tail block"
 		}
+		freeCount := 0
+		for b := base; b < top; b++ {
+			if b.state() == blockStateFree {
+				freeCount++
+			}
+		}
+		rangeBlocks := 0
 		for r := freeRanges[i]; r != nil; r = r.nextLen {
+			rangeBlocks += int(r.len)
 			if msg := checkFreeRange(i, unsafe.Pointer(r), r.len); msg != "" {
 				return msg
 			}
 			for m := r.nextWithLen; m != nil; m = m.next {
+				rangeBlocks += int(r.len)
 				if msg := checkFreeRange(i, unsafe.Pointer(m), r.len); msg != "" {
 					return msg
 				}
 			}
+		}
+		if rangeBlocks != freeCount {
+			return "free ranges overlap or do not cover all free blocks"
 		}
 	}
 	for i := 0; i < primaryHeapRegion; i++ {
