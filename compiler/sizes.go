@@ -38,15 +38,15 @@ func (s *stdSizes) Alignof(T types.Type) int64 {
 	case *types.Slice, *types.Interface:
 		// Multiword data structures are effectively structs
 		// in which each element has size WordSize.
-		return s.PtrSize
+		return min(s.PtrSize, s.MaxAlign)
 	case *types.Basic:
 		// Strings are like slices and interfaces.
 		if t.Info()&types.IsString != 0 {
-			return s.PtrSize
+			return min(s.PtrSize, s.MaxAlign)
 		}
 	case *types.Signature:
 		// Even though functions in tinygo are 2 pointers, they are not 2 pointer aligned
-		return s.PtrSize
+		return min(s.PtrSize, s.MaxAlign)
 	}
 
 	a := s.Sizeof(T) // may be 0
