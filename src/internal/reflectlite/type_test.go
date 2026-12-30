@@ -17,7 +17,7 @@ type fields struct {
 
 func TestFieldMetadata(t *testing.T) {
 	var value fields
-	typ := reflectlite.TypeOf(value).(*reflectlite.RawType)
+	typ := reflectlite.TypeOf(value)
 	for i, want := range []struct {
 		name      string
 		pkgPath   string
@@ -58,7 +58,7 @@ func TestFieldPanics(t *testing.T) {
 					t.Error("Field did not panic")
 				}
 			}()
-			reflectlite.TypeOf(test.value).(*reflectlite.RawType).Field(test.index)
+			reflectlite.TypeOf(test.value).Field(test.index)
 		})
 	}
 }
@@ -302,7 +302,7 @@ func TestTaggedPointerImplements(t *testing.T) {
 	itf := reflectlite.TypeOf((*taggedIface)(nil)).Elem()
 	for i, v := range taggedValues {
 		v.Tagged() // so that the implementers get type IDs
-		typ := reflectlite.TypeOf(v)
+		var typ reflectlite.Type = reflectlite.TypeOf(v)
 		if !typ.Implements(itf) {
 			t.Errorf("%d: %s does not implement taggedIface", i, typ)
 		}

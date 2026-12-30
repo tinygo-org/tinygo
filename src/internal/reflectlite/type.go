@@ -433,10 +433,9 @@ func (t *RawType) isNamedForAssign() bool {
 	return kind >= Bool && kind <= String || kind == UnsafePointer
 }
 
-func TypeOf(i any) Type {
-	if i == nil {
-		return nil
-	}
+// TypeOf returns the concrete type, so that a program that only calls a method
+// of the result, for example errors.Is, does not keep all methods of Type.
+func TypeOf(i any) *RawType {
 	typecode, _ := abi.DecomposeInterface(i)
 	return (*RawType)(typecode)
 }
