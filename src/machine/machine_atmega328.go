@@ -387,9 +387,6 @@ func (pwm PWM) Set(channel uint8, value uint32) {
 				avr.TCCR0A.SetBits(avr.TCCR0A_COM0B1)
 			}
 		}
-		// monotonic timer is using the same time as PWM:0
-		// we must adjust internal settings of monotonic timer when PWM:0 settings changed
-		adjustMonotonicTimer()
 	case 1:
 		mask := interrupt.Disable()
 		switch channel {
