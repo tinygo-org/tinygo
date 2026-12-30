@@ -449,6 +449,16 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 		r.short("crypto/mldsa")
 		r.short("crypto/rsa")
 		r.short("encoding/xml")
+		if wasm {
+			r.short("bytes")
+			r.short("crypto/internal/fips140/edwards25519/field")
+			r.short("crypto/internal/fips140/mldsa")
+			r.short("crypto/subtle")
+			r.short("math/rand")
+			r.short("math/rand/v2")
+			r.short("regexp")
+			r.short("strings")
+		}
 		if baremetal {
 			r.short("slices")
 			r.short("sort")
