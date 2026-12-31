@@ -698,10 +698,6 @@ func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
 				// Needs more RAM than AVR has.
 				continue
 
-			case "sort.go":
-				// The AVR backend clobbers R31R30 when it adjusts SP for stack arguments.
-				continue
-
 			case "gcstacks.go":
 				// Too many goroutines for the available RAM.
 				continue
