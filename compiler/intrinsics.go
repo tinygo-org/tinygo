@@ -255,9 +255,9 @@ func (b *builder) defineCryptoIntrinsic() bool {
 		result := b.CreateZExt(param, b.i8, "")
 		b.CreateRet(result)
 		return true
+	default:
+		return false
 	}
-
-	return false
 }
 
 // createMathBitsReturn returns the two results of a math/bits function.

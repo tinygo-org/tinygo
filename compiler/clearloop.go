@@ -300,8 +300,9 @@ func predIndexes(header, latch *ssa.BasicBlock) (preIndex, latchIndex int) {
 		return 1, 0
 	case header.Preds[1] == latch && header.Preds[0] != latch:
 		return 0, 1
+	default:
+		return -1, -1
 	}
-	return -1, -1
 }
 
 func nonDebugInstrs(block *ssa.BasicBlock) []ssa.Instruction {
@@ -443,8 +444,9 @@ func sameSafeExpr(a, b ssa.Value, body *ssa.BasicBlock) bool {
 	case *ssa.FieldAddr:
 		b, ok := b.(*ssa.FieldAddr)
 		return ok && a.Field == b.Field && types.Identical(a.X.Type(), b.X.Type()) && sameSafeExpr(a.X, b.X, body)
+	default:
+		return false
 	}
-	return false
 }
 
 // matchBodyStore matches a body of only the slice reload, the store and a jump.
@@ -520,8 +522,9 @@ func isZeroConst(v ssa.Value) bool {
 		return constant.StringVal(c.Value) == ""
 	case info&types.IsNumeric != 0:
 		return constant.Sign(c.Value) == 0
+	default:
+		return false
 	}
-	return false
 }
 
 // isZeroSize reports whether values of typ take no memory.
@@ -536,8 +539,9 @@ func isZeroSize(typ types.Type) bool {
 		return true
 	case *types.Array:
 		return typ.Len() == 0 || isZeroSize(typ.Elem())
+	default:
+		return false
 	}
-	return false
 }
 
 // createClearLoop emits the clear in the loop header. Like gc, it assumes the
