@@ -187,14 +187,23 @@ SECTIONS
 }
 
 /* For the garbage collector.
- * Note that _heap_start starts after _edata + most of the IRAM section.
- * It starts just before the initialisation code, which isn't necessary anymore
+ * Note that _static_ram_end is after _edata + most of the IRAM section.
+ * It is just before the initialisation code, which isn't necessary anymore
  * after startup and can thus be overwritten by the heap.
  */
 /* Goroutine stacks come from the heap and need 16 byte alignment
  * (RISC-V ELF psABI, integer calling convention). */
-_heap_start = ALIGN(_edata + SIZEOF(.iram) - (__init_end - __init_start), 16);
+_static_ram_end = ALIGN(_edata + SIZEOF(.iram) - (__init_end - __init_start), 16);
+
+/* The RF debug capture hardware takes all of 0x3FCA0000 to 0x3FCC0000.
+ * See https://github.com/ESPARGOS/esp-sdr/blob/main/docs/how-it-works.md */
+_heap_start = DEFINED(_rf_dump_mem_needed) ? 0x3FCC0000 : _static_ram_end;
 _heap_end = ORIGIN(DRAM) + LENGTH(DRAM);
+
+/* RAM below the capture memory that the heap does not use. Empty by default. */
+_spare_ram_start = _static_ram_end;
+_spare_ram_end = DEFINED(_rf_dump_mem_needed) ? 0x3FCA0000 : _static_ram_end;
+ASSERT(!DEFINED(_rf_dump_mem_needed) || (_edata + SIZEOF(.iram)) <= 0x3FCA0000, "static RAM overlaps the RF capture memory")
 
 _stack_size = 4K;
 
