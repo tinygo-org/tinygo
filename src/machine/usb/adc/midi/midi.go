@@ -7,6 +7,7 @@ import (
 )
 
 const (
+	midiInterface   = 2
 	midiEndpointOut = usb.MIDI_ENDPOINT_OUT // from PC
 	midiEndpointIn  = usb.MIDI_ENDPOINT_IN  // to PC
 )
@@ -57,7 +58,12 @@ func newMidi() *midi {
 				TxHandler: m.TxHandler,
 			},
 		},
-		[]usb.SetupConfig{{Index: 2, StopHandler: m.stopTx}},
+		[]usb.SetupConfig{
+			{
+				Index:       midiInterface,
+				StopHandler: m.stopTx,
+			},
+		},
 	)
 	return m
 }
