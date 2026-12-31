@@ -27,15 +27,18 @@ func TestPinnerPanics(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		arg  any
+		want string
 	}{
-		{"nil", nil},
-		{"int", 42},
-		{"string", "abc"},
+		{"nil", nil, "runtime.Pinner: argument is nil"},
+		{"int", 42, "runtime.Pinner: argument is not a pointer: int"},
+		{"string", "abc", "runtime.Pinner: argument is not a pointer: string"},
+		{"slice", []int{1}, "runtime.Pinner: argument is not a pointer: slice"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			defer func() {
-				if recover() == nil {
-					t.Fatalf("Pin(%v) did not panic", tc.arg)
+				err, ok := recover().(error)
+				if !ok || err.Error() != tc.want {
+					t.Fatalf("Pin(%v) panicked with %v, want %q", tc.arg, err, tc.want)
 				}
 			}()
 			var p runtime.Pinner

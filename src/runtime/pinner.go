@@ -2,7 +2,6 @@ package runtime
 
 import (
 	"internal/abi"
-	"internal/reflectlite"
 	"unsafe"
 )
 
@@ -24,14 +23,14 @@ var pinned map[*Pinner][]unsafe.Pointer
 //
 // The argument must be a pointer of any type or an [unsafe.Pointer].
 func (p *Pinner) Pin(pointer any) {
-	v := reflectlite.ValueOf(pointer)
-	if v.RawType() == nil {
+	kind := abi.KindOf(pointer)
+	if kind == abi.Invalid {
 		runtimePanic(plainError("runtime.Pinner: argument is nil"))
 	}
-	if kind := v.Kind(); kind != abi.Pointer && kind != abi.UnsafePointer {
-		runtimePanic(plainError("runtime.Pinner: argument is not a pointer: " + v.RawType().String()))
+	if kind != abi.Pointer && kind != abi.UnsafePointer {
+		runtimePanic(plainError("runtime.Pinner: argument is not a pointer: " + kind.String()))
 	}
-	if ptr := v.UnsafePointer(); ptr != nil {
+	if _, ptr := abi.DecomposeInterface(pointer); ptr != nil {
 		if pinned == nil {
 			pinned = make(map[*Pinner][]unsafe.Pointer)
 		}

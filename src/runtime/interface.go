@@ -6,6 +6,7 @@ package runtime
 // anything (including non-pointers).
 
 import (
+	_ "internal/reflectlite" // defines interfaceEqual and typeImplementsMethodSet
 	"unsafe"
 )
 
