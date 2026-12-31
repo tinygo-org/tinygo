@@ -135,6 +135,8 @@ func (p Pin) getPortMask() (*volatile.Register8, uint8) {
 	case p >= PL0 && p <= PL7:
 		return avr.PORTL, 1 << uint8(p-portL)
 	default:
-		return avr.PORTA, 255
+		// NoPin (and any other pin outside a real port) must touch no bits.
+		// A mask of 255 would operate every pin of port A.
+		return avr.PORTA, 0
 	}
 }
