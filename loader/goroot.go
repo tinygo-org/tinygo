@@ -667,8 +667,9 @@ func useBigmodKernel(config *compileopts.Config) bool {
 		return slices.Contains(features, "+m") || slices.Contains(features, "+zmmul")
 	case "xtensa":
 		return slices.Contains(features, "+mul32high")
+	default:
+		return false
 	}
-	return false
 }
 
 // usesNonhostedTime returns whether the target builds time/zoneinfo_unix.go

@@ -1114,8 +1114,9 @@ func derivationOperands(inst llvm.Value) []llvm.Value {
 			ops[i] = inst.Operand(i)
 		}
 		return ops
+	default:
+		return nil
 	}
-	return nil
 }
 
 // computeDominators fills in idom for blocks in reverse postorder, using the
