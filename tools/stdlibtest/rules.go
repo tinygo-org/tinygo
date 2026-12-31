@@ -577,6 +577,13 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 		"TestRWMutex",
 		"TestSemaphore",
 	)
+	// These tests check the per-P stripes of the gc Counter.
+	r.skipTests("sync",
+		"TestAllocCounters",
+		"TestAllocCountersGrow",
+		"TestStripeGrow",
+		"TestStripeShardsOnDistinctCacheLines",
+	)
 	if baremetal || windows || wasip2 {
 		r.skipTests("sync", "TestMutexMisuse")
 	}
