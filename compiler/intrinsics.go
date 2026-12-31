@@ -339,8 +339,6 @@ func (b *builder) defineMathBitsIntrinsic() bool {
 		return true
 	case "Add", "Add64":
 		return b.defineMathBitsOverflow("uadd")
-	}
-	switch name {
 	case "LeadingZeros", "LeadingZeros8", "LeadingZeros16", "LeadingZeros32", "LeadingZeros64",
 		"TrailingZeros", "TrailingZeros8", "TrailingZeros16", "TrailingZeros32", "TrailingZeros64":
 		b.createFunctionStart(true)
