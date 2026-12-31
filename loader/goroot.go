@@ -332,9 +332,12 @@ func mergeFileLinks(merges map[string]string, goSrc, tinygoSrc, dir string, over
 	if err != nil {
 		return err
 	}
-	skipped := make(map[string]bool, len(override.skipFiles))
+	goFiles := make(map[string]bool)
 	for _, e := range goEntries {
 		name := e.Name()
+		if !e.IsDir() {
+			goFiles[name] = true
+		}
 		if _, ok := overrides[path.Join(dir, name)+"/"]; ok {
 			// This entry is overridden by TinyGo and merged elsewhere.
 			continue
@@ -347,10 +350,9 @@ func mergeFileLinks(merges map[string]string, goSrc, tinygoSrc, dir string, over
 			continue
 		}
 		if slices.Contains(override.skipFiles, name) {
-			skipped[name] = true
 			continue
 		}
-		if override.testsOnly && !strings.HasSuffix(name, "_test.go") {
+		if override.testsOnly && !strings.HasSuffix(name, "_test.go") && !slices.Contains(override.keepFiles, name) {
 			continue
 		}
 		if _, ok := merges[dst]; ok {
@@ -358,11 +360,11 @@ func mergeFileLinks(merges map[string]string, goSrc, tinygoSrc, dir string, over
 		}
 		merges[dst] = filepath.Join(goDir, name)
 	}
-	for _, name := range override.skipFiles {
-		// Catch upstream renames instead of silently linking both files.
+	for _, name := range slices.Concat(override.skipFiles, override.keepFiles) {
+		// Catch upstream renames instead of silently building something else.
 		// Test files may be missing, as Alpine ships GOROOT without them.
-		if !skipped[name] && !strings.HasSuffix(name, "_test.go") {
-			return fmt.Errorf("goroot merge: %s listed in skipFiles does not exist in %s", name, goDir)
+		if !goFiles[name] && !strings.HasSuffix(name, "_test.go") {
+			return fmt.Errorf("goroot merge: %s listed in the override of %s does not exist in GOROOT", name, dir)
 		}
 	}
 	return nil
@@ -480,6 +482,7 @@ type gorootOverride struct {
 	testsOnly bool     // gorootMergeFiles: link only *_test.go files from GOROOT
 	skipFiles []string // gorootMergeFiles: GOROOT files to leave out
 	addFiles  []string // gorootMergeFiles without testsOnly: TinyGo files to link
+	keepFiles []string // gorootMergeFiles with testsOnly: GOROOT non-test files to link
 
 	// renames lists GOROOT declarations to rename so that a TinyGo file can
 	// wrap or replace them (gorootMergeFiles only).
@@ -500,6 +503,18 @@ func gorootMergeTestsWith(skipFiles ...string) gorootOverride {
 	}
 }
 
+// keep returns o that also links these GOROOT non-test files.
+func (o gorootOverride) keep(files ...string) gorootOverride {
+	o.keepFiles = append(slices.Clip(o.keepFiles), files...)
+	return o
+}
+
+// rename returns o with these declaration renames added.
+func (o gorootOverride) rename(renames ...declRename) gorootOverride {
+	o.renames = append(slices.Clip(o.renames), renames...)
+	return o
+}
+
 // addOverride adds an override for dir. Several features may add to the same
 // directory if they use the same mode; their file lists are combined.
 func addOverride(paths map[string]gorootOverride, dir string, o gorootOverride) {
@@ -513,6 +528,7 @@ func addOverride(paths map[string]gorootOverride, dir string, o gorootOverride) 
 	}
 	old.skipFiles = append(slices.Clip(old.skipFiles), o.skipFiles...)
 	old.addFiles = append(slices.Clip(old.addFiles), o.addFiles...)
+	old.keepFiles = append(slices.Clip(old.keepFiles), o.keepFiles...)
 	old.renames = append(slices.Clip(old.renames), o.renames...)
 	paths[dir] = old
 }
@@ -592,15 +608,20 @@ func pathsToOverride(config *compileopts.Config) map[string]gorootOverride {
 			"sub_test.go",
 			"testing_test.go",
 			"testing_windows_test.go",
-		),
+		).keep("match.go").rename(declRename{"match.go", "newMatcher", "newMatcherGo"}),
 		"tinygo/": replace,
-		// Go 1.26 added SWAR optimizations to unicode/utf8 that use
-		// constants assuming at least 32-bit uintptr. TinyGo supports
-		// 16-bit targets (AVR) where these constants overflow, so we
-		// provide a patched version.
-		"unicode/":      mergeSubdirs,
-		"unicode/utf8/": gorootMergeTestsWith(),
-		"unique/":       replace,
+		// The Go 1.26 SWAR code in unicode/utf8 assumes a uintptr of at least
+		// 32 bits, so TinyGo replaces ptrSize and word for AVR.
+		"unicode/": mergeSubdirs,
+		"unicode/utf8/": {
+			mode:     gorootMergeFiles,
+			addFiles: []string{"utf8_tinygo.go"},
+			renames: []declRename{
+				{"utf8.go", "ptrSize", "ptrSizeGo"},
+				{"utf8.go", "word", "wordGo"},
+			},
+		},
+		"unique/": replace,
 	}
 
 	if needsSyscallPackage(config.BuildTags()) {
