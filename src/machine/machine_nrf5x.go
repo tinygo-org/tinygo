@@ -32,15 +32,16 @@ func (i2c *I2C) disable() {
 // It clocks out the given address, writes the bytes in w, reads back len(r)
 // bytes and stores them in r, and generates a stop condition on the bus.
 func (i2c *I2C) Tx(addr uint16, w, r []byte) (err error) {
+	bus := i2c.Bus
 
 	// Tricky stop condition.
 	// After reads, the stop condition is generated implicitly with a shortcut.
 	// After writes not followed by reads and in the case of errors, stop must be generated explicitly.
 
-	i2c.Bus.ADDRESS.Set(uint32(addr))
+	bus.ADDRESS.Set(uint32(addr))
 
 	if len(w) != 0 {
-		i2c.Bus.TASKS_STARTTX.Set(1) // start transmission for writing
+		bus.TASKS_STARTTX.Set(1) // start transmission for writing
 		for _, b := range w {
 			if err = i2c.writeByte(b); err != nil {
 				i2c.signalStop()
@@ -51,23 +52,23 @@ func (i2c *I2C) Tx(addr uint16, w, r []byte) (err error) {
 
 	if len(r) != 0 {
 		// To trigger suspend task when a byte is received
-		i2c.Bus.SHORTS.Set(nrf.TWI_SHORTS_BB_SUSPEND)
-		i2c.Bus.TASKS_STARTRX.Set(1) // re-start transmission for reading
-		for i := range r {           // read each char
+		bus.SHORTS.Set(nrf.TWI_SHORTS_BB_SUSPEND)
+		bus.TASKS_STARTRX.Set(1) // re-start transmission for reading
+		for i := range r {       // read each char
 			if i+1 == len(r) {
 				// To trigger stop task when last byte is received, set before resume task.
-				i2c.Bus.SHORTS.Set(nrf.TWI_SHORTS_BB_STOP)
+				bus.SHORTS.Set(nrf.TWI_SHORTS_BB_STOP)
 			}
 			if i > 0 {
-				i2c.Bus.TASKS_RESUME.Set(1) // re-start transmission for reading
+				bus.TASKS_RESUME.Set(1) // re-start transmission for reading
 			}
 			if r[i], err = i2c.readByte(); err != nil {
-				i2c.Bus.SHORTS.Set(nrf.TWI_SHORTS_BB_SUSPEND_Disabled)
+				bus.SHORTS.Set(nrf.TWI_SHORTS_BB_SUSPEND_Disabled)
 				i2c.signalStop()
 				return
 			}
 		}
-		i2c.Bus.SHORTS.Set(nrf.TWI_SHORTS_BB_SUSPEND_Disabled)
+		bus.SHORTS.Set(nrf.TWI_SHORTS_BB_SUSPEND_Disabled)
 	}
 
 	if len(r) == 0 {
@@ -78,13 +79,13 @@ func (i2c *I2C) Tx(addr uint16, w, r []byte) (err error) {
 		// TWI_SHORTS_BB_STOP. But we still need to wait until we receive the
 		// STOPPED event.
 		tries := 0
-		for i2c.Bus.EVENTS_STOPPED.Get() == 0 {
+		for bus.EVENTS_STOPPED.Get() == 0 {
 			tries++
 			if tries >= i2cTimeout {
 				return errI2CSignalStopTimeout
 			}
 		}
-		i2c.Bus.EVENTS_STOPPED.Set(0)
+		bus.EVENTS_STOPPED.Set(0)
 	}
 
 	return
@@ -92,11 +93,12 @@ func (i2c *I2C) Tx(addr uint16, w, r []byte) (err error) {
 
 // writeByte writes a single byte to the I2C bus and waits for confirmation.
 func (i2c *I2C) writeByte(data byte) error {
+	bus := i2c.Bus
 	tries := 0
-	i2c.Bus.TXD.Set(uint32(data))
-	for i2c.Bus.EVENTS_TXDSENT.Get() == 0 {
-		if e := i2c.Bus.EVENTS_ERROR.Get(); e != 0 {
-			i2c.Bus.EVENTS_ERROR.Set(0)
+	bus.TXD.Set(uint32(data))
+	for bus.EVENTS_TXDSENT.Get() == 0 {
+		if e := bus.EVENTS_ERROR.Get(); e != 0 {
+			bus.EVENTS_ERROR.Set(0)
 			return errI2CBusError
 		}
 		tries++
@@ -104,16 +106,17 @@ func (i2c *I2C) writeByte(data byte) error {
 			return errI2CWriteTimeout
 		}
 	}
-	i2c.Bus.EVENTS_TXDSENT.Set(0)
+	bus.EVENTS_TXDSENT.Set(0)
 	return nil
 }
 
 // readByte reads a single byte from the I2C bus when it is ready.
 func (i2c *I2C) readByte() (byte, error) {
+	bus := i2c.Bus
 	tries := 0
-	for i2c.Bus.EVENTS_RXDREADY.Get() == 0 {
-		if e := i2c.Bus.EVENTS_ERROR.Get(); e != 0 {
-			i2c.Bus.EVENTS_ERROR.Set(0)
+	for bus.EVENTS_RXDREADY.Get() == 0 {
+		if e := bus.EVENTS_ERROR.Get(); e != 0 {
+			bus.EVENTS_ERROR.Set(0)
 			return 0, errI2CBusError
 		}
 		tries++
@@ -121,6 +124,6 @@ func (i2c *I2C) readByte() (byte, error) {
 			return 0, errI2CReadTimeout
 		}
 	}
-	i2c.Bus.EVENTS_RXDREADY.Set(0)
-	return byte(i2c.Bus.RXD.Get()), nil
+	bus.EVENTS_RXDREADY.Set(0)
+	return byte(bus.RXD.Get()), nil
 }
