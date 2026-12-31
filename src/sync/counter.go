@@ -14,19 +14,19 @@ import (
 // The zero Counter has value 0 and is ready for use.
 // A Counter must not be copied after first use.
 type Counter[T ~float64 | ~int64 | ~uint64] struct {
-	bits uint64
+	bits atomic.Uint64
 }
 
 // Add adds delta to the counter.
 func (c *Counter[T]) Add(delta T) {
 	if !isFloat[T]() {
-		atomic.AddUint64(&c.bits, *(*uint64)(unsafe.Pointer(&delta)))
+		c.bits.Add(*(*uint64)(unsafe.Pointer(&delta)))
 		return
 	}
 	for {
-		old := atomic.LoadUint64(&c.bits)
+		old := c.bits.Load()
 		sum := *(*T)(unsafe.Pointer(&old)) + delta
-		if atomic.CompareAndSwapUint64(&c.bits, old, *(*uint64)(unsafe.Pointer(&sum))) {
+		if c.bits.CompareAndSwap(old, *(*uint64)(unsafe.Pointer(&sum))) {
 			return
 		}
 	}
@@ -34,7 +34,7 @@ func (c *Counter[T]) Add(delta T) {
 
 // Value returns the sum of the values added to the counter.
 func (c *Counter[T]) Value() T {
-	v := atomic.LoadUint64(&c.bits)
+	v := c.bits.Load()
 	return *(*T)(unsafe.Pointer(&v))
 }
 
