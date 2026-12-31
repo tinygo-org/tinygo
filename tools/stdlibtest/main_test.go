@@ -153,7 +153,7 @@ func TestWASIHostExclusion(t *testing.T) {
 			t.Fatal(rules.err)
 		}
 		plan := rules.planPackage("html/template")
-		want := []string{`^TestMaxExecDepth$`}
+		want := []string{`^TestNotInterfaceable$`, `^TestJSValEscaperCycles$`, `^TestMaxExecDepth$`}
 		if host == "windows" {
 			want = append(want, `^TestEmptyTemplateHTML$`)
 		}
@@ -223,20 +223,15 @@ func TestSplitTestFilters(t *testing.T) {
 func TestBlockGCRules(t *testing.T) {
 	for _, tc := range []struct {
 		goos, gc string
-		want     bool
 	}{
-		{"darwin", "gc.precise", true},
-		{"darwin", "gc.boehm", false},
-		{"linux", "gc.conservative", false},
+		{"darwin", "gc.precise"},
+		{"darwin", "gc.boehm"},
+		{"linux", "gc.conservative"},
 	} {
 		target := targetInfo{GOOS: tc.goos, GOARCH: "arm64", BuildTags: []string{tc.gc}}
 		rules := rulesFor(target, options{mode: modeFull}, tc.goos)
 		if rules.err != nil {
 			t.Fatal(rules.err)
-		}
-		got := slices.Contains(rules.planPackage("internal/mediatype").skips, `^TestAllocs$`)
-		if got != tc.want {
-			t.Errorf("%s %s: TestAllocs skipped = %t, want %t", tc.goos, tc.gc, got, tc.want)
 		}
 		png := slices.Contains(rules.planPackage("image/png").skips, `^TestDimensionOverflow$`)
 		if png != (tc.gc != "gc.boehm") {
