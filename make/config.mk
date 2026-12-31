@@ -75,6 +75,7 @@ ifeq (1, $(STATIC))
     # musl malloc uses one lock for all threads, and LLVM allocates on many
     # threads. See https://github.com/tinygo-org/tinygo/issues/7713
     CGO_LDFLAGS += -ljemalloc
+    BINARYEN_OPTION += -DCMAKE_CXX_STANDARD_LIBRARIES=-ljemalloc
     # Build wasm-opt with static linking.
     # For details, see:
     # https://github.com/WebAssembly/binaryen/blob/version_102/.github/workflows/ci.yml#L181

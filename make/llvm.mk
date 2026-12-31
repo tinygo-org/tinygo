@@ -100,11 +100,13 @@ $(LLVM_BUILDDIR): $(LLVM_BUILDDIR)/build.ninja ## Build LLVM
 	cd $(LLVM_BUILDDIR) && ninja $(NINJA_BUILD_TARGETS)
 
 ifneq ($(USE_SYSTEM_BINARYEN),1)
-# musl malloc serializes the wasm-opt pass threads. Binaryen Linux releases also
-# use mimalloc, see https://github.com/WebAssembly/binaryen/issues/5561
+# Static builds use jemalloc, see config.mk. Other Linux builds use mimalloc, as
+# in Binaryen releases. See https://github.com/WebAssembly/binaryen/issues/5561
 ifeq ($(uname),Linux)
+ifneq (1, $(STATIC))
 BINARYEN_OPTION += -DBUILD_MIMALLOC=ON
 BINARYEN_SUBMODULES = third_party/mimalloc
+endif
 endif
 
 # Build Binaryen
