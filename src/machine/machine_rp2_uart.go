@@ -67,10 +67,12 @@ func (uart *UART) Configure(config UARTConfig) error {
 		rp.UART0_UARTCR_RXE |
 		rp.UART0_UARTCR_TXE)
 	const bits = rp.UART0_UARTCR_UARTEN | rp.UART0_UARTCR_TXE
-	if config.RTS != 0 {
+	useRTS := config.RTS != 0 && config.RTS != NoPin
+	useCTS := config.CTS != 0 && config.CTS != NoPin
+	if useRTS {
 		settings |= rp.UART0_UARTCR_RTSEN
 	}
-	if config.CTS != 0 {
+	if useCTS {
 		settings |= rp.UART0_UARTCR_CTSEN
 	}
 
@@ -93,11 +95,11 @@ func (uart *UART) Configure(config UARTConfig) error {
 			config.RX.setInOver(rp.IO_BANK0_GPIO0_CTRL_INOVER_NORMAL)
 		}
 	}
-	if config.RTS != 0 {
-		config.RTS.Configure(PinConfig{Mode: PinOutput})
+	if useRTS {
+		config.RTS.Configure(PinConfig{Mode: PinUART})
 	}
-	if config.CTS != 0 {
-		config.CTS.Configure(PinConfig{Mode: PinInput})
+	if useCTS {
+		config.CTS.Configure(PinConfig{Mode: PinUART})
 	}
 
 	// Enable RX IRQ.
