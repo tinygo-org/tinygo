@@ -289,3 +289,39 @@ func TestGorootRenamedFiles(t *testing.T) {
 		}
 	}
 }
+
+func TestUseBigmodKernel(t *testing.T) {
+	for _, tc := range []struct {
+		target string
+		want   bool
+	}{
+		{"wasip1", true},
+		{"wasm-unknown", true},
+		{"cortex-m3", true},
+		{"cortex-m4", true},
+		{"cortex-m33", true},
+		{"cortex-m0", false},
+		{"cortex-m0plus", false},
+		{"esp32c3", true},
+		{"esp32", true},
+		{"esp8266", false},
+		{"atmega328p", false},
+		{"riscv-qemu", true},
+		{"linux/amd64", false},
+	} {
+		var options compileopts.Options
+		if goos, goarch, ok := strings.Cut(tc.target, "/"); ok {
+			options.GOOS, options.GOARCH = goos, goarch
+		} else {
+			options.Target = tc.target
+		}
+		spec, err := compileopts.LoadTarget(&options)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.target, err)
+		}
+		config := &compileopts.Config{Options: &options, Target: spec}
+		if got := useBigmodKernel(config); got != tc.want {
+			t.Errorf("useBigmodKernel(%s) = %v, want %v", tc.target, got, tc.want)
+		}
+	}
+}

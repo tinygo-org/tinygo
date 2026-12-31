@@ -631,6 +631,15 @@ func pathsToOverride(config *compileopts.Config) map[string]gorootOverride {
 		paths["internal/syscall/unix/"] = replace
 	}
 
+	if useBigmodKernel(config) {
+		addOverride(paths, "crypto/internal/fips140/", mergeSubdirs)
+		addOverride(paths, "crypto/internal/fips140/bigmod/", gorootOverride{
+			mode:      gorootMergeFiles,
+			skipFiles: []string{"nat_noasm.go"},
+			addFiles:  []string{"nat_tinygo.go"},
+		})
+	}
+
 	if usesNonhostedTime(config) {
 		addOverride(paths, "time/", gorootOverride{
 			mode:      gorootMergeFiles,
@@ -644,6 +653,22 @@ func pathsToOverride(config *compileopts.Config) map[string]gorootOverride {
 	}
 
 	return paths
+}
+
+// useBigmodKernel returns whether the target has a 32-bit uint and a fast
+// 32x32->64 multiply, so the unrolled addMulVVW in TinyGo's bigmod is faster.
+func useBigmodKernel(config *compileopts.Config) bool {
+	arch, _, _ := strings.Cut(config.Triple(), "-")
+	features := strings.Split(config.Features(), ",")
+	switch arch {
+	case "wasm32", "thumbv7m", "thumbv7em", "thumbv8m.main":
+		return true
+	case "riscv32":
+		return slices.Contains(features, "+m") || slices.Contains(features, "+zmmul")
+	case "xtensa":
+		return slices.Contains(features, "+mul32high")
+	}
+	return false
 }
 
 // usesNonhostedTime returns whether the target builds time/zoneinfo_unix.go
