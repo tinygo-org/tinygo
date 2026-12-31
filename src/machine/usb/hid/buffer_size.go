@@ -2,8 +2,11 @@
 
 package hid
 
+import "machine/usb"
+
 const bufferSize = 128
 const txAttempts = 1
+const txPacketBufferSize = usb.EndpointPacketSize
 
 type txGeneration struct{}
 

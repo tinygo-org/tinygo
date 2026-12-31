@@ -4,6 +4,7 @@ package hid
 
 const bufferSize = 8
 const txAttempts = 100000
+const txPacketBufferSize = 0
 
 type txGeneration struct {
 	value uint32
