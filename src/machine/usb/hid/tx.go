@@ -19,7 +19,7 @@ type txQueue struct {
 	head       uint16
 	used       uint16
 	buf        [txBufferSize]byte // reports, each preceded by its length
-	packet     [usb.EndpointPacketSize]byte
+	packet     [txPacketBufferSize]byte
 }
 
 var tx txQueue
@@ -43,7 +43,7 @@ func (q *txQueue) unlock(state interrupt.State) {
 
 // send transmits b, or queues it while another report is in flight.
 func (q *txQueue) send(b []byte) {
-	if len(b) == 0 || len(b) > len(q.packet) {
+	if len(b) == 0 || len(b) > usb.EndpointPacketSize {
 		return
 	}
 	var generation uint32
@@ -93,13 +93,44 @@ func (q *txQueue) sendNext() {
 		return
 	}
 	n := int(q.buf[q.head])
-	for i := 0; i < n; i++ {
-		q.packet[i] = q.buf[(int(q.head)+1+i)%len(q.buf)]
+	var accepted bool
+	if txPacketBufferSize == 0 {
+		accepted = q.sendInPlace(n)
+	} else {
+		for i := 0; i < n; i++ {
+			q.packet[i] = q.buf[(int(q.head)+1+i)%len(q.buf)]
+		}
+		accepted = machine.SendUSBInPacket(hidEndpoint, q.packet[:n])
 	}
-	if machine.SendUSBInPacket(hidEndpoint, q.packet[:n]) {
+	if accepted {
 		q.head = uint16((int(q.head) + 1 + n) % len(q.buf))
 		q.used -= uint16(1 + n)
 		q.active = true
+	}
+}
+
+// AVR copies the packet into the FIFO before returning, so it can borrow q.buf.
+// Restore the ring before committing the dequeue or retaining the rejected head.
+func (q *txQueue) sendInPlace(n int) bool {
+	start := (int(q.head) + 1) % len(q.buf)
+	if start+n <= len(q.buf) {
+		return machine.SendUSBInPacket(hidEndpoint, q.buf[start:start+n])
+	}
+	rotateTXBuffer(q.buf[:], start)
+	accepted := machine.SendUSBInPacket(hidEndpoint, q.buf[:n])
+	rotateTXBuffer(q.buf[:], len(q.buf)-start)
+	return accepted
+}
+
+func rotateTXBuffer(buf []byte, start int) {
+	reverseTXBytes(buf[:start])
+	reverseTXBytes(buf[start:])
+	reverseTXBytes(buf)
+}
+
+func reverseTXBytes(buf []byte) {
+	for i, j := 0, len(buf)-1; i < j; i, j = i+1, j-1 {
+		buf[i], buf[j] = buf[j], buf[i]
 	}
 }
 
