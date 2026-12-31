@@ -239,9 +239,10 @@ func (i2c *I2C) transmit(addr uint16, cmd []i2cCommand, timeoutMS int) error {
 	i2c.Bus.INT_CLR.Set(intMask)
 	i2c.Bus.INT_ENA.Set(intMask)
 
+	bus := i2c.Bus
 	defer func() {
-		i2c.Bus.INT_CLR.Set(intMask)
-		i2c.Bus.INT_ENA.Set(0)
+		bus.INT_CLR.Set(intMask)
+		bus.INT_ENA.Set(0)
 	}()
 
 	timeoutNS := int64(timeoutMS) * 1000000
