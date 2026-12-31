@@ -677,6 +677,10 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	if hostOS == "windows" && (wasip1 || wasip2 || wasip3) {
 		r.skipTests("html/template", "TestEmptyTemplateHTML")
 	}
+	// The merged bigmod directory links testdata to GOROOT on another volume.
+	if hostOS == "windows" && wasip1 {
+		r.skipPackage("crypto/internal/fips140/bigmod")
+	}
 	if windows {
 		// TestBSSHasZeros invokes gcc through os/exec, unimplemented on Windows.
 		r.skipTests("debug/pe", "TestBSSHasZeros")
