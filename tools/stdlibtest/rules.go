@@ -527,7 +527,7 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	r.stackSizeMB("go/build/constraint", 1)
 	r.stackSizeMB("go/parser", 256)
 	r.stackSizeMB("go/printer", 1)
-	if linux || darwin {
+	if linux || darwin || windows {
 		r.stackSizeMB("html/template", 20)
 	}
 	if windows {
@@ -627,6 +627,10 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	)
 	// Go 1.28 adds this test. It needs the gc scheduler to hand off the P to the writer.
 	r.skipTests("sync", "TestRWMutexWriterHandoff")
+	if hasTag("scheduler.tasks") {
+		// Go 1.28 adds this test. Its reader spins without yielding, so it never ends.
+		r.skipTests("sync", "TestCounterValueConcurrentWithAdd")
+	}
 	if baremetal || windows || wasip2 {
 		r.skipTests("sync", "TestMutexMisuse")
 	}
@@ -745,6 +749,10 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	// The Windows host volume mounted as the WASI root lacks /dev/null.
 	if hostOS == "windows" && (wasip1 || wasip2 || wasip3) {
 		r.skipTests("html/template", "TestEmptyTemplateHTML")
+	}
+	// Go 1.28 reads GOROOT in this test. GOROOT can be on a volume that is not mounted.
+	if hostOS == "windows" && wasip1 {
+		r.skipTests("internal/buildcfg", "TestIsFIPSVersion")
 	}
 	// The merged bigmod directory links testdata to GOROOT on another volume.
 	if hostOS == "windows" && wasip1 {
