@@ -307,6 +307,7 @@ func (spi *SPI) Transfer(w byte) (byte, error) {
 // padded until they fit: if len(w) > len(r) the extra bytes received will be
 // dropped and if len(w) < len(r) extra 0 bytes will be sent.
 func (spi *SPI) Tx(w, r []byte) error {
+	bus := spi.Bus
 	// Unfortunately the hardware (on the nrf52832) only supports a limited
 	// amount of bytes in the buffers (depending on the chip), so if either w or
 	// r is longer than that the transfer needs to be broken up in pieces.
@@ -318,10 +319,10 @@ func (spi *SPI) Tx(w, r []byte) error {
 			if nr > spiMaxBufferSize {
 				nr = spiMaxBufferSize
 			}
-			spi.Bus.RXD.PTR.Set(uint32(unsafeNoEscape(unsafe.Pointer(unsafe.SliceData(r)))))
+			bus.RXD.PTR.Set(uint32(unsafeNoEscape(unsafe.Pointer(unsafe.SliceData(r)))))
 			r = r[nr:]
 		}
-		spi.Bus.RXD.MAXCNT.Set(nr)
+		bus.RXD.MAXCNT.Set(nr)
 
 		// write buffer
 		nw := uint32(len(w))
@@ -329,19 +330,19 @@ func (spi *SPI) Tx(w, r []byte) error {
 			if nw > spiMaxBufferSize {
 				nw = spiMaxBufferSize
 			}
-			spi.Bus.TXD.PTR.Set(uint32(unsafeNoEscape(unsafe.Pointer(unsafe.SliceData(w)))))
+			bus.TXD.PTR.Set(uint32(unsafeNoEscape(unsafe.Pointer(unsafe.SliceData(w)))))
 			w = w[nw:]
 		}
-		spi.Bus.TXD.MAXCNT.Set(nw)
+		bus.TXD.MAXCNT.Set(nw)
 
 		// Do the transfer.
 		// Note: this can be improved by not waiting until the transfer is
 		// finished if the transfer is send-only (a common case).
-		spi.Bus.TASKS_START.Set(1)
-		for spi.Bus.EVENTS_END.Get() == 0 {
+		bus.TASKS_START.Set(1)
+		for bus.EVENTS_END.Get() == 0 {
 			gosched()
 		}
-		spi.Bus.EVENTS_END.Set(0)
+		bus.EVENTS_END.Set(0)
 	}
 
 	// Make sure the w and r buffers stay alive for the GC until this point,

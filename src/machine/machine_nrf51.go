@@ -123,11 +123,12 @@ func (spi *SPI) Configure(config SPIConfig) error {
 
 // Transfer writes/reads a single byte using the SPI interface.
 func (spi *SPI) Transfer(w byte) (byte, error) {
-	spi.Bus.TXD.Set(uint32(w))
-	for spi.Bus.EVENTS_READY.Get() == 0 {
+	bus := spi.Bus
+	bus.TXD.Set(uint32(w))
+	for bus.EVENTS_READY.Get() == 0 {
 	}
-	r := spi.Bus.RXD.Get()
-	spi.Bus.EVENTS_READY.Set(0)
+	r := bus.RXD.Get()
+	bus.EVENTS_READY.Set(0)
 
 	// TODO: handle SPI errors
 	return byte(r), nil
@@ -151,6 +152,7 @@ func (spi *SPI) Transfer(w byte) (byte, error) {
 //
 //	spi.Tx(nil, rx)
 func (spi *SPI) Tx(w, r []byte) error {
+	bus := spi.Bus
 	var err error
 
 	switch {
@@ -164,19 +166,19 @@ func (spi *SPI) Tx(w, r []byte) error {
 		}
 	case len(r) == 0:
 		// write only
-		spi.Bus.TXD.Set(uint32(w[0]))
+		bus.TXD.Set(uint32(w[0]))
 		w = w[1:]
 		for _, b := range w {
-			spi.Bus.TXD.Set(uint32(b))
-			for spi.Bus.EVENTS_READY.Get() == 0 {
+			bus.TXD.Set(uint32(b))
+			for bus.EVENTS_READY.Get() == 0 {
 			}
-			spi.Bus.EVENTS_READY.Set(0)
-			_ = spi.Bus.RXD.Get()
+			bus.EVENTS_READY.Set(0)
+			_ = bus.RXD.Get()
 		}
-		for spi.Bus.EVENTS_READY.Get() == 0 {
+		for bus.EVENTS_READY.Get() == 0 {
 		}
-		spi.Bus.EVENTS_READY.Set(0)
-		_ = spi.Bus.RXD.Get()
+		bus.EVENTS_READY.Set(0)
+		_ = bus.RXD.Get()
 
 	default:
 		// write/read

@@ -315,15 +315,16 @@ func (i2c *I2C) SetBaudRate(br uint32) error {
 
 // signalStop sends a stop signal to the I2C peripheral and waits for confirmation.
 func (i2c *I2C) signalStop() error {
+	bus := i2c.Bus
 	tries := 0
-	i2c.Bus.TASKS_STOP.Set(1)
-	for i2c.Bus.EVENTS_STOPPED.Get() == 0 {
+	bus.TASKS_STOP.Set(1)
+	for bus.EVENTS_STOPPED.Get() == 0 {
 		tries++
 		if tries >= i2cTimeout {
 			return errI2CSignalStopTimeout
 		}
 	}
-	i2c.Bus.EVENTS_STOPPED.Set(0)
+	bus.EVENTS_STOPPED.Set(0)
 	return nil
 }
 
