@@ -19,10 +19,7 @@ func (dev *USBDevice) Configure(config UARTConfig) {
 
 	// Enable USB interrupt at processor
 	rp.USB.INTE.Set(0)
-	intr := interrupt.New(rp.IRQ_USBCTRL_IRQ, handleUSBIRQ)
-	intr.SetPriority(0x00)
-	intr.Enable()
-	irqSet(rp.IRQ_USBCTRL_IRQ, true)
+	setInterruptCore0(interrupt.New(rp.IRQ_USBCTRL_IRQ, handleUSBIRQ), 0x00, true)
 
 	// Mux the controller to the onboard usb phy
 	rp.USB.USB_MUXING.Set(rp.USB_USB_MUXING_TO_PHY | rp.USB_USB_MUXING_SOFTCON)

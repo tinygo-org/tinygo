@@ -44,6 +44,8 @@ func handleSIOFifoInterruptCore0(intr interrupt.Interrupt) {
 		gcInterruptHandler(0)
 	case rp2SIOFIFOCommandFlashSafe:
 		rp2FlashSafeInterruptHandler()
+	case rp2SIOFIFOCommandInterrupt:
+		rp2InterruptRequestHandler()
 	}
 }
 

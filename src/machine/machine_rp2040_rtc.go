@@ -199,7 +199,7 @@ func (rtc *rtcType) setAlarm(t rtcTime, callback func()) {
 	}
 
 	// Enable the IRQ at the proc
-	interrupt.New(rp.IRQ_RTC_IRQ, rtcHandleInterrupt).Enable()
+	setInterruptCore0(interrupt.New(rp.IRQ_RTC_IRQ, rtcHandleInterrupt), 0, true)
 
 	// Enable the IRQ at the peri
 	rtc.INTE.Set(rp.RTC_INTE_RTC)

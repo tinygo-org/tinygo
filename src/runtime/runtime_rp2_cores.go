@@ -6,6 +6,7 @@ import (
 	"device/arm"
 	"device/rp"
 	"runtime/volatile"
+	"sync/atomic"
 )
 
 // Return the current core number: 0 or 1.
@@ -59,5 +60,31 @@ func sleepTicksMulticore(d timeUnit) {
 
 // Interrupt an ongoing call to sleepTicksMulticore on another core.
 func interruptSleepTicksMulticore(wakeup timeUnit) {
+	arm.SEV()
+}
+
+// Interrupt request from core 1, cleared by core 0 once it is applied.
+var rp2Core0InterruptRequest atomic.Uint32
+
+// rp2SetInterruptCore0 enables or disables an interrupt in the NVIC of core 0.
+// On core 1 it must not run in an interrupt handler or with interrupts disabled.
+func rp2SetInterruptCore0(irq, priority uint32, enable bool) {
+	req := rp2InterruptRequest(irq, priority, enable)
+	if currentCPU() == 0 {
+		rp2SetInterrupt(req)
+		return
+	}
+	for !rp2Core0InterruptRequest.CompareAndSwap(0, req) {
+		spinLoopWait()
+	}
+	multicore_fifo_push_blocking(rp2SIOFIFOCommandInterrupt)
+	for rp2Core0InterruptRequest.Load() != 0 {
+		spinLoopWait()
+	}
+}
+
+func rp2InterruptRequestHandler() {
+	rp2SetInterrupt(rp2Core0InterruptRequest.Load())
+	rp2Core0InterruptRequest.Store(0)
 	arm.SEV()
 }
