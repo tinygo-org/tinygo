@@ -836,6 +836,7 @@ func (i2c *I2C) SetBaudRate(br uint32) error {
 // bytes and stores them in r, and generates a stop condition on the bus. When
 // both w and r are non-empty, the read is started with a repeated start.
 func (i2c *I2C) Tx(addr uint16, w, r []byte) error {
+	bus := i2c.Bus
 	var err error
 	if len(w) != 0 {
 		// send start/address for write
@@ -843,7 +844,7 @@ func (i2c *I2C) Tx(addr uint16, w, r []byte) error {
 
 		// wait until transmission complete
 		timeout := i2cTimeout
-		for !i2c.Bus.INTFLAG.HasBits(sam.SERCOM_I2CM_INTFLAG_MB) {
+		for !bus.INTFLAG.HasBits(sam.SERCOM_I2CM_INTFLAG_MB) {
 			timeout--
 			if timeout == 0 {
 				i2c.signalStop()
@@ -852,7 +853,7 @@ func (i2c *I2C) Tx(addr uint16, w, r []byte) error {
 		}
 
 		// ACK received (0: ACK, 1: NACK)
-		if i2c.Bus.STATUS.HasBits(sam.SERCOM_I2CM_STATUS_RXNACK) {
+		if bus.STATUS.HasBits(sam.SERCOM_I2CM_STATUS_RXNACK) {
 			i2c.signalStop()
 			return errI2CAckExpected
 		}
@@ -878,17 +879,17 @@ func (i2c *I2C) Tx(addr uint16, w, r []byte) error {
 		i2c.sendAddress(addr, false)
 
 		// wait transmission complete
-		for !i2c.Bus.INTFLAG.HasBits(sam.SERCOM_I2CM_INTFLAG_SB) {
+		for !bus.INTFLAG.HasBits(sam.SERCOM_I2CM_INTFLAG_SB) {
 			// If the peripheral NACKS the address, the MB bit will be set.
 			// In that case, send a stop condition and return error.
-			if i2c.Bus.INTFLAG.HasBits(sam.SERCOM_I2CM_INTFLAG_MB) {
-				i2c.Bus.CTRLB.SetBits(wireCmdStop << sam.SERCOM_I2CM_CTRLB_CMD_Pos) // Stop condition
+			if bus.INTFLAG.HasBits(sam.SERCOM_I2CM_INTFLAG_MB) {
+				bus.CTRLB.SetBits(wireCmdStop << sam.SERCOM_I2CM_CTRLB_CMD_Pos) // Stop condition
 				return errI2CAckExpected
 			}
 		}
 
 		// ACK received (0: ACK, 1: NACK)
-		if i2c.Bus.STATUS.HasBits(sam.SERCOM_I2CM_STATUS_RXNACK) {
+		if bus.STATUS.HasBits(sam.SERCOM_I2CM_STATUS_RXNACK) {
 			i2c.signalStop()
 			return errI2CAckExpected
 		}
@@ -897,7 +898,7 @@ func (i2c *I2C) Tx(addr uint16, w, r []byte) error {
 		r[0] = i2c.readByte()
 		for i := 1; i < len(r); i++ {
 			// Send an ACK
-			i2c.Bus.CTRLB.ClearBits(sam.SERCOM_I2CM_CTRLB_ACKACT)
+			bus.CTRLB.ClearBits(sam.SERCOM_I2CM_CTRLB_ACKACT)
 
 			i2c.signalRead()
 
@@ -906,7 +907,7 @@ func (i2c *I2C) Tx(addr uint16, w, r []byte) error {
 		}
 
 		// Send NACK to end transmission
-		i2c.Bus.CTRLB.SetBits(sam.SERCOM_I2CM_CTRLB_ACKACT)
+		bus.CTRLB.SetBits(sam.SERCOM_I2CM_CTRLB_ACKACT)
 
 		err = i2c.signalStop()
 		if err != nil {
@@ -919,12 +920,13 @@ func (i2c *I2C) Tx(addr uint16, w, r []byte) error {
 
 // WriteByte writes a single byte to the I2C bus.
 func (i2c *I2C) WriteByte(data byte) error {
+	bus := i2c.Bus
 	// Send data byte
-	i2c.Bus.DATA.Set(data)
+	bus.DATA.Set(data)
 
 	// wait until transmission successful
 	timeout := i2cTimeout
-	for !i2c.Bus.INTFLAG.HasBits(sam.SERCOM_I2CM_INTFLAG_MB) {
+	for !bus.INTFLAG.HasBits(sam.SERCOM_I2CM_INTFLAG_MB) {
 		// check for bus error
 		if sam.SERCOM3_I2CM.STATUS.HasBits(sam.SERCOM_I2CM_STATUS_BUSERR) {
 			return errI2CBusError
@@ -935,7 +937,7 @@ func (i2c *I2C) WriteByte(data byte) error {
 		}
 	}
 
-	if i2c.Bus.STATUS.HasBits(sam.SERCOM_I2CM_STATUS_RXNACK) {
+	if bus.STATUS.HasBits(sam.SERCOM_I2CM_STATUS_RXNACK) {
 		return errI2CAckExpected
 	}
 
@@ -944,6 +946,7 @@ func (i2c *I2C) WriteByte(data byte) error {
 
 // sendAddress sends the address and start signal
 func (i2c *I2C) sendAddress(address uint16, write bool) error {
+	bus := i2c.Bus
 	data := (address << 1)
 	if !write {
 		data |= 1 // set read flag
@@ -951,22 +954,23 @@ func (i2c *I2C) sendAddress(address uint16, write bool) error {
 
 	// wait until bus ready
 	timeout := i2cTimeout
-	for !i2c.Bus.STATUS.HasBits(wireIdleState<<sam.SERCOM_I2CM_STATUS_BUSSTATE_Pos) &&
-		!i2c.Bus.STATUS.HasBits(wireOwnerState<<sam.SERCOM_I2CM_STATUS_BUSSTATE_Pos) {
+	for !bus.STATUS.HasBits(wireIdleState<<sam.SERCOM_I2CM_STATUS_BUSSTATE_Pos) &&
+		!bus.STATUS.HasBits(wireOwnerState<<sam.SERCOM_I2CM_STATUS_BUSSTATE_Pos) {
 		timeout--
 		if timeout == 0 {
 			return errI2CBusReadyTimeout
 		}
 	}
-	i2c.Bus.ADDR.Set(uint32(data))
+	bus.ADDR.Set(uint32(data))
 
 	return nil
 }
 
 func (i2c *I2C) signalStop() error {
-	i2c.Bus.CTRLB.SetBits(wireCmdStop << sam.SERCOM_I2CM_CTRLB_CMD_Pos) // Stop command
+	bus := i2c.Bus
+	bus.CTRLB.SetBits(wireCmdStop << sam.SERCOM_I2CM_CTRLB_CMD_Pos) // Stop command
 	timeout := i2cTimeout
-	for i2c.Bus.SYNCBUSY.HasBits(sam.SERCOM_I2CM_SYNCBUSY_SYSOP) {
+	for bus.SYNCBUSY.HasBits(sam.SERCOM_I2CM_SYNCBUSY_SYSOP) {
 		timeout--
 		if timeout == 0 {
 			return errI2CSignalStopTimeout
@@ -976,9 +980,10 @@ func (i2c *I2C) signalStop() error {
 }
 
 func (i2c *I2C) signalRead() error {
-	i2c.Bus.CTRLB.SetBits(wireCmdRead << sam.SERCOM_I2CM_CTRLB_CMD_Pos) // Read command
+	bus := i2c.Bus
+	bus.CTRLB.SetBits(wireCmdRead << sam.SERCOM_I2CM_CTRLB_CMD_Pos) // Read command
 	timeout := i2cTimeout
-	for i2c.Bus.SYNCBUSY.HasBits(sam.SERCOM_I2CM_SYNCBUSY_SYSOP) {
+	for bus.SYNCBUSY.HasBits(sam.SERCOM_I2CM_SYNCBUSY_SYSOP) {
 		timeout--
 		if timeout == 0 {
 			return errI2CSignalReadTimeout
@@ -988,9 +993,10 @@ func (i2c *I2C) signalRead() error {
 }
 
 func (i2c *I2C) readByte() byte {
-	for !i2c.Bus.INTFLAG.HasBits(sam.SERCOM_I2CM_INTFLAG_SB) {
+	bus := i2c.Bus
+	for !bus.INTFLAG.HasBits(sam.SERCOM_I2CM_INTFLAG_SB) {
 	}
-	return byte(i2c.Bus.DATA.Get())
+	return byte(bus.DATA.Get())
 }
 
 // I2S on the SAMD21.
@@ -1532,50 +1538,53 @@ func (spi *SPI) Tx(w, r []byte) error {
 }
 
 func (spi *SPI) tx(tx []byte) {
+	bus := spi.Bus
 	for i := 0; i < len(tx); i++ {
-		for !spi.Bus.INTFLAG.HasBits(sam.SERCOM_SPI_INTFLAG_DRE) {
+		for !bus.INTFLAG.HasBits(sam.SERCOM_SPI_INTFLAG_DRE) {
 		}
-		spi.Bus.DATA.Set(uint32(tx[i]))
+		bus.DATA.Set(uint32(tx[i]))
 	}
-	for !spi.Bus.INTFLAG.HasBits(sam.SERCOM_SPI_INTFLAG_TXC) {
+	for !bus.INTFLAG.HasBits(sam.SERCOM_SPI_INTFLAG_TXC) {
 	}
 
 	// read to clear RXC register
-	for spi.Bus.INTFLAG.HasBits(sam.SERCOM_SPI_INTFLAG_RXC) {
-		spi.Bus.DATA.Get()
+	for bus.INTFLAG.HasBits(sam.SERCOM_SPI_INTFLAG_RXC) {
+		bus.DATA.Get()
 	}
 }
 
 func (spi *SPI) rx(rx []byte) {
-	spi.Bus.DATA.Set(0)
-	for !spi.Bus.INTFLAG.HasBits(sam.SERCOM_SPI_INTFLAG_DRE) {
+	bus := spi.Bus
+	bus.DATA.Set(0)
+	for !bus.INTFLAG.HasBits(sam.SERCOM_SPI_INTFLAG_DRE) {
 	}
 
 	for i := 1; i < len(rx); i++ {
-		spi.Bus.DATA.Set(0)
-		for !spi.Bus.INTFLAG.HasBits(sam.SERCOM_SPI_INTFLAG_RXC) {
+		bus.DATA.Set(0)
+		for !bus.INTFLAG.HasBits(sam.SERCOM_SPI_INTFLAG_RXC) {
 		}
-		rx[i-1] = byte(spi.Bus.DATA.Get())
+		rx[i-1] = byte(bus.DATA.Get())
 	}
-	for !spi.Bus.INTFLAG.HasBits(sam.SERCOM_SPI_INTFLAG_RXC) {
+	for !bus.INTFLAG.HasBits(sam.SERCOM_SPI_INTFLAG_RXC) {
 	}
-	rx[len(rx)-1] = byte(spi.Bus.DATA.Get())
+	rx[len(rx)-1] = byte(bus.DATA.Get())
 }
 
 func (spi *SPI) txrx(tx, rx []byte) {
-	spi.Bus.DATA.Set(uint32(tx[0]))
-	for !spi.Bus.INTFLAG.HasBits(sam.SERCOM_SPI_INTFLAG_DRE) {
+	bus := spi.Bus
+	bus.DATA.Set(uint32(tx[0]))
+	for !bus.INTFLAG.HasBits(sam.SERCOM_SPI_INTFLAG_DRE) {
 	}
 
 	for i := 1; i < len(rx); i++ {
-		spi.Bus.DATA.Set(uint32(tx[i]))
-		for !spi.Bus.INTFLAG.HasBits(sam.SERCOM_SPI_INTFLAG_RXC) {
+		bus.DATA.Set(uint32(tx[i]))
+		for !bus.INTFLAG.HasBits(sam.SERCOM_SPI_INTFLAG_RXC) {
 		}
-		rx[i-1] = byte(spi.Bus.DATA.Get())
+		rx[i-1] = byte(bus.DATA.Get())
 	}
-	for !spi.Bus.INTFLAG.HasBits(sam.SERCOM_SPI_INTFLAG_RXC) {
+	for !bus.INTFLAG.HasBits(sam.SERCOM_SPI_INTFLAG_RXC) {
 	}
-	rx[len(rx)-1] = byte(spi.Bus.DATA.Get())
+	rx[len(rx)-1] = byte(bus.DATA.Get())
 }
 
 // TCC is one timer/counter peripheral, which consists of a counter and multiple
