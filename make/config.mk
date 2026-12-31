@@ -72,6 +72,9 @@ ifeq (1, $(STATIC))
     # For more information, see:
     # https://wiki.musl-libc.org/functional-differences-from-glibc.html#Thread-stack-size
     CGO_LDFLAGS += -Wl,-z,stack-size=1048576
+    # musl malloc uses one lock for all threads, and LLVM allocates on many
+    # threads. See https://github.com/tinygo-org/tinygo/issues/7713
+    CGO_LDFLAGS += -ljemalloc
     # Build wasm-opt with static linking.
     # For details, see:
     # https://github.com/WebAssembly/binaryen/blob/version_102/.github/workflows/ci.yml#L181
