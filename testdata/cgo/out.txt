@@ -86,6 +86,9 @@ calloc overflow: true
 returned pointer: 111 222 false
 truncated integers: 11 20 24
 goroutine stack aligned: true
+go exported: 42
+go exported no args: 1
+go C function: 12
 EINVAL: true
 EAGAIN: true
 copied string: foobar

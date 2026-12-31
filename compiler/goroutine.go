@@ -118,7 +118,7 @@ func (b *builder) createGo(instr *ssa.Go) {
 
 	paramBundle := b.emitPointerPack(params, instr.Pos())
 	var stackSize llvm.Value
-	callee := b.createGoroutineStartWrapper(funcType, funcPtr, prefix, hasContext, false, instr.Pos())
+	callee := b.createGoroutineStartWrapper(funcType, funcPtr, prefix, hasContext, exported, false, instr.Pos())
 	if b.AutomaticStackSize {
 		// The stack size is not known until after linking. Call a dummy
 		// function that will be replaced with a load from a special ELF
@@ -271,7 +271,7 @@ func (b *builder) createWasmExport() {
 		}
 
 		// Create a new goroutine and add it to the runqueue.
-		wrapper := b.createGoroutineStartWrapper(b.llvmFnType, b.llvmFn, "", false, true, pos)
+		wrapper := b.createGoroutineStartWrapper(b.llvmFnType, b.llvmFn, "", false, false, true, pos)
 		stackSize := llvm.ConstInt(b.uintptrType, b.DefaultStackSize, false)
 		taskStartFnType, taskStartFn := builder.getFunction(b.program.ImportedPackage("internal/task").Members["start"].(*ssa.Function))
 		builder.createCall(taskStartFnType, taskStartFn, []llvm.Value{wrapper, statePtr, stackSize, b.dataPtrUndef}, "")
@@ -316,8 +316,9 @@ func (b *builder) createWasmExport() {
 // The hasContext parameter indicates whether the context parameter (the second
 // to last parameter of the function) is used for this wrapper. If hasContext is
 // false, the parameter bundle is assumed to have no context parameter and undef
-// is passed instead.
-func (c *context) createGoroutineStartWrapper(fnType llvm.Type, fn llvm.Value, prefix string, hasContext, isWasmExport bool, pos token.Pos) llvm.Value {
+// is passed instead. Exported functions (including C functions) have no context
+// parameter at all.
+func (c *context) createGoroutineStartWrapper(fnType llvm.Type, fn llvm.Value, prefix string, hasContext, exported, isWasmExport bool, pos token.Pos) llvm.Value {
 	var wrapper llvm.Value
 
 	b := &builder{
@@ -381,12 +382,12 @@ func (c *context) createGoroutineStartWrapper(fnType llvm.Type, fn llvm.Value, p
 
 			// Create the list of params for the call.
 			paramTypes := fnType.ParamTypes()
-			if !hasContext {
+			if !hasContext && !exported {
 				paramTypes = paramTypes[:len(paramTypes)-1] // strip context parameter
 			}
 
 			params := b.emitPointerUnpack(wrapper.Param(0), paramTypes)
-			if !hasContext {
+			if !hasContext && !exported {
 				params = append(params, c.dataPtrUndef) // add dummy context parameter
 			}
 

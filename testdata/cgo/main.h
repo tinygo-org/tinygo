@@ -179,3 +179,4 @@ typedef struct {
 } smallStruct;
 long addTruncated(int n, long long wide, smallStruct s);
 int addSmall(signed char a, unsigned short b, int n);
+void callGoExported(int a, int b);

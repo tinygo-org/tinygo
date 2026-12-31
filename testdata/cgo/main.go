@@ -230,6 +230,14 @@ func main() {
 	}()
 	println("goroutine stack aligned:", <-aligned)
 
+	// A go statement passes all arguments to an exported or C function.
+	go goExported(6, 7)
+	println("go exported:", <-goExportResult)
+	go goExportedNoArgs()
+	println("go exported no args:", <-goExportResult)
+	go C.callGoExported(3, 4)
+	println("go C function:", <-goExportResult)
+
 	// Check that errno is returned from the second return value, and that it
 	// matches the errno value that was just set.
 	_, errno := C.set_errno(C.EINVAL)
@@ -308,6 +316,18 @@ func truncate16(n int32) uint16 {
 //export mul
 func mul(a, b C.int) C.int {
 	return a * b
+}
+
+var goExportResult = make(chan int, 1)
+
+//export goExported
+func goExported(a, b C.int) {
+	goExportResult <- int(a * b)
+}
+
+//export goExportedNoArgs
+func goExportedNoArgs() {
+	goExportResult <- 1
 }
 
 //go:noinline
