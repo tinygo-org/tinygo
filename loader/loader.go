@@ -38,6 +38,7 @@ type Program struct {
 	typeChecker          types.Config
 	goroot               string            // synthetic GOROOT
 	gorootLinks          map[string]string // entries of goroot (relative path) to their source
+	gorootGenerated      map[string][]byte // entries of goroot that are rewritten GOROOT files
 	workingDir           string
 	analysis             bool
 	overlay              map[string][]byte
@@ -138,10 +139,11 @@ func Load(config *compileopts.Config, inputPkg string, typeChecker types.Config)
 }
 
 func load(config *compileopts.Config, inputs []string, typeChecker types.Config, analysis bool, overlay map[string][]byte) (*Program, error) {
-	goroot, gorootLinks, err := getCachedGoroot(config)
+	cached, err := getCachedGoroot(config)
 	if err != nil {
 		return nil, err
 	}
+	goroot := cached.dir
 	var wd string
 	if config.Options.Directory != "" {
 		wd = config.Options.Directory
@@ -158,7 +160,8 @@ func load(config *compileopts.Config, inputs []string, typeChecker types.Config,
 		config:               config,
 		typeChecker:          typeChecker,
 		goroot:               goroot,
-		gorootLinks:          gorootLinks,
+		gorootLinks:          cached.links,
+		gorootGenerated:      cached.generated,
 		workingDir:           wd,
 		Packages:             make(map[string]*Package),
 		fset:                 token.NewFileSet(),
@@ -310,9 +313,30 @@ func load(config *compileopts.Config, inputs []string, typeChecker types.Config,
 			Errs: pkgErrors,
 		}
 	}
+	if err := p.checkRenamedFiles(); err != nil {
+		return nil, err
+	}
 
 	p.initRecordedPaths()
 	return p, nil
+}
+
+// checkRenamedFiles reports a GOROOT file with renamed declarations that its
+// package does not build. Then TinyGo's replacement would not be used as
+// intended, usually because upstream changed the build constraints.
+func (p *Program) checkRenamedFiles() error {
+	for rel := range p.gorootGenerated {
+		dir, file := filepath.Split(rel)
+		importPath := filepath.ToSlash(strings.TrimSuffix(strings.TrimPrefix(dir, "src"+string(filepath.Separator)), string(filepath.Separator)))
+		pkg := p.Packages[importPath]
+		if pkg == nil {
+			continue
+		}
+		if !slices.Contains(pkg.GoFiles, file) {
+			return fmt.Errorf("%s has renamed declarations but is not part of package %s for this target", file, importPath)
+		}
+	}
+	return nil
 }
 
 // getOriginalPath looks whether this path is in the generated GOROOT and if so,
@@ -755,6 +779,11 @@ func (p *Package) parseFile(path string, mode parser.Mode) (*ast.File, error) {
 			return nil, fmt.Errorf("%s changed during package loading", originalPath)
 		}
 		p.program.sources[originalPath] = data
+	}
+	if rel, err := filepath.Rel(p.program.goroot, path); err == nil && p.program.gorootGenerated[rel] != nil {
+		// The upstream file with renamed declarations. Positions still point
+		// to the upstream file, so keep analysis fixes away from it.
+		p.program.rewritten[originalPath] = true
 	}
 	sum := sha512.Sum512_224(data)
 	p.FileHashes[originalPath] = sum[:]

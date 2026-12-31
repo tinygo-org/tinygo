@@ -178,3 +178,95 @@ func TestGetOriginalPathMergedFiles(t *testing.T) {
 		}
 	}
 }
+
+func TestRenameDecls(t *testing.T) {
+	src := "//go:build x\n\npackage p\n\n// c is a constant.\nconst c = 4\nconst d = c * 2\n\nfunc f() int { return f2() + c }\n\nfunc f2() int { return 1 }\n\nfunc (T) f() {}\n\ntype T struct{}\n"
+	got, err := renameDecls("p.go", []byte(src), map[string]string{"c": "cGo", "f": "fGo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Replace(strings.Replace(src, "const c = 4", "const cGo = 4", 1), "func f() int", "func fGo() int", 1)
+	if string(got) != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+	for _, from := range []string{"missing", "T"} {
+		if _, err := renameDecls("p.go", []byte(src), map[string]string{from: "x"}); err == nil {
+			t.Errorf("expected an error renaming %s", from)
+		}
+	}
+}
+
+func TestGorootRenamedFiles(t *testing.T) {
+	goroot := t.TempDir()
+	tinygoroot := t.TempDir()
+	writeTree(t, tinygoroot, "src/pkg/wrap_tinygo.go")
+	if err := os.MkdirAll(filepath.Join(goroot, "src", "pkg"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	impl := filepath.Join(goroot, "src", "pkg", "impl.go")
+	if err := os.WriteFile(impl, []byte("package pkg\n\nfunc f() {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	overrides := func(r declRename) map[string]gorootOverride {
+		return map[string]gorootOverride{
+			"":     {mode: gorootMergeSubdirs},
+			"pkg/": {mode: gorootMergeFiles, addFiles: []string{"wrap_tinygo.go"}, renames: []declRename{r}},
+		}
+	}
+	create := func(o map[string]gorootOverride, cacheDir string) (string, map[string][]byte) {
+		t.Helper()
+		merge, err := listGorootMergeLinks(goroot, tinygoroot, o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		generated, err := listGorootRenamedFiles(goroot, o, merge)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir, err := createCachedGoroot(cacheDir, o, merge, generated)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return dir, generated
+	}
+
+	cacheDir := t.TempDir()
+	dir, generated := create(overrides(declRename{"impl.go", "f", "fGo"}), cacheDir)
+	dst := filepath.Join("src", "pkg", "impl.go")
+	if got := string(generated[dst]); got != "package pkg\n\nfunc fGo() {}\n" {
+		t.Errorf("generated %s = %q", dst, got)
+	}
+	info, err := os.Lstat(filepath.Join(dir, dst))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.Mode().IsRegular() {
+		t.Errorf("%s mode = %v, want a regular file", dst, info.Mode())
+	}
+
+	// The same input reuses the cached GOROOT. A changed rule or upstream
+	// source gives a new one.
+	if again, _ := create(overrides(declRename{"impl.go", "f", "fGo"}), cacheDir); again != dir {
+		t.Errorf("cache miss for unchanged input: %s != %s", again, dir)
+	}
+	if other, _ := create(overrides(declRename{"impl.go", "f", "fOther"}), cacheDir); other == dir {
+		t.Error("changed rename rule reused the cached GOROOT")
+	}
+	if err := os.WriteFile(impl, []byte("package pkg\n\nfunc f() { _ = 1 }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if other, _ := create(overrides(declRename{"impl.go", "f", "fGo"}), cacheDir); other == dir {
+		t.Error("changed upstream source reused the cached GOROOT")
+	}
+
+	for _, r := range []declRename{{"impl.go", "g", "gGo"}, {"absent.go", "f", "fGo"}} {
+		o := overrides(r)
+		merge, err := listGorootMergeLinks(goroot, tinygoroot, o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := listGorootRenamedFiles(goroot, o, merge); err == nil {
+			t.Errorf("expected an error for rename %+v", r)
+		}
+	}
+}
