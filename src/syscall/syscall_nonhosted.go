@@ -135,7 +135,6 @@ type ProcAttr struct {
 type SysProcAttr struct {
 }
 
-func Getgroups() ([]int, error)         { return []int{1}, nil }
 func Gettimeofday(tv *Timeval) error    { return ENOSYS }
 func Kill(pid int, signum Signal) error { return ENOSYS }
 func Pipe2(p []int, flags int) (err error) {
