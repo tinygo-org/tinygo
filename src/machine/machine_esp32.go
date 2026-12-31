@@ -880,18 +880,19 @@ func (spi *SPI) SetBaudRate(br uint32) error {
 // Transfer writes/reads a single byte using the SPI interface. If you need to
 // transfer larger amounts of data, Tx will be faster.
 func (spi *SPI) Transfer(w byte) (byte, error) {
-	spi.Bus.MISO_DLEN.Set(7 << esp.SPI_MISO_DLEN_USR_MISO_DBITLEN_Pos)
-	spi.Bus.MOSI_DLEN.Set(7 << esp.SPI_MOSI_DLEN_USR_MOSI_DBITLEN_Pos)
+	bus := spi.Bus
+	bus.MISO_DLEN.Set(7 << esp.SPI_MISO_DLEN_USR_MISO_DBITLEN_Pos)
+	bus.MOSI_DLEN.Set(7 << esp.SPI_MOSI_DLEN_USR_MOSI_DBITLEN_Pos)
 
-	spi.Bus.W[0].Set(uint32(w))
+	bus.W[0].Set(uint32(w))
 
 	// Send/receive byte.
-	spi.Bus.CMD.Set(esp.SPI_CMD_USR)
-	for spi.Bus.CMD.Get() != 0 {
+	bus.CMD.Set(esp.SPI_CMD_USR)
+	for bus.CMD.Get() != 0 {
 	}
 
 	// The received byte is stored in W0.
-	return byte(spi.Bus.W[0].Get()), nil
+	return byte(bus.W[0].Get()), nil
 }
 
 // Tx handles read/write operation for SPI interface. Since SPI is a synchronous write/read
@@ -899,6 +900,7 @@ func (spi *SPI) Transfer(w byte) (byte, error) {
 // This is accomplished by sending zero bits if r is bigger than w or discarding
 // the incoming data if w is bigger than r.
 func (spi *SPI) Tx(w, r []byte) error {
+	bus := spi.Bus
 	toTransfer := max(len(r), len(w))
 
 	for toTransfer != 0 {
@@ -906,12 +908,12 @@ func (spi *SPI) Tx(w, r []byte) error {
 		chunkSize := min(toTransfer, 64)
 
 		// Fill tx buffer.
-		if len(w) >= len(spi.Bus.W)*4 {
+		if len(w) >= len(bus.W)*4 {
 			// We can fill the entire 64-byte transfer buffer with data.
 			// This loop is slightly faster than the loop below.
-			for i := 0; i < len(spi.Bus.W); i++ {
+			for i := 0; i < len(bus.W); i++ {
 				word := byteorder.LEUint32(w[i*4:])
-				spi.Bus.W[i].Set(word)
+				bus.W[i].Set(word)
 			}
 		} else {
 			// We can't fill the entire transfer buffer, so we need to be a bit
@@ -919,7 +921,7 @@ func (spi *SPI) Tx(w, r []byte) error {
 			// Note that parts of the transfer buffer that aren't used still
 			// need to be set to zero, otherwise we might be transferring
 			// garbage from a previous transmission if w is smaller than r.
-			for i := 0; i < len(spi.Bus.W); i++ {
+			for i := 0; i < len(bus.W); i++ {
 				var word uint32
 				if i*4+3 < len(w) {
 					word |= uint32(w[i*4+3]) << 24
@@ -933,21 +935,21 @@ func (spi *SPI) Tx(w, r []byte) error {
 				if i*4+0 < len(w) {
 					word |= uint32(w[i*4+0]) << 0
 				}
-				spi.Bus.W[i].Set(word)
+				bus.W[i].Set(word)
 			}
 		}
 
 		// Do the transfer.
-		spi.Bus.MISO_DLEN.Set((uint32(chunkSize)*8 - 1) << esp.SPI_MISO_DLEN_USR_MISO_DBITLEN_Pos)
-		spi.Bus.MOSI_DLEN.Set((uint32(chunkSize)*8 - 1) << esp.SPI_MOSI_DLEN_USR_MOSI_DBITLEN_Pos)
-		spi.Bus.CMD.Set(esp.SPI_CMD_USR)
-		for spi.Bus.CMD.Get() != 0 {
+		bus.MISO_DLEN.Set((uint32(chunkSize)*8 - 1) << esp.SPI_MISO_DLEN_USR_MISO_DBITLEN_Pos)
+		bus.MOSI_DLEN.Set((uint32(chunkSize)*8 - 1) << esp.SPI_MOSI_DLEN_USR_MOSI_DBITLEN_Pos)
+		bus.CMD.Set(esp.SPI_CMD_USR)
+		for bus.CMD.Get() != 0 {
 		}
 
 		// Read rx buffer.
 		rxSize := min(64, len(r))
 		for i := 0; i < rxSize; i++ {
-			r[i] = byte(spi.Bus.W[i/4].Get() >> ((i % 4) * 8))
+			r[i] = byte(bus.W[i/4].Get() >> ((i % 4) * 8))
 		}
 
 		// Cut off some part of the output buffer so the next iteration we will

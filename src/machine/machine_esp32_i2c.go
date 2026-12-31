@@ -225,23 +225,24 @@ type i2cCommand struct {
 }
 
 func (i2c *I2C) transmit(addr uint16, cmd []i2cCommand, timeoutMS int) error {
-	if i2c.Bus.GetSR_BUS_BUSY() == 1 {
+	bus := i2c.Bus
+	if bus.GetSR_BUS_BUSY() == 1 {
 		i2c.resetBus()
 	}
 	// Drop bytes left by an aborted transfer, as ESP-IDF does in
 	// s_i2c_transaction_start (esp_driver_i2c/i2c_master.c).
-	i2c.Bus.SetFIFO_CONF_TX_FIFO_RST(1)
-	i2c.Bus.SetFIFO_CONF_TX_FIFO_RST(0)
-	i2c.Bus.SetFIFO_CONF_RX_FIFO_RST(1)
-	i2c.Bus.SetFIFO_CONF_RX_FIFO_RST(0)
+	bus.SetFIFO_CONF_TX_FIFO_RST(1)
+	bus.SetFIFO_CONF_TX_FIFO_RST(0)
+	bus.SetFIFO_CONF_RX_FIFO_RST(1)
+	bus.SetFIFO_CONF_RX_FIFO_RST(0)
 
 	const intMask = esp.I2C_INT_ST_END_DETECT_Msk | esp.I2C_INT_ST_TRANS_COMPLETE_Msk | esp.I2C_INT_ST_TIME_OUT_Msk | esp.I2C_INT_ST_NACK_Msk | esp.I2C_INT_ST_ARBITRATION_LOST_Msk
-	i2c.Bus.INT_CLR.Set(intMask)
-	i2c.Bus.INT_ENA.Set(intMask)
+	bus.INT_CLR.Set(intMask)
+	bus.INT_ENA.Set(intMask)
 
 	defer func() {
-		i2c.Bus.INT_CLR.Set(intMask)
-		i2c.Bus.INT_ENA.Set(0)
+		bus.INT_CLR.Set(intMask)
+		bus.INT_ENA.Set(0)
 	}()
 
 	timeoutNS := int64(timeoutMS) * 1000000
@@ -249,7 +250,7 @@ func (i2c *I2C) transmit(addr uint16, cmd []i2cCommand, timeoutMS int) error {
 	needRestart := false
 	isRead := false
 	var readTo []byte
-	for cmdIdx, reg := 0, &i2c.Bus.COMD0; cmdIdx < len(cmd); {
+	for cmdIdx, reg := 0, &bus.COMD0; cmdIdx < len(cmd); {
 		c := &cmd[cmdIdx]
 
 		switch c.cmd {
@@ -263,12 +264,12 @@ func (i2c *I2C) transmit(addr uint16, cmd []i2cCommand, timeoutMS int) error {
 			count := 32
 			if needAddress {
 				needAddress = false
-				i2c.Bus.SetDATA_FIFO_RDATA((uint32(addr) & 0x7f) << 1)
+				bus.SetDATA_FIFO_RDATA((uint32(addr) & 0x7f) << 1)
 				count--
-				i2c.Bus.SLAVE_ADDR.Set(uint32(addr))
+				bus.SLAVE_ADDR.Set(uint32(addr))
 			}
 			for ; count > 0 && c.head < len(c.data); count, c.head = count-1, c.head+1 {
-				i2c.Bus.SetDATA_FIFO_RDATA(uint32(c.data[c.head]))
+				bus.SetDATA_FIFO_RDATA(uint32(c.data[c.head]))
 			}
 			reg.Set(i2cCMD_WRITE | uint32(32-count))
 			reg = nextAddress(reg)
@@ -286,8 +287,8 @@ func (i2c *I2C) transmit(addr uint16, cmd []i2cCommand, timeoutMS int) error {
 			isRead = true
 			if needAddress {
 				needAddress = false
-				i2c.Bus.SetDATA_FIFO_RDATA((uint32(addr)&0x7f)<<1 | 1)
-				i2c.Bus.SLAVE_ADDR.Set(uint32(addr))
+				bus.SetDATA_FIFO_RDATA((uint32(addr)&0x7f)<<1 | 1)
+				bus.SLAVE_ADDR.Set(uint32(addr))
 				reg.Set(i2cCMD_WRITE | 1)
 				reg = nextAddress(reg)
 			}
@@ -299,7 +300,7 @@ func (i2c *I2C) transmit(addr uint16, cmd []i2cCommand, timeoutMS int) error {
 				reg.Set(i2cCMD_WRITE | 1)
 
 				reg = nextAddress(reg)
-				i2c.Bus.SetDATA_FIFO_RDATA((uint32(addr)&0x7f)<<1 | 1)
+				bus.SetDATA_FIFO_RDATA((uint32(addr)&0x7f)<<1 | 1)
 				needRestart = false
 			}
 			count := 32
@@ -341,10 +342,10 @@ func (i2c *I2C) transmit(addr uint16, cmd []i2cCommand, timeoutMS int) error {
 		}
 		if reg == nil {
 			// transmit now
-			i2c.Bus.SetCTR_TRANS_START(1)
+			bus.SetCTR_TRANS_START(1)
 			end := nanotime() + timeoutNS
 			var mask uint32
-			for mask = i2c.Bus.INT_ST.Get(); mask&intMask == 0; mask = i2c.Bus.INT_ST.Get() {
+			for mask = bus.INT_ST.Get(); mask&intMask == 0; mask = bus.INT_ST.Get() {
 				if nanotime() > end {
 					// timeout leaves the bus in an undefined state, reset
 					i2c.resetBus()
@@ -366,13 +367,13 @@ func (i2c *I2C) transmit(addr uint16, cmd []i2cCommand, timeoutMS int) error {
 				}
 				return errI2CWriteTimeout
 			}
-			i2c.Bus.INT_CLR.SetBits(intMask)
+			bus.INT_CLR.SetBits(intMask)
 			for i := 0; i < len(readTo); i++ {
-				readTo[i] = byte(i2c.Bus.GetDATA_FIFO_RDATA() & 0xff)
+				readTo[i] = byte(bus.GetDATA_FIFO_RDATA() & 0xff)
 				c.head++
 			}
 			readTo = nil
-			reg = &i2c.Bus.COMD0
+			reg = &bus.COMD0
 		}
 	}
 	return nil
@@ -401,10 +402,11 @@ func (i2c *I2C) Tx(addr uint16, w, r []byte) (err error) {
 // stopAfterNack ends a transfer the target NACKed with a lone STOP, as ESP-IDF
 // does in s_i2c_send_commands (esp_driver_i2c/i2c_master.c).
 func (i2c *I2C) stopAfterNack(end int64) {
-	i2c.Bus.INT_CLR.Set(0x3fff)
-	i2c.Bus.COMD0.Set(i2cCMD_STOP)
-	i2c.Bus.SetCTR_TRANS_START(1)
-	for i2c.Bus.GetSR_BUS_BUSY() != 0 {
+	bus := i2c.Bus
+	bus.INT_CLR.Set(0x3fff)
+	bus.COMD0.Set(i2cCMD_STOP)
+	bus.SetCTR_TRANS_START(1)
+	for bus.GetSR_BUS_BUSY() != 0 {
 		if nanotime() > end {
 			i2c.resetBus()
 			return
