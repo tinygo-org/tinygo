@@ -238,6 +238,13 @@ func main() {
 	go C.callGoExported(3, 4)
 	println("go C function:", <-goExportResult)
 
+	// Structs are passed and returned by value.
+	ip := C.addIntPair(C.intPair{a: 1, b: 2}, 3)
+	fp := C.addFloatPair(C.floatPair{x: 1, y: 2}, C.floatPair{x: 3, y: 4})
+	ls := C.addLargeStruct(C.largeStruct{a: 1, b: 2, c: 3, d: 4}, 5)
+	println("struct values:", ip.a, ip.b, int(fp.x), int(fp.y), ls.a, ls.b, ls.c, ls.d)
+	println("struct function pointer:", C.callIntPair((*[0]byte)(C.addIntPair), 3))
+
 	// Check that errno is returned from the second return value, and that it
 	// matches the errno value that was just set.
 	_, errno := C.set_errno(C.EINVAL)

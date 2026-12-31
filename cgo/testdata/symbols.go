@@ -15,6 +15,12 @@ extern int someValue;
 
 void notEscapingFunction(int *a);
 
+// Functions with structs that are passed by value.
+typedef struct { int a, b; } pair;
+pair structResult(int *p);
+int structParam(const pair v, int k);
+static void staticStructParam(int k, pair v);
+
 #cgo noescape notEscapingFunction
 #cgo noescape variadicNoescape
 */
@@ -30,6 +36,10 @@ func accessFunctions() {
 	C.arrayParam(nil)
 	C.incompleteArrayParam(nil)
 	C.notEscapingFunction(nil)
+	C.structResult(nil)
+	C.structParam(C.pair{}, 1)
+	C.staticStructParam(1, C.pair{})
+	_ = C.structParam
 }
 
 func accessGlobals() {

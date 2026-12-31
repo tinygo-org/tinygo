@@ -180,3 +180,17 @@ typedef struct {
 long addTruncated(int n, long long wide, smallStruct s);
 int addSmall(signed char a, unsigned short b, int n);
 void callGoExported(int a, int b);
+
+typedef struct {
+	int a, b;
+} intPair;
+typedef struct {
+	float x, y;
+} floatPair;
+typedef struct {
+	long long a, b, c, d;
+} largeStruct;
+intPair addIntPair(intPair p, int n);
+floatPair addFloatPair(floatPair p, floatPair q);
+largeStruct addLargeStruct(largeStruct s, int n);
+int callIntPair(intPair (*fn)(intPair, int), int n);

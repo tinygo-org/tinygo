@@ -97,5 +97,33 @@ var _Cgo_incompleteArrayParam$funcaddr unsafe.Pointer
 func _Cgo_notEscapingFunction(a *_Cgo_int)
 
 var _Cgo_notEscapingFunction$funcaddr unsafe.Pointer
+
+type _Cgo_struct_pair struct {
+	a _Cgo_int
+	b _Cgo_int
+}
+type _Cgo_pair = _Cgo_struct_pair
+
+//go:extern _Cgo_addr_173c95a79b6df1980521_structResult
+var _Cgo_structResult$addr unsafe.Pointer //export _Cgo_shim_173c95a79b6df1980521_structResult
+func _Cgo_structResult$shim(result *_Cgo_pair, arg0 *_Cgo_int)
+func _Cgo_structResult$call(arg0 *_Cgo_int) (result _Cgo_pair) {
+	_Cgo_structResult$shim(&result, arg0)
+	return
+}
+
+//go:extern _Cgo_addr_173c95a79b6df1980521_structParam
+var _Cgo_structParam$addr unsafe.Pointer //export _Cgo_shim_173c95a79b6df1980521_structParam
+func _Cgo_structParam$shim(arg0 *_Cgo_pair, arg1 _Cgo_int) _Cgo_int
+func _Cgo_structParam$call(arg0 _Cgo_pair, arg1 _Cgo_int) (result _Cgo_int) {
+	return _Cgo_structParam$shim(&arg0, arg1)
+}
+
+//go:extern _Cgo_addr_173c95a79b6df1980521_staticStructParam
+var _Cgo_staticStructParam!symbols.go$addr unsafe.Pointer //export _Cgo_shim_173c95a79b6df1980521_staticStructParam
+func _Cgo_staticStructParam!symbols.go$shim(arg0 _Cgo_int, arg1 *_Cgo_pair)
+func _Cgo_staticStructParam!symbols.go$call(arg0 _Cgo_int, arg1 _Cgo_pair) {
+	_Cgo_staticStructParam!symbols.go$shim(arg0, &arg1)
+}
 //go:extern someValue
 var _Cgo_someValue _Cgo_int
