@@ -1,6 +1,7 @@
 package loader
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -16,7 +17,16 @@ func GoEnv(config *compileopts.Config) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return []string{"GOROOT=" + goroot, "GOOS=" + config.GOOS(), "GOARCH=" + config.GOARCH(), "CGO_ENABLED=1"}, nil
+	env := []string{"GOROOT=" + goroot, "GOOS=" + config.GOOS(), "GOARCH=" + config.GOARCH(), "CGO_ENABLED=1"}
+	if config.GoMinorVersion > 27 {
+		// Go 1.28 enables simdstable by default. TinyGo does not implement simd/archsimd.
+		experiment := "nosimdstable"
+		if user := os.Getenv("GOEXPERIMENT"); user != "" {
+			experiment += "," + user
+		}
+		env = append(env, "GOEXPERIMENT="+experiment)
+	}
+	return env, nil
 }
 
 // List returns a ready-to-run *exec.Cmd for running the `go list` command with
