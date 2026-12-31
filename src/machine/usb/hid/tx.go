@@ -7,14 +7,15 @@ import (
 	"sync/atomic"
 )
 
-// txBufferSize holds 128 keyboard reports, each with its length byte.
-const txBufferSize = 128 * (9 + 1)
+// txBufferSize holds bufferSize keyboard reports, each with its length byte.
+const txBufferSize = bufferSize * (9 + 1)
 
 // txQueue serializes reports from devices sharing the HID IN endpoint.
 type txQueue struct {
 	locked     atomic.Uint32
 	configured bool // the configuration lifecycle has started the endpoint
 	active     bool // a report is in flight
+	generation txGeneration
 	head       uint16
 	used       uint16
 	buf        [txBufferSize]byte // reports, each preceded by its length
@@ -45,10 +46,17 @@ func (q *txQueue) send(b []byte) {
 	if len(b) == 0 || len(b) > len(q.packet) {
 		return
 	}
-	state := q.lock()
-	// Some ports clear InitEndpointComplete on a bus reset without calling the
-	// stop handler.
-	if q.configured && machine.USBDev.InitEndpointComplete {
+	var generation uint32
+	for attempt := uint32(0); attempt < txAttempts; attempt++ {
+		state := q.lock()
+		if attempt == 0 {
+			generation = q.generation.get()
+		}
+		// Some ports clear InitEndpointComplete without calling the stop handler.
+		if !q.configured || !machine.USBDev.InitEndpointComplete || q.generation.get() != generation {
+			q.unlock(state)
+			return
+		}
 		hadQueued := q.used != 0
 		if !q.active && !hadQueued {
 			q.active = machine.SendUSBInPacket(hidEndpoint, b)
@@ -57,7 +65,8 @@ func (q *txQueue) send(b []byte) {
 				return
 			}
 		}
-		if int(q.used)+1+len(b) <= len(q.buf) {
+		queued := int(q.used)+1+len(b) <= len(q.buf)
+		if queued {
 			q.put(byte(len(b)))
 			for _, c := range b {
 				q.put(c)
@@ -66,8 +75,11 @@ func (q *txQueue) send(b []byte) {
 		if !q.active && hadQueued {
 			q.sendNext()
 		}
+		q.unlock(state)
+		if queued {
+			return
+		}
 	}
-	q.unlock(state)
 }
 
 func (q *txQueue) put(c byte) {
@@ -109,6 +121,7 @@ func (q *txQueue) complete() bool {
 // drops the queued ones.
 func (q *txQueue) reset(configured bool) {
 	state := q.lock()
+	q.generation.advance()
 	q.configured = configured
 	q.active = false
 	q.head = 0
@@ -129,8 +142,8 @@ func (q *txQueue) discard() {
 func StopTx() { tx.discard() }
 
 // SendReport sends a HID report, or queues it while another one is in flight.
-// The report is dropped if the device is not configured, the queue is full,
-// or the report is empty or does not fit in one packet.
+// On AVR it retries a full queue a limited number of times. A configuration
+// change, invalid length, or unavailable queue space drops the report.
 func SendReport(b []byte) {
 	tx.send(b)
 }
