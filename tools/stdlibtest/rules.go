@@ -679,6 +679,13 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	if qemu {
 		r.skipTests("flag", "TestExitCode")
 	}
+	// These tests trace programs that the go command builds, not TinyGo programs.
+	r.skipTests("internal/trace",
+		"TestTraceAnnotations", "TestTraceAnnotationsStress", "TestTraceCPUProfile",
+		"TestTraceCgoCallback", "TestTraceFutileWakeup", "TestTraceGCStress",
+		"TestTraceGOMAXPROCS", "TestTraceIterPull", "TestTraceManyStartStop",
+		"TestTraceStacks", "TestTraceStress", "TestTraceStressStartStop", "TestTraceWaitOnPipe",
+	)
 	// Boehm does not reclaim unreachable timers and tickers in this test.
 	r.skipTests("time", "TestTimerGC")
 	// Wycheproof tests download their test vectors from proxy.golang.org.
