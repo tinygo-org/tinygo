@@ -40,7 +40,30 @@ func closeBuiltinGoroutine(ch chan int) {
 	go close(ch)
 }
 
+func exportedFunctionGoroutine(p *int) {
+	go exportedFunction(5, p)
+}
+
+func exportedNoParamsGoroutine() {
+	go exportedNoParams()
+}
+
+func externalFunctionGoroutine(x int8) {
+	go externalFunction(5, x)
+}
+
 func regularFunction(x int)
+
+//export exportedFunction
+func exportedFunction(x int, p *int) {
+}
+
+//export exportedNoParams
+func exportedNoParams() {
+}
+
+//export externalFunction
+func externalFunction(x int, y int8)
 
 type simpleInterface interface {
 	Print(string)
