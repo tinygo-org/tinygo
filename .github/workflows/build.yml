@@ -1,4 +1,4 @@
-name: Linux
+name: Build
 
 on:
   pull_request:
