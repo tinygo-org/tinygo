@@ -52,3 +52,11 @@ func Getgid() int {
 func Getegid() int {
 	return syscall.Getegid()
 }
+
+// Getgroups returns a list of the numeric ids of groups that the caller belongs to.
+//
+// On Windows, it returns [syscall.EWINDOWS].
+func Getgroups() ([]int, error) {
+	gids, err := syscall.Getgroups()
+	return gids, NewSyscallError("getgroups", err)
+}

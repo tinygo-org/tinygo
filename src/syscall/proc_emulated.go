@@ -11,3 +11,5 @@ func Getgid() int  { return -1 }
 func Getegid() int { return -1 }
 func Getpid() int  { return -1 }
 func Getppid() int { return -1 }
+
+func Getgroups() ([]int, error) { return []int{1}, nil }
