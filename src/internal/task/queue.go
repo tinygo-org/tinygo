@@ -49,19 +49,6 @@ func (q *Queue) Pop() *Task {
 	return t
 }
 
-// Append pops the contents of another queue and pushes them onto the end of this queue.
-func (q *Queue) Append(other *Queue) {
-	mask := lockAtomics()
-	if q.head == nil {
-		q.head = other.head
-	} else {
-		q.tail.Next = other.head
-	}
-	q.tail = other.tail
-	other.head, other.tail = nil, nil
-	unlockAtomics(mask)
-}
-
 // Empty checks if the queue is empty.
 func (q *Queue) Empty() bool {
 	mask := lockAtomics()
