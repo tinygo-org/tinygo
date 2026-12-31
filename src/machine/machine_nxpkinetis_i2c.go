@@ -80,12 +80,13 @@ func (i2c *I2C) Tx(addr uint16, w, r []byte) error {
 }
 
 func (i2c *I2C) tx(addr uint8, w, r []byte) error {
-	for n := 0; i2c.Bus.S.HasBits(nxp.I2C_S_BUSY); n++ {
+	bus := i2c.Bus
+	for n := 0; bus.S.HasBits(nxp.I2C_S_BUSY); n++ {
 		if n > i2cTimeout {
 			return errI2CBusReadyTimeout
 		}
 	}
-	i2c.Bus.S.Set(nxp.I2C_S_IICIF | nxp.I2C_S_ARBL)
+	bus.S.Set(nxp.I2C_S_IICIF | nxp.I2C_S_ARBL)
 
 	if len(w) > 0 || len(r) == 0 {
 		if err := i2c.start(); err != nil {
@@ -103,7 +104,7 @@ func (i2c *I2C) tx(addr uint8, w, r []byte) error {
 			i2c.stop()
 			return nil
 		}
-		i2c.Bus.C1.Set(nxp.I2C_C1_IICEN | nxp.I2C_C1_MST | nxp.I2C_C1_TX | nxp.I2C_C1_RSTA)
+		bus.C1.Set(nxp.I2C_C1_IICEN | nxp.I2C_C1_MST | nxp.I2C_C1_TX | nxp.I2C_C1_RSTA)
 	} else if err := i2c.start(); err != nil {
 		return err
 	}
@@ -117,8 +118,8 @@ func (i2c *I2C) tx(addr uint8, w, r []byte) error {
 	if len(r) == 1 {
 		c1 |= nxp.I2C_C1_TXAK
 	}
-	i2c.Bus.C1.Set(c1)
-	i2c.Bus.D.Get()
+	bus.C1.Set(c1)
+	bus.D.Get()
 	for i := range r {
 		if err := i2c.wait(); err != nil {
 			return err
@@ -127,17 +128,18 @@ func (i2c *I2C) tx(addr uint8, w, r []byte) error {
 		case i == len(r)-1:
 			i2c.stop()
 		case i == len(r)-2:
-			i2c.Bus.C1.Set(nxp.I2C_C1_IICEN | nxp.I2C_C1_MST | nxp.I2C_C1_TXAK)
+			bus.C1.Set(nxp.I2C_C1_IICEN | nxp.I2C_C1_MST | nxp.I2C_C1_TXAK)
 		}
-		r[i] = i2c.Bus.D.Get()
+		r[i] = bus.D.Get()
 	}
 	return nil
 }
 
 // start sends a START and waits until the bus is busy, else D is ignored.
 func (i2c *I2C) start() error {
-	i2c.Bus.C1.Set(nxp.I2C_C1_IICEN | nxp.I2C_C1_MST | nxp.I2C_C1_TX)
-	for n := 0; !i2c.Bus.S.HasBits(nxp.I2C_S_BUSY); n++ {
+	bus := i2c.Bus
+	bus.C1.Set(nxp.I2C_C1_IICEN | nxp.I2C_C1_MST | nxp.I2C_C1_TX)
+	for n := 0; !bus.S.HasBits(nxp.I2C_S_BUSY); n++ {
 		if n > i2cTimeout {
 			return errI2CSignalStartTimeout
 		}
@@ -157,22 +159,24 @@ func (i2c *I2C) writeByte(b uint8) error {
 }
 
 func (i2c *I2C) wait() error {
-	for n := 0; !i2c.Bus.S.HasBits(nxp.I2C_S_IICIF); n++ {
+	bus := i2c.Bus
+	for n := 0; !bus.S.HasBits(nxp.I2C_S_IICIF); n++ {
 		if n > i2cTimeout {
 			return errI2CWriteTimeout
 		}
 	}
-	s := i2c.Bus.S.Get()
-	i2c.Bus.S.Set(nxp.I2C_S_IICIF)
+	s := bus.S.Get()
+	bus.S.Set(nxp.I2C_S_IICIF)
 	if s&nxp.I2C_S_ARBL != 0 {
-		i2c.Bus.S.Set(nxp.I2C_S_ARBL)
+		bus.S.Set(nxp.I2C_S_ARBL)
 		return errI2CBusError
 	}
 	return nil
 }
 
 func (i2c *I2C) stop() {
-	i2c.Bus.C1.Set(nxp.I2C_C1_IICEN | nxp.I2C_C1_TX)
-	for n := 0; i2c.Bus.S.HasBits(nxp.I2C_S_BUSY) && n < i2cTimeout; n++ {
+	bus := i2c.Bus
+	bus.C1.Set(nxp.I2C_C1_IICEN | nxp.I2C_C1_TX)
+	for n := 0; bus.S.HasBits(nxp.I2C_S_BUSY) && n < i2cTimeout; n++ {
 	}
 }
