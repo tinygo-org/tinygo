@@ -40,8 +40,8 @@ declare void @runtime.exitGoroutine(ptr) #0
 ; Function Attrs: nounwind
 define linkonce_odr void @"main.regularFunction$gowrapper"(ptr %0) unnamed_addr #3 {
 entry:
-  %.cast = ptrtoint ptr %0 to i32
-  call void @main.regularFunction(i32 %.cast, ptr undef) #13
+  %unpack.addr = ptrtoaddr ptr %0 to i32
+  call void @main.regularFunction(i32 %unpack.addr, ptr undef) #13
   call void @runtime.exitGoroutine(ptr undef) #13
   unreachable
 }
@@ -64,8 +64,8 @@ entry:
 ; Function Attrs: nounwind
 define linkonce_odr void @"main.inlineFunctionGoroutine$1$gowrapper"(ptr %0) unnamed_addr #4 {
 entry:
-  %.cast = ptrtoint ptr %0 to i32
-  call void @"main.inlineFunctionGoroutine$1"(i32 %.cast, ptr undef)
+  %unpack.addr = ptrtoaddr ptr %0 to i32
+  call void @"main.inlineFunctionGoroutine$1"(i32 %unpack.addr, ptr undef)
   call void @runtime.exitGoroutine(ptr undef) #13
   unreachable
 }

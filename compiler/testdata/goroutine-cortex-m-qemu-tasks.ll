@@ -37,8 +37,8 @@ declare void @llvm.lifetime.end.p0(ptr captures(none)) #2
 ; Function Attrs: nounwind
 define linkonce_odr void @"main.regularFunction$gowrapper"(ptr %0) unnamed_addr #3 {
 entry:
-  %.cast = ptrtoint ptr %0 to i32
-  call void @main.regularFunction(i32 %.cast, ptr undef) #14
+  %unpack.addr = ptrtoaddr ptr %0 to i32
+  call void @main.regularFunction(i32 %unpack.addr, ptr undef) #14
   ret void
 }
 
@@ -63,8 +63,8 @@ entry:
 ; Function Attrs: nounwind
 define linkonce_odr void @"main.inlineFunctionGoroutine$1$gowrapper"(ptr %0) unnamed_addr #4 {
 entry:
-  %.cast = ptrtoint ptr %0 to i32
-  call void @"main.inlineFunctionGoroutine$1"(i32 %.cast, ptr undef)
+  %unpack.addr = ptrtoaddr ptr %0 to i32
+  call void @"main.inlineFunctionGoroutine$1"(i32 %unpack.addr, ptr undef)
   ret void
 }
 

@@ -47,7 +47,7 @@ func main() {
 	callVariadic(s8...)
 
 	n4 := 3 // OUT: escapes at allocs2.go:53
-	n5 := 7 // OUT: escapes at allocs2.go:53
+	n5 := 7
 	func() {
 		n4 = n5
 	}()
@@ -308,9 +308,9 @@ func escapingMultiReturnCall() {
 }
 
 func escapingMultiReturnClosure() func() error {
-	e := &errT{}           // OUT: escapes at allocs2.go:313
-	_, err := wrapError(e) // OUT: escapes at allocs2.go:313
-	return func() error { return err }
+	e := &errT{} // OUT: escapes at allocs2.go:313
+	_, err := wrapError(e)
+	return func() error { return err } // OUT: escapes at allocs2.go:313
 }
 
 func escapingMultiReturnPhi(cond bool) error {

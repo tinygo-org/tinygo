@@ -32,6 +32,7 @@ func TestBuild(t *testing.T) {
 		{name: "calls.go", wasmTargets: oneWasmTarget},
 		{name: "cgo/", schedulers: allSchedulers},
 		{name: "channel.go", schedulers: allSchedulers},
+		{name: "closurecapture.go"},
 		{name: "concurrency/", schedulers: allSchedulers},
 		{name: "coreassign.go", schedulers: []string{"cores"}},
 		{name: "coreswake.go", schedulers: []string{"cores"}},
@@ -682,8 +683,12 @@ func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
 				// limited amount of memory.
 				continue
 
-			case "concurrency/", "gc.go":
+			case "closurecapture.go", "concurrency/", "gc.go":
 				// Needs more RAM than AVR has.
+				continue
+
+			case "sort.go":
+				// The AVR backend clobbers R31R30 when it adjusts SP for stack arguments.
 				continue
 
 			case "gcstacks.go":

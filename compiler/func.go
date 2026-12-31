@@ -333,8 +333,14 @@ func (b *builder) parseMakeClosure(expr *ssa.MakeClosure) (llvm.Value, error) {
 	}
 	f := expr.Fn.(*ssa.Function)
 
+	bindings := make([]ssa.Value, len(expr.Bindings))
 	bindingTypes := make([]llvm.Type, len(expr.Bindings))
 	for i, binding := range expr.Bindings {
+		if b.bindingByValue(expr, i) {
+			// Capture the value instead of a pointer to it.
+			binding = b.capturedStore(binding.(*ssa.Alloc)).Val
+		}
+		bindings[i] = binding
 		bindingTypes[i] = b.getLLVMType(binding.Type())
 	}
 
@@ -343,7 +349,7 @@ func (b *builder) parseMakeClosure(expr *ssa.MakeClosure) (llvm.Value, error) {
 		// Copy indirect bindings after the allocation so their storage stays
 		// rooted, instead of loading them and tracking every pointer.
 		context = b.emitPointerPackAlloc(packedType, expr.Pos())
-		for i, binding := range expr.Bindings {
+		for i, binding := range bindings {
 			gep := b.CreateInBoundsGEP(packedType, context, []llvm.Value{
 				llvm.ConstInt(b.i32, 0, false),
 				llvm.ConstInt(b.i32, uint64(i), false),
@@ -352,8 +358,8 @@ func (b *builder) parseMakeClosure(expr *ssa.MakeClosure) (llvm.Value, error) {
 		}
 	} else {
 		// Collect all bound variables.
-		boundVars := make([]llvm.Value, len(expr.Bindings))
-		for i, binding := range expr.Bindings {
+		boundVars := make([]llvm.Value, len(bindings))
+		for i, binding := range bindings {
 			// The context stores the bound variables.
 			llvmBoundVar := b.getValue(binding, getPos(expr))
 			boundVars[i] = llvmBoundVar
