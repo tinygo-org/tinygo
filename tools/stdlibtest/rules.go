@@ -54,6 +54,11 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	// Go 1.28 adds these packages. They depend on hash/maphash, which does not build with TinyGo.
 	r.skipPackage("internal/analysis/gotestchecker/...")
 	r.skipPackage("go/types/exportdata")
+	r.skipPackage("go/types/internal/contraire")
+	// Go 1.28 removes allocations from internal/mediatype. TinyGo allocates more than this test allows.
+	r.skipTests("internal/mediatype", "TestAllocs")
+	// Go 1.28 adds this test. TinyGo's os.StartProcess does not reject the new SysProcAttr fields.
+	r.skipTests("os", "TestForkExecSysFields")
 	// Go 1.28 adds this test. TinyGo loses NaN keys that a range over a growing map copies.
 	r.skipTests("maps", "TestCopyNaNDuringRange")
 	// Go 1.28 adds these tests. TinyGo allocates more than they allow.
@@ -72,6 +77,7 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 		r.skipTest("crypto", `TestChaCha20Poly1305/.*/OutOfBounds`)
 		r.skipTest("crypto/aes", `TestAESBlock/.*/.*/OutOfBounds`)
 		r.skipTest("crypto/des", `TestDESBlock/.*/.*/OutOfBounds`)
+		r.skipTest("crypto/rc4", `TestRC4Stream/OutOfBounds`)
 	}
 	if wasi {
 		r.skipTests("io",
@@ -334,6 +340,8 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	if wasip2 {
 		// vendor/golang.org/x/sys/cpu panics with "unknown architecture" during init.
 		r.skipPackage("crypto")
+		r.skipPackage("go/token")
+		r.skipPackage("internal/buildcfg")
 		r.skipTests("archive/tar", "TestFileInfoHeaderSymlink")
 		r.skipTests("debug/elf", "TestNoSectionOverlaps")
 	}
@@ -680,10 +688,6 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 		r.skipTests("crypto/sha3", "TestCSHAKELargeS")
 		r.skipTests("image/png", "TestDimensionOverflow")
 	}
-	// These allocation counts are higher with the block GCs on macOS.
-	if darwin && blockGC {
-		r.skipTests("internal/mediatype", "TestAllocs")
-	}
 	// Bubble ownership checks start subprocesses.
 	if !linux {
 		r.skipTests("internal/synctest",
@@ -709,12 +713,12 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	// The HTTP case needs Transport.DialContext and ExpectContinueTimeout.
 	r.skipTests("testing/synctest", "TestHTTPTransport100Continue")
 
-	if wasm {
-		// Go 1.28 adds this test. TinyGo aligns int64 to 4 bytes on wasm.
+	if !hosted {
+		// Go 1.28 adds this test. TinyGo aligns int64 to 4 bytes on wasm and 32-bit RISC-V.
 		r.skipTests("internal/goarch", "TestInt64Align")
 	}
-	if browser {
-		// Go 1.28 reads GOROOT/lib/fips140 in this test.
+	if browser || baremetal {
+		// Go 1.28 reads GOROOT/lib/fips140 in this test. These targets have no host file system.
 		r.skipTests("internal/buildcfg", "TestIsFIPSVersion")
 	}
 	// The wasm call stack runs out before encoding/json/v2 detects the cycle at depth 1000.
