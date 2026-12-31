@@ -14,7 +14,35 @@ import (
 const (
 	rp2SIOFIFOCommandGC uint32 = iota + 1
 	rp2SIOFIFOCommandFlashSafe
+	rp2SIOFIFOCommandInterrupt
 )
+
+// An interrupt request holds the IRQ number in bits 0-7, the priority in bits
+// 8-15, and the enable and valid flags.
+const (
+	rp2InterruptRequestEnable uint32 = 1 << 16
+	rp2InterruptRequestValid  uint32 = 1 << 31
+)
+
+func rp2InterruptRequest(irq, priority uint32, enable bool) uint32 {
+	req := rp2InterruptRequestValid | (priority&0xff)<<8 | irq&0xff
+	if enable {
+		req |= rp2InterruptRequestEnable
+	}
+	return req
+}
+
+// rp2SetInterrupt applies an interrupt request to the NVIC of this core.
+func rp2SetInterrupt(req uint32) {
+	irq := req & 0xff
+	if req&rp2InterruptRequestEnable == 0 {
+		arm.DisableIRQ(irq)
+		return
+	}
+	arm.SetPriority(irq, (req>>8)&0xff)
+	arm.ClearPendingIRQ(irq)
+	arm.EnableIRQ(irq)
+}
 
 const numCPU = 2
 const numSpinlocks = 32

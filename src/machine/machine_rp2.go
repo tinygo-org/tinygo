@@ -4,6 +4,7 @@ package machine
 
 import (
 	"device/rp"
+	"runtime/interrupt"
 	"runtime/volatile"
 	"unsafe"
 )
@@ -52,6 +53,12 @@ func ticks() uint64 {
 func lightSleep(ticks uint64) {
 	timer.lightSleep(ticks)
 }
+
+// Peripheral interrupts must be enabled on one core only, see RP2350 datasheet
+// section 3.2. Drivers with shared state use core 0, even when set up on core 1.
+//
+//go:linkname setInterruptCore0 runtime/interrupt.setCore0
+func setInterruptCore0(irq interrupt.Interrupt, priority uint32, enable bool)
 
 // CurrentCore returns the core number the call was made from.
 func CurrentCore() int {

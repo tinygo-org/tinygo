@@ -101,8 +101,7 @@ func (uart *UART) Configure(config UARTConfig) error {
 	}
 
 	// Enable RX IRQ.
-	uart.Interrupt.SetPriority(0x80)
-	uart.Interrupt.Enable()
+	setInterruptCore0(uart.Interrupt, 0x80, true)
 
 	// Setup interrupt on receive. The timeout delivers bytes below the FIFO level.
 	uart.Bus.UARTIMSC.Set(rp.UART0_UARTIMSC_RXIM | rp.UART0_UARTIMSC_RTIM)
@@ -112,7 +111,7 @@ func (uart *UART) Configure(config UARTConfig) error {
 
 // Close the UART and disable its interrupt/power use.
 func (uart *UART) Close() error {
-	uart.Interrupt.Disable()
+	setInterruptCore0(uart.Interrupt, 0, false)
 
 	// Disable UART.
 	uart.Bus.UARTCR.ClearBits(rp.UART0_UARTCR_UARTEN)
