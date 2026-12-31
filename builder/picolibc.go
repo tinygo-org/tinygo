@@ -49,6 +49,10 @@ var libPicolibc = Library{
 		if compileopts.CanonicalArchName(target) == "avr" {
 			flags = append(flags, "-I"+picolibcDir+"/libc/machine/avr")
 		}
+		if compileopts.CanonicalArchName(target) == "m68k" {
+			// libm/common/local-math-bits.h needs this macro. GCC defines it, Clang does not.
+			flags = append(flags, "-D__FLOAT_WORD_ORDER__=__ORDER_BIG_ENDIAN__")
+		}
 		if compileopts.CanonicalArchName(target) == "xtensa" {
 			flags = append(flags,
 				"-I"+filepath.Join(root, "lib/xtensa/include"),

@@ -114,6 +114,8 @@ func (b *builder) inlineAsmClobbers() string {
 		return memory + ",~{dirflag},~{fpsr},~{flags}"
 	case "avr":
 		return memory + ",~{sreg}"
+	case "m68k":
+		return memory + ",~{ccr}"
 	default:
 		return memory
 	}

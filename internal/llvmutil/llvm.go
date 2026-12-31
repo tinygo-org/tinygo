@@ -428,7 +428,7 @@ func UnsignedRangeAttribute(ctx llvm.Context, bits uint, max uint64) llvm.Attrib
 // ByteOrder returns the byte order for the given target triple. Most targets are little
 // endian, but for example MIPS can be big-endian.
 func ByteOrder(target string) binary.ByteOrder {
-	if strings.HasPrefix(target, "mips-") {
+	if strings.HasPrefix(target, "mips-") || strings.HasPrefix(target, "m68k-") {
 		return binary.BigEndian
 	} else {
 		return binary.LittleEndian

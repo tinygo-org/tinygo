@@ -236,6 +236,14 @@ sw $$ra, 4($$5)
 			// So only add them when using hardfloat.
 			constraints += ",~{$f0},~{$f1},~{$f2},~{$f3},~{$f4},~{$f5},~{$f6},~{$f7},~{$f8},~{$f9},~{$f10},~{$f11},~{$f12},~{$f13},~{$f14},~{$f15},~{$f16},~{$f17},~{$f18},~{$f19},~{$f20},~{$f21},~{$f22},~{$f23},~{$f24},~{$f25},~{$f26},~{$f27},~{$f28},~{$f29},~{$f30},~{$f31}"
 		}
+	case "m68k":
+		asmString = `
+lea (1f,%pc), %a1
+move.l %a1, (4,%a0)
+move.l %a6, (8,%a0)
+moveq #0, %d0
+1:`
+		constraints = "={d0},{a0},~{d1},~{d2},~{d3},~{d4},~{d5},~{d6},~{d7},~{a0},~{a1},~{a2},~{a3},~{a4},~{a5},~{ccr},~{memory}"
 	case "riscv32", "riscv64":
 		if b.archFamily() == "riscv32" {
 			asmString = `

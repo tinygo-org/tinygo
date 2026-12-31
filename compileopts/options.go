@@ -76,6 +76,16 @@ type Options struct {
 	BuildVCS                string // -buildvcs: "auto" (default), "true" or "false"
 }
 
+// IsEmulated returns whether the target is emulated.
+func (o *Options) IsEmulated() bool {
+	switch o.Target {
+	case "cortex-m-qemu", "m68k-qemu", "riscv-qemu", "simavr":
+		return true
+	default:
+		return false
+	}
+}
+
 // Verify performs a validation on the given options, raising an error if options are not valid.
 func (o *Options) Verify() error {
 	if o.DSYM && !o.Debug {

@@ -162,6 +162,10 @@ func (l *Library) load(config *compileopts.Config, tmpdir string) (job *compileJ
 		args = append(args, "-fforce-enable-int128")
 	case "mips":
 		args = append(args, "-fno-pic")
+	case "m68k":
+		// The default code model limits offsets to 16 bits. The Clang driver
+		// rejects -mcmodel for M68k, and -Xclang bypasses the driver.
+		args = append(args, "-Xclang", "-mcmodel=large")
 	}
 	if config.Target.SoftFloat {
 		// Use softfloat instead of floating point instructions. This is
