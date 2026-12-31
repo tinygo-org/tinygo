@@ -34,9 +34,10 @@ func (b *builder) createInterruptGlobal(instr *ssa.CallCommon) (llvm.Value, erro
 		case *ssa.MakeClosure:
 			// This may also be a bound method.
 			return llvm.Value{}, b.makeError(instr.Pos(), "closures are not supported in interrupt.New")
+		default:
+			// Fall back to a generic error.
+			return llvm.Value{}, b.makeError(instr.Pos(), "interrupt function must be constant")
 		}
-		// Fall back to a generic error.
-		return llvm.Value{}, b.makeError(instr.Pos(), "interrupt function must be constant")
 	}
 	funcRawPtr, funcContext := b.decodeFuncValue(funcValue)
 	funcPtr := llvm.ConstPtrToInt(funcRawPtr, b.uintptrType)

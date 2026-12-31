@@ -917,11 +917,11 @@ func memCmpPatternArray(elem memCmpPattern, len uint64) memCmpPattern {
 	case 1:
 		// Process [1]T as T.
 		return elem
-	}
-
-	return memCmpArray{
-		element: elem,
-		length:  len,
+	default:
+		return memCmpArray{
+			element: elem,
+			length:  len,
+		}
 	}
 }
 

@@ -771,8 +771,9 @@ func (c *context) hasTypeIDField(typ types.Type) bool {
 	switch typ.(type) {
 	case *types.Named, *types.Chan, *types.Slice, *types.Pointer, *types.Array, *types.Map, *types.Struct:
 		return true
+	default:
+		return false
 	}
-	return false
 }
 
 func (c *context) getReflectCallWrapper(sig *types.Signature) llvm.Value {

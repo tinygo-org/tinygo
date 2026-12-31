@@ -4029,16 +4029,18 @@ func isStringComparisonOperand(value ssa.Value) bool {
 	case *ssa.Slice:
 		basic, ok := value.X.Type().Underlying().(*types.Basic)
 		return ok && basic.Info()&types.IsString != 0
+	default:
+		return isByteSliceToStringConvert(value)
 	}
-	return isByteSliceToStringConvert(value)
 }
 
 func isComparisonOp(op token.Token) bool {
 	switch op {
 	case token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
 		return true
+	default:
+		return false
 	}
-	return false
 }
 
 func isByteSliceToStringConvert(value ssa.Value) bool {
