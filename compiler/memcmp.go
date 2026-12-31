@@ -271,12 +271,12 @@ func (c *context) memCmpFunc(pattern memCmpPattern) llvm.Value {
 }
 
 var memCmpPrimitiveFuncs = [...]string{
-	memCmpKindNop:       "memCompareNop",
-	memCmpKindByte:      "memCompareBytes",
-	memCmpKindFloat32:   "memCompareFloat32",
-	memCmpKindFloat64:   "memCompareFloat64",
-	memCmpKindString:    "memCompareString",
-	memCmpKindInterface: "memCompareInterface",
+	memCmpKindNop:       "memEqualNop",
+	memCmpKindByte:      "memEqualBytes",
+	memCmpKindFloat32:   "memEqualFloat32",
+	memCmpKindFloat64:   "memEqualFloat64",
+	memCmpKindString:    "memEqualString",
+	memCmpKindInterface: "memEqualInterface",
 }
 
 // memCmpArrayFunc finds or creates a function to compare an array in memory.
@@ -286,10 +286,10 @@ func (c *context) memCmpArrayFunc(pattern memCmpPattern) llvm.Value {
 	// Some types have specialized comparison functions in runtime.
 	switch pattern {
 	case memCmpNop:
-		_, fn := c.getRuntimeFunction("memCompareNop")
+		_, fn := c.getRuntimeFunction("memEqualNop")
 		return fn
 	case memCmpByte:
-		_, fn := c.getRuntimeFunction("memCompareBytes")
+		_, fn := c.getRuntimeFunction("memEqualBytes")
 		return fn
 	}
 
@@ -642,7 +642,7 @@ func (c *context) defineMemIsZeroFunc(name string) llvm.Value {
 }
 
 // isByteComparable reports whether t can be compared with
-// runtime.memCompareBytes.
+// runtime.memEqualBytes.
 func (c *context) isByteComparable(t types.Type) bool {
 	// Get the memory comparison pattern for the type.
 	pattern := c.memCmpPattern(t)
