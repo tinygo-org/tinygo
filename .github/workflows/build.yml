@@ -100,7 +100,7 @@ jobs:
           path: llvm-build
       - uses: ./.github/actions/binaryen
         with:
-          key: linux-alpine-v5
+          key: linux-alpine-v6
           build: |
             apk add cmake samurai python3
             make binaryen STATIC=1
