@@ -426,8 +426,10 @@ func (t *rawType) AssignableTo(u Type) bool {
 
 func (t *rawType) CanSeq() bool {
 	switch t.Kind() {
-	case Int8, Int16, Int32, Int64, Int, Uint8, Uint16, Uint32, Uint64, Uint, Uintptr, Array, Slice, Chan, String, Map:
+	case Int8, Int16, Int32, Int64, Int, Uint8, Uint16, Uint32, Uint64, Uint, Uintptr, Array, Slice, String, Map:
 		return true
+	case Chan:
+		return t.ChanDir() != SendDir
 	case Func:
 		return canRangeFunc(t, 1)
 	case Pointer:
