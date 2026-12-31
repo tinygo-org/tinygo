@@ -40,8 +40,45 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	r.skipPackage("go/types")
 	r.skipPackage("hash/maphash")
 	r.skipPackage("internal/types/errors")
+	r.skipPackage("internal/runtime/maps")
 	// OID encoding and self-signed certificate tests fail.
 	r.skipPackage("crypto/x509")
+	// The tests need os.OpenRoot.
+	r.skipPackage("crypto/internal/upki")
+	// Go 1.28 needs internal/synctest.isInBubble and internal/runtime/atomic.Loadint32.
+	r.skipPackage("internal/synctest")
+	// TinyGo turns off the simdstable experiment. That excludes every file of these packages.
+	r.skipPackage("simd")
+	r.skipPackage("simd/archsimd")
+	r.skipPackage("simd/archsimd/internal/simd_test")
+	// Go 1.28 adds these packages. They depend on hash/maphash, which does not build with TinyGo.
+	r.skipPackage("internal/analysis/gotestchecker/...")
+	r.skipPackage("go/types/exportdata")
+	r.skipPackage("go/types/internal/contraire")
+	// Go 1.28 removes allocations from internal/mediatype. TinyGo allocates more than this test allows.
+	r.skipTests("internal/mediatype", "TestAllocs")
+	// Go 1.28 adds this test. TinyGo's os.StartProcess does not reject the new SysProcAttr fields.
+	r.skipTests("os", "TestForkExecSysFields")
+	// Go 1.28 adds this test. TinyGo loses NaN keys that a range over a growing map copies.
+	r.skipTests("maps", "TestCopyNaNDuringRange")
+	// Go 1.28 adds these tests. TinyGo allocates more than they allow.
+	r.skipTests("crypto/mlkem", "TestAllocations")
+	r.skipTests("encoding/base64", "TestEncodeToStringAllocs")
+	r.skipTests("encoding/json", "TestUnmarshalRepeatedErrorAllocs")
+	r.skipTests("encoding/json/v2", "TestMarshalInterfaceNoCopy")
+	r.skipTests("regexp", "TestFindAllNoMatchAllocs")
+	// Go 1.28 adds these tests. reflect.Value.CanInterface reports true for values that are not in the heap.
+	r.skipTests("html/template", "TestNotInterfaceable")
+	r.skipTests("text/template", "TestPrintNotInterfaceable")
+	// Go 1.28 adds a case to this test. A type declared in a generic function has no type arguments in its name.
+	r.skipTests("reflect", "TestNames")
+	// The OutOfBounds subtests need mmap and mprotect for guard pages.
+	if baremetal || wasip2 {
+		r.skipTest("crypto", `TestChaCha20Poly1305/.*/OutOfBounds`)
+		r.skipTest("crypto/aes", `TestAESBlock/.*/.*/OutOfBounds`)
+		r.skipTest("crypto/des", `TestDESBlock/.*/.*/OutOfBounds`)
+		r.skipTest("crypto/rc4", `TestRC4Stream/OutOfBounds`)
+	}
 	if wasi {
 		r.skipTests("io",
 			"TestMultiReaderFlatten",
@@ -302,6 +339,10 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	}
 
 	if wasip2 {
+		// vendor/golang.org/x/sys/cpu panics with "unknown architecture" during init.
+		r.skipPackage("crypto")
+		r.skipPackage("go/token")
+		r.skipPackage("internal/buildcfg")
 		r.skipTests("archive/tar", "TestFileInfoHeaderSymlink")
 		r.skipTests("debug/elf", "TestNoSectionOverlaps")
 	}
@@ -584,6 +625,8 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 		"TestStripeGrow",
 		"TestStripeShardsOnDistinctCacheLines",
 	)
+	// Go 1.28 adds this test. It needs the gc scheduler to hand off the P to the writer.
+	r.skipTests("sync", "TestRWMutexWriterHandoff")
 	if baremetal || windows || wasip2 {
 		r.skipTests("sync", "TestMutexMisuse")
 	}
@@ -657,11 +700,6 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 		r.skipTests("crypto/sha3", "TestCSHAKELargeS")
 		r.skipTests("image/png", "TestDimensionOverflow")
 	}
-	// These allocation counts are higher with the block GCs on macOS.
-	if darwin && blockGC {
-		r.skipTests("encoding/json", "TestUnmarshalRepeatedErrorAllocs")
-		r.skipTests("internal/mediatype", "TestAllocs")
-	}
 	// Bubble ownership checks start subprocesses.
 	if !linux {
 		r.skipTests("internal/synctest",
@@ -687,6 +725,18 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	// The HTTP case needs Transport.DialContext and ExpectContinueTimeout.
 	r.skipTests("testing/synctest", "TestHTTPTransport100Continue")
 
+	if !hosted {
+		// Go 1.28 adds this test. TinyGo aligns int64 to 4 bytes on wasm and 32-bit RISC-V.
+		r.skipTests("internal/goarch", "TestInt64Align")
+	}
+	if browser || baremetal {
+		// Go 1.28 reads GOROOT/lib/fips140 in this test. These targets have no host file system.
+		r.skipTests("internal/buildcfg", "TestIsFIPSVersion")
+	}
+	// The wasm call stack runs out before encoding/json/v2 detects the cycle at depth 1000.
+	if wasi {
+		r.skipTests("html/template", "TestJSValEscaperCycles")
+	}
 	// Template depth checks run with larger stacks on Linux and macOS.
 	if !linux && !darwin {
 		r.skipTests("html/template", "TestMaxExecDepth")
