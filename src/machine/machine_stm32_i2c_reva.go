@@ -179,13 +179,14 @@ func (i2c *I2C) Tx(addr uint16, w, r []byte) error {
 }
 
 func (i2c *I2C) controllerTransmit(addr uint16, w []byte) error {
+	bus := i2c.Bus
 
 	if !i2c.waitForFlag(flagBUSY, false) {
 		return errI2CBusReadyTimeout
 	}
 
 	// disable POS
-	i2c.Bus.CR1.ClearBits(stm32.I2C_CR1_POS)
+	bus.CR1.ClearBits(stm32.I2C_CR1_POS)
 
 	pos := 0
 	rem := len(w)
@@ -205,14 +206,14 @@ func (i2c *I2C) controllerTransmit(addr uint16, w []byte) error {
 		}
 
 		// write data to DR
-		i2c.Bus.DR.Set(uint32(w[pos]))
+		bus.DR.Set(uint32(w[pos]))
 		// update counters
 		pos++
 		rem--
 
 		if i2c.hasFlag(flagBTF) && rem != 0 {
 			// write data to DR
-			i2c.Bus.DR.Set(uint32(w[pos]))
+			bus.DR.Set(uint32(w[pos]))
 			// update counters
 			pos++
 			rem--
@@ -225,7 +226,7 @@ func (i2c *I2C) controllerTransmit(addr uint16, w []byte) error {
 	}
 
 	// generate stop condition
-	i2c.Bus.CR1.SetBits(stm32.I2C_CR1_STOP)
+	bus.CR1.SetBits(stm32.I2C_CR1_STOP)
 
 	return nil
 }
@@ -257,13 +258,14 @@ func (i2c *I2C) controllerRequestWrite(addr uint16, option transferOption) error
 }
 
 func (i2c *I2C) controllerReceive(addr uint16, r []byte) error {
+	bus := i2c.Bus
 
 	if !i2c.waitForFlag(flagBUSY, false) {
 		return errI2CBusReadyTimeout
 	}
 
 	// disable POS
-	i2c.Bus.CR1.ClearBits(stm32.I2C_CR1_POS)
+	bus.CR1.ClearBits(stm32.I2C_CR1_POS)
 
 	pos := 0
 	rem := len(r)
@@ -278,27 +280,27 @@ func (i2c *I2C) controllerReceive(addr uint16, r []byte) error {
 		// clear ADDR flag
 		i2c.clearFlagADDR()
 		// generate stop condition
-		i2c.Bus.CR1.SetBits(stm32.I2C_CR1_STOP)
+		bus.CR1.SetBits(stm32.I2C_CR1_STOP)
 
 	case 1:
 		// disable ACK
-		i2c.Bus.CR1.ClearBits(stm32.I2C_CR1_ACK)
+		bus.CR1.ClearBits(stm32.I2C_CR1_ACK)
 		// clear ADDR flag
 		i2c.clearFlagADDR()
 		// generate stop condition
-		i2c.Bus.CR1.SetBits(stm32.I2C_CR1_STOP)
+		bus.CR1.SetBits(stm32.I2C_CR1_STOP)
 
 	case 2:
 		// disable ACK
-		i2c.Bus.CR1.ClearBits(stm32.I2C_CR1_ACK)
+		bus.CR1.ClearBits(stm32.I2C_CR1_ACK)
 		// enable POS
-		i2c.Bus.CR1.SetBits(stm32.I2C_CR1_POS)
+		bus.CR1.SetBits(stm32.I2C_CR1_POS)
 		// clear ADDR flag
 		i2c.clearFlagADDR()
 
 	default:
 		// enable ACK
-		i2c.Bus.CR1.SetBits(stm32.I2C_CR1_ACK)
+		bus.CR1.SetBits(stm32.I2C_CR1_ACK)
 		// clear ADDR flag
 		i2c.clearFlagADDR()
 	}
@@ -312,7 +314,7 @@ func (i2c *I2C) controllerReceive(addr uint16, r []byte) error {
 			}
 
 			// read data from DR
-			r[pos] = byte(i2c.Bus.DR.Get())
+			r[pos] = byte(bus.DR.Get())
 
 			// update counters
 			pos++
@@ -325,17 +327,17 @@ func (i2c *I2C) controllerReceive(addr uint16, r []byte) error {
 			}
 
 			// generate stop condition
-			i2c.Bus.CR1.SetBits(stm32.I2C_CR1_STOP)
+			bus.CR1.SetBits(stm32.I2C_CR1_STOP)
 
 			// read data from DR
-			r[pos] = byte(i2c.Bus.DR.Get())
+			r[pos] = byte(bus.DR.Get())
 
 			// update counters
 			pos++
 			rem--
 
 			// read data from DR
-			r[pos] = byte(i2c.Bus.DR.Get())
+			r[pos] = byte(bus.DR.Get())
 
 			// update counters
 			pos++
@@ -348,10 +350,10 @@ func (i2c *I2C) controllerReceive(addr uint16, r []byte) error {
 			}
 
 			// disable ACK
-			i2c.Bus.CR1.ClearBits(stm32.I2C_CR1_ACK)
+			bus.CR1.ClearBits(stm32.I2C_CR1_ACK)
 
 			// read data from DR
-			r[pos] = byte(i2c.Bus.DR.Get())
+			r[pos] = byte(bus.DR.Get())
 
 			// update counters
 			pos++
@@ -363,17 +365,17 @@ func (i2c *I2C) controllerReceive(addr uint16, r []byte) error {
 			}
 
 			// generate stop condition
-			i2c.Bus.CR1.SetBits(stm32.I2C_CR1_STOP)
+			bus.CR1.SetBits(stm32.I2C_CR1_STOP)
 
 			// read data from DR
-			r[pos] = byte(i2c.Bus.DR.Get())
+			r[pos] = byte(bus.DR.Get())
 
 			// update counters
 			pos++
 			rem--
 
 			// read data from DR
-			r[pos] = byte(i2c.Bus.DR.Get())
+			r[pos] = byte(bus.DR.Get())
 
 			// update counters
 			pos++
@@ -386,7 +388,7 @@ func (i2c *I2C) controllerReceive(addr uint16, r []byte) error {
 			}
 
 			// read data from DR
-			r[pos] = byte(i2c.Bus.DR.Get())
+			r[pos] = byte(bus.DR.Get())
 
 			// update counters
 			pos++
@@ -394,7 +396,7 @@ func (i2c *I2C) controllerReceive(addr uint16, r []byte) error {
 
 			if i2c.hasFlag(flagBTF) {
 				// read data from DR
-				r[pos] = byte(i2c.Bus.DR.Get())
+				r[pos] = byte(bus.DR.Get())
 
 				// update counters
 				pos++
