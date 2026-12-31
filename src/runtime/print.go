@@ -110,18 +110,8 @@ func printint64(n int64) {
 	printuint64(uint64(n))
 }
 
-// printfloat32() was copied from the relevant source in the original Go
-// implementation and modified to work with float32 instead of float64. It is
-// copyright by the Go authors, licensed under the same BSD 3-clause license.
-// See https://golang.org/LICENSE for details.
-//
-// It is a near-duplicate of printfloat64. This is done so that printing a
-// float32 value doesn't involve float64 routines, which can be unexpected and a
-// problem sometimes. It comes with a possible code size reduction if both
-// printfloat32 and printfloat64 are used, which seems uncommon.
-//
-// Source:
-// https://github.com/golang/go/blob/master/src/runtime/print.go
+// printfloat32 prints v in the same format as printfloat64. It uses integers, so
+// that it needs no float64 routines and all digits are correct.
 //
 //go:attribute writes-console-only
 func printfloat32(v float32) {
@@ -139,46 +129,62 @@ func printfloat32(v float32) {
 
 	const n = 7 // digits printed
 	var buf [n + 7]byte
+	bits := *(*uint32)(unsafe.Pointer(&v))
 	buf[0] = '+'
-	e := 0 // exp
-	if v == 0 {
-		if 1/v < 0 {
-			buf[0] = '-'
-		}
+	if bits>>31 != 0 {
+		buf[0] = '-'
+	}
+
+	// The value is x * 2**k * 10**e.
+	x := uint64(bits & (1<<23 - 1))
+	k := int(bits >> 23 & 0xff)
+	e := 0
+	if k != 0 {
+		x |= 1 << 23
 	} else {
-		if v < 0 {
-			v = -v
-			buf[0] = '-'
+		k = 1 // subnormal
+	}
+	k -= 127 + 23
+
+	var digits uint32
+	if x != 0 {
+		// Bring k to zero, and keep x large so that it stays precise.
+		for ; k > 0; k-- {
+			if x >= 1<<63 {
+				x /= 10
+				e++
+			}
+			x <<= 1
+		}
+		for ; k < 0; k++ {
+			for x < 1<<60 {
+				x *= 10
+				e--
+			}
+			x >>= 1
 		}
 
-		// normalize
-		for v >= 10 {
-			e++
-			v /= 10
-		}
-		for v < 1 {
+		// Reduce x to n+1 digits, and round to n digits.
+		for x < 1e7 {
+			x *= 10
 			e--
-			v *= 10
 		}
-
-		// round
-		h := float32(5.0)
-		for i := 0; i < n; i++ {
-			h /= 10
-		}
-		v += h
-		if v >= 10 {
+		for x >= 1e8 {
+			x /= 10
 			e++
-			v /= 10
+		}
+		digits = (uint32(x) + 5) / 10
+		e += n
+		if digits >= 1e7 {
+			digits /= 10
+			e++
 		}
 	}
 
 	// format +d.dddd+edd
-	for i := 0; i < n; i++ {
-		s := int(v)
-		buf[i+2] = byte(s + '0')
-		v -= float32(s)
-		v *= 10
+	for i := n + 1; i >= 2; i-- {
+		buf[i] = byte(digits%10) + '0'
+		digits /= 10
 	}
 	buf[1] = buf[2]
 	buf[2] = '.'

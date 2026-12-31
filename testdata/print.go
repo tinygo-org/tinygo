@@ -31,6 +31,8 @@ func main() {
 
 	// print float32
 	println(float32(3.14))
+	println(float32(16777215), float32(-0.1), float32(0))
+	println(float32(3.4028234663852886e38), float32(1e-45))
 
 	// print complex128
 	println(5 + 1.2345i)
