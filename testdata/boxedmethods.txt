@@ -1,0 +1,9 @@
+ok   method called through an interface
+ok   method value
+ok   promoted method
+ok   method expression in a goroutine
+ok   interface from a type assert
+ok   deferred method value
+ok   generic type
+ok   global interface
+ok   maps.Clone interface value
