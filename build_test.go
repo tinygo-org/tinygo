@@ -29,6 +29,7 @@ func TestBuild(t *testing.T) {
 	oneWasmTarget := []string{"wasip1", "wasip3"}
 	tests := []platTest{
 		{name: "alias.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
+		{name: "boxedmethods.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
 		{name: "calls.go", wasmTargets: oneWasmTarget},
 		{name: "cgo/", schedulers: allSchedulers},
 		{name: "channel.go", schedulers: allSchedulers},
@@ -63,6 +64,7 @@ func TestBuild(t *testing.T) {
 		{name: "print.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
 		{name: "promoted.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
 		{name: "reflect.go", wasmTargets: oneWasmTarget, stdlibTested: true},
+		{name: "reflectboxed.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
 		{name: "signal.go"},
 		{name: "signalnotify.go", schedulers: allSchedulers},
 		{name: "slicegrow.go", wasmTargets: oneWasmTarget, one64BitLinux: true},
@@ -677,7 +679,7 @@ func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
 			// Not all tests are currently supported on AVR.
 			// Skip the ones that aren't.
 			switch name {
-			case "reflect.go":
+			case "reflect.go", "reflectboxed.go":
 				// Reflect tests do not run correctly, probably because of the
 				// limited amount of memory.
 				continue
