@@ -1,19 +1,16 @@
-//go:build tinygo
-
-package escapeallocs
+package runtime_test
 
 import "testing"
 
-// These tests try to break the escape analysis rules. Tests named
-// Unsafe* build objects that must stay on the heap, then clobber the stack and
-// check that the values are intact. Tests named Safe* check that objects that
-// can live on the stack do.
+// These tests check that values are intact after the stack is overwritten.
+// The TestAllocs tests in the transform package check where objects are allocated.
 
 var (
 	globalHalves [2]*uint64
 	globalArr    [2]*[16]byte
 	globalRunes  []rune
 	globalBytes  []byte
+	otherBytes   = make([]byte, 16)
 	sinkSum      int
 )
 
@@ -31,114 +28,97 @@ func clobber(n int) int {
 	return int(pad[0])
 }
 
-func mustAllocate(t *testing.T, want float64, fn func()) {
-	t.Helper()
-	if allocs := testing.AllocsPerRun(20, fn); allocs < want {
-		t.Errorf("got %v allocations, want at least %v", allocs, want)
-	}
-}
-
 // Loops
 
 // Nested loops that merge an object allocated outside the loops.
-func TestSafeNestedLoopMerge(t *testing.T) {
-	checkNoAllocs(t, func() {
-		buf := make([]byte, 16)
-		buf[3] = 7
-		sum := 0
-		for i := 0; i < 4; i++ {
-			for j := 0; j < 4; j++ {
-				p := buf
-				if (i+j)&1 == 0 {
-					p = other
-				}
-				sum += int(p[3])
+func TestStackNestedLoopMerge(t *testing.T) {
+	buf := make([]byte, 16)
+	buf[3] = 7
+	sum := 0
+	for i := 0; i < 4; i++ {
+		for j := 0; j < 4; j++ {
+			p := buf
+			if (i+j)&1 == 0 {
+				p = otherBytes
 			}
+			sum += int(p[3])
 		}
-		if sum != 8*7 {
-			panic("wrong sum")
-		}
-	})
+	}
+	if sum != 8*7 {
+		t.Errorf("got sum %d, want %d", sum, 8*7)
+	}
 }
 
 // An object allocated in an inner loop and kept for the next iteration.
-func TestUnsafeAllocInInnerLoopKept(t *testing.T) {
-	mustAllocate(t, 9, func() {
-		sum := 0
-		for i := 0; i < 3; i++ {
-			var prev *[16]byte
-			for j := 0; j < 3; j++ {
-				b := new([16]byte)
-				b[0] = byte(j + 1)
-				if prev != nil {
-					sum += int(prev[0])
-				}
-				prev = b
+func TestEscapeAllocInInnerLoopKept(t *testing.T) {
+	sum := 0
+	for i := 0; i < 3; i++ {
+		var prev *[16]byte
+		for j := 0; j < 3; j++ {
+			b := new([16]byte)
+			b[0] = byte(j + 1)
+			if prev != nil {
+				sum += int(prev[0])
 			}
+			prev = b
 		}
-		if sum != 3*(1+2) {
-			panic("wrong sum")
-		}
-	})
+	}
+	if sum != 3*(1+2) {
+		t.Errorf("got sum %d, want %d", sum, 3*(1+2))
+	}
 }
 
 // A loop built with goto instead of for.
-func TestUnsafeGotoLoopKept(t *testing.T) {
-	mustAllocate(t, 5, func() {
-		var prev *[16]byte
-		sum := 0
-		i := 0
-	again:
+func TestEscapeGotoLoopKept(t *testing.T) {
+	var prev *[16]byte
+	sum := 0
+	i := 0
+again:
+	b := new([16]byte)
+	b[0] = byte(i + 1)
+	if prev != nil {
+		sum += int(prev[0])
+	}
+	prev = b
+	i++
+	if i < 5 {
+		goto again
+	}
+	if sum != 1+2+3+4 {
+		t.Errorf("got sum %d, want %d", sum, 1+2+3+4)
+	}
+}
+
+// Objects allocated in a loop and kept in a local array across iterations.
+func TestEscapeAllocInLoopKeptInArray(t *testing.T) {
+	var keep [2]*[16]byte
+	sum := 0
+	for i := 0; i < 6; i++ {
 		b := new([16]byte)
 		b[0] = byte(i + 1)
-		if prev != nil {
-			sum += int(prev[0])
+		keep[i&1] = b
+		if other := keep[(i+1)&1]; other != nil {
+			sum += int(other[0])
 		}
-		prev = b
-		i++
-		if i < 5 {
-			goto again
-		}
-		if sum != 1+2+3+4 {
-			panic("wrong sum")
-		}
-	})
+	}
+	if sum != 1+2+3+4+5 {
+		t.Errorf("got sum %d, want %d", sum, 1+2+3+4+5)
+	}
 }
 
 // An object that is allocated in a loop and swapped with a second object.
-func TestUnsafeAllocInLoopSwapped(t *testing.T) {
-	mustAllocate(t, 6, func() {
-		a, b := new([16]byte), new([16]byte)
-		a[0], b[0] = 1, 2
-		for i := 0; i < 6; i++ {
-			c := new([16]byte)
-			c[0] = byte(10 + i)
-			a, b = b, a
-			b = c
-		}
-		if a[0] == 0 || b[0] != 15 {
-			panic("wrong value")
-		}
-	})
-}
-
-//go:noinline
-func allocAndRead(i int) int {
-	b := new([16]byte)
-	b[0] = byte(i)
-	return int(b[0])
-}
-
-// The callee allocates once per call, so it can use the stack even when it is
-// called in a loop.
-func TestSafeCalleeAllocCalledInLoop(t *testing.T) {
-	checkNoAllocs(t, func() {
-		sum := 0
-		for i := 0; i < 8; i++ {
-			sum += allocAndRead(i)
-		}
-		sinkSum = sum
-	})
+func TestEscapeAllocInLoopSwapped(t *testing.T) {
+	a, b := new([16]byte), new([16]byte)
+	a[0], b[0] = 1, 2
+	for i := 0; i < 6; i++ {
+		c := new([16]byte)
+		c[0] = byte(10 + i)
+		a, b = b, a
+		b = c
+	}
+	if a[0] == 0 || b[0] != 15 {
+		t.Errorf("got %d %d, want nonzero and 15", a[0], b[0])
+	}
 }
 
 //go:noinline
@@ -190,8 +170,7 @@ func passToPickRecursive() {
 
 // A recursive call reaches a PHI that is still being checked, through another
 // parameter, and its result is stored in a global.
-func TestUnsafeRecursivePhiResultStored(t *testing.T) {
-	mustAllocate(t, 1, passToPickRecursive)
+func TestEscapeRecursivePhiResultStored(t *testing.T) {
 	passToPickRecursive()
 	clobber(8)
 	if globalRecursivePick[0] != 42 {
@@ -224,65 +203,57 @@ func checkRunes(t *testing.T, got []rune, n int) {
 // The appended buffer grows past its capacity, so the result is a new array
 // and the original buffer is only read.
 func TestAppendGrowsInCallee(t *testing.T) {
-	mustAllocate(t, 1, func() {
-		buf := make([]rune, 0, 4)
-		out := appendRunes(buf, 20)
-		checkRunes(t, out, 20)
-	})
+	buf := make([]rune, 0, 4)
+	out := appendRunes(buf, 20)
+	checkRunes(t, out, 20)
 }
 
 // The callee stores the buffer in a global and later calls must not change
 // earlier results.
-func TestUnsafeCalleeStoresBuffer(t *testing.T) {
+func TestEscapeCalleeStoresBuffer(t *testing.T) {
 	var kept [8][]rune
-	mustAllocate(t, 1, func() {
-		for i := range kept {
-			buf := make([]rune, 0, 16)
-			globalRunes = appendRunes(buf, i+1)
-			kept[i] = globalRunes
-		}
-		clobber(8)
-		for i := range kept {
-			checkRunes(t, kept[i], i+1)
-		}
-	})
+	for i := range kept {
+		buf := make([]rune, 0, 16)
+		globalRunes = appendRunes(buf, i+1)
+		kept[i] = globalRunes
+	}
+	clobber(8)
+	for i := range kept {
+		checkRunes(t, kept[i], i+1)
+	}
 }
 
 // The result of appending in a callee is kept across loop iterations.
-func TestUnsafeReturnedBufferKeptInLoop(t *testing.T) {
-	mustAllocate(t, 8, func() {
-		var out [8][]rune
-		for i := range out {
-			buf := make([]rune, 0, 16)
-			out[i] = appendRunes(buf, i+1)
-		}
-		clobber(8)
-		for i := range out {
-			checkRunes(t, out[i], i+1)
-		}
-	})
+func TestEscapeReturnedBufferKeptInLoop(t *testing.T) {
+	var out [8][]rune
+	for i := range out {
+		buf := make([]rune, 0, 16)
+		out[i] = appendRunes(buf, i+1)
+	}
+	clobber(8)
+	for i := range out {
+		checkRunes(t, out[i], i+1)
+	}
 }
 
 // The callee returns the buffer it was given and the caller carries it in a
 // loop with other buffers.
-func TestUnsafeBufferThroughPhiAndCall(t *testing.T) {
-	mustAllocate(t, 6, func() {
-		var cur []rune
-		var all [6][]rune
-		for i := range all {
-			next := make([]rune, 0, 16)
-			next = appendRunes(next, i+1)
-			if cur != nil && len(cur) > len(next) {
-				next = cur
-			}
-			cur = next
-			all[i] = cur
+func TestEscapeBufferThroughPhiAndCall(t *testing.T) {
+	var cur []rune
+	var all [6][]rune
+	for i := range all {
+		next := make([]rune, 0, 16)
+		next = appendRunes(next, i+1)
+		if cur != nil && len(cur) > len(next) {
+			next = cur
 		}
-		clobber(8)
-		for i := range all {
-			checkRunes(t, all[i], i+1)
-		}
-	})
+		cur = next
+		all[i] = cur
+	}
+	clobber(8)
+	for i := range all {
+		checkRunes(t, all[i], i+1)
+	}
 }
 
 var (
@@ -330,10 +301,9 @@ func keepPickedFirst(rows [][]bool) int {
 
 // The same callee returns the object through two parameters. Whichever call is
 // checked first must not hide that the other one returns it too.
-func TestUnsafeReturnedThroughNestedLoops(t *testing.T) {
+func TestEscapeReturnedThroughNestedLoops(t *testing.T) {
 	rows := [][]bool{{false}, {false, true}}
 	for _, keep := range []func([][]bool) int{keepPickedSecond, keepPickedFirst} {
-		mustAllocate(t, 1, func() { keep(rows) })
 		keep(rows)
 		clobber(8)
 		if globalPicked[0] != 42 {
@@ -365,7 +335,7 @@ func storeHalvesInGlobal(hi, lo uint64) {
 
 // The address of the array of pointers is passed to a function that copies
 // the pointers into a global.
-func TestUnsafePointerArrayAddressPassed(t *testing.T) {
+func TestEscapePointerArrayAddressPassed(t *testing.T) {
 	storeHalvesInGlobal(11, 22)
 	clobber(8)
 	if *globalHalves[0] != 11 || *globalHalves[1] != 22 {
@@ -382,7 +352,7 @@ func returnHalves(hi, lo uint64) [2]*uint64 {
 }
 
 // The array of pointers into the object is returned.
-func TestUnsafePointerArrayReturned(t *testing.T) {
+func TestEscapePointerArrayReturned(t *testing.T) {
 	h := returnHalves(33, 44)
 	clobber(8)
 	if *h[0] != 33 || *h[1] != 44 {
@@ -398,7 +368,7 @@ func copyHalvesToGlobal(hi, lo uint64) {
 }
 
 // The array of pointers is stored directly in a global.
-func TestUnsafePointerArrayStoredInGlobal(t *testing.T) {
+func TestEscapePointerArrayStoredInGlobal(t *testing.T) {
 	copyHalvesToGlobal(55, 66)
 	clobber(8)
 	if *globalHalves[0] != 55 || *globalHalves[1] != 66 {
@@ -416,7 +386,7 @@ func pickDynamic(i int) {
 
 // A pointer picked from a local array with a run time index is stored in a
 // global.
-func TestUnsafePointerPickedByIndexStored(t *testing.T) {
+func TestEscapePointerPickedByIndexStored(t *testing.T) {
 	pickDynamic(4)
 	pickDynamic(7)
 	clobber(8)
@@ -434,7 +404,7 @@ func slotInClosure(i int) func() int {
 }
 
 // The array of pointers is captured by a closure that outlives the function.
-func TestUnsafePointerArrayCapturedByClosure(t *testing.T) {
+func TestEscapePointerArrayCapturedByClosure(t *testing.T) {
 	f := slotInClosure(9)
 	clobber(8)
 	if got := f(); got != 9 {
@@ -453,7 +423,7 @@ func structSlotEscapes(i int) *pair {
 }
 
 // The pointers are held in a struct that escapes.
-func TestUnsafePointerInEscapingStruct(t *testing.T) {
+func TestEscapePointerInEscapingStruct(t *testing.T) {
 	p := structSlotEscapes(3)
 	clobber(8)
 	if p.a[0] != 3 || p.b[0] != 4 {
@@ -463,20 +433,18 @@ func TestUnsafePointerInEscapingStruct(t *testing.T) {
 
 // A pointer picked with a run time index from a local array that never
 // leaves the function.
-func TestSafePointerPickedByIndex(t *testing.T) {
-	checkNoAllocs(t, func() {
-		var w, x, y, z [16]byte
-		w[0], x[0], y[0], z[0] = 1, 2, 3, 4
-		arr := [4]*[16]byte{new([16]byte), new([16]byte), new([16]byte), new([16]byte)}
-		arr[0][0], arr[1][0], arr[2][0], arr[3][0] = w[0], x[0], y[0], z[0]
-		sum := 0
-		for i := 0; i < 8; i++ {
-			sum += int(arr[i&3][0])
-		}
-		if sum != 2*(1+2+3+4) {
-			panic("wrong sum")
-		}
-	})
+func TestStackPointerPickedByIndex(t *testing.T) {
+	var w, x, y, z [16]byte
+	w[0], x[0], y[0], z[0] = 1, 2, 3, 4
+	arr := [4]*[16]byte{new([16]byte), new([16]byte), new([16]byte), new([16]byte)}
+	arr[0][0], arr[1][0], arr[2][0], arr[3][0] = w[0], x[0], y[0], z[0]
+	sum := 0
+	for i := 0; i < 8; i++ {
+		sum += int(arr[i&3][0])
+	}
+	if sum != 2*(1+2+3+4) {
+		t.Errorf("got sum %d, want %d", sum, 2*(1+2+3+4))
+	}
 }
 
 // Strings to bytes
@@ -499,14 +467,12 @@ func fillByReslicing(b []byte) {
 }
 
 // A callee that writes through a reslicing loop must get a copy.
-func TestUnsafeWriteThroughReslice(t *testing.T) {
-	mustAllocate(t, 1, func() {
-		b := []byte(constString)
-		fillByReslicing(b)
-		if b[0] != 'x' {
-			panic("slice was not written")
-		}
-	})
+func TestStringToBytesWriteThroughReslice(t *testing.T) {
+	b := []byte(constString)
+	fillByReslicing(b)
+	if b[0] != 'x' {
+		t.Error("slice was not written")
+	}
 	fillByReslicing([]byte(constString))
 	checkConstString(t)
 }
@@ -533,7 +499,7 @@ func chain5(b []byte) { chain4(b) }
 func chain6(b []byte) { chain5(b) }
 
 // The write is deeper in the call chain than the analysis looks.
-func TestUnsafeWriteDeepInCallChain(t *testing.T) {
+func TestStringToBytesWriteDeepInCallChain(t *testing.T) {
 	chain1([]byte(constString))
 	chain2([]byte(constString))
 	chain3([]byte(constString))
@@ -556,7 +522,7 @@ func readThenWriteLater(b []byte, write bool) int {
 }
 
 // The write is on a path that is not taken in the first call.
-func TestUnsafeWriteOnOtherPath(t *testing.T) {
+func TestStringToBytesWriteOnOtherPath(t *testing.T) {
 	readThenWriteLater([]byte(constString), false)
 	readThenWriteLater([]byte(constString), true)
 	checkConstString(t)
@@ -573,7 +539,7 @@ func keepSlice(b []byte) int {
 }
 
 // The callee keeps the slice and the caller writes to it later.
-func TestUnsafeCalleeKeepsSlice(t *testing.T) {
+func TestStringToBytesCalleeKeepsSlice(t *testing.T) {
 	keepSlice([]byte(constString))
 	globalBytes[0] = 'Z'
 	checkConstString(t)
@@ -588,7 +554,7 @@ func returnSuffix(b []byte) []byte {
 }
 
 // The callee returns part of the slice and the caller writes to it.
-func TestUnsafeCalleeReturnsSlice(t *testing.T) {
+func TestStringToBytesCalleeReturnsSlice(t *testing.T) {
 	r := returnSuffix([]byte(constString))
 	r[0] = 'Q'
 	checkConstString(t)
@@ -603,7 +569,7 @@ func passToWriter(b []byte, w func([]byte)) int {
 }
 
 // The callee passes the slice to an indirect call that writes.
-func TestUnsafeCalleeCallsIndirect(t *testing.T) {
+func TestStringToBytesCalleeCallsIndirect(t *testing.T) {
 	passToWriter([]byte(constString), func(b []byte) { b[0] = '#' })
 	checkConstString(t)
 }
@@ -626,29 +592,10 @@ func writeRecursive(b []byte) int {
 }
 
 // Recursive callees, one reads and one writes.
-func TestRecursiveCallees(t *testing.T) {
+func TestStringToBytesRecursiveCallees(t *testing.T) {
 	readRecursive([]byte(constString))
 	writeRecursive([]byte(constString))
 	checkConstString(t)
-}
-
-//go:noinline
-func readOnlyChain(b []byte) int { return readOnlyLeaf(b) + len(b) }
-
-//go:noinline
-func readOnlyLeaf(b []byte) int {
-	n := 0
-	for ; len(b) >= 4; b = b[4:] {
-		n += int(b[0])
-	}
-	return n
-}
-
-// Callees that only read, through a loop and through a call, allocate nothing.
-func TestSafeReadOnlyChain(t *testing.T) {
-	checkNoAllocs(t, func() {
-		sinkSum = readOnlyChain([]byte(constString)) + readOnlyLeaf([]byte(constString))
-	})
 }
 
 // Stack slots
@@ -671,7 +618,7 @@ func copyThroughLocal(j int) {
 }
 
 // A pointer stored in a local slot leaves it as an integer.
-func TestUnsafePointerCopiedAsInteger(t *testing.T) {
+func TestEscapePointerCopiedAsInteger(t *testing.T) {
 	copyThroughLocal(copyIndex)
 	clobber(8)
 	if *gbufCopied[0] != 42 {
@@ -733,7 +680,7 @@ func leakMixedAny() {
 	gMixedAny, _ = mixedAny(x)
 }
 
-func TestUnsafeMixedResults(t *testing.T) {
+func TestEscapeMixedResults(t *testing.T) {
 	leakMixedResults()
 	clobber(8)
 	if *gMixed != 42 {
@@ -741,7 +688,7 @@ func TestUnsafeMixedResults(t *testing.T) {
 	}
 }
 
-func TestUnsafeMixedStruct(t *testing.T) {
+func TestEscapeMixedStruct(t *testing.T) {
 	leakMixedStruct()
 	clobber(8)
 	if *gMixedPair.a != 42 {
@@ -749,142 +696,10 @@ func TestUnsafeMixedStruct(t *testing.T) {
 	}
 }
 
-func TestUnsafeMixedAny(t *testing.T) {
+func TestEscapeMixedAny(t *testing.T) {
 	leakMixedAny()
 	clobber(8)
 	if v := *gMixedAny.(*int); v != 42 {
 		t.Errorf("got %d, want 42", v)
 	}
-}
-
-// Compile time
-
-var mergeConds [32]bool
-
-//go:noinline
-func stepSlice(b []byte) []byte { return b[1:] }
-
-// manyMergesBeforeLoop has a chain of merge PHIs before a loop. The analysis
-// reaches each merge PHI on two paths, so it takes exponential time unless
-// the results for the merge PHIs are reused.
-//
-//go:noinline
-func manyMergesBeforeLoop() int {
-	buf := make([]byte, 64)
-	for i := range buf {
-		buf[i] = 1
-	}
-	b := buf
-	if mergeConds[0] {
-		b = stepSlice(b)
-	}
-	if mergeConds[1] {
-		b = stepSlice(b)
-	}
-	if mergeConds[2] {
-		b = stepSlice(b)
-	}
-	if mergeConds[3] {
-		b = stepSlice(b)
-	}
-	if mergeConds[4] {
-		b = stepSlice(b)
-	}
-	if mergeConds[5] {
-		b = stepSlice(b)
-	}
-	if mergeConds[6] {
-		b = stepSlice(b)
-	}
-	if mergeConds[7] {
-		b = stepSlice(b)
-	}
-	if mergeConds[8] {
-		b = stepSlice(b)
-	}
-	if mergeConds[9] {
-		b = stepSlice(b)
-	}
-	if mergeConds[10] {
-		b = stepSlice(b)
-	}
-	if mergeConds[11] {
-		b = stepSlice(b)
-	}
-	if mergeConds[12] {
-		b = stepSlice(b)
-	}
-	if mergeConds[13] {
-		b = stepSlice(b)
-	}
-	if mergeConds[14] {
-		b = stepSlice(b)
-	}
-	if mergeConds[15] {
-		b = stepSlice(b)
-	}
-	if mergeConds[16] {
-		b = stepSlice(b)
-	}
-	if mergeConds[17] {
-		b = stepSlice(b)
-	}
-	if mergeConds[18] {
-		b = stepSlice(b)
-	}
-	if mergeConds[19] {
-		b = stepSlice(b)
-	}
-	if mergeConds[20] {
-		b = stepSlice(b)
-	}
-	if mergeConds[21] {
-		b = stepSlice(b)
-	}
-	if mergeConds[22] {
-		b = stepSlice(b)
-	}
-	if mergeConds[23] {
-		b = stepSlice(b)
-	}
-	if mergeConds[24] {
-		b = stepSlice(b)
-	}
-	if mergeConds[25] {
-		b = stepSlice(b)
-	}
-	if mergeConds[26] {
-		b = stepSlice(b)
-	}
-	if mergeConds[27] {
-		b = stepSlice(b)
-	}
-	if mergeConds[28] {
-		b = stepSlice(b)
-	}
-	if mergeConds[29] {
-		b = stepSlice(b)
-	}
-	if mergeConds[30] {
-		b = stepSlice(b)
-	}
-	if mergeConds[31] {
-		b = stepSlice(b)
-	}
-	s := 0
-	for len(b) > 0 {
-		s += int(b[0])
-		b = b[1:]
-	}
-	return s
-}
-
-func TestManyMergesBeforeLoop(t *testing.T) {
-	for i := range mergeConds {
-		mergeConds[i] = i%2 == 0
-	}
-	if got := manyMergesBeforeLoop(); got != 64-16 {
-		t.Errorf("got %d, want %d", got, 64-16)
-	}
-	checkNoAllocs(t, func() { sinkSum = manyMergesBeforeLoop() })
 }

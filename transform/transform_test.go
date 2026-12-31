@@ -118,6 +118,7 @@ func compileGoFileForTesting(t *testing.T, filename string) llvm.Module {
 		PanicStrategy:      config.PanicStrategy(),
 		PanicUnwind:        config.PanicUnwind(),
 	}
+	_, compilerConfig.SpeedLevel, compilerConfig.SizeLevel = config.OptLevel()
 	machine, err := compiler.NewTargetMachine(compilerConfig)
 	if err != nil {
 		t.Fatal("failed to create target machine:", err)

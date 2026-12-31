@@ -465,7 +465,6 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 		r.skipPackage("io/fs")
 	}
 	if opts.mode == modeFull && !opts.bench && hosted && !wasi {
-		r.includePackage("./testdata/escapeallocs")
 		r.includePackage("./testdata/stackbuffer")
 	}
 	if hosted && !opts.bench {
