@@ -154,7 +154,7 @@ TinyGo will get extracted to a `tinygo` directory. You can then call it with:
 ## Publish a release
 
 The `Release` workflow (`.github/workflows/release.yml`) publishes releases. It
-does not build anything. The Linux, macOS and Windows workflows already build
+does not build anything. The Build, macOS and Windows workflows already build
 every file that a release needs when the `release` branch is pushed, so the
 release workflow collects the artifacts of those runs for the tagged commit.
 What ships is what was tested.
@@ -169,7 +169,7 @@ What ships is what was tested.
 
     The tag must be `v` plus the version in `goenv/version.go`, because the
     release file names come from that constant.
- 4. The workflow waits for the Linux, macOS and Windows runs of the tagged
+ 4. The workflow waits for the Build, macOS and Windows runs of the tagged
     commit, collects their nine files, and creates a **draft** release. The
     release notes come from the `CHANGELOG.md` entry for that version.
     The `darwin-amd64` file is cross built on an arm64 runner and is not

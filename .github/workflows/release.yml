@@ -1,6 +1,6 @@
 # Publish a GitHub release from the artifacts that CI already built.
 #
-# The Linux, macOS and Windows workflows build every file that a release needs
+# The Build, macOS and Windows workflows build every file that a release needs
 # when the release branch is pushed. This workflow collects the artifacts of
 # those runs for the tagged commit, so what ships is what was tested.
 #
@@ -62,7 +62,7 @@ jobs:
         # runs only.
         run: |
           sha=$(git rev-parse HEAD)
-          for workflow in linux.yml build-macos.yml windows.yml; do
+          for workflow in build.yml build-macos.yml windows.yml; do
             id=
             for _ in $(seq 20); do
               id=$(gh run list --workflow "$workflow" --commit "$sha" --event push --limit 1 --json databaseId --jq '.[0].databaseId')
@@ -84,7 +84,7 @@ jobs:
               exit 1
             fi
             case "$workflow" in
-              linux.yml)       echo "linux=$id"   >> "$GITHUB_OUTPUT" ;;
+              build.yml)       echo "linux=$id"   >> "$GITHUB_OUTPUT" ;;
               build-macos.yml) echo "macos=$id"   >> "$GITHUB_OUTPUT" ;;
               windows.yml)     echo "windows=$id" >> "$GITHUB_OUTPUT" ;;
             esac

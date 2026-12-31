@@ -1,13 +1,13 @@
 # Publish the latest dev build as the dev-latest pre-release.
 #
-# This runs after each Linux, macOS and Windows run on a dev push. Once all
+# This runs after each Build, macOS and Windows run on a dev push. Once all
 # three have passed for a commit, their artifacts replace the release files.
 # The file names do not change, so a download link always gets the latest build.
 name: Nightly
 
 on:
   workflow_run:
-    workflows: [Linux, macOS, Windows]
+    workflows: [Build, macOS, Windows]
     types: [completed]
     branches: [dev]
 
@@ -47,7 +47,7 @@ jobs:
             echo "ready=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          for workflow in linux.yml build-macos.yml windows.yml; do
+          for workflow in build.yml build-macos.yml windows.yml; do
             run=$(gh run list --workflow "$workflow" --commit "$SHA" --event push --limit 1 --json databaseId,conclusion --jq '.[0] | "\(.databaseId) \(.conclusion)"')
             id=${run% *}
             conclusion=${run#* }
@@ -57,7 +57,7 @@ jobs:
               exit 0
             fi
             case "$workflow" in
-              linux.yml)       echo "linux=$id"   >> "$GITHUB_OUTPUT" ;;
+              build.yml)       echo "linux=$id"   >> "$GITHUB_OUTPUT" ;;
               build-macos.yml) echo "macos=$id"   >> "$GITHUB_OUTPUT" ;;
               windows.yml)     echo "windows=$id" >> "$GITHUB_OUTPUT" ;;
             esac
