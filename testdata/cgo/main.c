@@ -216,6 +216,12 @@ __attribute__((noinline)) int addSmall(signed char a, unsigned short b, int n) {
 	return a + b + truncate8(n) + truncate16(n);
 }
 
+void goExported(int a, int b);
+
+void callGoExported(int a, int b) {
+	goExported(a, b);
+}
+
 int weakValue = 2;
 
 int weakFunc(void) {
