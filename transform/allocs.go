@@ -471,8 +471,9 @@ func (a *escapeAnalysis) ptrBytes(typ llvm.Type) byteRange {
 		}
 		last := int64(typ.ArrayLength()-1) * int64(a.targetData.TypeAllocSize(typ.ElementType()))
 		return byteRange{e.lo, last + e.hi}
+	default:
+		return byteRange{}
 	}
-	return byteRange{}
 }
 
 // gepOffset returns the constant byte offset that gep adds to its base pointer.

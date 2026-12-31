@@ -71,8 +71,9 @@ func (attrs FunctionAttributes) hasFramePointers() bool {
 	switch parts[0] {
 	case "x86_64", "aarch64", "arm64":
 		return parts[2] == "linux" || strings.HasPrefix(parts[2], "macos") || parts[2] == "darwin"
+	default:
+		return false
 	}
-	return false
 }
 
 // ApplyDeclared adds the attributes that are set for any function, whether

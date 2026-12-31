@@ -534,8 +534,9 @@ func (p *docPackage) oneLine(node ast.Node) string {
 			s += " ..."
 		}
 		return s
+	default:
+		return collapse(p.formatPlain(node))
 	}
-	return collapse(p.formatPlain(node))
 }
 
 func (p *docPackage) formatPlain(node ast.Node) string {
