@@ -7,16 +7,14 @@ import (
 	_ "unsafe" // for go:linkname
 )
 
-// procPinnedMask is accessed only while interrupts are disabled.
-var procPinnedMask interrupt.State
-
 //go:linkname procPin sync/atomic.runtime_procPin
 func procPin() int {
-	procPinnedMask = interrupt.Disable()
+	mask := interrupt.Disable()
+	procPinnedMask[currentCPU()] = mask
 	return 0
 }
 
 //go:linkname procUnpin sync/atomic.runtime_procUnpin
 func procUnpin() {
-	interrupt.Restore(procPinnedMask)
+	interrupt.Restore(procPinnedMask[currentCPU()])
 }

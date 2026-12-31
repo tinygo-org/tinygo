@@ -9,6 +9,9 @@ func currentCPU() uint32 {
 	return 0
 }
 
+// The interrupt state that procPin saves.
+var procPinnedMask [1]interrupt.State
+
 // Only core 0 reads the ticks counter, so no lock is needed.
 func lockTicks() interrupt.State {
 	return 0
