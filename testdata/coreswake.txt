@@ -1,3 +1,4 @@
 idle cores woken: true
+timer fires while another core is busy: true
 short sleep not delayed: true
 sleeping core woken: true

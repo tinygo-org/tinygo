@@ -43,13 +43,22 @@ func main() {
 	}
 	println("idle cores woken:", cores == runtime.NumCPU())
 
+	// A new timer must fire while main is busy and all other cores wait.
+	time.Sleep(20 * time.Millisecond)
+	var fired atomic.Bool
+	time.AfterFunc(20*time.Millisecond, func() { fired.Store(true) })
+	start := time.Now()
+	for !fired.Load() && time.Since(start) < 500*time.Millisecond {
+	}
+	println("timer fires while another core is busy:", fired.Load())
+
 	// A long sleep owns the timer. A short sleep must interrupt it, not wait
 	// for it to end.
 	go func() {
 		time.Sleep(3 * time.Second)
 	}()
 	spin(50 * time.Millisecond)
-	start := time.Now()
+	start = time.Now()
 	time.Sleep(20 * time.Millisecond)
 	println("short sleep not delayed:", time.Since(start) < 1500*time.Millisecond)
 
