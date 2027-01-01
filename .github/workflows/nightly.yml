@@ -1,13 +1,13 @@
 # Publish the latest dev build as the dev-latest pre-release.
 #
-# This runs after each Build, macOS and Windows run on a dev push. Once all
-# three have passed for a commit, their artifacts replace the release files.
+# This runs after each Build and macOS run on a dev push. Once both have
+# passed for a commit, their artifacts replace the release files.
 # The file names do not change, so a download link always gets the latest build.
 name: Nightly
 
 on:
   workflow_run:
-    workflows: [Build, macOS, Windows]
+    workflows: [Build, macOS]
     types: [completed]
     branches: [dev]
 
@@ -39,7 +39,7 @@ jobs:
           fetch-depth: 0
       - name: Check the CI runs of this commit
         id: runs
-        # The last of the three runs to finish does the publish.
+        # The last of the two runs to finish does the publish.
         run: |
           current=$(git rev-parse -q --verify "refs/tags/$TAG^{commit}" || true)
           if [ -n "$current" ] && git merge-base --is-ancestor "$SHA" "$current"; then
@@ -47,7 +47,7 @@ jobs:
             echo "ready=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          for workflow in build.yml build-macos.yml windows.yml; do
+          for workflow in build.yml build-macos.yml; do
             run=$(gh run list --workflow "$workflow" --commit "$SHA" --event push --limit 1 --json databaseId,conclusion --jq '.[0] | "\(.databaseId) \(.conclusion)"')
             id=${run% *}
             conclusion=${run#* }
@@ -57,18 +57,17 @@ jobs:
               exit 0
             fi
             case "$workflow" in
-              build.yml)       echo "linux=$id"   >> "$GITHUB_OUTPUT" ;;
-              build-macos.yml) echo "macos=$id"   >> "$GITHUB_OUTPUT" ;;
-              windows.yml)     echo "windows=$id" >> "$GITHUB_OUTPUT" ;;
+              build.yml)       echo "build=$id" >> "$GITHUB_OUTPUT" ;;
+              build-macos.yml) echo "macos=$id" >> "$GITHUB_OUTPUT" ;;
             esac
           done
           echo "ready=true" >> "$GITHUB_OUTPUT"
           ./.github/workflows/tinygo-extract-version.sh >> "$GITHUB_OUTPUT"
-      - name: Download the Linux artifacts
+      - name: Download the Linux and Windows artifacts
         if: steps.runs.outputs.ready == 'true'
         uses: actions/download-artifact@v8
         with:
-          run-id: ${{ steps.runs.outputs.linux }}
+          run-id: ${{ steps.runs.outputs.build }}
           github-token: ${{ github.token }}
           path: artifacts
           skip-decompress: true
@@ -77,14 +76,6 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           run-id: ${{ steps.runs.outputs.macos }}
-          github-token: ${{ github.token }}
-          path: artifacts
-          skip-decompress: true
-      - name: Download the Windows artifacts
-        if: steps.runs.outputs.ready == 'true'
-        uses: actions/download-artifact@v8
-        with:
-          run-id: ${{ steps.runs.outputs.windows }}
           github-token: ${{ github.token }}
           path: artifacts
           skip-decompress: true
