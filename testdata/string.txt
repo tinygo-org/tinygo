@@ -155,3 +155,26 @@ named order: >= true
 named order: >= false
 named order: >= true
 mixed comparisons: 612 results passed
+concat: abcdef abcdefg abcdefghi
+concat: abcdefghijklm
+concat: abcdef a/bcdef
+concat mask: 0  0  0  0
+concat mask: 1 a 1 a 1 aa 2
+concat mask: 2 bc 2 bc 2 bc 2
+concat mask: 3 abc 3 abc 3 abca 4
+concat mask: 4 def 3 def 3 def 3
+concat mask: 5 adef 4 adef 4 adefa 5
+concat mask: 6 bcdef 5 bcdef 5 bcdef 5
+concat mask: 7 abcdef 6 abcdef 6 abcdefa 7
+concat mask: 8  0 g 1 g 1
+concat mask: 9 a 1 ag 2 aga 3
+concat mask: 10 bc 2 bcg 3 bcg 3
+concat mask: 11 abc 3 abcg 4 abcga 5
+concat mask: 12 def 3 defg 4 defg 4
+concat mask: 13 adef 4 adefg 5 adefga 6
+concat mask: 14 bcdef 5 bcdefg 6 bcdefg 6
+concat mask: 15 abcdef 6 abcdefg 7 abcdefga 8
+concat named: abcdef
+concat myString: g+hi
+concat loop: 15
+concat init: a-bc-def
