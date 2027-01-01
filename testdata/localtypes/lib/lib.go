@@ -1,5 +1,7 @@
 package lib
 
+import "reflect"
+
 type Checker = func(any) bool
 
 func GenericFunction[T any]() any {
@@ -30,4 +32,24 @@ func SiblingClosures() (any, any, Checker, Checker) {
 		bc = func(x any) bool { _, ok := x.(Foo); return ok }
 	}()
 	return av, bv, ac, bc
+}
+
+// Generic has a method that declares a local type.
+type Generic[T any] struct{}
+
+func (Generic[T]) Local() any {
+	type Local struct{ V T }
+	return Local{}
+}
+
+func (Generic[T]) ClosureLocal() any {
+	return func() any {
+		type Local struct{ V T }
+		return Local{}
+	}()
+}
+
+func (Generic[T]) TypeArgLocal() reflect.Type {
+	type Local struct{ V T }
+	return reflect.TypeFor[Local]()
 }

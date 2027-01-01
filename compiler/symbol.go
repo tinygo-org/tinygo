@@ -463,6 +463,7 @@ func (c *context) maybeCreateSyntheticFunction(fn *ssa.Function, llvmFn llvm.Val
 			c.addError(fn.Pos(), "missing function body")
 			return
 		}
+		c.registerMethodLocalTypes(fn)
 		irbuilder := c.mod.NewBuilder()
 		b := newBuilder(c, irbuilder, fn)
 		b.createFunction()

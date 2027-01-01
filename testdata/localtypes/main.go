@@ -65,4 +65,10 @@ func main() {
 	expect("MakeFunc generic local in lib2", callLocal(makeLocal(lib2.IntFunction), 43).(int) == 43)
 	expect("MakeFunc aggregate generic local in main", callLocal(makeLocal(arrayFunction), array).([4]int) == array)
 	expect("MakeFunc aggregate generic local in lib2", callLocal(makeLocal(lib2.ArrayFunction), array).([4]int) == array)
+
+	// Only the method set of Generic[int] refers to its Local method here.
+	var generic any = lib.Generic[int]{}
+	expect("Generic[int].Local in main matches lib2", generic.(interface{ Local() any }).Local() == lib2.IntLocal())
+	expect("Generic[int].ClosureLocal in main matches lib2", generic.(interface{ ClosureLocal() any }).ClosureLocal() == lib2.IntClosureLocal())
+	expect("Generic[int].TypeArgLocal in main matches lib2", generic.(interface{ TypeArgLocal() reflect.Type }).TypeArgLocal() == lib2.IntTypeArgLocal())
 }

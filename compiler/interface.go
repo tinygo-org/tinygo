@@ -1335,6 +1335,15 @@ func (c *context) scanLocalTypes(ssaPkg *ssa.Package) {
 	}
 }
 
+// registerMethodLocalTypes names the synthetic local types of fn and its closures.
+// scanLocalTypes does not find a method that only a method set refers to.
+func (c *context) registerMethodLocalTypes(fn *ssa.Function) {
+	c.registerSyntheticLocalTypes(fn)
+	for _, anon := range fn.AnonFuncs {
+		c.registerMethodLocalTypes(anon)
+	}
+}
+
 // registerSyntheticLocalTypes walks every type reachable from fn's
 // body and records each synthetic *types.Named (TypeName.Parent() ==
 // nil) in c.localTypeNames. Each is named with the canonical function
@@ -1436,6 +1445,11 @@ func (c *context) registerSyntheticLocalTypes(fn *ssa.Function) {
 			for _, op := range instr.Operands(ops[:0]) {
 				if op != nil && *op != nil {
 					visit((*op).Type())
+					if callee, ok := (*op).(*ssa.Function); ok {
+						for _, arg := range callee.TypeArgs() {
+							visit(arg)
+						}
+					}
 				}
 			}
 		}
