@@ -315,6 +315,7 @@ func init() {
 }
 
 func prerun() {
+	initROM()
 	initCore()
 
 	// Reset spinlocks before the full machineInit() so the scheduler doesn't

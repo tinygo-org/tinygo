@@ -13,7 +13,8 @@
     "uf2-family-id": "0xe48bff56",
     "rp2040-boot-patch": true,
     "extra-files": [
-        "src/device/rp/rp2040.s"
+        "src/device/rp/rp2040.s",
+        "src/runtime/rom_rp2040.S"
     ],
     "ldflags": [
         "--defsym=__num_cores=2"
