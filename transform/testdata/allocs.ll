@@ -606,6 +606,77 @@ exit:
   ret void
 }
 
+; Test that an allocation in a loop stays on the stack when it is stored into a
+; slot that nothing reads, such as a slot that only debug records describe.
+define void @testWriteOnlySlotLoop(i1 %cond) {
+entry:
+  %slot = alloca ptr, align 4
+  br label %loop
+
+loop:
+  %alloc = call align 4 ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  store ptr %alloc, ptr %slot
+  br i1 %cond, label %loop, label %exit
+
+exit:
+  ret void
+}
+
+; Test the same through a callee that stores its parameter into such a slot.
+define void @testWriteOnlySlotCalleeLoop(i1 %cond) {
+entry:
+  br label %loop
+
+loop:
+  %alloc = call align 4 ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  call void @storeInWriteOnlySlot(ptr %alloc)
+  br i1 %cond, label %loop, label %exit
+
+exit:
+  ret void
+}
+
+define internal void @storeInWriteOnlySlot(ptr %p) {
+  %slot = alloca { ptr, i32 }, align 4
+  %field = getelementptr inbounds { ptr, i32 }, ptr %slot, i32 0, i32 0
+  store ptr %p, ptr %field
+  ret void
+}
+
+; Test that an allocation in a loop escapes when the slot it is stored into is
+; read again.
+define void @testReadSlotLoop(i1 %cond) {
+entry:
+  %slot = alloca ptr, align 4
+  br label %loop
+
+loop:
+  %alloc = call align 4 ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  store ptr %alloc, ptr %slot
+  %p = load ptr, ptr %slot
+  store i32 5, ptr %p
+  br i1 %cond, label %loop, label %exit
+
+exit:
+  ret void
+}
+
+; Atomic operations on the object do not let it escape.
+define i1 @testAtomicAddress() {
+  %alloc = call align 4 ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  %old = atomicrmw add ptr %alloc, i32 5 seq_cst
+  %pair = cmpxchg ptr %alloc, i32 5, i32 6 seq_cst seq_cst
+  %ok = extractvalue { i32, i1 } %pair, 1
+  ret i1 %ok
+}
+
+; Atomically storing the object into another object lets it escape.
+define void @testAtomicValue(ptr %dst) {
+  %alloc = call align 4 ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  %old = atomicrmw xchg ptr %dst, ptr %alloc seq_cst
+  ret void
+}
+
 declare ptr @escapeIntPtr(ptr)
 
 declare ptr @noescapeIntPtr(ptr nocapture)
