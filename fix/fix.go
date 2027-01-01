@@ -12,6 +12,7 @@ import (
 	"go/token"
 	"go/types"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -79,23 +80,9 @@ type Load func(overlay map[string][]byte) (*loader.Analysis, error)
 // Run prepares and type-checks all fixes before it writes files.
 // It returns whether fixes were available, including in diff mode.
 func Run(load Load, analyzers []*analysis.Analyzer, diff bool, stdout, stderr io.Writer) (bool, error) {
-	program, err := load(nil)
+	program, graph, err := analyze(load, analyzers, stderr)
 	if err != nil {
 		return false, err
-	}
-	for _, name := range program.Skipped {
-		if _, err := fmt.Fprintf(stderr, "%s: skipping source rewritten by CGo\n", name); err != nil {
-			return false, err
-		}
-	}
-	graph, err := checker.Analyze(analyzers, program.Packages, nil)
-	if err != nil {
-		return false, err
-	}
-	for action := range graph.All() {
-		if action.Err != nil {
-			return false, fmt.Errorf("%s: %w", action, action.Err)
-		}
 	}
 	changes, err := prepare(program, graph, stderr)
 	if err != nil {
@@ -139,6 +126,110 @@ func Run(load Load, analyzers []*analysis.Analyzer, diff bool, stdout, stderr io
 		}
 	}
 	return true, nil
+}
+
+func analyze(load Load, analyzers []*analysis.Analyzer, stderr io.Writer) (*loader.Analysis, *checker.Graph, error) {
+	program, err := load(nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, name := range program.Skipped {
+		if _, err := fmt.Fprintf(stderr, "%s: skipping source rewritten by CGo\n", name); err != nil {
+			return nil, nil, err
+		}
+	}
+	graph, err := checker.Analyze(analyzers, program.Packages, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	for action := range graph.All() {
+		if action.Err != nil {
+			return nil, nil, fmt.Errorf("%s: %w", action, action.Err)
+		}
+	}
+	return program, graph, nil
+}
+
+// Report prints diagnostics in the text format of golangci-lint, with paths
+// relative to dir, and returns the number of issues.
+func Report(load Load, analyzers []*analysis.Analyzer, dir string, stdout, stderr io.Writer) (int, error) {
+	program, graph, err := analyze(load, analyzers, stderr)
+	if err != nil {
+		return 0, err
+	}
+	type issue struct {
+		pos      token.Position
+		message  string
+		analyzer string
+	}
+	var issues []issue
+	seen := make(map[issue]bool)
+	for _, action := range graph.Roots {
+		for _, diagnostic := range action.Diagnostics {
+			pos := action.Package.Fset.Position(diagnostic.Pos)
+			if !program.Writable[pos.Filename] {
+				continue
+			}
+			i := issue{pos, diagnostic.Message, action.Analyzer.Name}
+			if !seen[i] {
+				seen[i] = true
+				issues = append(issues, i)
+			}
+		}
+	}
+	slices.SortFunc(issues, func(a, b issue) int {
+		if c := strings.Compare(a.pos.Filename, b.pos.Filename); c != 0 {
+			return c
+		}
+		if a.pos.Line != b.pos.Line {
+			return a.pos.Line - b.pos.Line
+		}
+		if a.pos.Column != b.pos.Column {
+			return a.pos.Column - b.pos.Column
+		}
+		return strings.Compare(a.analyzer+a.message, b.analyzer+b.message)
+	})
+	counts := make(map[string]int)
+	var out bytes.Buffer
+	for _, i := range issues {
+		counts[i.analyzer]++
+		name := i.pos.Filename
+		if rel, err := filepath.Rel(dir, name); err == nil {
+			name = rel
+		}
+		fmt.Fprintf(&out, "%s:%d:%d: %s (%s)\n", name, i.pos.Line, i.pos.Column, i.message, i.analyzer)
+		line := sourceLine(program.Sources[i.pos.Filename], i.pos.Line)
+		if line == nil {
+			continue
+		}
+		fmt.Fprintf(&out, "%s\n", line)
+		caret := bytes.Map(func(r rune) rune {
+			if r == '\t' {
+				return r
+			}
+			return ' '
+		}, line[:min(max(i.pos.Column-1, 0), len(line))])
+		fmt.Fprintf(&out, "%s^\n", caret)
+	}
+	if len(issues) > 0 {
+		fmt.Fprintf(&out, "%d issues:\n", len(issues))
+		for _, name := range slices.Sorted(maps.Keys(counts)) {
+			fmt.Fprintf(&out, "* %s: %d\n", name, counts[name])
+		}
+	}
+	_, err = stdout.Write(out.Bytes())
+	return len(issues), err
+}
+
+// sourceLine returns line n of source, counted from 1, without its newline.
+func sourceLine(source []byte, n int) []byte {
+	for line := range bytes.Lines(source) {
+		n--
+		if n == 0 {
+			return bytes.TrimRight(line, "\r\n")
+		}
+	}
+	return nil
 }
 
 func write(change change) error {
