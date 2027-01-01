@@ -218,10 +218,16 @@ func TestTimerHeapStress(t *testing.T) {
 		{"descending", func(rnd func(int) int, i int) int64 { return int64(1<<20 - i) }},
 		{"same", func(rnd func(int) int, i int) int64 { return 1000 }},
 	}
-	seeds, ops := uint32(20), 4000
+	const ops = 1000
+	seeds := uint32(80)
 	if testing.Short() {
-		seeds, ops = 3, 1000
+		seeds = 3
 	}
+
+	// Each seed uses the same slices and clears them, so that a conservative
+	// GC does not retain the timers of earlier seeds.
+	items := make([]heapEntry, 0, ops)
+	queued := make([]*runtime.HeapTimer, 0, ops)
 	for _, d := range distributions {
 		for seed := uint32(1); seed <= seeds; seed++ {
 			state := seed * 2654435761
@@ -230,8 +236,8 @@ func TestTimerHeapStress(t *testing.T) {
 				return int(state>>8) % n
 			}
 			var h runtime.TimerHeap
-			var m heapModel
-			var queued []*runtime.HeapTimer
+			m := heapModel{items: items[:0]}
+			queued = queued[:0]
 			// phase decides the chance of a push, so the heap grows and
 			// shrinks in bursts.
 			pushPercent := 80
@@ -267,7 +273,7 @@ func TestTimerHeapStress(t *testing.T) {
 				}
 			}
 
-			want := append([]heapEntry(nil), m.items...)
+			want := m.items
 			sort.Slice(want, func(i, j int) bool {
 				if want[i].when != want[j].when {
 					return want[i].when < want[j].when
@@ -285,6 +291,8 @@ func TestTimerHeapStress(t *testing.T) {
 			if h.Len() != 0 || h.Pop() != nil {
 				t.Fatalf("%s seed %d: heap not empty after drain", d.name, seed)
 			}
+			clear(items[:cap(items)])
+			clear(queued)
 		}
 	}
 }
