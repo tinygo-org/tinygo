@@ -161,6 +161,38 @@ func TestBenchmarkOutput(t *T) {
 	}
 }
 
+// TestBenchmarkFuncOutput checks that the Benchmark function prints nothing.
+func TestBenchmarkFuncOutput(t *T) {
+	verbose, duration := flagVerbose, benchTime
+	defer func() { flagVerbose, benchTime = verbose, duration }()
+	benchTime = benchTimeFlag{n: 10}
+
+	for _, flagVerbose = range []bool{false, true} {
+		for _, test := range []struct {
+			name string
+			f    func(*B)
+			n    int
+		}{
+			{"Log", func(b *B) { b.Log("message") }, 10},
+			{"Sub", func(b *B) {
+				b.Log("message")
+				b.Run("sub", func(b *B) { b.Log("sub message") })
+			}, 1},
+			{"Skip", func(b *B) { b.Skip("skip message") }, 0},
+			{"Fail", func(b *B) { b.Fatal("fail message") }, 0},
+		} {
+			var result BenchmarkResult
+			output := captureStdout(t, func() { result = Benchmark(test.f) })
+			if output != "" {
+				t.Errorf("%s with verbose=%t: output %q, want none", test.name, flagVerbose, output)
+			}
+			if result.N != test.n {
+				t.Errorf("%s with verbose=%t: N = %d, want %d", test.name, flagVerbose, result.N, test.n)
+			}
+		}
+	}
+}
+
 func outputTestFoo(t *T) {
 	t.Log("log Foo.a")
 	t.Log("log Foo.b")

@@ -211,9 +211,13 @@ func (b *B) run1() bool {
 		b.runN(1)
 	}()
 	<-done
+	// The Benchmark function prints nothing.
+	show := b.context != nil
 	if b.Failed() {
-		fmt.Printf("--- FAIL: %s\n", b.name)
-		b.output.writeToStdout()
+		if show {
+			fmt.Printf("--- FAIL: %s\n", b.name)
+			b.output.writeToStdout()
+		}
 		return false
 	}
 	// Only print the output if we know we are not going to proceed.
@@ -226,7 +230,7 @@ func (b *B) run1() bool {
 		if b.Skipped() {
 			tag = "SKIP"
 		}
-		if flagVerbose && (b.output.Len() > 0 || finished) {
+		if show && flagVerbose && (b.output.Len() > 0 || finished) {
 			fmt.Printf("--- %s: %s\n", tag, b.name)
 			b.output.writeToStdout()
 		}
@@ -685,6 +689,7 @@ func (b *B) Loop() bool {
 // subbenchmarks that don't call Run in sequence in a single benchmark.
 func Benchmark(f func(b *B)) BenchmarkResult {
 	b := &B{
+		common:    common{output: &logger{}},
 		benchFunc: f,
 		benchTime: benchTime,
 	}
