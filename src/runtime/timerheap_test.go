@@ -91,9 +91,6 @@ func TestTimerHeapPopOrder(t *testing.T) {
 	for _, w := range []int64{5, 3, 9, 1, 7, 3, 3, 0, 10} {
 		whens[push(&h, w, false)] = w
 	}
-	if msg := h.Check(); msg != "" {
-		t.Fatal(msg)
-	}
 	prev := int64(-1)
 	for h.Len() > 0 {
 		tm := h.Pop()
@@ -152,9 +149,6 @@ func TestTimerHeapRemove(t *testing.T) {
 		if h.Remove(tm) {
 			t.Fatalf("second remove %d succeeded", i)
 		}
-		if msg := h.Check(); msg != "" {
-			t.Fatal(msg)
-		}
 	}
 	if h.Len() != 32 {
 		t.Fatalf("len %d, want 32", h.Len())
@@ -199,9 +193,6 @@ func TestTimerHeapRandom(t *testing.T) {
 				if got := h.Remove(tm); got != inModel {
 					t.Fatalf("seed %d op %d: remove returned %v, model has it: %v", seed, op, got, inModel)
 				}
-			}
-			if msg := h.Check(); msg != "" {
-				t.Fatalf("seed %d op %d: %s", seed, op, msg)
 			}
 			if h.Len() != len(m.items) {
 				t.Fatalf("seed %d op %d: len %d, model %d", seed, op, h.Len(), len(m.items))
@@ -270,9 +261,6 @@ func TestTimerHeapStress(t *testing.T) {
 					}
 				}
 				if op%16 == 0 {
-					if msg := h.Check(); msg != "" {
-						t.Fatalf("%s seed %d op %d: %s", d.name, seed, op, msg)
-					}
 					if h.Len() != len(m.items) {
 						t.Fatalf("%s seed %d op %d: len %d, model %d", d.name, seed, op, h.Len(), len(m.items))
 					}

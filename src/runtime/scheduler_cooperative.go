@@ -172,7 +172,7 @@ func reAddTimer(t *timer, delta int64, gen uint32) {
 // the timer queue and reports whether it was in the timer queue.
 func removeTimer(tim *timer, stopFiring bool) bool {
 	mask := interrupt.Disable()
-	removed := timerQueueRemove(tim) != nil
+	removed := timerQueueRemove(tim)
 	interrupt.Restore(mask)
 	return removed
 }

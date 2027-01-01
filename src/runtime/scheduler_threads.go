@@ -154,7 +154,7 @@ func reAddTimer(t *timer, delta int64, gen uint32) {
 
 func removeTimer(t *timer, stopFiring bool) bool {
 	timerQueueLock.Lock()
-	removed := timerQueueRemove(t) != nil
+	removed := timerQueueRemove(t)
 	if !removed && stopFiring {
 		t.stopFiring()
 	}
