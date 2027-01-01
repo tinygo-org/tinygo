@@ -508,9 +508,12 @@ func loadProgramSize(path string, packagePathMap map[string]string) (*programSiz
 						Align:   section.Addralign,
 						Type:    memoryStack,
 					})
-				} else if section.Name == ".psram" {
+				} else if section.Name == ".psram" || section.Name == ".iram_dummy" || section.Name == ".flash_dummy" {
 					// External PSRAM is not internal SRAM, so do not count it
-					// towards internal RAM usage.
+					// towards internal RAM usage. .iram_dummy and .flash_dummy are
+					// address-space placeholders (ESP32-C3/S3 and ESP32-P4). They have
+					// no input sections, so lld copies SHF_WRITE from the previous
+					// section, but they occupy no RAM.
 				} else if section.Flags&elf.SHF_WRITE != 0 {
 					// Regular .bss section. Zero-initialized RAM is always
 					// writable, so require SHF_WRITE here.

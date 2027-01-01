@@ -3,6 +3,7 @@ package builder
 import (
 	"debug/elf"
 	"debug/pe"
+	"encoding/binary"
 	"fmt"
 	"os"
 	"os/exec"
@@ -237,5 +238,138 @@ func TestSizeAVRConstants(t *testing.T) {
 	}
 	if sizes.Data != data.Size {
 		t.Errorf("data size is %d, expected the .data size %d", sizes.Data, data.Size)
+	}
+}
+
+// nobitsSection is one allocated section in the synthetic size fixture.
+type nobitsSection struct {
+	name  string
+	flags elf.SectionFlag
+	typ   elf.SectionType
+	addr  uint64
+	size  uint64
+	align uint64
+}
+
+// writeNOBITSFixture writes a little-endian ELF64 relocatable file.
+// loadProgramSize reads its section headers and does not need DWARF or a
+// section body, so SHT_NOBITS and SHT_PROGBITS sections have no file contents.
+func writeNOBITSFixture(path string, sections []nobitsSection) error {
+	const (
+		ehsize    = 64
+		shentsize = 64
+	)
+	var names strings.Builder
+	names.WriteByte(0)
+	nameOf := make([]int, len(sections))
+	for i, s := range sections {
+		nameOf[i] = names.Len()
+		names.WriteString(s.name)
+		names.WriteByte(0)
+	}
+	shstrName := names.Len()
+	names.WriteString(".shstrtab")
+	names.WriteByte(0)
+	shstr := []byte(names.String())
+
+	const shstrOff = ehsize
+	shoff := shstrOff + len(shstr)
+	pad := (8 - shoff%8) % 8
+	shstr = append(shstr, make([]byte, pad)...)
+	shoff += pad
+
+	// Null section, the fixture sections, then .shstrtab.
+	nSections := len(sections) + 2
+
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	hdr := make([]byte, ehsize)
+	copy(hdr, []byte{0x7f, 'E', 'L', 'F', 2, 1, 1})
+	binary.LittleEndian.PutUint16(hdr[16:], uint16(elf.ET_REL))
+	binary.LittleEndian.PutUint16(hdr[18:], uint16(elf.EM_RISCV))
+	binary.LittleEndian.PutUint32(hdr[20:], 1)
+	binary.LittleEndian.PutUint64(hdr[40:], uint64(shoff))
+	binary.LittleEndian.PutUint16(hdr[52:], ehsize)
+	binary.LittleEndian.PutUint16(hdr[58:], shentsize)
+	binary.LittleEndian.PutUint16(hdr[60:], uint16(nSections))
+	binary.LittleEndian.PutUint16(hdr[62:], uint16(nSections-1))
+	if _, err := f.Write(hdr); err != nil {
+		return err
+	}
+	if _, err := f.Write(shstr); err != nil {
+		return err
+	}
+
+	writeShdr := func(name uint32, typ elf.SectionType, flags elf.SectionFlag, addr, off, size, align uint64) error {
+		sh := make([]byte, shentsize)
+		binary.LittleEndian.PutUint32(sh[0:], name)
+		binary.LittleEndian.PutUint32(sh[4:], uint32(typ))
+		binary.LittleEndian.PutUint64(sh[8:], uint64(flags))
+		binary.LittleEndian.PutUint64(sh[16:], addr)
+		binary.LittleEndian.PutUint64(sh[24:], off)
+		binary.LittleEndian.PutUint64(sh[32:], size)
+		binary.LittleEndian.PutUint64(sh[48:], align)
+		_, err := f.Write(sh)
+		return err
+	}
+	if err := writeShdr(0, elf.SHT_NULL, 0, 0, 0, 0, 0); err != nil {
+		return err
+	}
+	for i, s := range sections {
+		if err := writeShdr(uint32(nameOf[i]), s.typ, s.flags, s.addr, 0, s.size, s.align); err != nil {
+			return err
+		}
+	}
+	return writeShdr(uint32(shstrName), elf.SHT_STRTAB, 0, 0, shstrOff, uint64(len(names.String())), 1)
+}
+
+func TestSizeExcludesWritablePlaceholderSections(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "placeholder.elf")
+	err := writeNOBITSFixture(path, []nobitsSection{
+		{name: ".bss", flags: elf.SHF_ALLOC | elf.SHF_WRITE, typ: elf.SHT_NOBITS, addr: 0x3fc80000, size: 100, align: 8},
+		{name: ".stack", flags: elf.SHF_ALLOC | elf.SHF_WRITE, typ: elf.SHT_NOBITS, addr: 0x3fc90000, size: 2048, align: 16},
+		// Writable only because lld copied SHF_WRITE from the previous section.
+		{name: ".iram_dummy", flags: elf.SHF_ALLOC | elf.SHF_WRITE, typ: elf.SHT_NOBITS, addr: 0x40380000, size: 4192, align: 4},
+		{name: ".flash_dummy", flags: elf.SHF_ALLOC | elf.SHF_WRITE, typ: elf.SHT_NOBITS, addr: 0x40000000, size: 65536, align: 4},
+		{name: ".psram", flags: elf.SHF_ALLOC | elf.SHF_WRITE, typ: elf.SHT_NOBITS, addr: 0x3c000000, size: 8 << 20, align: 4},
+		// Non-writable placeholders were already excluded.
+		{name: ".irom_dummy", flags: elf.SHF_ALLOC, typ: elf.SHT_NOBITS, addr: 0x3c100000, size: 1024, align: 4},
+		{name: ".data", flags: elf.SHF_ALLOC | elf.SHF_WRITE, typ: elf.SHT_PROGBITS, addr: 0x3fc81000, size: 16, align: 4},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Confirm the fixture actually has SHF_WRITE on the placeholders, which is
+	// the condition that used to make them count as RAM.
+	file, err := elf.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{".iram_dummy", ".flash_dummy"} {
+		s := file.Section(name)
+		if s == nil || s.Flags&elf.SHF_WRITE == 0 || s.Type != elf.SHT_NOBITS {
+			file.Close()
+			t.Fatalf("%s is not a writable SHT_NOBITS section", name)
+		}
+	}
+	file.Close()
+
+	sizes, err := loadProgramSize(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sizes.BSS != 100+2048 {
+		t.Errorf("bss = %d, want %d (.bss + .stack only)", sizes.BSS, 100+2048)
+	}
+	if sizes.Data != 16 {
+		t.Errorf("data = %d, want 16", sizes.Data)
+	}
+	if sizes.RAM() != 100+2048+16 {
+		t.Errorf("ram = %d, want %d", sizes.RAM(), 100+2048+16)
 	}
 }
