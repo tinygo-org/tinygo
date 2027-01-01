@@ -28,40 +28,58 @@ import (
 // src/internal/reflectlite/type.go.
 const numMethodHasMethodSet = 0x8000
 
-func reflectTypeName(typ *types.Named) string {
+// typeArgs returns the type arguments of typ. A type declared in a generic
+// function has the type arguments of that function.
+func (c *context) typeArgs(typ *types.Named) []types.Type {
+	switch args := c.localTypeArgs.At(typ).(type) {
+	case []types.Type:
+		return args
+	default:
+		return declaredTypeArgs(typ)
+	}
+}
+
+// declaredTypeArgs returns the type arguments in the instantiation of typ.
+func declaredTypeArgs(typ *types.Named) []types.Type {
+	return slices.Collect(typ.TypeArgs().Types())
+}
+
+// reflectTypeName returns the name that reflect reports for typ.
+func reflectTypeName(typ *types.Named, typeArgs func(*types.Named) []types.Type) string {
 	name := typ.Obj().Name()
-	if typ.TypeArgs().Len() == 0 {
+	typArgs := typeArgs(typ)
+	if len(typArgs) == 0 {
 		return name
 	}
-	args := make([]string, typ.TypeArgs().Len())
-	for i := range args {
-		args[i] = reflectTypeArgumentName(typ.TypeArgs().At(i))
+	args := make([]string, len(typArgs))
+	for i, arg := range typArgs {
+		args[i] = reflectTypeArgumentName(arg, typeArgs)
 	}
 	return name + "[" + strings.Join(args, ",") + "]"
 }
 
 // Generic arguments use the Go compiler's LinkString format.
 // https://github.com/golang/go/blob/master/src/cmd/compile/internal/types/fmt.go
-func reflectTypeArgumentName(typ types.Type) string {
+func reflectTypeArgumentName(typ types.Type, typeArgs func(*types.Named) []types.Type) string {
 	switch typ := types.Unalias(typ).(type) {
 	case *types.Basic:
 		return basicTypeNames[typ.Kind()]
 	case *types.Named:
-		name := reflectTypeName(typ)
+		name := reflectTypeName(typ, typeArgs)
 		if pkg := typ.Obj().Pkg(); pkg != nil {
 			name = pkg.Path() + "." + name
 		}
 		return name
 	case *types.Pointer:
-		return "*" + reflectTypeArgumentName(typ.Elem())
+		return "*" + reflectTypeArgumentName(typ.Elem(), typeArgs)
 	case *types.Slice:
-		return "[]" + reflectTypeArgumentName(typ.Elem())
+		return "[]" + reflectTypeArgumentName(typ.Elem(), typeArgs)
 	case *types.Array:
-		return "[" + strconv.FormatInt(typ.Len(), 10) + "]" + reflectTypeArgumentName(typ.Elem())
+		return "[" + strconv.FormatInt(typ.Len(), 10) + "]" + reflectTypeArgumentName(typ.Elem(), typeArgs)
 	case *types.Map:
-		return "map[" + reflectTypeArgumentName(typ.Key()) + "]" + reflectTypeArgumentName(typ.Elem())
+		return "map[" + reflectTypeArgumentName(typ.Key(), typeArgs) + "]" + reflectTypeArgumentName(typ.Elem(), typeArgs)
 	case *types.Chan:
-		elem := reflectTypeArgumentName(typ.Elem())
+		elem := reflectTypeArgumentName(typ.Elem(), typeArgs)
 		switch typ.Dir() {
 		case types.SendOnly:
 			return "chan<- " + elem
@@ -78,15 +96,15 @@ func reflectTypeArgumentName(typ types.Type) string {
 		for i := range params {
 			param := typ.Params().At(i).Type()
 			if typ.Variadic() && i == len(params)-1 {
-				params[i] = "..." + reflectTypeArgumentName(param.(*types.Slice).Elem())
+				params[i] = "..." + reflectTypeArgumentName(param.(*types.Slice).Elem(), typeArgs)
 			} else {
-				params[i] = reflectTypeArgumentName(param)
+				params[i] = reflectTypeArgumentName(param, typeArgs)
 			}
 		}
 		name := "func(" + strings.Join(params, ", ") + ")"
 		results := make([]string, typ.Results().Len())
 		for i := range results {
-			results[i] = reflectTypeArgumentName(typ.Results().At(i).Type())
+			results[i] = reflectTypeArgumentName(typ.Results().At(i).Type(), typeArgs)
 		}
 		switch len(results) {
 		case 0:
@@ -114,12 +132,12 @@ func reflectTypeArgumentName(typ types.Type) string {
 				if ptr, ok := base.(*types.Pointer); ok {
 					base = types.Unalias(ptr.Elem())
 				}
-				if named, ok := base.(*types.Named); ok && field.Name() == reflectTypeName(named) &&
+				if named, ok := base.(*types.Named); ok && field.Name() == reflectTypeName(named, typeArgs) &&
 					(field.Exported() || field.Pkg() == named.Obj().Pkg()) {
 					name, separator = "", ""
 				}
 			}
-			fields[i] = name + separator + reflectTypeArgumentName(field.Type())
+			fields[i] = name + separator + reflectTypeArgumentName(field.Type(), typeArgs)
 			if tag := typ.Tag(i); tag != "" {
 				fields[i] += " " + strconv.Quote(tag)
 			}
@@ -146,7 +164,7 @@ func reflectTypeArgumentName(typ types.Type) string {
 			if !method.Exported() && method.Pkg() != nil {
 				name = method.Pkg().Path() + "." + name
 			}
-			names[i] = name + strings.TrimPrefix(reflectTypeArgumentName(method.Type()), "func")
+			names[i] = name + strings.TrimPrefix(reflectTypeArgumentName(method.Type(), typeArgs), "func")
 		}
 		if len(names) == 0 {
 			return "interface {}"
@@ -393,7 +411,7 @@ func (c *context) getTypeCode(typ types.Type) llvm.Value {
 				types.NewVar(token.NoPos, nil, "ptrTo", types.Typ[types.UnsafePointer]),
 			)
 		case *types.Named:
-			name := reflectTypeName(typ)
+			name := reflectTypeName(typ, c.typeArgs)
 			var pkgname string
 			if pkg := typ.Obj().Pkg(); pkg != nil {
 				pkgname = pkg.Name()
@@ -527,7 +545,7 @@ func (c *context) getTypeCode(typ types.Type) llvm.Value {
 		case *types.Basic:
 			typeFields = []llvm.Value{c.getTypeCode(types.NewPointer(typ))}
 		case *types.Named:
-			name := reflectTypeName(typ)
+			name := reflectTypeName(typ, c.typeArgs)
 			var pkgpath string
 			var pkgname string
 			if pkg := typ.Obj().Pkg(); pkg != nil {
@@ -1355,6 +1373,15 @@ func (c *context) registerMethodLocalTypes(fn *ssa.Function) {
 // several instances keeps the name assigned by the first (in
 // scanLocalTypes' deterministic order).
 func (c *context) registerSyntheticLocalTypes(fn *ssa.Function) {
+	root := fn
+	for root.Parent() != nil {
+		root = root.Parent()
+	}
+	// The body of fn can also contain local types of other functions.
+	declares := func(tn *types.TypeName) bool {
+		syntax := root.Syntax()
+		return syntax != nil && syntax.Pos() <= tn.Pos() && tn.Pos() < syntax.End()
+	}
 	var found []*types.Named
 	seen := map[types.Type]struct{}{}
 	var visit func(t types.Type)
@@ -1379,6 +1406,9 @@ func (c *context) registerSyntheticLocalTypes(fn *ssa.Function) {
 					// getTypeCodeName lookups happen.
 					c.localTypeNames.Set(t, "")
 					found = append(found, t)
+				}
+				if declares(tn) {
+					c.localTypeArgs.Set(t, root.TypeArgs())
 				}
 			}
 			targs := t.TypeArgs()

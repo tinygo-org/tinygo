@@ -70,8 +70,6 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	// Go 1.28 adds these tests. reflect.Value.CanInterface reports true for values that are not in the heap.
 	r.skipTests("html/template", "TestNotInterfaceable")
 	r.skipTests("text/template", "TestPrintNotInterfaceable")
-	// Go 1.28 adds a case to this test. A type declared in a generic function has no type arguments in its name.
-	r.skipTests("reflect", "TestNames")
 	// The OutOfBounds subtests need mmap and mprotect for guard pages.
 	if baremetal || wasip2 {
 		r.skipTest("crypto", `TestChaCha20Poly1305/.*/OutOfBounds`)
