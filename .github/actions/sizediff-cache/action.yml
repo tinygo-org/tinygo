@@ -27,10 +27,8 @@ runs:
         fi
         drivers_sha="$(git -C drivers rev-parse HEAD)"
         espradio_sha="$(git -C espradio rev-parse HEAD 2>/dev/null || echo none)"
-        go_version="$(go env GOVERSION)"
         echo "drivers_sha=$drivers_sha" >> "$GITHUB_OUTPUT"
         echo "espradio_sha=$espradio_sha" >> "$GITHUB_OUTPUT"
-        echo "go_version=$go_version" >> "$GITHUB_OUTPUT"
         echo "image_version=$ImageVersion" >> "$GITHUB_OUTPUT"
         echo "cache_enabled=true" >> "$GITHUB_OUTPUT"
     - name: Restore baseline
@@ -39,4 +37,4 @@ runs:
       uses: actions/cache/restore@v5
       with:
         path: drivers/sizes-dev.txt
-        key: sizediff-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.base-sha }}-${{ steps.environment.outputs.drivers_sha }}-${{ steps.environment.outputs.espradio_sha }}-${{ steps.environment.outputs.go_version }}-${{ steps.environment.outputs.image_version }}-${{ hashFiles('.github/actions/setup-llvm/action.yml') }}
+        key: sizediff-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.base-sha }}-${{ steps.environment.outputs.drivers_sha }}-${{ steps.environment.outputs.espradio_sha }}-${{ steps.environment.outputs.image_version }}-${{ hashFiles('.github/actions/setup-llvm/action.yml') }}
