@@ -178,6 +178,10 @@ var libMusl = Library{
 			globs = append([]string{"process/" + arch + "/*.s"}, globs...)
 		}
 
+		if arch == "mips" {
+			globs = append([]string{"unistd/" + arch + "/*.s"}, globs...)
+		}
+
 		var sources []string
 		seenSources := map[string]struct{}{}
 		basepath := goenv.Get("TINYGOROOT") + "/lib/musl/src/"
