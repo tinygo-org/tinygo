@@ -1119,6 +1119,20 @@ func (p *cgoPackage) isEquivalentAST(a, b ast.Node) bool {
 			return false
 		}
 		return node.Op == b.Op && p.isEquivalentAST(node.X, b.X) && p.isEquivalentAST(node.Y, b.Y)
+	case *ast.CallExpr:
+		b, ok := b.(*ast.CallExpr)
+		if !ok || node.Ellipsis.IsValid() != b.Ellipsis.IsValid() || len(node.Args) != len(b.Args) {
+			return false
+		}
+		if !p.isEquivalentAST(node.Fun, b.Fun) {
+			return false
+		}
+		for i, arg := range node.Args {
+			if !p.isEquivalentAST(arg, b.Args[i]) {
+				return false
+			}
+		}
+		return true
 	case *ast.CommentGroup:
 		b, ok := b.(*ast.CommentGroup)
 		if !ok {
