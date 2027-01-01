@@ -13,5 +13,6 @@
 		"src/device/nrf/nrf51.s"
 	],
 	"openocd-transport": "swd",
-	"openocd-target": "nrf51"
+	"openocd-target": "nrf51",
+	"probe-rs-chip": "nRF51822_xxAA"
 }

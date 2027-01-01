@@ -5,5 +5,6 @@
   "linkerscript": "targets/ra4m1.ld",
   "openocd-target": "r7fa4m1ab",
   "openocd-transport": "swd",
+  "probe-rs-chip": "R7FA4M1AB",
   "extra-files": ["src/device/renesas/r7fa4m1ab.s"]
 }
