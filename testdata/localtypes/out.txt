@@ -18,3 +18,6 @@ ok: MakeFunc generic local in main
 ok: MakeFunc generic local in lib2
 ok: MakeFunc aggregate generic local in main
 ok: MakeFunc aggregate generic local in lib2
+ok: Generic[int].Local in main matches lib2
+ok: Generic[int].ClosureLocal in main matches lib2
+ok: Generic[int].TypeArgLocal in main matches lib2
