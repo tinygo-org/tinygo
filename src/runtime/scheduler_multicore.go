@@ -106,6 +106,7 @@ func addTimer(tn *timerNode) {
 	schedulerLock.Lock()
 	timerQueueAdd(tn)
 	interruptSleepTicksMulticore(tn.whenTicks())
+	schedulerHandOffClock()
 	schedulerLock.Unlock()
 }
 
