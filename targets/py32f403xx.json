@@ -10,7 +10,8 @@
         "py32_no_hsi_fs",
         "py32_uart_clock_apb2",
         "machine.uart",
-        "machine.device_id"
+        "machine.device_id",
+        "tinygo.pow10"
     ],
     "extra-files": [
         "src/device/py32/py32f403xx.s"

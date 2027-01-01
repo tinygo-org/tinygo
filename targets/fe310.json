@@ -11,6 +11,7 @@
 		"machine.uart",
 		"machine.spi",
 		"machine.spi_tx",
-		"machine.i2c"
+		"machine.i2c",
+		"tinygo.pow10"
 	]
 }

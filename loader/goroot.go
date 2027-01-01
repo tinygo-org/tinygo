@@ -643,6 +643,22 @@ func pathsToOverride(config *compileopts.Config) map[string]gorootOverride {
 		"unique/": replace,
 	}
 
+	// pow10Tab is 11 kB. The tinygo.pow10 tag replaces the only function that
+	// reads it, which is pow10 in Go 1.26 and prescale in later versions.
+	if slices.Contains(config.BuildTags(), "tinygo.pow10") {
+		strconv := gorootOverride{
+			mode:     gorootMergeFiles,
+			addFiles: []string{"pow10_tinygo.go", "pow10_tinygo_test.go", "prescale_tinygo.go", "prescale_tinygo_test.go"},
+			renames:  []declRename{{"uscale.go", "prescale", "prescaleGo"}},
+		}
+		if config.GoMinorVersion == 26 {
+			strconv.addFiles = []string{"pow10_tinygo.go", "pow10_tinygo_test.go", "pow10_go126_tinygo.go", "pow10_go126_tinygo_test.go"}
+			strconv.renames = []declRename{{"math.go", "pow10", "pow10Go"}}
+		}
+		addOverride(paths, "internal/strconv/", strconv)
+		addOverride(paths, "internal/strconv/testdata/", gorootOverride{mode: gorootMergeFiles, copyFiles: true})
+	}
+
 	if needsSyscallPackage(config.BuildTags()) {
 		paths["internal/poll/"] = replace
 		paths["syscall/"] = mergeSubdirs // include syscall/js

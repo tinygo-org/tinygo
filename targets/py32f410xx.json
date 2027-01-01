@@ -12,7 +12,8 @@
         "py32_usart_unnumbered",
         "py32_uart_clock_apb2",
         "py32_uart_no_interrupt",
-        "machine.uart"
+        "machine.uart",
+        "tinygo.pow10"
     ],
     "extra-files": [
         "src/device/py32/py32f410xx.s"

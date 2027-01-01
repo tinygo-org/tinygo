@@ -7,6 +7,7 @@
     "gc": "none",
     "build-tags": [
         "py32",
-        "machine.watchdog"
+        "machine.watchdog",
+        "tinygo.pow10"
     ]
 }

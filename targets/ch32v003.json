@@ -4,7 +4,7 @@
 	"target-abi": "ilp32e",
 	"features": "+32bit,+c,+e",
 	"arch": "rv32ec",
-	"build-tags": ["ch32v003", "ch32"],
+	"build-tags": ["ch32v003", "ch32", "tinygo.pow10"],
 	"serial": "none",
 	"scheduler": "none",
 	"gc": "leaking",

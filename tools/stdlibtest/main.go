@@ -157,6 +157,17 @@ func (r *ruleSet) stackSizeMB(pkg string, size int) {
 	p.stackMB = size
 }
 
+// tag builds the package and its tests with a build tag. It replaces -tags from
+// the command line for this package.
+func (r *ruleSet) tag(pkg, tag string) {
+	line := ruleLine()
+	p := r.packageRule(pkg, line)
+	if tag == "" || p.tag != "" && p.tag != tag {
+		r.fail(line, "%s has invalid or conflicting build tag %q", pkg, tag)
+	}
+	p.tag = tag
+}
+
 func (r *ruleSet) short(pkg string) {
 	r.packageRule(pkg, ruleLine()).short = true
 }
@@ -201,6 +212,7 @@ type packagePlan struct {
 	stackMB  int
 	parallel int
 	short    bool
+	tag      string
 	skips    []string
 	run      string
 	lines    []int
@@ -210,6 +222,9 @@ func (p packagePlan) flags() []string {
 	var flags []string
 	if p.short {
 		flags = append(flags, "-short")
+	}
+	if p.tag != "" {
+		flags = append(flags, "-tags="+p.tag)
 	}
 	if p.stackMB != 0 {
 		flags = append(flags, fmt.Sprintf("-stack-size=%dMB", p.stackMB))

@@ -14,11 +14,12 @@ func TestPackagePlan(t *testing.T) {
 	rules.skipTest("math/rand", `^TestTwo$/^Sub$`)
 	rules.stackSizeMB("math/rand", 20)
 	rules.short("math/rand")
+	rules.tag("math/rand", "tag1")
 	if rules.err != nil {
 		t.Fatal(rules.err)
 	}
 	plan := rules.planPackage("math/rand")
-	want := []string{"-short", "-stack-size=20MB", `-skip=^TestOne\d+$|^TestTwo$/^Sub$`}
+	want := []string{"-short", "-tags=tag1", "-stack-size=20MB", `-skip=^TestOne\d+$|^TestTwo$/^Sub$`}
 	if got := plan.flags(); !slices.Equal(got, want) {
 		t.Fatalf("flags = %v, want %v", got, want)
 	}
@@ -85,6 +86,7 @@ func TestInvalidRules(t *testing.T) {
 	for _, add := range []func(*ruleSet){
 		func(r *ruleSet) { r.skipTest("math/rand", "[") },
 		func(r *ruleSet) { r.stackSizeMB("math/rand", 0) },
+		func(r *ruleSet) { r.tag("math/rand", "") },
 		func(r *ruleSet) { r.skipPackage("crypto/.../aes") },
 		func(r *ruleSet) { r.includePackage("./testdata/...") },
 	} {

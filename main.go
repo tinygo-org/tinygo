@@ -2517,13 +2517,12 @@ func main() {
 			usage(command)
 			os.Exit(1)
 		}
-		config.GoMinorVersion = 0 // this avoids creating the list of Go1.x build tags.
-
 		cachedGOROOT, err := loader.GetCachedGoroot(config)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
+		config.GoMinorVersion = 0 // this avoids creating the list of Go1.x build tags.
 		if *flagJSON {
 			json, _ := json.MarshalIndent(struct {
 				Target     *compileopts.TargetSpec `json:"target"`
