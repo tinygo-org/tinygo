@@ -7,6 +7,7 @@ internal/bytealg
 internal/byteorder
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/stringslite
 internal/task
@@ -35,6 +36,7 @@ internal/bytealg
 internal/byteorder
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/stringslite
 internal/task
@@ -70,6 +72,7 @@ internal/fmtsort
 internal/gclayout
 internal/itoa
 internal/oserror
+internal/queue
 internal/race
 internal/reflectlite
 internal/strconv
@@ -108,6 +111,7 @@ errors
 internal/abi
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/task
 machine
@@ -129,6 +133,7 @@ errors
 internal/abi
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/task
 machine
@@ -153,6 +158,7 @@ internal/bytealg
 internal/byteorder
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/task
 machine
@@ -180,6 +186,7 @@ internal/cpu
 internal/futex
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/task
 math
@@ -199,6 +206,7 @@ internal/abi
 internal/byteorder
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/task
 machine
@@ -223,6 +231,7 @@ internal/bytealg
 internal/byteorder
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/task
 machine
@@ -249,6 +258,7 @@ errors
 internal/abi
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/task
 machine
@@ -269,6 +279,7 @@ unsafe
 internal/abi
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/task
 math
@@ -290,6 +301,7 @@ internal/bytealg
 internal/byteorder
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/stringslite
 internal/task
@@ -316,6 +328,7 @@ internal/bytealg
 internal/gclayout
 internal/goarch
 internal/itoa
+internal/queue
 internal/race
 internal/reflectlite
 internal/runtime/atomic
@@ -349,6 +362,7 @@ internal/bytealg
 internal/byteorder
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/stringslite
 internal/task
@@ -376,6 +390,7 @@ internal/bytealg
 internal/byteorder
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/stringslite
 internal/task
@@ -403,6 +418,7 @@ internal/bytealg
 internal/byteorder
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/stringslite
 internal/task
@@ -434,6 +450,7 @@ internal/fmtsort
 internal/gclayout
 internal/itoa
 internal/oserror
+internal/queue
 internal/race
 internal/reflectlite
 internal/strconv
@@ -483,6 +500,7 @@ internal/fmtsort
 internal/gclayout
 internal/itoa
 internal/oserror
+internal/queue
 internal/race
 internal/reflectlite
 internal/strconv
@@ -528,6 +546,7 @@ internal/bytealg
 internal/byteorder
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/stringslite
 internal/task
@@ -559,6 +578,7 @@ internal/bytealg
 internal/byteorder
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/stringslite
 internal/task
@@ -590,6 +610,7 @@ internal/bytealg
 internal/byteorder
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/stringslite
 internal/task
@@ -627,6 +648,7 @@ internal/fmtsort
 internal/gclayout
 internal/itoa
 internal/oserror
+internal/queue
 internal/race
 internal/reflectlite
 internal/strconv
@@ -678,6 +700,7 @@ internal/fmtsort
 internal/gclayout
 internal/itoa
 internal/oserror
+internal/queue
 internal/race
 internal/reflectlite
 internal/strconv
@@ -719,6 +742,7 @@ internal/bytealg
 internal/byteorder
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/stringslite
 internal/task
@@ -747,6 +771,7 @@ internal/bytealg
 internal/gclayout
 internal/itoa
 internal/oserror
+internal/queue
 internal/race
 internal/reflectlite
 internal/stringslite
@@ -780,6 +805,7 @@ internal/bytealg
 internal/byteorder
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/stringslite
 internal/task
@@ -809,6 +835,7 @@ image/color
 internal/abi
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/task
 machine
@@ -830,6 +857,7 @@ internal/bytealg
 internal/gclayout
 internal/itoa
 internal/oserror
+internal/queue
 internal/race
 internal/reflectlite
 internal/strconv
@@ -872,6 +900,7 @@ internal/fmtsort
 internal/gclayout
 internal/itoa
 internal/oserror
+internal/queue
 internal/race
 internal/reflectlite
 internal/strconv
@@ -920,6 +949,7 @@ internal/bytealg
 internal/byteorder
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/strconv
 internal/stringslite
@@ -955,6 +985,7 @@ internal/bytealg
 internal/byteorder
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/stringslite
 internal/task
@@ -988,6 +1019,7 @@ internal/bytealg
 internal/byteorder
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/stringslite
 internal/task
@@ -1019,6 +1051,7 @@ internal/bytealg
 internal/byteorder
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/stringslite
 internal/task
@@ -1046,6 +1079,7 @@ internal/bytealg
 internal/byteorder
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/stringslite
 internal/task
@@ -1077,6 +1111,7 @@ internal/bytealg
 internal/byteorder
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/task
 machine
@@ -1104,6 +1139,7 @@ internal/abi
 internal/byteorder
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/task
 machine
@@ -1126,6 +1162,7 @@ internal/abi
 internal/bytealg
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/stringslite
 internal/task
@@ -1153,6 +1190,7 @@ internal/bytealg
 internal/byteorder
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/stringslite
 internal/task
@@ -1183,6 +1221,7 @@ internal/bytealg
 internal/byteorder
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/stringslite
 internal/task
@@ -1213,6 +1252,7 @@ internal/gclayout
 internal/godebug
 internal/godebugs
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/stringslite
 internal/task
@@ -1241,6 +1281,7 @@ internal/bytealg
 internal/byteorder
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/stringslite
 internal/task
@@ -1268,6 +1309,7 @@ internal/bytealg
 internal/byteorder
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/stringslite
 internal/task
@@ -1299,6 +1341,7 @@ internal/fmtsort
 internal/gclayout
 internal/itoa
 internal/oserror
+internal/queue
 internal/race
 internal/reflectlite
 internal/strconv
@@ -1342,6 +1385,7 @@ internal/abi
 internal/bytealg
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/stringslite
 internal/task
@@ -1369,6 +1413,7 @@ internal/bytealg
 internal/byteorder
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/stringslite
 internal/task
@@ -1397,6 +1442,7 @@ errors
 internal/abi
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/task
 machine
@@ -1421,6 +1467,7 @@ internal/bytealg
 internal/byteorder
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/stringslite
 internal/task
@@ -1452,6 +1499,7 @@ internal/bytealg
 internal/byteorder
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/stringslite
 internal/task
@@ -1487,6 +1535,7 @@ internal/fmtsort
 internal/gclayout
 internal/itoa
 internal/oserror
+internal/queue
 internal/race
 internal/reflectlite
 internal/strconv
@@ -1532,6 +1581,7 @@ internal/bytealg
 internal/byteorder
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/stringslite
 internal/task
@@ -1562,6 +1612,7 @@ internal/abi
 internal/byteorder
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/task
 machine
@@ -1590,6 +1641,7 @@ internal/fmtsort
 internal/gclayout
 internal/itoa
 internal/oserror
+internal/queue
 internal/race
 internal/reflectlite
 internal/strconv
@@ -1634,6 +1686,7 @@ internal/abi
 internal/byteorder
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/task
 machine
@@ -1663,6 +1716,7 @@ internal/fmtsort
 internal/gclayout
 internal/itoa
 internal/oserror
+internal/queue
 internal/race
 internal/reflectlite
 internal/strconv
@@ -1705,6 +1759,7 @@ internal/bytealg
 internal/byteorder
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/stringslite
 internal/task
@@ -1736,6 +1791,7 @@ internal/bytealg
 internal/byteorder
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/stringslite
 internal/task
@@ -1767,6 +1823,7 @@ internal/bytealg
 internal/byteorder
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/stringslite
 internal/task
@@ -1799,6 +1856,7 @@ internal/bytealg
 internal/byteorder
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/stringslite
 internal/task
@@ -1831,6 +1889,7 @@ internal/bytealg
 internal/gclayout
 internal/goarch
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/runtime/atomic
 internal/strconv
@@ -1854,6 +1913,7 @@ unsafe
 internal/abi
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/task
 math
@@ -1875,6 +1935,7 @@ internal/bytealg
 internal/byteorder
 internal/gclayout
 internal/itoa
+internal/queue
 internal/reflectlite
 internal/stringslite
 internal/task

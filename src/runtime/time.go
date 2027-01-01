@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"internal/queue"
 	"internal/task"
 	"unsafe"
 )
@@ -31,20 +32,17 @@ type timer struct {
 	// The fields below are protected by the lock of the timer queue, or by the
 	// bubble lock for synctest timers.
 
-	// queued is set while the timer is in a heap. firing is set while the
-	// callback of the current gen runs.
-	queued, firing bool
+	queue.Node[timer]
+
+	// firing is set while the callback of the current gen runs.
+	firing bool
 
 	// gen changes when the timer is queued, or stopped while firing. Once the timer
 	// is shared, writes need both timer.lock and the queue lock, reads need either.
 	gen uint32
 
-	// prio is random and keeps the heap balanced.
-	prio uint32
-
 	// seq breaks ties between equal deadlines.
-	seq                int64
-	left, next, parent *timer
+	seq int64
 
 	// callback runs the expired timer. It is called without the queue lock.
 	callback func(t *timer, delta int64, gen uint32)

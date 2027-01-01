@@ -122,13 +122,13 @@ func (bubble *synctestBubble) addTimerLocked(tn *timer) {
 }
 
 func (bubble *synctestBubble) timerDueLocked() bool {
-	next := bubble.timers.peek()
+	next := bubble.timers.Peek()
 	return next != nil && next.when <= bubble.now
 }
 
 func (bubble *synctestBubble) removeTimer(t *timer, stopFiring bool) bool {
 	bubble.lock.Lock()
-	removed := bubble.timers.remove(t) != nil
+	removed := bubble.timers.Remove(t)
 	if !removed && stopFiring {
 		t.stopFiring()
 	}
@@ -354,8 +354,8 @@ func synctest_run(f func()) {
 		}
 		if bubble.running == 0 && bubble.active == 0 {
 			dueTimer := bubble.timerDueLocked()
-			if bubble.timers.peek() != nil && !bubble.done && (dueTimer || bubble.waiter == nil) {
-				timer := bubble.timers.pop()
+			if bubble.timers.Peek() != nil && !bubble.done && (dueTimer || bubble.waiter == nil) {
+				timer := bubble.timers.Pop()
 				gen := timer.startFiring()
 				bubble.active++
 				if timer.when > bubble.now {
