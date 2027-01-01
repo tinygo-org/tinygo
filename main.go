@@ -866,6 +866,10 @@ func Debug(debugger, pkgName string, debuggerArgs []string, ocdOutput bool, opti
 	case "openocd":
 		port = ":3333"
 		gdbCommands = append(gdbCommands, "monitor halt", "load", "monitor reset halt")
+		if debugger == "lldb" {
+			// LLDB asks for software breakpoints, which do not work in flash.
+			gdbCommands = append(gdbCommands, "monitor gdb_breakpoint_override hard")
+		}
 
 		// We need a separate debugging daemon for on-chip debugging.
 		args, err := config.OpenOCDConfiguration()
@@ -1024,7 +1028,9 @@ func Debug(debugger, pkgName string, debuggerArgs []string, ocdOutput bool, opti
 		if port != "" {
 			// Native programs leave out the triple. lldb reads the architecture
 			// from the binary, and a musl triple selects remote-linux, see #7407.
-			params = append(params, "--arch", config.Triple())
+			// LLDB has no thumbv8m architecture, only armv8m.
+			arch := strings.Replace(config.Triple(), "thumbv8m", "armv8m", 1)
+			params = append(params, "--arch", arch)
 			if strings.HasPrefix(port, ":") {
 				params = append(params, "-o", "gdb-remote "+port[1:])
 			} else {

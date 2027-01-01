@@ -20,7 +20,8 @@
         "--defsym=__num_cores=2"
     ],
     "linkerscript": "targets/rp2350.ld",
-    "openocd-interface": "picoprobe",
+    "openocd-interface": "cmsis-dap",
+    "openocd-commands": ["adapter speed 5000"],
     "openocd-transport": "swd",
     "openocd-target": "rp2350",
     "probe-rs-chip": "RP235x"
