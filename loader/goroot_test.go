@@ -121,11 +121,11 @@ func TestListGorootMergeLinksMergeFiles(t *testing.T) {
 func TestAddOverride(t *testing.T) {
 	paths := map[string]gorootOverride{}
 	addOverride(paths, "pkg/", gorootOverride{mode: gorootMergeFiles, skipFiles: []string{"a.go"}, addFiles: []string{"a_tinygo.go"}})
-	addOverride(paths, "pkg/", gorootOverride{mode: gorootMergeFiles, skipFiles: []string{"b.go"}, addFiles: []string{"b_tinygo.go"}})
+	addOverride(paths, "pkg/", gorootOverride{mode: gorootMergeFiles, skipFiles: []string{"b.go"}, addFiles: []string{"b_tinygo.go"}, copyFiles: true})
 	addOverride(paths, "parent/", gorootOverride{mode: gorootMergeSubdirs})
 	addOverride(paths, "parent/", gorootOverride{mode: gorootMergeSubdirs})
 	got := paths["pkg/"]
-	if !slices.Equal(got.skipFiles, []string{"a.go", "b.go"}) || !slices.Equal(got.addFiles, []string{"a_tinygo.go", "b_tinygo.go"}) {
+	if !slices.Equal(got.skipFiles, []string{"a.go", "b.go"}) || !slices.Equal(got.addFiles, []string{"a_tinygo.go", "b_tinygo.go"}) || !got.copyFiles {
 		t.Errorf("combined override = %+v", got)
 	}
 	defer func() {
@@ -324,4 +324,47 @@ func TestUseBigmodKernel(t *testing.T) {
 			t.Errorf("useBigmodKernel(%s) = %v, want %v", tc.target, got, tc.want)
 		}
 	}
+}
+
+func TestGorootCopyFiles(t *testing.T) {
+	goroot, tinygoroot := t.TempDir(), t.TempDir()
+	writeTree(t, goroot, "src/pkg/impl.go", "src/pkg/testdata/in.txt")
+	writeTree(t, tinygoroot, "src/pkg/impl_tinygo.go")
+	overrides := map[string]gorootOverride{
+		"":              {mode: gorootMergeSubdirs},
+		"pkg/":          {mode: gorootMergeFiles, addFiles: []string{"impl_tinygo.go"}},
+		"pkg/testdata/": {mode: gorootMergeFiles, copyFiles: true},
+	}
+	create := func() string {
+		t.Helper()
+		merge, err := listGorootMergeLinks(goroot, tinygoroot, overrides)
+		if err != nil {
+			t.Fatal(err)
+		}
+		generated, err := listGorootRenamedFiles(goroot, overrides, merge)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir, err := createCachedGoroot(t.TempDir(), overrides, merge, generated)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+
+	for _, name := range []string{"testdata", "testdata/in.txt"} {
+		info, err := os.Lstat(filepath.Join(create(), "src", "pkg", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			t.Errorf("%s is a link, want a copy", name)
+		}
+	}
+
+	// Some distributions ship GOROOT without testdata.
+	if err := os.RemoveAll(filepath.Join(goroot, "src", "pkg", "testdata")); err != nil {
+		t.Fatal(err)
+	}
+	create()
 }
