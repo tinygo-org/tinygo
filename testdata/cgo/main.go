@@ -220,6 +220,9 @@ func main() {
 	a, b := returnedPointer(111), returnedPointer(222)
 	println("returned pointer:", *a, *b, a == b)
 
+	a, b = storedPointer(111), storedPointer(222)
+	println("stored pointer:", *a, *b, a == b)
+
 	// The upper bits must not leak when an integer is truncated.
 	// Two calls keep LLVM from propagating a constant.
 	println("truncated integers:", addTruncated(wideInt), addSmall(shortInt), addSmall(shortInt+1))
@@ -335,6 +338,15 @@ func returnedPointer(v C.int) *C.int {
 	p := new(C.int)
 	*p = v
 	return C.returnArgument(p)
+}
+
+//go:noinline
+func storedPointer(v C.int) *C.int {
+	p := new(C.int)
+	*p = v
+	var out *C.int
+	C.storeArgument(p, &out)
+	return out
 }
 
 func printBitfield(bitfield *C.bitfield_t) {

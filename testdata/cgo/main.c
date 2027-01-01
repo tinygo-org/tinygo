@@ -197,6 +197,10 @@ __attribute__((noinline)) int *returnArgument(int *p) {
 	return p;
 }
 
+__attribute__((noinline)) void storeArgument(int *p, int **out) {
+	*out = p;
+}
+
 int stackAligned(void) {
 	long double x;
 	volatile uintptr_t addr = (uintptr_t)&x;
