@@ -27,7 +27,17 @@ func ScaleNanosecondsFrequency(ns int64, frequency uint64) int64 {
 }
 
 func (h *TimerHeap) Len() int {
-	return len(h.h.nodes)
+	n := 0
+	stack := []*timerNode{h.h.root}
+	for len(stack) != 0 {
+		tn := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if tn != nil {
+			n++
+			stack = append(stack, tn.left, tn.next)
+		}
+	}
+	return n
 }
 
 func (h *TimerHeap) Push(t *HeapTimer, front bool) {
@@ -62,21 +72,42 @@ func Queued(t *HeapTimer) bool {
 
 // Check returns a description of the first broken heap invariant, or "".
 func (h *TimerHeap) Check() string {
-	for i, n := range h.h.nodes {
-		if n.index != i {
-			return "node index does not match its position"
+	msg := ""
+	if h.h.root != nil && h.h.root.parent != nil {
+		msg = "root has a parent"
+	}
+	// Visit the nodes in order.
+	var prev *timerNode
+	var stack []*timerNode
+	for tn := h.h.root; tn != nil || len(stack) != 0; tn = tn.next {
+		for ; tn != nil; tn = tn.left {
+			stack = append(stack, tn)
 		}
-		if n.timer.node != n {
-			return "timer does not link its node"
+		tn = stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if tn.timer.node != tn {
+			msg = "timer does not link its node"
 		}
-		if i > 0 {
-			p := h.h.nodes[(i-1)/2]
-			if n.timer.when < p.timer.when || n.timer.when == p.timer.when && n.seq < p.seq {
-				return "heap property broken"
+		if prev == nil && tn != h.h.first {
+			msg = "first is not the first node"
+		}
+		if prev != nil && !prev.before(tn) {
+			msg = "nodes out of order"
+		}
+		for _, child := range []*timerNode{tn.left, tn.next} {
+			if child != nil && child.parent != tn {
+				msg = "child does not link its parent"
+			}
+			if child != nil && child.prio > tn.prio {
+				msg = "child has a higher prio than its parent"
 			}
 		}
+		prev = tn
 	}
-	return ""
+	if prev == nil && h.h.first != nil {
+		msg = "empty heap has a first node"
+	}
+	return msg
 }
 
 func Semacquire(sema *uint32) {

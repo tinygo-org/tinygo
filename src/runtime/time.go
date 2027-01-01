@@ -271,9 +271,16 @@ type timerNode struct {
 	timer    *timer
 	callback func(node *timerNode, delta int64)
 
-	// seq breaks ties between equal deadlines, and index is the position in the heap.
-	seq   int64
-	index int
+	// seq breaks ties between equal deadlines.
+	seq          int64
+	left, parent *timerNode
+
+	// next is the right child in the heap. It also links the firingTimers and
+	// timerNodeFree lists, since a node is only ever in one of the three.
+	next *timerNode
+
+	// prio is random and keeps the heap balanced.
+	prio uint32
 
 	// The following fields are only used by schedulers that run timer
 	// callbacks concurrently with user goroutines (the threads and cores
@@ -282,12 +289,9 @@ type timerNode struct {
 	// timer to the queue afterwards. They are protected by the scheduler's
 	// timer lock for normal timers and the bubble lock for synctest timers.
 	//
-	// firingNext links nodes whose callback is currently running into the
-	// firingTimers list. stopped is set when the timer was stopped or reset
-	// while its callback was running, so that timerCallback does not re-add it.
-	// All schedulers also use firingNext to link the timerNodeFree list.
-	firingNext *timerNode
-	stopped    bool
+	// stopped is set when the timer was stopped or reset while its callback was
+	// running, so that timerCallback does not re-add it.
+	stopped bool
 }
 
 // whenTicks returns the (absolute) time when this timer should trigger next.

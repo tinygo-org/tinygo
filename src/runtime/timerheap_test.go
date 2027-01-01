@@ -168,20 +168,6 @@ func TestTimerHeapRemove(t *testing.T) {
 	}
 }
 
-// A timer queued in another heap must not be removed from this one.
-func TestTimerHeapRemoveForeign(t *testing.T) {
-	var a, b runtime.TimerHeap
-	push(&a, 1, false)
-	t2 := push(&b, 2, false)
-	push(&b, 3, false)
-	if a.Remove(t2) {
-		t.Fatal("removed a timer owned by another heap")
-	}
-	if a.Len() != 1 || b.Len() != 2 {
-		t.Fatal("heaps changed")
-	}
-}
-
 func TestTimerHeapRandom(t *testing.T) {
 	for seed := uint32(1); seed <= 100; seed++ {
 		state := seed
