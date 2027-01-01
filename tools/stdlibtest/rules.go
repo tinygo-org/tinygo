@@ -32,15 +32,12 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	r.skipPackage("net/rpc")
 	// Tests assume runtime.Compiler is gc or gccgo, or pass it to the go command.
 	r.skipPackage("go/build")
-	// Go's map implementation needs internal/abi.MapType.
-	r.skipPackage("go/importer")
-	r.skipPackage("go/internal/gccgoimporter")
-	r.skipPackage("go/internal/gcimporter")
+	// importer.Default does not provide an importer for TinyGo.
 	r.skipPackage("go/internal/srcimporter")
 	r.skipPackage("go/types")
-	r.skipPackage("hash/maphash")
 	r.skipPackage("internal/types/errors")
-	r.skipPackage("internal/runtime/maps")
+	// Go skips this test for the purego version, which allocates.
+	r.skipTests("hash/maphash", "TestComparableAllocations")
 	// OID encoding and self-signed certificate tests fail.
 	r.skipPackage("crypto/x509")
 	// The tests need os.OpenRoot.
@@ -51,10 +48,9 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	r.skipPackage("simd")
 	r.skipPackage("simd/archsimd")
 	r.skipPackage("simd/archsimd/internal/simd_test")
-	// Go 1.28 adds these packages. They depend on hash/maphash, which does not build with TinyGo.
+	// Go 1.28 adds these packages. Their tests need the go command and an importer.
 	r.skipPackage("internal/analysis/gotestchecker/...")
 	r.skipPackage("go/types/exportdata")
-	r.skipPackage("go/types/internal/contraire")
 	// Go 1.28 removes allocations from internal/mediatype. TinyGo allocates more than this test allows.
 	r.skipTests("internal/mediatype", "TestAllocs")
 	// Go 1.28 adds this test. TinyGo's os.StartProcess does not reject the new SysProcAttr fields.
@@ -226,11 +222,13 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 		r.skipTests("embed/internal/embedtest", "TestXGlobal")
 	}
 	if baremetal && !qemu {
+		r.skipPackage("hash/maphash")
 		r.skipPackage("expvar")
 	}
 
 	// Linux and macOS coverage
 	if !linux && !darwin {
+		r.skipTests("go/internal/gccgoimporter", "TestGoxImporter")
 		if !windows {
 			r.skipPackage("encoding/json/jsontext")
 			r.skipPackage("encoding/json/v2")
@@ -341,6 +339,8 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	if wasip2 {
 		// vendor/golang.org/x/sys/cpu panics with "unknown architecture" during init.
 		r.skipPackage("crypto")
+		r.skipPackage("go/importer")
+		r.skipPackage("go/internal/gcimporter")
 		r.skipPackage("go/token")
 		r.skipPackage("internal/buildcfg")
 		r.skipTests("archive/tar", "TestFileInfoHeaderSymlink")
@@ -491,6 +491,7 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 		r.short("crypto/mldsa")
 		r.short("crypto/rsa")
 		r.short("encoding/xml")
+		r.short("hash/maphash")
 		if wasm {
 			r.short("bytes")
 			r.short("crypto/internal/fips140/edwards25519/field")
