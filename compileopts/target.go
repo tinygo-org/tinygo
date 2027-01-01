@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/tinygo-org/tinygo/goenv"
@@ -236,6 +237,13 @@ func LoadTarget(options *Options) (*TargetSpec, error) {
 			target = options.GOOS + "/" + options.GOARCH
 		}
 		return nil, fmt.Errorf("-libc=%s is not supported for %s", options.Libc, target)
+	}
+	// Only built-in targets are required to declare their USB serial support.
+	if options.Serial == "usb" && !strings.HasSuffix(options.Target, ".json") && slices.Contains(spec.BuildTags, "baremetal") {
+		// Some ports provide USB serial without enabling the shared USB stack.
+		if !slices.Contains(spec.BuildTags, "machine.usb") && !slices.Contains(spec.BuildTags, "machine.usbserial") {
+			return nil, fmt.Errorf("-serial=usb is not supported for %s", options.Target)
+		}
 	}
 	if err := checkStackSize(spec.DefaultStackSize); err != nil {
 		return nil, fmt.Errorf("invalid default-stack-size: %w", err)
