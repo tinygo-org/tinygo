@@ -88,12 +88,14 @@ func getCachedGoroot(config *compileopts.Config) (cachedGoroot, error) {
 }
 
 // gorootCacheKey returns the name of the cached GOROOT for these entries.
-func gorootCacheKey(merge map[string]string, generated map[string][]byte) (string, error) {
+// The links depend on linkDir, the real path of the cache directory.
+func gorootCacheKey(linkDir string, merge map[string]string, generated map[string][]byte) (string, error) {
 	data, err := json.Marshal(struct {
 		Format    string
+		LinkDir   string
 		Links     map[string]string
 		Generated map[string][]byte
-	}{gorootLinkFormat, merge, generated})
+	}{gorootLinkFormat, linkDir, merge, generated})
 	if err != nil {
 		return "", err
 	}
@@ -104,7 +106,22 @@ func gorootCacheKey(merge map[string]string, generated map[string][]byte) (strin
 // createCachedGoroot creates the merged GOROOT for these entries in cacheDir,
 // or returns an existing one.
 func createCachedGoroot(cacheDir string, overrides map[string]gorootOverride, merge map[string]string, generated map[string][]byte) (string, error) {
-	cachedGorootName, err := gorootCacheKey(merge, generated)
+	// Create the cache directory if it does not already exist.
+	err := os.MkdirAll(cacheDir, 0777)
+	if err != nil {
+		return "", err
+	}
+
+	// Outside Windows the symlinks are relative, because wasmtime refuses to
+	// follow absolute symlinks inside a preopened directory.
+	var linkDir string
+	if runtime.GOOS != "windows" {
+		linkDir, err = filepath.EvalSymlinks(cacheDir)
+		if err != nil {
+			return "", err
+		}
+	}
+	cachedGorootName, err := gorootCacheKey(linkDir, merge, generated)
 	if err != nil {
 		return "", err
 	}
@@ -122,12 +139,6 @@ func createCachedGoroot(cacheDir string, overrides map[string]gorootOverride, me
 	cachedgoroot := filepath.Join(cacheDir, cachedGorootName)
 	if _, err := os.Stat(cachedgoroot); err == nil {
 		return cachedgoroot, nil
-	}
-
-	// Create the cache directory if it does not already exist.
-	err = os.MkdirAll(cacheDir, 0777)
-	if err != nil {
-		return "", err
 	}
 
 	// Create a temporary directory to construct the goroot within.
@@ -159,22 +170,16 @@ func createCachedGoroot(cacheDir string, overrides map[string]gorootOverride, me
 		}
 	}
 
-	// Create all symlinks. Outside Windows they are relative, because wasmtime
-	// refuses to follow absolute symlinks inside a preopened directory. The
-	// temporary directory is renamed next to itself, so they stay valid.
-	linkBase := tmpgoroot
-	if runtime.GOOS != "windows" {
-		linkBase, err = filepath.EvalSymlinks(tmpgoroot)
-		if err != nil {
-			return "", err
-		}
-	}
 	for dst, data := range generated {
 		err := os.WriteFile(filepath.Join(tmpgoroot, dst), data, 0666)
 		if err != nil {
 			return "", err
 		}
 	}
+
+	// Create all symlinks. Relative links start at the final directory, not at
+	// the temporary one.
+	linkBase := filepath.Join(linkDir, cachedGorootName)
 	for dst, src := range merge {
 		if _, ok := generated[dst]; ok {
 			continue
