@@ -859,6 +859,10 @@ func Debug(debugger, pkgName string, debuggerArgs []string, ocdOutput bool, opti
 	case "openocd":
 		port = ":3333"
 		gdbCommands = append(gdbCommands, "monitor halt", "load", "monitor reset halt")
+		if debugger == "lldb" {
+			// LLDB asks for software breakpoints, which do not work in flash.
+			gdbCommands = append(gdbCommands, "monitor gdb_breakpoint_override hard")
+		}
 
 		// We need a separate debugging daemon for on-chip debugging.
 		args, err := config.OpenOCDConfiguration()
