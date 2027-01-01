@@ -1,6 +1,6 @@
 # TinyGo - Go compiler for small places
 
-[![Build](https://github.com/tinygo-org/tinygo/actions/workflows/build.yml/badge.svg?branch=dev)](https://github.com/tinygo-org/tinygo/actions/workflows/build.yml) [![macOS](https://github.com/tinygo-org/tinygo/actions/workflows/build-macos.yml/badge.svg?branch=dev)](https://github.com/tinygo-org/tinygo/actions/workflows/build-macos.yml) [![Docker](https://github.com/tinygo-org/tinygo/actions/workflows/docker.yml/badge.svg?branch=dev)](https://github.com/tinygo-org/tinygo/actions/workflows/docker.yml) [![Nix](https://github.com/tinygo-org/tinygo/actions/workflows/nix.yml/badge.svg?branch=dev)](https://github.com/tinygo-org/tinygo/actions/workflows/nix.yml)
+[![Commits since the last passing dev build](https://img.shields.io/github/commits-since/tinygo-org/tinygo/dev-latest/dev?label=commits%20since%20last%20passing%20dev%20build)](https://github.com/tinygo-org/tinygo/releases/tag/dev-latest) [![Nix](https://github.com/tinygo-org/tinygo/actions/workflows/nix.yml/badge.svg?branch=dev)](https://github.com/tinygo-org/tinygo/actions/workflows/nix.yml)
 
 TinyGo is a Go compiler intended for use in small places such as microcontrollers, WebAssembly (wasm/wasi), and command-line tools.
 
