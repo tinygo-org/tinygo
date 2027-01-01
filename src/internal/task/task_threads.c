@@ -114,6 +114,14 @@ static void* start_wrapper(void *arg) {
     // thread is on the active task list.
     *(state->thread) = pthread_self();
 
+    #if __APPLE__
+    // The signal was blocked by tinygo_task_start.
+    sigset_t pause;
+    sigemptyset(&pause);
+    sigaddset(&pause, taskPauseSignal);
+    pthread_sigmask(SIG_UNBLOCK, &pause, NULL);
+    #endif
+
     // Join the active task list, so the GC can now stop and scan this thread.
     tinygo_task_started(current_task);
 
@@ -160,7 +168,18 @@ int tinygo_task_start(uintptr_t fn, void *args, void *task, pthread_t *thread, u
 	pthread_attr_setdetachstate(&attrs, PTHREAD_CREATE_DETACHED);
     pthread_attr_setstacksize(&attrs, stackSize);
     pthread_t created;
+    #if __APPLE__
+    // pthread_create and pthread_kill use the same lock. Do not stop for the GC
+    // while holding it, because the GC needs it to stop the other threads.
+    sigset_t pause, old;
+    sigemptyset(&pause);
+    sigaddset(&pause, taskPauseSignal);
+    pthread_sigmask(SIG_BLOCK, &pause, &old);
+    #endif
     int result = pthread_create(&created, &attrs, &start_wrapper, &state);
+    #if __APPLE__
+    pthread_sigmask(SIG_SETMASK, &old, NULL);
+    #endif
     pthread_attr_destroy(&attrs);
 	if (result != 0) {
 		return result;

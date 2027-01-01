@@ -1,0 +1,1 @@
+goroutine start under gc ok

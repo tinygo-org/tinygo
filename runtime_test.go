@@ -32,6 +32,19 @@ func TestTimerStopResetRace(t *testing.T) {
 	runTest("timer_stop_reset_race.go", optionsFromTarget("", sema), t, nil, nil)
 }
 
+// TestGoroutineStartUnderGC checks that the GC can stop threads that are
+// starting a goroutine.
+func TestGoroutineStartUnderGC(t *testing.T) {
+	t.Parallel()
+
+	switch runtime.GOOS {
+	case "darwin", "linux":
+	default:
+		t.Skipf("host GOOS %s does not use the threads scheduler", runtime.GOOS)
+	}
+	runTest("goroutine_start_under_gc.go", optionsFromTarget("", sema), t, nil, nil)
+}
+
 // TestTimerStress runs timer and sleep stress programs. Timers fire while other
 // goroutines stop, reset and create timers, sleep, and the GC runs. It covers
 // the threads and tasks schedulers on the host, and the cores scheduler on
