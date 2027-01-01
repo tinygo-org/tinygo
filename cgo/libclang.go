@@ -214,6 +214,73 @@ func (f *cgoFile) readNames(fragment string, cflags []string, filename string, c
 	callback(f.names)
 }
 
+// fileID returns a string for use in symbol names that is unique to this file.
+func (f *cgoFile) fileID() string {
+	path := f.importPath + "/" + filepath.Base(f.fset.File(f.file.Pos()).Name())
+	sum := sha256.Sum256([]byte(path))
+	return hex.EncodeToString(sum[:10])
+}
+
+// makeCallShim returns a shim for the C function if it passes or returns a
+// struct, union or complex number by value. It returns nil for other functions.
+func (f *cgoFile) makeCallShim(name string, c clangCursor) *callShim {
+	isIndirect := func(typ C.CXType) bool {
+		kind := C.clang_getCanonicalType(typ).kind
+		return kind == C.CXType_Record || kind == C.CXType_Complex
+	}
+	shim := &callShim{
+		linkName: "_Cgo_shim_" + f.fileID() + "_" + name,
+		addrName: "_Cgo_addr_" + f.fileID() + "_" + name,
+	}
+	needed := false
+	_, noescape := f.noescapingFuncs[name]
+	var params, args []string
+	resultType := C.tinygo_clang_getCursorResultType(c)
+	if isIndirect(resultType) {
+		needed = true
+		shim.indirectResult = true
+		params = append(params, "__typeof__("+getString(C.clang_getTypeSpelling(resultType))+") *_Cgo_result")
+	}
+	cursorType := C.tinygo_clang_getCursorType(c)
+	for i := range int(C.tinygo_clang_Cursor_getNumArguments(c)) {
+		argType := C.clang_getArgType(cursorType, C.uint(i))
+		arg := "_Cgo_arg" + strconv.Itoa(i)
+		param := "__typeof__(" + getString(C.clang_getTypeSpelling(argType)) + ") "
+		switch C.clang_getCanonicalType(argType).kind {
+		case C.CXType_Pointer, C.CXType_ConstantArray, C.CXType_IncompleteArray:
+			if noescape {
+				param += "__attribute__((noescape)) "
+			}
+		}
+		indirect := isIndirect(argType)
+		shim.indirectParams = append(shim.indirectParams, indirect)
+		if indirect {
+			needed = true
+			params = append(params, param+"*"+arg)
+			args = append(args, "*"+arg)
+		} else {
+			params = append(params, param+arg)
+			args = append(args, arg)
+		}
+	}
+	if !needed {
+		return nil
+	}
+	call := "(" + name + ")(" + strings.Join(args, ", ") + ")"
+	result := "void "
+	body := call + ";"
+	if shim.indirectResult {
+		// The result type can be const, so do not assign to *_Cgo_result.
+		body = "__typeof__(*_Cgo_result) _Cgo_value = " + call + "; __builtin_memcpy((void *)_Cgo_result, &_Cgo_value, sizeof(_Cgo_value));"
+	} else if resultType.kind != C.CXType_Void {
+		result = "__typeof__(" + getString(C.clang_getTypeSpelling(resultType)) + ") "
+		body = "return " + body
+	}
+	shim.code = fmt.Sprintf("\n\n%s%s(%s) { %s }\n", result, shim.linkName, strings.Join(params, ", "), body)
+	shim.code += fmt.Sprintf("void *const %s = (void *)%s;\n", shim.addrName, name)
+	return shim
+}
+
 // Convert the AST node under the given Clang cursor to a Go AST node and return
 // it.
 func (f *cgoFile) createASTNode(name string, c clangCursor) (ast.Node, any) {
@@ -231,11 +298,8 @@ func (f *cgoFile) createASTNode(name string, c clangCursor) (ast.Node, any) {
 			// on the file path (like _Cgo_static_2d09198adbf58f4f4655_foo) and
 			// has a different Go name in the form of C.foo!symbols.go instead
 			// of just C.foo.
-			path := f.importPath + "/" + filepath.Base(f.fset.File(f.file.Pos()).Name())
-			staticIDBuf := sha256.Sum256([]byte(path))
-			staticID := hex.EncodeToString(staticIDBuf[:10])
-			exportName = "_Cgo_static_" + staticID + "_" + name
-			localName = name + "!" + filepath.Base(path)
+			exportName = "_Cgo_static_" + f.fileID() + "_" + name
+			localName = name + "!" + filepath.Base(f.fset.File(f.file.Pos()).Name())
 
 			// Create a signature. This is necessary for MacOS to forward the
 			// call, because MacOS doesn't support aliases like ELF and PE do.

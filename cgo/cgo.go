@@ -53,6 +53,7 @@ type cgoPackage struct {
 	tokenFiles      map[string]*token.File
 	definedGlobally map[string]ast.Node
 	noescapingFuncs map[string]*noescapingFunc // #cgo noescape lines
+	callShims       map[ast.Node]bool          // C functions that are called through a shim
 	anonDecls       map[any]string
 	cppflags        []string // preprocessor flags shared by C and C++
 	cflags          []string // CFlags from #cgo lines
@@ -284,6 +285,7 @@ func Process(files []*ast.File, dir, importPath string, fset *token.FileSet, cfl
 		tokenFiles:      map[string]*token.File{},
 		definedGlobally: map[string]ast.Node{},
 		noescapingFuncs: map[string]*noescapingFunc{},
+		callShims:       map[ast.Node]bool{},
 		anonDecls:       map[any]string{},
 		visitedFiles:    map[string][]byte{},
 	}
@@ -1335,14 +1337,21 @@ func (f *cgoFile) getASTDeclName(name string, found clangCursor, iscall bool) st
 			return alias
 		}
 	}
-	node := f.getASTDeclNode(name, found)
-	if node, ok := node.(*ast.FuncDecl); ok {
-		if !iscall {
+	switch node := f.getASTDeclNode(name, found).(type) {
+	case *ast.FuncDecl:
+		switch {
+		case f.callShims[node] && iscall:
+			return node.Name.Name + "$call"
+		case f.callShims[node]:
+			return node.Name.Name + "$addr"
+		case iscall:
+			return node.Name.Name
+		default:
 			return node.Name.Name + "$funcaddr"
 		}
-		return node.Name.Name
+	default:
+		return "_Cgo_" + name
 	}
-	return "_Cgo_" + name
 }
 
 // getASTDeclNode will declare the given C AST node (if not already defined) and
@@ -1377,7 +1386,15 @@ func (f *cgoFile) getASTDeclNode(name string, found clangCursor) ast.Node {
 	f.defined[name] = node
 	switch node := node.(type) {
 	case *ast.FuncDecl:
-		if strings.HasPrefix(node.Doc.List[0].Text, "//export _Cgo_static_") {
+		isStatic := strings.HasPrefix(node.Doc.List[0].Text, "//export _Cgo_static_")
+		if !isStatic {
+			f.definedGlobally[name] = node
+		}
+		if shim := f.makeCallShim(name, found); shim != nil {
+			f.addCallShim(node, shim)
+			break
+		}
+		if isStatic {
 			// Static function. Only accessible in the current Go file.
 			globalName := strings.TrimPrefix(node.Doc.List[0].Text, "//export ")
 			// Make an alias. Normally this is done using the alias function
@@ -1402,9 +1419,6 @@ extern __typeof(%s) %s __attribute__((alias(%#v)));
 #endif
 `, extra.(string), callInst, name, globalName, name)
 			f.cgoHeaders[f.index] += "\n\n" + aliasDeclaration
-		} else {
-			// Regular (non-static) function.
-			f.definedGlobally[name] = node
 		}
 		f.generated.Decls = append(f.generated.Decls, node)
 		// Also add a declaration like the following:
@@ -1459,6 +1473,112 @@ extern __typeof(%s) %s __attribute__((alias(%#v)));
 	}
 
 	return node
+}
+
+// callShim describes a C function that passes the structs of another C function
+// through pointers, so that Clang implements the C ABI for these structs.
+type callShim struct {
+	linkName       string
+	addrName       string // C constant that contains the function address
+	code           string
+	indirectParams []bool
+	indirectResult bool
+}
+
+// addCallShim adds the C code of the shim, and the following Go declarations
+// for a C function like "s f(s v, int k)". There is no Go declaration of f
+// itself, because its LLVM function type would not match the C ABI.
+//
+//	//go:extern _Cgo_addr_<id>_f
+//	var _Cgo_f$addr unsafe.Pointer
+//
+//	//export _Cgo_shim_<id>_f
+//	func _Cgo_f$shim(result, arg0 *_Cgo_s, arg1 _Cgo_int)
+//
+//	func _Cgo_f$call(arg0 _Cgo_s, arg1 _Cgo_int) (result _Cgo_s) {
+//		_Cgo_f$shim(&result, &arg0, arg1)
+//		return
+//	}
+func (f *cgoFile) addCallShim(node *ast.FuncDecl, shim *callShim) {
+	f.cgoHeaders[f.index] += shim.code
+	pos := node.Name.NamePos
+	ident := func(name string) *ast.Ident {
+		return &ast.Ident{NamePos: pos, Name: name}
+	}
+	field := func(name string, typ ast.Expr) *ast.Field {
+		return &ast.Field{Names: []*ast.Ident{ident(name)}, Type: typ}
+	}
+	pointerTo := func(typ ast.Expr) ast.Expr {
+		return &ast.StarExpr{Star: pos, X: typ}
+	}
+	addressOf := func(name string) ast.Expr {
+		return &ast.UnaryExpr{OpPos: pos, Op: token.AND, X: ident(name)}
+	}
+	fieldList := func(list []*ast.Field) *ast.FieldList {
+		return &ast.FieldList{Opening: pos, List: list, Closing: pos}
+	}
+
+	var shimParams, callParams []*ast.Field
+	var args []ast.Expr
+	shimType := &ast.FuncType{Func: pos}
+	callType := &ast.FuncType{Func: pos}
+	if results := node.Type.Results; results != nil {
+		result := results.List[0].Type
+		if shim.indirectResult {
+			shimParams = append(shimParams, field("result", pointerTo(result)))
+			args = append(args, addressOf("result"))
+		} else {
+			shimType.Results = fieldList([]*ast.Field{{Type: result}})
+		}
+		callType.Results = fieldList([]*ast.Field{field("result", result)})
+	}
+	for i, param := range node.Type.Params.List {
+		name := "arg" + strconv.Itoa(i)
+		callParams = append(callParams, field(name, param.Type))
+		if shim.indirectParams[i] {
+			shimParams = append(shimParams, field(name, pointerTo(param.Type)))
+			args = append(args, addressOf(name))
+		} else {
+			shimParams = append(shimParams, field(name, param.Type))
+			args = append(args, ident(name))
+		}
+	}
+	shimType.Params = fieldList(shimParams)
+	callType.Params = fieldList(callParams)
+
+	shimName := node.Name.Name + "$shim"
+	callName := node.Name.Name + "$call"
+	call := &ast.CallExpr{Fun: ident(shimName), Lparen: pos, Args: args, Rparen: pos}
+	body := []ast.Stmt{&ast.ExprStmt{X: call}}
+	if callType.Results != nil {
+		if shim.indirectResult {
+			body = append(body, &ast.ReturnStmt{Return: pos})
+		} else {
+			body = []ast.Stmt{&ast.ReturnStmt{Return: pos, Results: []ast.Expr{call}}}
+		}
+	}
+	f.generated.Decls = append(f.generated.Decls, &ast.GenDecl{
+		Doc: &ast.CommentGroup{List: []*ast.Comment{
+			{Slash: pos - 1, Text: "//go:extern " + shim.addrName},
+		}},
+		TokPos: pos,
+		Tok:    token.VAR,
+		Specs: []ast.Spec{&ast.ValueSpec{
+			Names: []*ast.Ident{ident(node.Name.Name + "$addr")},
+			Type:  &ast.SelectorExpr{X: ident("unsafe"), Sel: ident("Pointer")},
+		}},
+	}, &ast.FuncDecl{
+		Doc: &ast.CommentGroup{List: []*ast.Comment{
+			{Slash: pos - 1, Text: "//export " + shim.linkName},
+		}},
+		Name: ident(shimName),
+		Type: shimType,
+	}, &ast.FuncDecl{
+		Name: ident(callName),
+		Type: callType,
+		Body: &ast.BlockStmt{Lbrace: pos, List: body, Rbrace: pos},
+	})
+	f.callShims[node] = true
 }
 
 // walker replaces all "C".<something> expressions to literal "C.<something>"

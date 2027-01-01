@@ -222,6 +222,23 @@ void callGoExported(int a, int b) {
 	goExported(a, b);
 }
 
+intPair addIntPair(intPair p, int n) {
+	return (intPair){p.a + n, p.b + n};
+}
+
+floatPair addFloatPair(floatPair p, floatPair q) {
+	return (floatPair){p.x + q.x, p.y + q.y};
+}
+
+largeStruct addLargeStruct(largeStruct s, int n) {
+	return (largeStruct){s.a + n, s.b + n, s.c + n, s.d + n};
+}
+
+int callIntPair(intPair (*fn)(intPair, int), int n) {
+	intPair p = fn((intPair){1, 2}, n);
+	return p.a * p.b;
+}
+
 int weakValue = 2;
 
 int weakFunc(void) {
