@@ -97,9 +97,7 @@ func Optimize(mod llvm.Module, config *compileopts.Config) []error {
 	prepPasses := "globaldce,globalopt,ipsccp," + instcombine() + ",adce,function-attrs"
 	if speedLevel > 0 {
 		// Run some preparatory passes for the Go optimizer.
-		blockGlobalAllocPromotion(mod)
-		err := mod.RunPasses(prepPasses, llvm.TargetMachine{}, opts)
-		removeGlobalAllocPromotionMarker(mod)
+		err := runGlobalOptPasses(mod, prepPasses, opts)
 		if err != nil {
 			return []error{fmt.Errorf("could not build pass pipeline: %w", err)}
 		}
@@ -140,11 +138,9 @@ func Optimize(mod llvm.Module, config *compileopts.Config) []error {
 			return []error{fmt.Errorf("could not run function-attrs: %w", err)}
 		}
 	default:
-		blockGlobalAllocPromotion(mod)
 		// Forward copies into read-only call arguments before SROA splits
 		// their sources into per-field stores.
-		err := mod.RunPasses(prepPasses+",function(memcpyopt)", llvm.TargetMachine{}, opts)
-		removeGlobalAllocPromotionMarker(mod)
+		err := runGlobalOptPasses(mod, prepPasses+",function(memcpyopt)", opts)
 		if err != nil {
 			return []error{fmt.Errorf("could not build pass pipeline: %w", err)}
 		}
@@ -216,9 +212,7 @@ func Optimize(mod llvm.Module, config *compileopts.Config) []error {
 		// See https://github.com/tinygo-org/tinygo/pull/6256#issuecomment-6879072850.
 		passes += ",function(" + instcombine() + ",simplifycfg),globalopt,globaldce"
 	}
-	blockGlobalAllocPromotion(mod)
-	err := mod.RunPasses(passes, llvm.TargetMachine{}, po)
-	removeGlobalAllocPromotionMarker(mod)
+	err := runGlobalOptPasses(mod, passes, po)
 	if err != nil {
 		return []error{fmt.Errorf("could not build pass pipeline: %w", err)}
 	}
