@@ -33,7 +33,19 @@ type AxisValue struct {
 }
 
 func fit(x, in_min, in_max int, out_min, out_max int16) int16 {
-	return int16((x-in_min)*(int(out_max)-int(out_min))/(in_max-in_min) + int(out_min))
+	if in_max < in_min {
+		in_min, in_max = in_max, in_min
+		out_min, out_max = out_max, out_min
+	}
+	x = min(max(x, in_min), in_max)
+	// These are distances from the minimum, so they are never negative. The product
+	// of two 16-bit ranges fits in a uint32, but not in an int32.
+	in := uint32(int32(x) - int32(in_min))
+	inRange := uint32(int32(in_max) - int32(in_min))
+	if out_max < out_min {
+		return int16(int32(out_min) - int32(in*uint32(int32(out_min)-int32(out_max))/inRange))
+	}
+	return int16(int32(out_min) + int32(in*uint32(int32(out_max)-int32(out_min))/inRange))
 }
 
 func fitf(x, in_min, in_max, out_min, out_max float32) float32 {
