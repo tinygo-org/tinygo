@@ -588,7 +588,7 @@ func Flash(pkgName, port, outpath string, options *compileopts.Options) error {
 		}
 	}
 	// do we need port reset to put MCU into bootloader mode?
-	if config.Target.PortReset == "true" && flashMethod != "openocd" {
+	if config.Target.PortReset == "true" && flashMethod != "openocd" && flashMethod != "probe-rs" {
 		port, err := getDefaultPort(port, config.Target.SerialPort)
 		if err == nil {
 			err = touchSerialPortAt1200bps(port)
@@ -668,14 +668,21 @@ func Flash(pkgName, port, outpath string, options *compileopts.Options) error {
 			return &commandError{"failed to flash", result.Binary, err}
 		}
 	case "probe-rs":
-		// TODO: this halts the target after flashing.
-		// See: https://github.com/probe-rs/probe-rs/discussions/4005
 		cmd := executeCommand(config.Options, "probe-rs", "download", "--chip="+config.Target.ProbeRSChip, "--verify", result.Binary)
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr
 		err = cmd.Run()
 		if err != nil {
 			return &commandError{"failed to flash", result.Binary, err}
+		}
+		// The download does not start the program, so reset the chip.
+		// See: https://github.com/probe-rs/probe-rs/discussions/4005
+		cmd = executeCommand(config.Options, "probe-rs", "reset", "--chip="+config.Target.ProbeRSChip)
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+		err = cmd.Run()
+		if err != nil {
+			return &commandError{"failed to reset", result.Binary, err}
 		}
 	case "adb":
 		// Run pre-flash adb shell commands.
