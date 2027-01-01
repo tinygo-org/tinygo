@@ -21,5 +21,6 @@
     "linkerscript": "targets/rp2040.ld",
     "openocd-interface": "picoprobe",
     "openocd-transport": "swd",
-    "openocd-target": "rp2040"
+    "openocd-target": "rp2040",
+    "probe-rs-chip": "RP2040"
 }
