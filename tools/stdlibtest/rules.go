@@ -322,7 +322,8 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	if windows || wasi {
 		r.skipTests("flag", "TestExitCode")
 	}
-	if windows && hasTag("scheduler.tasks") {
+	if hasTag("scheduler.tasks") && !wasm {
+		// The test spins without yielding, except on wasm.
 		r.skipTests("context", "TestContextErrDoneRace")
 	}
 	// Flaky with threads and multi-core scheduling, see https://github.com/tinygo-org/tinygo/issues/6749.
