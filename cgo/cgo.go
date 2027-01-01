@@ -159,6 +159,43 @@ typedef long long           _Cgo_longlong;
 typedef unsigned long long  _Cgo_ulonglong;
 `
 
+// builtinAliasTypes contains the C types of builtinAliases.
+var builtinAliasTypes = map[string]string{
+	"char":      "char",
+	"schar":     "signed char",
+	"uchar":     "unsigned char",
+	"short":     "short",
+	"ushort":    "unsigned short",
+	"int":       "int",
+	"uint":      "unsigned int",
+	"long":      "long",
+	"ulong":     "unsigned long",
+	"longlong":  "long long",
+	"ulonglong": "unsigned long long",
+}
+
+// goBasicTypes contains the C types of the Go types that C can pass by value.
+var goBasicTypes = map[string]string{
+	"bool":       "_Bool",
+	"int8":       "__INT8_TYPE__",
+	"uint8":      "__UINT8_TYPE__",
+	"byte":       "__UINT8_TYPE__",
+	"int16":      "__INT16_TYPE__",
+	"uint16":     "__UINT16_TYPE__",
+	"int32":      "__INT32_TYPE__",
+	"rune":       "__INT32_TYPE__",
+	"uint32":     "__UINT32_TYPE__",
+	"int64":      "__INT64_TYPE__",
+	"uint64":     "__UINT64_TYPE__",
+	"int":        "__INTPTR_TYPE__",
+	"uint":       "__UINTPTR_TYPE__",
+	"uintptr":    "__UINTPTR_TYPE__",
+	"float32":    "float",
+	"float64":    "double",
+	"complex64":  "_Complex float",
+	"complex128": "_Complex double",
+}
+
 // First part of the generated Go file. Written here as Go because that's much
 // easier than constructing the entire AST in memory.
 // The string/bytes functions below implement C.CString etc. To make sure the
@@ -430,9 +467,13 @@ func Process(files []*ast.File, dir, importPath string, fset *token.FileSet, cfl
 				// in a header file.
 				delete(names, name)
 			}
+			exports := cf.makeExportShims(files)
 			astutil.Apply(f, func(cursor *astutil.Cursor) bool {
 				return cf.walker(cursor, names)
 			}, nil)
+			for _, shim := range exports {
+				cf.addExportShim(shim)
+			}
 		})
 	}
 
@@ -1579,6 +1620,272 @@ func (f *cgoFile) addCallShim(node *ast.FuncDecl, shim *callShim) {
 		Body: &ast.BlockStmt{Lbrace: pos, List: body, Rbrace: pos},
 	})
 	f.callShims[node] = true
+}
+
+// shimType is the C type of a parameter or result in the C code of a shim.
+type shimType struct {
+	code     string
+	indirect bool // passed through a pointer
+}
+
+// exportShim describes a C function that C code calls instead of an exported Go
+// function with structs, so that Clang implements the C ABI for these structs.
+type exportShim struct {
+	decl     *ast.FuncDecl
+	linkName string
+	params   []shimType
+	result   shimType
+}
+
+// makeExportShims removes the //export line from the functions in this file
+// that pass structs by value, and returns the shims that replace it.
+func (f *cgoFile) makeExportShims(files []*ast.File) []*exportShim {
+	var shims []*exportShim
+	for _, decl := range f.file.Decls {
+		decl, ok := decl.(*ast.FuncDecl)
+		if !ok || decl.Doc == nil || decl.Body == nil || decl.Recv != nil {
+			continue
+		}
+		exportName := ""
+		doc := &ast.CommentGroup{}
+		for _, comment := range decl.Doc.List {
+			fields := strings.Fields(comment.Text)
+			if len(fields) == 2 && (fields[0] == "//export" || fields[0] == "//go:export") {
+				exportName = fields[1]
+				continue
+			}
+			doc.List = append(doc.List, comment)
+		}
+		if exportName == "" {
+			continue
+		}
+		if shim := f.makeExportShim(decl, exportName, files); shim != nil {
+			decl.Doc = nil
+			if len(doc.List) != 0 {
+				decl.Doc = doc
+			}
+			shims = append(shims, shim)
+		}
+	}
+	return shims
+}
+
+// makeExportShim returns the shim for an exported function, or nil if the
+// function needs no shim. It adds the following C code for a function like
+// "func g(v C.s, k C.int) C.s":
+//
+//	extern void _Cgo_export_<id>_g(void *, void *, int);
+//	s g(s arg0, int arg1) {
+//		s result;
+//		_Cgo_export_<id>_g(&result, &arg0, arg1);
+//		return result;
+//	}
+func (f *cgoFile) makeExportShim(decl *ast.FuncDecl, exportName string, files []*ast.File) *exportShim {
+	shim := &exportShim{
+		decl:     decl,
+		linkName: "_Cgo_export_" + f.fileID() + "_" + exportName,
+		result:   shimType{code: "void"},
+	}
+	needed := false
+	var unknown ast.Expr
+	addType := func(expr ast.Expr) shimType {
+		typ, ok := f.goShimType(expr, files, 0)
+		if !ok && unknown == nil {
+			unknown = expr
+		}
+		needed = needed || typ.indirect
+		return typ
+	}
+	for _, field := range decl.Type.Params.List {
+		typ := addType(field.Type)
+		for range max(len(field.Names), 1) {
+			shim.params = append(shim.params, typ)
+		}
+	}
+	numResults := decl.Type.Results.NumFields()
+	if numResults != 0 {
+		shim.result = addType(decl.Type.Results.List[0].Type)
+	}
+
+	// The C prototype is more precise than the Go types, if there is one.
+	if c, ok := f.names[exportName]; ok {
+		if params, result, ok := f.prototypeShimTypes(c); ok {
+			for _, param := range params {
+				needed = needed || param.indirect
+			}
+			needed = needed || result.indirect
+			if needed && len(params) != len(shim.params) {
+				f.addError(decl.Name.Pos(), fmt.Sprintf("exported function %s has %d parameters in Go and %d parameters in C", exportName, len(shim.params), len(params)))
+				return nil
+			}
+			if needed && (result.code == "__typeof__(void)") != (numResults == 0) {
+				f.addError(decl.Name.Pos(), fmt.Sprintf("exported function %s has a different result in Go and C", exportName))
+				return nil
+			}
+			shim.params, shim.result = params, result
+			unknown = nil
+		}
+	}
+	if !needed {
+		return nil
+	}
+	if numResults > 1 {
+		f.addError(decl.Name.Pos(), fmt.Sprintf("exported function %s has a C struct and more than one result", exportName))
+		return nil
+	}
+	if unknown != nil {
+		f.addError(unknown.Pos(), fmt.Sprintf("exported function %s has a C struct and a Go type that is unknown in C", exportName))
+		return nil
+	}
+
+	var goParams, params, args []string
+	goResult := shim.result.code
+	if shim.result.indirect {
+		goResult = "void"
+		goParams = append(goParams, "void *")
+		args = append(args, "(void *)&_Cgo_result")
+	}
+	for i, param := range shim.params {
+		arg := "_Cgo_arg" + strconv.Itoa(i)
+		params = append(params, param.code+" "+arg)
+		if param.indirect {
+			goParams = append(goParams, "void *")
+			args = append(args, "(void *)&"+arg)
+		} else {
+			goParams = append(goParams, param.code)
+			args = append(args, arg)
+		}
+	}
+	list := func(params []string) string {
+		if len(params) == 0 {
+			return "void"
+		}
+		return strings.Join(params, ", ")
+	}
+	body := shim.linkName + "(" + strings.Join(args, ", ") + ");"
+	switch {
+	case shim.result.indirect:
+		// The Go function writes the result, so it cannot be const.
+		body = strings.Replace(shim.result.code, "(const ", "(", 1) + " _Cgo_result; " + body + " return _Cgo_result;"
+	case numResults != 0:
+		body = "return " + body
+	}
+	// WebAssembly hosts can only call functions that have an export name.
+	// Clang hides functions on WebAssembly, and a hidden function becomes internal.
+	f.cgoHeaders[f.index] += fmt.Sprintf(`
+
+extern %s %s(%s);
+#ifdef __wasm__
+__attribute__((export_name(%#v)))
+#endif
+__attribute__((visibility("default")))
+%s (%s)(%s) { %s }
+`, goResult, shim.linkName, list(goParams), exportName, shim.result.code, exportName, list(params), body)
+	return shim
+}
+
+// goShimType returns the C type for a Go type in the signature of an exported
+// function. It returns false for Go types that have no equivalent in C.
+func (f *cgoFile) goShimType(expr ast.Expr, files []*ast.File, depth int) (shimType, bool) {
+	switch expr := expr.(type) {
+	case *ast.ParenExpr:
+		return f.goShimType(expr.X, files, depth)
+	case *ast.StarExpr:
+		return shimType{code: "void *"}, true
+	case *ast.SelectorExpr:
+		pkg, ok := expr.X.(*ast.Ident)
+		if !ok {
+			return shimType{}, false
+		}
+		name := expr.Sel.Name
+		switch {
+		case pkg.Name == "unsafe" && name == "Pointer":
+			return shimType{code: "void *"}, true
+		case pkg.Name != "C":
+			return shimType{}, false
+		case name == "float" || name == "double" || name == "_Bool":
+			return shimType{code: name}, true
+		case builtinAliasTypes[name] != "":
+			return shimType{code: builtinAliasTypes[name]}, true
+		}
+		if cursor, ok := f.names[name]; ok {
+			return f.cursorShimType(cursor), true
+		}
+		return shimType{}, false
+	case *ast.Ident:
+		for _, file := range files {
+			for _, decl := range file.Decls {
+				decl, ok := decl.(*ast.GenDecl)
+				if !ok || decl.Tok != token.TYPE {
+					continue
+				}
+				for _, spec := range decl.Specs {
+					// The depth limit stops at invalid recursive types.
+					if spec := spec.(*ast.TypeSpec); spec.Name.Name == expr.Name && depth < 100 {
+						return f.goShimType(spec.Type, files, depth+1)
+					}
+				}
+			}
+		}
+		code := goBasicTypes[expr.Name]
+		return shimType{code: code, indirect: strings.HasPrefix(code, "_Complex")}, code != ""
+	default:
+		return shimType{}, false
+	}
+}
+
+// addExportShim adds the Go function that the C code of the shim calls. For a
+// function like "func g(v C.s, k C.int) C.s":
+//
+//	//export _Cgo_export_<id>_g
+//	func _Cgo_g$export(result, arg0 *_Cgo_s, arg1 _Cgo_int) {
+//		*result = g(*arg0, arg1)
+//	}
+func (f *cgoFile) addExportShim(shim *exportShim) {
+	pos := shim.decl.Name.NamePos
+	ident := func(name string) *ast.Ident {
+		return &ast.Ident{NamePos: pos, Name: name}
+	}
+	var params []*ast.Field
+	var args []ast.Expr
+	addParam := func(name string, typ ast.Expr, indirect bool) ast.Expr {
+		var value ast.Expr = ident(name)
+		if indirect {
+			typ = &ast.StarExpr{Star: pos, X: typ}
+			value = &ast.StarExpr{Star: pos, X: value}
+		}
+		params = append(params, &ast.Field{Names: []*ast.Ident{ident(name)}, Type: typ})
+		return value
+	}
+	fn := &ast.FuncType{Func: pos}
+	call := &ast.CallExpr{Fun: ident(shim.decl.Name.Name), Lparen: pos, Rparen: pos}
+	var body ast.Stmt = &ast.ExprStmt{X: call}
+	if shim.decl.Type.Results.NumFields() != 0 {
+		typ := shim.decl.Type.Results.List[0].Type
+		if shim.result.indirect {
+			result := addParam("result", typ, true)
+			body = &ast.AssignStmt{Lhs: []ast.Expr{result}, TokPos: pos, Tok: token.ASSIGN, Rhs: []ast.Expr{call}}
+		} else {
+			fn.Results = &ast.FieldList{Opening: pos, List: []*ast.Field{{Type: typ}}, Closing: pos}
+			body = &ast.ReturnStmt{Return: pos, Results: []ast.Expr{call}}
+		}
+	}
+	for _, field := range shim.decl.Type.Params.List {
+		for range max(len(field.Names), 1) {
+			i := len(args)
+			args = append(args, addParam("arg"+strconv.Itoa(i), field.Type, shim.params[i].indirect))
+		}
+	}
+	call.Args = args
+	fn.Params = &ast.FieldList{Opening: pos, List: params, Closing: pos}
+	f.generated.Decls = append(f.generated.Decls, &ast.FuncDecl{
+		Doc: &ast.CommentGroup{List: []*ast.Comment{
+			{Slash: pos - 1, Text: "//export " + shim.linkName},
+		}},
+		Name: ident("_Cgo_" + shim.decl.Name.Name + "$export"),
+		Type: fn,
+		Body: &ast.BlockStmt{Lbrace: pos, List: []ast.Stmt{body}, Rbrace: pos},
+	})
 }
 
 // walker replaces all "C".<something> expressions to literal "C.<something>"

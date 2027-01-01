@@ -244,6 +244,7 @@ func main() {
 	ls := C.addLargeStruct(C.largeStruct{a: 1, b: 2, c: 3, d: 4}, 5)
 	println("struct values:", ip.a, ip.b, int(fp.x), int(fp.y), ls.a, ls.b, ls.c, ls.d)
 	println("struct function pointer:", C.callIntPair((*[0]byte)(C.addIntPair), 3))
+	println("struct values in exported functions:", C.callGoStructs())
 
 	// Check that errno is returned from the second return value, and that it
 	// matches the errno value that was just set.
@@ -330,6 +331,18 @@ var goExportResult = make(chan int, 1)
 //export goExported
 func goExported(a, b C.int) {
 	goExportResult <- int(a * b)
+}
+
+//export goIntPair
+func goIntPair(p C.intPair, n C.int) C.intPair {
+	return C.intPair{a: p.a + n, b: p.b + n}
+}
+
+//export goLargeStruct
+func goLargeStruct(n C.int, s C.largeStruct) C.largeStruct {
+	s.a += C.longlong(n)
+	s.d *= C.longlong(n)
+	return s
 }
 
 //export goExportedNoArgs

@@ -127,3 +127,13 @@ func _Cgo_staticStructParam!symbols.go$call(arg0 _Cgo_int, arg1 _Cgo_pair) {
 }
 //go:extern someValue
 var _Cgo_someValue _Cgo_int
+
+//export _Cgo_export_173c95a79b6df1980521_exportedStructs
+func _Cgo_exportedStructs$export(result *_Cgo_pair, arg0 *_Cgo_pair, arg1 *_Cgo_pair, arg2 *_Cgo_char, arg3 uint8) {
+	*result = exportedStructs(*arg0, *arg1, arg2, arg3)
+}
+
+//export _Cgo_export_173c95a79b6df1980521_exportedPrototype
+func _Cgo_exportedPrototype$export(arg0 *_Cgo_pair, arg1 *_Cgo_char) _Cgo_int {
+	return exportedPrototype(*arg0, arg1)
+}

@@ -1652,7 +1652,7 @@ func (b *builder) createFunctionStart(intrinsic bool) {
 	if b.info.section != "" {
 		b.llvmFn.SetSection(b.info.section)
 	}
-	if b.info.isExported() && strings.HasPrefix(b.Triple, "wasm") {
+	if b.info.isExported() && strings.HasPrefix(b.Triple, "wasm") && !strings.HasPrefix(b.info.linkName, "_Cgo_export_") {
 		// Set the exported name. This is necessary for WebAssembly because
 		// otherwise the function is not exported.
 		functionAttr := b.ctx.CreateStringAttribute("wasm-export-name", b.info.linkName)

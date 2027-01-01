@@ -194,3 +194,4 @@ intPair addIntPair(intPair p, int n);
 floatPair addFloatPair(floatPair p, floatPair q);
 largeStruct addLargeStruct(largeStruct s, int n);
 int callIntPair(intPair (*fn)(intPair, int), int n);
+int callGoStructs(void);

@@ -221,13 +221,41 @@ func (f *cgoFile) fileID() string {
 	return hex.EncodeToString(sum[:10])
 }
 
+// isIndirect returns whether a shim passes a value of this type through a pointer.
+func isIndirect(typ C.CXType) bool {
+	kind := C.clang_getCanonicalType(typ).kind
+	return kind == C.CXType_Record || kind == C.CXType_Complex
+}
+
+// makeShimType returns the C type for use in the C code of a shim.
+func makeShimType(typ C.CXType) shimType {
+	return shimType{
+		code:     "__typeof__(" + getString(C.clang_getTypeSpelling(typ)) + ")",
+		indirect: isIndirect(typ),
+	}
+}
+
+// cursorShimType returns the C type that the cursor declares.
+func (f *cgoFile) cursorShimType(c clangCursor) shimType {
+	return makeShimType(C.tinygo_clang_getCursorType(c))
+}
+
+// prototypeShimTypes returns the types in a C function prototype. It returns
+// false if the cursor is not a function or if the function has no prototype.
+func (f *cgoFile) prototypeShimTypes(c clangCursor) (params []shimType, result shimType, ok bool) {
+	typ := C.tinygo_clang_getCursorType(c)
+	if C.tinygo_clang_getCursorKind(c) != C.CXCursor_FunctionDecl || typ.kind != C.CXType_FunctionProto {
+		return nil, shimType{}, false
+	}
+	for i := range int(C.tinygo_clang_Cursor_getNumArguments(c)) {
+		params = append(params, makeShimType(C.clang_getArgType(typ, C.uint(i))))
+	}
+	return params, makeShimType(C.tinygo_clang_getCursorResultType(c)), true
+}
+
 // makeCallShim returns a shim for the C function if it passes or returns a
 // struct, union or complex number by value. It returns nil for other functions.
 func (f *cgoFile) makeCallShim(name string, c clangCursor) *callShim {
-	isIndirect := func(typ C.CXType) bool {
-		kind := C.clang_getCanonicalType(typ).kind
-		return kind == C.CXType_Record || kind == C.CXType_Complex
-	}
 	shim := &callShim{
 		linkName: "_Cgo_shim_" + f.fileID() + "_" + name,
 		addrName: "_Cgo_addr_" + f.fileID() + "_" + name,

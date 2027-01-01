@@ -20,6 +20,7 @@ typedef struct { int a, b; } pair;
 pair structResult(int *p);
 int structParam(const pair v, int k);
 static void staticStructParam(int k, pair v);
+int exportedPrototype(pair v, const char *p);
 
 #cgo noescape notEscapingFunction
 #cgo noescape variadicNoescape
@@ -40,6 +41,17 @@ func accessFunctions() {
 	C.structParam(C.pair{}, 1)
 	C.staticStructParam(1, C.pair{})
 	_ = C.structParam
+}
+
+//export exportedStructs
+func exportedStructs(a, b C.pair, p *C.char, k uint8) C.pair {
+	return a
+}
+
+//go:noinline
+//export exportedPrototype
+func exportedPrototype(v C.pair, p *C.char) C.int {
+	return v.a
 }
 
 func accessGlobals() {
