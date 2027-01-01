@@ -29,3 +29,5 @@ func main() {
 // ERROR:   call void @main.foo{{.*}}
 // ERROR: {{.*testdata[\\/]errors}}:
 // ERROR:   call void @"main.init#1"{{.*}}
+// ERROR: {{.*testdata[\\/]errors}}:
+// ERROR:   call void @"main.init$funcs"{{.*}}
