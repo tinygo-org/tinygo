@@ -3,6 +3,8 @@ package localtypes
 import (
 	"reflect"
 	"unsafe"
+
+	"github.com/tinygo-org/tinygo/testdata/languagelarge/testing"
 )
 
 type checker = func(any) bool
@@ -184,14 +186,6 @@ func issue4931MethodB() int {
 	return issue4931Runner[T]{}.run(items)
 }
 
-func expect(name string, ok bool) {
-	if ok {
-		println("ok:", name)
-	} else {
-		println("BUG:", name)
-	}
-}
-
 // issue5180Copy1 and issue5180CopyIgnoreNilMembers are the original
 // repro from https://github.com/tinygo-org/tinygo/issues/5180. Each
 // declares its own local Foo with a different field type, then uses
@@ -324,7 +318,13 @@ func localPromoted() valuer {
 	return Promoted{"local", promotedInner{[]int{1, 2}}}
 }
 
-func Test() {
+func Test(t *testing.T) {
+	expect := func(name string, ok bool) {
+		if !ok {
+			t.Error(name)
+		}
+	}
+
 	expect("issue5180 TestCopy1", issue5180Copy1())
 	expect("issue5180 TestCopyIgnoreNilMembers", issue5180CopyIgnoreNilMembers())
 
@@ -402,12 +402,12 @@ func Test() {
 	expect("doublyNestedInGeneric[string].Y rejects [int].Y", !dnsC(dni))
 
 	// Issue 4931: generic instances with local type args must not share bodies.
-	println("issue4931A labels:", issue4931A())
-	println("issue4931B labels:", issue4931B())
-	println("issue4931PairA labels:", issue4931PairA())
-	println("issue4931PairB labels:", issue4931PairB())
-	println("issue4931MethodA labels:", issue4931MethodA())
-	println("issue4931MethodB labels:", issue4931MethodB())
+	expect("issue4931A labels", issue4931A() == 0)
+	expect("issue4931B labels", issue4931B() == 0)
+	expect("issue4931PairA labels", issue4931PairA() == 0)
+	expect("issue4931PairB labels", issue4931PairB() == 0)
+	expect("issue4931MethodA labels", issue4931MethodA() == 0)
+	expect("issue4931MethodB labels", issue4931MethodB() == 0)
 	expect("aliasSize[float32]==32", aliasSizeCaller32() == 32)
 	expect("aliasSize[float64]==64", aliasSizeCaller64() == 64)
 	aliasLocal32, aliasLocalCheck32 := aliasLocalCaller32()

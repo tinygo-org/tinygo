@@ -6,6 +6,8 @@ package closurecapture
 import (
 	"errors"
 	"runtime"
+
+	"github.com/tinygo-org/tinygo/testdata/languagelarge/testing"
 )
 
 type N int
@@ -45,6 +47,8 @@ func branch(c bool) int {
 	return g()
 }
 
+var namedSaw int
+
 // Named result read by a deferred closure, modified by recover.
 func named() (r int) {
 	defer func() {
@@ -53,7 +57,7 @@ func named() (r int) {
 		}
 	}()
 	x := val(5)
-	defer func() { println("named sees", x) }()
+	defer func() { namedSaw = x }()
 	panic("boom")
 }
 
@@ -104,7 +108,7 @@ func nested() int {
 }
 
 // Pointer-shaped values and GC: strings, slices, maps, interfaces, funcs, chans.
-func pointers() {
+func pointers() int {
 	for i := 0; i < 20; i++ {
 		s := string(rune('a' + i%26))
 		sl := make([]int, 10)
@@ -130,7 +134,7 @@ func pointers() {
 	for _, f := range keep {
 		sum += f()
 	}
-	println("pointers", sum)
+	return sum
 }
 
 // Loop with goroutines reading by-value captures.
@@ -246,16 +250,39 @@ func keptPointers() {
 		clobber()
 	}
 	runtime.GC()
-	for _, p := range kept {
-		println("kept", p.a, p.b)
+}
+
+func check[T comparable](t *testing.T, name string, got, want T) {
+	if got != want {
+		t.Error(name, "=", got, "want", want)
 	}
 }
 
-func Test() {
-	println(recursive(), branch(true), branch(false), named())
-	println(methodValue(), methodValueCopy(), addrTaken(), twoClosures(), nested())
-	pointers()
-	println(goroutines(), gen(1)(), gen("s")(), gen(P{1, 2})().b, gen([3]int{1, 2, 3})()[2])
-	println(deferAndCall(), gotoLoop(), rangeFunc(), panicMid())
+func Test(t *testing.T) {
+	check(t, "recursive", recursive(), 55)
+	check(t, "branch(true)", branch(true), 3)
+	check(t, "branch(false)", branch(false), -1)
+	check(t, "named", named(), 42)
+	check(t, "value in the deferred closure", namedSaw, 5)
+	check(t, "methodValue", methodValue(), 3)
+	check(t, "methodValueCopy", methodValueCopy(), 14)
+	check(t, "addrTaken", addrTaken(), 9)
+	check(t, "twoClosures", twoClosures(), 100)
+	check(t, "nested", nested(), 4)
+	check(t, "pointers", pointers(), 1180)
+	check(t, "goroutines", goroutines(), 285)
+	check(t, "gen[int]", gen(1)(), 1)
+	check(t, "gen[string]", gen("s")(), "s")
+	check(t, "gen[P]", gen(P{1, 2})().b, 2)
+	check(t, "gen[[3]int]", gen([3]int{1, 2, 3})()[2], 3)
+	check(t, "deferAndCall", deferAndCall(), 24)
+	check(t, "gotoLoop", gotoLoop(), 12)
+	check(t, "rangeFunc", rangeFunc(), 60)
+	check(t, "panicMid", panicMid(), 4)
 	keptPointers()
+	check(t, "len(kept)", len(kept), 3)
+	for i, p := range kept {
+		check(t, "kept.a", p.a, i)
+		check(t, "kept.b", p.b, i*10)
+	}
 }

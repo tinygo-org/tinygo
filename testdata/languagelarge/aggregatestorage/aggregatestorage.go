@@ -1,6 +1,10 @@
 package aggregatestorage
 
-import "math"
+import (
+	"math"
+
+	"github.com/tinygo-org/tinygo/testdata/languagelarge/testing"
+)
 
 type storageValue struct {
 	data [4096]byte
@@ -57,40 +61,50 @@ func allZero(data *[4096]byte) bool {
 	return true
 }
 
-func Test() {
+func Test(t *testing.T) {
+	check := func(name string, ok bool) {
+		if !ok {
+			t.Error(name)
+		}
+	}
+
 	var src, dst storageValue
 	src.data[0] = 7
 	src.data[len(src.data)-1] = 9
 	src.ptr = &src.data[0]
 	copyStorage(&dst, &src)
-	println("copy:", dst.data[0], dst.data[len(dst.data)-1], dst.ptr == src.ptr, passStorage(dst))
+	check("copy", dst.data[0] == 7 && dst.data[len(dst.data)-1] == 9 && dst.ptr == src.ptr && passStorage(dst) == 7)
 
 	resetStorage(&dst)
-	println("reset:", allZero(&dst.data), dst.ptr == nil, src.data[0], src.data[len(src.data)-1])
+	check("reset", allZero(&dst.data) && dst.ptr == nil)
+	check("reset keeps the source", src.data[0] == 42 && src.data[len(src.data)-1] == 9)
 
 	resetArray(&src.data)
-	println("reset array:", allZero(&src.data))
+	check("reset array", allZero(&src.data))
 
 	small := [4]byte{1, 2, 3, 4}
 	resetSmallArray(&small)
-	println("reset small array:", small == [4]byte{})
+	check("reset small array", small == [4]byte{})
 
 	var a, b [4096]byte
 	a[1], b[1] = 5, 5
-	println("compare:", compareArray(&a, &b), a[0])
+	check("compare", compareArray(&a, &b) && a[0] == 42)
 
-	println("zero storage:", dst == storageValue{}, src == storageValue{})
+	check("zero storage", dst == storageValue{})
+	check("nonzero storage", src != storageValue{})
 
 	negZero := [8]float64{math.Copysign(0, -1)}
 	nanArr := [8]float64{math.NaN()}
-	println("zero floats:", negZero == [8]float64{}, nanArr == [8]float64{})
+	check("negative zero", negZero == [8]float64{})
+	check("NaN", nanArr != [8]float64{})
 
 	s := "abc"
 	mz := mixedZero{s: s[:0], f: math.Copysign(0, -1)}
 	mzNonNil := mixedZero{a: []int{1}}
-	println("zero mixed:", mz == mixedZero{}, mzNonNil == mixedZero{})
+	check("zero mixed", mz == mixedZero{})
+	check("nonzero mixed", mzNonNil != mixedZero{})
 
 	var bo1, bo2 blankOversized
 	bo1.x, bo2.x = 3, 3
-	println("blank oversized:", bo1 == bo2, bo1 == blankOversized{})
+	check("blank oversized", bo1 == bo2 && bo1 != blankOversized{})
 }

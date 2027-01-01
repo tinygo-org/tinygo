@@ -3,6 +3,8 @@ package slicebounds
 import (
 	"reflect"
 	"runtime"
+
+	"github.com/tinygo-org/tinygo/testdata/languagelarge/testing"
 )
 
 // This test checks that slicing a slice panics exactly when the Go spec says
@@ -20,7 +22,7 @@ func slice(f func() []byte) (s []byte, panicked bool) {
 	defer func() {
 		if r := recover(); r != nil {
 			if _, ok := r.(runtime.Error); !ok {
-				println("panic is not a runtime.Error")
+				otherPanics++
 			}
 			panicked = true
 		}
@@ -39,22 +41,20 @@ func reflectSlice(f func() []byte) (s []byte, panicked bool) {
 	return f(), false
 }
 
-var cases, failures int
+var cases, otherPanics int
 
-func check(name string, l, c, low, high, max int, s []byte, panicked bool) {
+func check(t *testing.T, name string, l, c, low, high, max int, s []byte, panicked bool) {
 	cases++
 	valid := 0 <= low && low <= high && high <= max && max <= c
 	switch {
 	case valid == panicked:
-		println("wrong panic behavior:", name, "len", l, "cap", c, "low", low, "high", high, "max", max, "panicked", panicked)
-		failures++
+		t.Error("wrong panic behavior:", name, "len", l, "cap", c, "low", low, "high", high, "max", max, "panicked", panicked)
 	case valid && (len(s) != high-low || cap(s) != max-low):
-		println("wrong len or cap:", name, "len", l, "cap", c, "low", low, "high", high, "max", max, "got", len(s), cap(s))
-		failures++
+		t.Error("wrong len or cap:", name, "len", l, "cap", c, "low", low, "high", high, "max", max, "got", len(s), cap(s))
 	}
 }
 
-func Test() {
+func Test(t *testing.T) {
 	for c := 0; c <= 6; c++ {
 		for l := 0; l <= c; l++ {
 			// The slice has spare capacity after its length.
@@ -64,15 +64,15 @@ func Test() {
 					for max := -1; max <= c+1; max++ {
 						lo, hi, mx := id(low), id(high), id(max)
 						s, p := slice(func() []byte { return b[lo:] })
-						check("b[low:]", l, c, low, l, c, s, p)
+						check(t, "b[low:]", l, c, low, l, c, s, p)
 						s, p = slice(func() []byte { return b[:hi] })
-						check("b[:high]", l, c, 0, high, c, s, p)
+						check(t, "b[:high]", l, c, 0, high, c, s, p)
 						s, p = slice(func() []byte { return b[lo:hi] })
-						check("b[low:high]", l, c, low, high, c, s, p)
+						check(t, "b[low:high]", l, c, low, high, c, s, p)
 						s, p = slice(func() []byte { return b[:hi:mx] })
-						check("b[:high:max]", l, c, 0, high, max, s, p)
+						check(t, "b[:high:max]", l, c, 0, high, max, s, p)
 						s, p = slice(func() []byte { return b[lo:hi:mx] })
-						check("b[low:high:max]", l, c, low, high, max, s, p)
+						check(t, "b[low:high:max]", l, c, low, high, max, s, p)
 					}
 				}
 			}
@@ -89,16 +89,16 @@ func Test() {
 				for high := -1; high <= c+1; high++ {
 					lo, hi := id(low), id(high)
 					s, p := reflectSlice(func() []byte { return v.Slice(lo, hi).Bytes() })
-					check("reflect Slice", l, c, low, high, c, s, p)
+					check(t, "reflect Slice", l, c, low, high, c, s, p)
 					// Arrays can be sliced up to their length, which is 5.
 					s, p = reflectSlice(func() []byte { return arr.Slice(lo, hi).Bytes() })
-					check("reflect Slice array", 5, 5, low, high, 5, s, p)
+					check(t, "reflect Slice array", 5, 5, low, high, 5, s, p)
 					for max := -1; max <= c+1; max++ {
 						mx := id(max)
 						s, p = reflectSlice(func() []byte { return v.Slice3(lo, hi, mx).Bytes() })
-						check("reflect Slice3", l, c, low, high, max, s, p)
+						check(t, "reflect Slice3", l, c, low, high, max, s, p)
 						s, p = reflectSlice(func() []byte { return arr.Slice3(lo, hi, mx).Bytes() })
-						check("reflect Slice3 array", 5, 5, low, high, max, s, p)
+						check(t, "reflect Slice3 array", 5, 5, low, high, max, s, p)
 					}
 				}
 			}
@@ -115,7 +115,7 @@ func Test() {
 				b := []byte(str.Slice(lo, hi).String())
 				return b[:len(b):len(b)]
 			})
-			check("reflect Slice string", 4, 4, low, high, high, s, p)
+			check(t, "reflect Slice string", 4, 4, low, high, high, s, p)
 		}
 	}
 
@@ -124,9 +124,9 @@ func Test() {
 	for n := -1; n <= 2; n++ {
 		n := id(n)
 		s, p := slice(func() []byte { return nilSlice[:n] })
-		check("nil[:n]", 0, 0, 0, n, 0, s, p)
+		check(t, "nil[:n]", 0, 0, 0, n, 0, s, p)
 		s, p = slice(func() []byte { return nilSlice[n:] })
-		check("nil[n:]", 0, 0, n, 0, 0, s, p)
+		check(t, "nil[n:]", 0, 0, n, 0, 0, s, p)
 	}
 
 	// Reslicing after a length guard must only panic when n is past the cap.
@@ -145,7 +145,7 @@ func Test() {
 				if l >= n {
 					max = c
 				}
-				check("guarded", l, c, 0, n, max, s, p)
+				check(t, "guarded", l, c, 0, n, max, s, p)
 			}
 		}
 	}
@@ -160,10 +160,14 @@ func Test() {
 			steps++
 		}
 		if steps != l/4 || len(p) != l%4 {
-			println("wrong step loop:", l, steps, len(p))
-			failures++
+			t.Error("wrong step loop:", l, steps, len(p))
 		}
 	}
 
-	println("cases:", cases, "failures:", failures)
+	if cases != 70785 {
+		t.Error("cases =", cases, "want", 70785)
+	}
+	if otherPanics != 0 {
+		t.Error("panics that are not a runtime.Error:", otherPanics)
+	}
 }
