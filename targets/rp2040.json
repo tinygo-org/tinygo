@@ -20,6 +20,7 @@
     ],
     "linkerscript": "targets/rp2040.ld",
     "openocd-interface": "cmsis-dap",
+    "openocd-commands": ["adapter speed 5000"],
     "openocd-transport": "swd",
     "openocd-target": "rp2040"
 }
