@@ -28,6 +28,8 @@ func main() {
 
 	// print float64
 	println(3.14)
+	println(89998.975, -0.1, 0.0)
+	println(1.7976931348623157e308, 5e-324)
 
 	// print float32
 	println(float32(3.14))

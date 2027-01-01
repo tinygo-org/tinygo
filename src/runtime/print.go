@@ -110,48 +110,56 @@ func printint64(n int64) {
 	printuint64(uint64(n))
 }
 
-// printfloat32 prints v in the same format as printfloat64. It uses integers, so
-// that it needs no float64 routines and all digits are correct.
-//
 //go:attribute writes-console-only
 func printfloat32(v float32) {
-	switch {
-	case v != v:
-		printstring("NaN")
-		return
-	case v+v == v && v > 0:
-		printstring("+Inf")
-		return
-	case v+v == v && v < 0:
-		printstring("-Inf")
+	b := *(*uint32)(unsafe.Pointer(&v))
+	printfloat(b>>31 != 0, uint64(b&(1<<23-1)), int(b>>23&0xff), 23, 0xff)
+}
+
+//go:attribute writes-console-only
+func printfloat64(v float64) {
+	b := *(*uint64)(unsafe.Pointer(&v))
+	printfloat(b>>63 != 0, b&(1<<52-1), int(b>>52&0x7ff), 52, 0x7ff)
+}
+
+// printfloat prints a float from its sign, mantissa and exponent fields.
+// The format is from https://github.com/golang/go/blob/master/src/runtime/print.go (BSD license).
+//
+//go:attribute writes-console-only
+func printfloat(neg bool, x uint64, k, mantBits, maxExp int) {
+	sign := byte('+')
+	if neg {
+		sign = '-'
+	}
+	if k == maxExp {
+		if x != 0 {
+			printstring("NaN")
+			return
+		}
+		putchar(sign)
+		printstring("Inf")
 		return
 	}
 
 	const n = 7 // digits printed
 	var buf [n + 7]byte
-	bits := *(*uint32)(unsafe.Pointer(&v))
-	buf[0] = '+'
-	if bits>>31 != 0 {
-		buf[0] = '-'
-	}
+	buf[0] = sign
 
 	// The value is x * 2**k * 10**e.
-	x := uint64(bits & (1<<23 - 1))
-	k := int(bits >> 23 & 0xff)
 	e := 0
 	if k != 0 {
-		x |= 1 << 23
+		x |= 1 << uint(mantBits)
 	} else {
 		k = 1 // subnormal
 	}
-	k -= 127 + 23
+	k -= maxExp>>1 + mantBits
 
 	var digits uint32
 	if x != 0 {
 		// Bring k to zero, and keep x large so that it stays precise.
 		for ; k > 0; k-- {
 			if x >= 1<<63 {
-				x /= 10
+				x = div10(x)
 				e++
 			}
 			x <<= 1
@@ -170,7 +178,7 @@ func printfloat32(v float32) {
 			e--
 		}
 		for x >= 1e8 {
-			x /= 10
+			x = div10(x)
 			e++
 		}
 		digits = (uint32(x) + 5) / 10
@@ -204,86 +212,18 @@ func printfloat32(v float32) {
 	}
 }
 
-// printfloat64() was copied from the relevant source in the original Go
-// implementation. It is copyright by the Go authors, licensed under the same
-// BSD 3-clause license. See https://golang.org/LICENSE for details.
-//
-// Source:
-// https://github.com/golang/go/blob/master/src/runtime/print.go
-//
-//go:attribute writes-console-only
-func printfloat64(v float64) {
-	switch {
-	case v != v:
-		printstring("NaN")
-		return
-	case v+v == v && v > 0:
-		printstring("+Inf")
-		return
-	case v+v == v && v < 0:
-		printstring("-Inf")
-		return
+// div10 returns x/10. It divides one byte at a time with a 32-bit multiply.
+func div10(x uint64) uint64 {
+	var q uint64
+	var r uint32
+	for i := 0; i < 8; i++ {
+		r = r<<8 | uint32(x>>56)
+		x <<= 8
+		d := r * 6554 >> 16 // r/10, r is less than 2560
+		r -= d * 10
+		q = q<<8 | uint64(d)
 	}
-
-	const n = 7 // digits printed
-	var buf [n + 7]byte
-	buf[0] = '+'
-	e := 0 // exp
-	if v == 0 {
-		if 1/v < 0 {
-			buf[0] = '-'
-		}
-	} else {
-		if v < 0 {
-			v = -v
-			buf[0] = '-'
-		}
-
-		// normalize
-		for v >= 10 {
-			e++
-			v /= 10
-		}
-		for v < 1 {
-			e--
-			v *= 10
-		}
-
-		// round
-		h := 5.0
-		for i := 0; i < n; i++ {
-			h /= 10
-		}
-		v += h
-		if v >= 10 {
-			e++
-			v /= 10
-		}
-	}
-
-	// format +d.dddd+edd
-	for i := 0; i < n; i++ {
-		s := int(v)
-		buf[i+2] = byte(s + '0')
-		v -= float64(s)
-		v *= 10
-	}
-	buf[1] = buf[2]
-	buf[2] = '.'
-
-	buf[n+2] = 'e'
-	buf[n+3] = '+'
-	if e < 0 {
-		e = -e
-		buf[n+3] = '-'
-	}
-
-	buf[n+4] = byte(e/100) + '0'
-	buf[n+5] = byte(e/10)%10 + '0'
-	buf[n+6] = byte(e%10) + '0'
-	for _, c := range buf {
-		putchar(c)
-	}
+	return q
 }
 
 //go:attribute writes-console-only
