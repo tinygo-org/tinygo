@@ -323,9 +323,15 @@ func (c *Config) StackSize() uint64 {
 	return c.Target.DefaultStackSize
 }
 
+// LargeStack returns whether goroutine stacks are large enough for optimizations
+// that use more stack to avoid heap allocations.
+func (c *Config) LargeStack() bool {
+	return c.StackSize() >= 16*1024
+}
+
 // MaxStackAlloc returns the size of the maximum allocation to put on the stack vs heap.
 func (c *Config) MaxStackAlloc() uint64 {
-	if c.StackSize() >= 16*1024 {
+	if c.LargeStack() {
 		return 1024
 	}
 
