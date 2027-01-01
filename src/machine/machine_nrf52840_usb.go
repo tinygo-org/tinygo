@@ -443,8 +443,8 @@ func AckUsbOutTransfer(ep uint32) {
 		return
 	}
 
-	// Otherwise, just re-arm the endpoint to accept the NEXT packet
-	nrf.USBD.SIZE.EPOUT[ep].Set(0)
+	// Do not write SIZE.EPOUT here. It could drop the next packet.
+	// https://devzone.nordicsemi.com/f/nordic-q-a/35362/usb-bulk-out-hardware-bug/136387
 }
 func SendZlp() {
 	claimEasyDMA(easyDMAStatus)
