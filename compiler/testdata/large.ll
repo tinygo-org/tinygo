@@ -168,19 +168,20 @@ declare i8 @"interface:{main.makeLargeValue:func:{}{named:main.largeValue},main.
 ; Function Attrs: nounwind
 define hidden void @main.deferLargeValue(ptr readonly dereferenceable_or_null(1025) %value, ptr %context) unnamed_addr #1 {
 entry:
-  %defer.alloca = alloca { i32, ptr, ptr }, align 8
+  %defer.alloca = alloca { i32, ptr }, align 8
+  %defer.args = alloca { ptr }, align 8
   %stackalloc = alloca i8, align 1
   %deferframe.buf = alloca %runtime.deferFrame, align 8
   %deferPtr = getelementptr inbounds nuw i8, ptr %deferframe.buf, i32 24
   %0 = call ptr @llvm.stacksave.p0()
   call void @runtime.setupDeferFrame(ptr nonnull %deferframe.buf, ptr %0, ptr undef) #11
   %defer.next = load ptr, ptr %deferPtr, align 4
+  call void @runtime.trackPointer(ptr %value, ptr nonnull %stackalloc, ptr undef) #11
+  store ptr %value, ptr %defer.args, align 4
   call void @runtime.trackPointer(ptr nonnull %defer.alloca, ptr nonnull %stackalloc, ptr undef) #11
   store i32 0, ptr %defer.alloca, align 4
   %defer.alloca.repack15 = getelementptr inbounds nuw i8, ptr %defer.alloca, i32 4
   store ptr %defer.next, ptr %defer.alloca.repack15, align 4
-  %defer.alloca.repack17 = getelementptr inbounds nuw i8, ptr %defer.alloca, i32 8
-  store ptr %value, ptr %defer.alloca.repack17, align 4
   store ptr %defer.alloca, ptr %deferPtr, align 4
   br label %rundefers.block
 
@@ -211,8 +212,7 @@ rundefers.loop:                                   ; preds = %rundefers.loophead
   ]
 
 rundefers.callback0:                              ; preds = %rundefers.loop
-  %gep = getelementptr inbounds nuw i8, ptr %1, i32 8
-  %param = load ptr, ptr %gep, align 4
+  %param = load ptr, ptr %defer.args, align 4
   call void @runtime.trackPointer(ptr %param, ptr nonnull %stackalloc, ptr undef) #11
   %2 = call i8 @main.readLargeValue(ptr %param, ptr undef)
   call void @runtime.clearUnwind(ptr undef) #11

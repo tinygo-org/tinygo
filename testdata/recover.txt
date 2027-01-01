@@ -24,6 +24,18 @@ result: 3
 deferred nested function
 recovered: panic
 
+# defer arguments
+  first 0 0
+recovered: argument panic
+  second 22 11 12
+  first 11 1
+recovered: argument panic
+  first 22 2
+recovered: argument panic
+  second 26 13 14
+  first 23 3
+recovered: (0:nil)
+
 # nested panic: panic inside recover
 recovered 1: panic
 recovered 2: foo
