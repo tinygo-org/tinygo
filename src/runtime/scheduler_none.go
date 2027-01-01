@@ -62,17 +62,17 @@ func NumCPU() int {
 	return 1
 }
 
-func addTimer(tim *timerNode) {
+func addTimer(tim *timer) {
 	runtimePanic(errTimersUnsupported)
 }
 
-func reAddTimer(tn *timerNode, delta int64) {
+func reAddTimer(tn *timer, delta int64, gen uint32) {
 	runtimePanic(errTimersUnsupported)
 }
 
-func removeTimer(tim *timer, stopFiring bool) *timerNode {
+func removeTimer(tim *timer, stopFiring bool) bool {
 	runtimePanic(errTimersUnsupported)
-	return nil
+	return false
 }
 
 func schedulerRunQueue() *task.Queue {
@@ -93,14 +93,6 @@ func lockAtomics() interrupt.State {
 }
 
 func unlockAtomics(mask interrupt.State) {
-	interrupt.Restore(mask)
-}
-
-func lockTimers() interrupt.State {
-	return interrupt.Disable()
-}
-
-func unlockTimers(mask interrupt.State) {
 	interrupt.Restore(mask)
 }
 

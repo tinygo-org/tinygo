@@ -16,8 +16,7 @@ func synctestIsEnabled() bool {
 type synctestBubble struct {
 	lock synctestLock
 
-	timers       timerHeap
-	firingTimers *timerNode
+	timers timerHeap
 
 	root   *task.Task
 	main   *task.Task
@@ -74,37 +73,6 @@ func (bubble *synctestBubble) wakeLocked() *task.Task {
 	return nil
 }
 
-func (bubble *synctestBubble) addFiringTimerLocked(tn *timerNode) {
-	tn.stopped = false
-	tn.next = bubble.firingTimers
-	bubble.firingTimers = tn
-}
-
-func (bubble *synctestBubble) removeFiringTimerLocked(tn *timerNode) {
-	for queue := &bubble.firingTimers; *queue != nil; queue = &(*queue).next {
-		if *queue == tn {
-			*queue = tn.next
-			tn.next = nil
-			return
-		}
-	}
-}
-
-func (bubble *synctestBubble) stopFiringTimerLocked(tim *timer) {
-	for tn := bubble.firingTimers; tn != nil; tn = tn.next {
-		if tn.timer == tim {
-			if tn.stopped {
-				return
-			}
-			tn.stopped = true
-			if tim.isChan {
-				tim.suppressedCallback = true
-			}
-			return
-		}
-	}
-}
-
 func (bubble *synctestBubble) time() int64 {
 	bubble.lock.Lock()
 	now := bubble.now
@@ -112,50 +80,42 @@ func (bubble *synctestBubble) time() int64 {
 	return now
 }
 
-func (bubble *synctestBubble) addTimer(tn *timerNode) {
-	if bubble.queueTimer(tn) {
-		tn.callback(tn, 0)
+func (bubble *synctestBubble) addTimer(t *timer) {
+	if bubble.queueTimer(t) {
+		t.callback(t, 0, t.gen)
 	}
 }
 
-func (bubble *synctestBubble) queueTimer(tn *timerNode) bool {
+func (bubble *synctestBubble) queueTimer(t *timer) bool {
 	bubble.lock.Lock()
-	if tn.timer.when <= bubble.now {
-		bubble.addFiringTimerLocked(tn)
+	if t.when <= bubble.now {
+		t.gen++
+		t.startFiring()
 		bubble.lock.Unlock()
 		return true
 	}
-	bubble.addTimerLocked(tn)
+	bubble.addTimerLocked(t)
 	bubble.lock.Unlock()
 	return false
 }
 
-func (bubble *synctestBubble) finishTimer(tn *timerNode) {
+func (bubble *synctestBubble) finishTimer(t *timer, gen uint32) {
 	bubble.lock.Lock()
-	bubble.removeFiringTimerLocked(tn)
-	if tn.stopped || tn.timer.stopped {
-		bubble.lock.Unlock()
-		return
+	if t.finishFiring(gen) {
+		t.when += t.period
+		if t.when < 0 {
+			t.when = 1<<63 - 1
+		}
+		if t.isChan && t.blocked == 0 {
+			t.paused = true
+		} else {
+			bubble.addTimerLocked(t)
+		}
 	}
-	if tn.timer.period == 0 {
-		bubble.lock.Unlock()
-		return
-	}
-	next := tn.timer.when + tn.timer.period
-	if next < 0 {
-		next = 1<<63 - 1
-	}
-	tn.timer.when = next
-	if tn.timer.isChan && tn.timer.blocked == 0 {
-		tn.timer.pausedNode = tn
-		bubble.lock.Unlock()
-		return
-	}
-	bubble.addTimerLocked(tn)
 	bubble.lock.Unlock()
 }
 
-func (bubble *synctestBubble) addTimerLocked(tn *timerNode) {
+func (bubble *synctestBubble) addTimerLocked(tn *timer) {
 	bubble.timerSeq++
 	insertBeforeEqual := (bubble.timerSeq/2)&1 != 0
 	bubble.timers.push(tn, insertBeforeEqual)
@@ -163,20 +123,17 @@ func (bubble *synctestBubble) addTimerLocked(tn *timerNode) {
 
 func (bubble *synctestBubble) timerDueLocked() bool {
 	next := bubble.timers.peek()
-	return next != nil && next.timer.when <= bubble.now
+	return next != nil && next.when <= bubble.now
 }
 
-func (bubble *synctestBubble) removeTimer(tim *timer, stopFiring bool) *timerNode {
+func (bubble *synctestBubble) removeTimer(t *timer, stopFiring bool) bool {
 	bubble.lock.Lock()
-	if node := bubble.timers.remove(tim); node != nil {
-		bubble.lock.Unlock()
-		return node
-	}
-	if stopFiring {
-		bubble.stopFiringTimerLocked(tim)
+	removed := bubble.timers.remove(t) != nil
+	if !removed && stopFiring {
+		t.stopFiring()
 	}
 	bubble.lock.Unlock()
-	return nil
+	return removed
 }
 
 func (bubble *synctestBubble) checkTimerAccess(op string) {
@@ -185,9 +142,9 @@ func (bubble *synctestBubble) checkTimerAccess(op string) {
 	}
 }
 
-func synctestWakeTaskTimer(tn *timerNode, delta int64) {
-	tn.timer.synctest.finishTimer(tn)
-	scheduleTask(tn.timer.arg.(*task.Task))
+func synctestWakeTaskTimer(t *timer, delta int64, gen uint32) {
+	t.synctest.finishTimer(t, gen)
+	scheduleTask(t.arg.(*task.Task))
 }
 
 func synctestSleep(duration int64) bool {
@@ -211,15 +168,11 @@ func synctestSleep(duration int64) bool {
 		when:     when,
 		arg:      current,
 		synctest: bubble,
-	}
-	node := &timerNode{
-		timer:    tim,
 		callback: synctestWakeTaskTimer,
 	}
-	runNow := bubble.queueTimer(node)
+	runNow := bubble.queueTimer(tim)
 	bubble.lock.Lock()
 	if runNow {
-		bubble.removeFiringTimerLocked(node)
 		bubble.active--
 		if bubble.active < 0 {
 			bubble.lock.Unlock()
@@ -403,16 +356,16 @@ func synctest_run(f func()) {
 			dueTimer := bubble.timerDueLocked()
 			if bubble.timers.peek() != nil && !bubble.done && (dueTimer || bubble.waiter == nil) {
 				timer := bubble.timers.pop()
-				bubble.addFiringTimerLocked(timer)
+				gen := timer.startFiring()
 				bubble.active++
-				if timer.timer.when > bubble.now {
-					bubble.now = timer.timer.when
+				if timer.when > bubble.now {
+					bubble.now = timer.when
 				}
 				bubble.lock.Unlock()
 
 				// Timer callbacks run on the root task inside the bubble.
 				root.SynctestBubble = unsafe.Pointer(bubble)
-				timer.callback(timer, 0)
+				timer.callback(timer, 0, gen)
 				root.SynctestBubble = nil
 				bubble.lock.Lock()
 				bubble.active--

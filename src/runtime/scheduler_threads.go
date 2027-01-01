@@ -110,16 +110,16 @@ func timerRunner() {
 		// Mark the timer as firing, so that a concurrent Stop or Reset (via
 		// removeTimer) can prevent a periodic timer from re-adding itself in its
 		// callback below.
-		firingTimersAdd(tn)
+		gen := tn.startFiring()
 
 		timerQueueLock.Unlock()
 
-		// Run the callback stored in this timer node.
-		tn.callback(tn, delay)
+		// Run the callback stored in this timer.
+		tn.callback(tn, delay, gen)
 	}
 }
 
-func addTimer(tim *timerNode) {
+func addTimer(tim *timer) {
 	timerQueueLock.Lock()
 
 	if !timerQueueStarted {
@@ -137,52 +137,29 @@ func addTimer(tim *timerNode) {
 
 // reAddTimer finishes firing a timer. It re-adds periodic timers unless they
 // were stopped or reset while the callback was running.
-func reAddTimer(tn *timerNode, delta int64) {
+func reAddTimer(t *timer, delta int64, gen uint32) {
 	timerQueueLock.Lock()
-
-	// Remove the timer from the firing list before re-adding it to the queue,
-	// so that another core popping it off the queue can't insert it into the
-	// firing list a second time (which would corrupt the list).
-	firingTimersRemove(tn)
-
-	if tn.stopped || tn.timer.stopped {
-		// The timer was stopped or reset while its callback was running. Don't
-		// re-add it: a stopped ticker must stay stopped, and a reset ticker has
-		// already been re-added by resetTimer.
-		freeTimerNode(tn)
-		timerQueueLock.Unlock()
-		return
+	if t.finishFiring(gen) {
+		t.when = t.nextWhen(delta)
+		if t.isChan && t.blocked == 0 {
+			t.paused = true
+		} else {
+			timerQueueAdd(t)
+			timerFutex.Add(1)
+			timerFutex.Wake()
+		}
 	}
-	if tn.timer.period == 0 {
-		freeTimerNode(tn)
-		timerQueueLock.Unlock()
-		return
-	}
-
-	tn.timer.when = tn.timer.nextWhen(delta)
-	if tn.timer.isChan && tn.timer.blocked == 0 {
-		tn.timer.pausedNode = tn
-		timerQueueLock.Unlock()
-		return
-	}
-	timerQueueAdd(tn)
-
-	timerFutex.Add(1)
-	timerFutex.Wake()
-
 	timerQueueLock.Unlock()
 }
 
-func removeTimer(tim *timer, stopFiring bool) *timerNode {
+func removeTimer(t *timer, stopFiring bool) bool {
 	timerQueueLock.Lock()
-	n := timerQueueRemove(tim)
-	if n == nil && stopFiring {
-		// The timer wasn't in the queue. It might be running its callback right
-		// now; if so, mark it stopped so it won't be re-added.
-		firingTimerStop(tim)
+	removed := timerQueueRemove(t) != nil
+	if !removed && stopFiring {
+		t.stopFiring()
 	}
 	timerQueueLock.Unlock()
-	return n
+	return removed
 }
 
 func schedulerRunQueue() *task.Queue {
@@ -223,15 +200,4 @@ func lockAtomics() interrupt.State {
 
 func unlockAtomics(mask interrupt.State) {
 	atomicsLock.Unlock()
-}
-
-// lockTimers takes the timer queue lock, which also guards the timer node
-// free list.
-func lockTimers() interrupt.State {
-	timerQueueLock.Lock()
-	return 0
-}
-
-func unlockTimers(mask interrupt.State) {
-	timerQueueLock.Unlock()
 }

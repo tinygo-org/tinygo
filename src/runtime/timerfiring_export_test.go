@@ -8,20 +8,19 @@ const TimersFireConcurrently = hasParallelism
 
 // TimerBeginFiring does what the timer runner does when the channel timer t
 // expires while a receiver waits. t is a *time.Timer or *time.Ticker.
-func TimerBeginFiring(t unsafe.Pointer) unsafe.Pointer {
+func TimerBeginFiring(t unsafe.Pointer) uint32 {
 	tim := &(*timeTimer)(t).timer
 	timerChanBlock(tim)
-	mask := lockTimers()
-	tn := timerQueueRemove(tim)
-	firingTimersAdd(tn)
-	unlockTimers(mask)
-	return unsafe.Pointer(tn)
+	if !removeTimer(tim, false) {
+		panic("timer not queued")
+	}
+	return tim.startFiring()
 }
 
-// TimerFinishFiring runs the callback of a node from TimerBeginFiring, then
+// TimerFinishFiring runs the callback of a timer from TimerBeginFiring, then
 // releases the receiver.
-func TimerFinishFiring(t, tn unsafe.Pointer) {
-	n := (*timerNode)(tn)
-	n.callback(n, 0)
-	timerChanUnblock(&(*timeTimer)(t).timer)
+func TimerFinishFiring(t unsafe.Pointer, gen uint32) {
+	tim := &(*timeTimer)(t).timer
+	tim.callback(tim, 0, gen)
+	timerChanUnblock(tim)
 }
