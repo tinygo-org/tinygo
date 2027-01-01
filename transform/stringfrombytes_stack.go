@@ -23,15 +23,16 @@ func OptimizeStringFromBytesStack(mod llvm.Module) {
 		if call.IsACallInst().IsNil() || call.CalledValue() != stringFromBytes {
 			continue
 		}
-		if canCopyStringToStack(call, targetData) {
-			copyStringToStackWhenSmall(mod, builder, call)
+		analysis := newEscapeAnalysis(call, targetData)
+		if onlyExtracted(call) && analysis.valueEscapesAt(call, false).escapeAt.IsNil() {
+			copyStringToStackWhenSmall(mod, builder, call, analysis.raw)
 		}
 	}
 }
 
-// canCopyStringToStack returns whether the result is only used through its
-// pointer and length, and the pointer does not escape.
-func canCopyStringToStack(call llvm.Value, targetData llvm.TargetData) bool {
+// onlyExtracted returns whether the string is used, and only through its
+// pointer and length.
+func onlyExtracted(call llvm.Value) bool {
 	uses := getUses(call)
 	if len(uses) == 0 {
 		return false
@@ -41,12 +42,12 @@ func canCopyStringToStack(call llvm.Value, targetData llvm.TargetData) bool {
 			return false
 		}
 	}
-	return valueEscapesAt(call, targetData).IsNil()
+	return true
 }
 
 // copyStringToStackWhenSmall copies the bytes to the stack buffer when the
 // length fits, and otherwise makes the original call.
-func copyStringToStackWhenSmall(mod llvm.Module, builder llvm.Builder, call llvm.Value) {
+func copyStringToStackWhenSmall(mod llvm.Module, builder llvm.Builder, call llvm.Value, raw map[llvm.Value]byteRange) {
 	ptr, length := call.Operand(0), call.Operand(1)
 
 	var ptrUses, lenUses []llvm.Value
@@ -78,6 +79,7 @@ func copyStringToStackWhenSmall(mod llvm.Module, builder llvm.Builder, call llvm
 		use.ReplaceAllUsesWith(branch.resolve(length))
 		use.EraseFromParentAsInstruction()
 	}
+	addSmallBufferLifetimes(mod, builder, branch, raw)
 }
 
 // createMemcpy calls llvm.memcpy for a non-volatile copy.

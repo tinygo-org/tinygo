@@ -66,7 +66,7 @@ func OptimizeAllocs(mod llvm.Module, printAllocs *regexp.Regexp, maxStackAlloc u
 		}
 		if heapalloc.Operand(0).IsAConstantInt().IsNil() {
 			// A variable size can use a small stack buffer when it fits.
-			if !useSmallBufferForAlloc(builder, heapalloc, targetData, maxAlign) && logAllocs {
+			if !useSmallBufferForAlloc(mod, builder, heapalloc, targetData, maxAlign) && logAllocs {
 				report("size is not constant")
 			}
 			continue
@@ -292,7 +292,12 @@ func FormatAllocCover(pos token.Position) string {
 // valueEscapesAt returns the instruction where the given value may escape and a
 // nil llvm.Value if it definitely doesn't. The value must be an instruction.
 func valueEscapesAt(value llvm.Value, targetData llvm.TargetData) llvm.Value {
-	analysis := escapeAnalysis{
+	return newEscapeAnalysis(value, targetData).valueEscapesAt(value, false).escapeAt
+}
+
+// newEscapeAnalysis returns an analysis for the given instruction.
+func newEscapeAnalysis(value llvm.Value, targetData llvm.TargetData) *escapeAnalysis {
+	return &escapeAnalysis{
 		targetData: targetData,
 		visiting:   make(map[llvm.Value]visit),
 		results:    make(map[escapeKey]escapeResult),
@@ -305,7 +310,6 @@ func valueEscapesAt(value llvm.Value, targetData llvm.TargetData) llvm.Value {
 		// slot, so older objects must not stay reachable through a PHI.
 		originInCycle: value.InstructionParent().InCycle(),
 	}
-	return analysis.valueEscapesAt(value, false).escapeAt
 }
 
 type escapeKey struct {
