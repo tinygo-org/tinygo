@@ -1,0 +1,52 @@
+[
+  {
+    "name": "pico2-serial",
+    "build": "sh .github/workflows/memci-build.sh rp -o build/memci/pico2-serial.elf -target=pico2 examples/serial",
+    "elf": "build/memci/pico2-serial.elf",
+    "mem": true,
+    "membrowse": true,
+    "ld": "targets/rp2350.ld",
+    "defsym": ["__flash_size=4M"]
+  },
+  {
+    "name": "esp32c3-generic-serial",
+    "build": "sh .github/workflows/memci-build.sh esp -o build/memci/esp32c3-generic-serial.elf -target=esp32c3-generic examples/serial",
+    "elf": "build/memci/esp32c3-generic-serial.elf",
+    "mem": true,
+    "membrowse": true,
+    "ld": "targets/esp32c3.ld"
+  },
+  {
+    "name": "wioterminal-pininterrupt",
+    "build": "sh .github/workflows/memci-build.sh sam -o build/memci/wioterminal-pininterrupt.elf -target=wioterminal examples/pininterrupt",
+    "elf": "build/memci/wioterminal-pininterrupt.elf",
+    "mem": true,
+    "membrowse": true,
+    "ld": "targets/atsamd51.ld"
+  },
+  {
+    "name": "microbit-serial",
+    "build": "sh .github/workflows/memci-build.sh nrf -o build/memci/microbit-serial.elf -target=microbit examples/serial",
+    "elf": "build/memci/microbit-serial.elf",
+    "mem": true,
+    "membrowse": true,
+    "ld": "targets/nrf51.ld"
+  },
+  {
+    "name": "hifive1b-echo",
+    "build": "sh .github/workflows/memci-build.sh sifive -o build/memci/hifive1b-echo.elf -target=hifive1b examples/echo",
+    "elf": "build/memci/hifive1b-echo.elf",
+    "mem": true,
+    "membrowse": true,
+    "ld": "targets/hifive1b.ld"
+  },
+  {
+    "name": "arduino-serial",
+    "build": "sh .github/workflows/memci-build.sh avr -o build/memci/arduino-serial.elf -target=arduino examples/serial",
+    "elf": "build/memci/arduino-serial.elf",
+    "mem": true,
+    "membrowse": true,
+    "ld": "targets/avr.ld",
+    "defsym": ["__flash_size=0x8000", "__ram_start=0x100", "__ram_size=0x800", "_bootloader_size=512", "_stack_size=512"]
+  }
+]
