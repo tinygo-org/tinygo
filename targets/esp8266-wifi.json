@@ -1,0 +1,15 @@
+{
+	"inherits": ["esp8266"],
+	"build-tags": ["esp8266_wifi", "espradio"],
+	"serial": "uart",
+	"opt": "s",
+	"flash-mode": "dio",
+	"default-stack-size": 4096,
+	"linkerscript": "targets/esp8266-wifi.ld",
+	"extra-files": [
+		"targets/esp8266-wifi-boot.S",
+		"targets/esp8266-wifi-nmi.S",
+		"targets/esp8266-wifi-exceptions.S"
+	],
+	"binary-format": "esp8266-wifi"
+}

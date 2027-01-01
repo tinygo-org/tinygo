@@ -58,6 +58,7 @@ func preinit() {
 		*(*uint32)(ptr) = 0
 		ptr = unsafe.Add(ptr, 4)
 	}
+	esp8266WiFiPreinit()
 }
 
 func ticks() timeUnit {
@@ -92,8 +93,19 @@ func nanosecondsToTicks(ns int64) timeUnit {
 
 // sleepTicks busy-waits until the given number of ticks have passed.
 func sleepTicks(d timeUnit) {
+	const pollInterval timeUnit = 312 // about one millisecond
+	pollEnabled := esp8266WiFiPollInterval() != 0
 	sleepUntil := ticks() + d
-	for ticks() < sleepUntil {
+	nextPoll := ticks()
+	for {
+		now := ticks()
+		if pollEnabled && now >= nextPoll {
+			esp8266WiFiPoll()
+			nextPoll = now + pollInterval
+		}
+		if now >= sleepUntil {
+			return
+		}
 	}
 }
 

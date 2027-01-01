@@ -31,6 +31,55 @@ type espImageSegment struct {
 // https://github.com/espressif/esptool/wiki/Firmware-Image-Format
 // https://github.com/espressif/esp-idf/blob/8fbb63c2a701c22ccf4ce249f43aded73e134a34/components/bootloader_support/include/esp_image_format.h#L58
 // https://github.com/espressif/esptool/blob/master/esptool.py
+// splitESP8266Segments separates RAM segments from mapped flash segments and
+// validates mapped flash offsets ahead of emitting the ESP8266 Wi-Fi image.
+func splitESP8266Segments(segments []*espImageSegment) (ramSegments, mappedSegments []*espImageSegment, err error) {
+	const flashBase = uint32(0x40200000)
+	const flashEnd = uint32(0x40300000)
+
+	for _, seg := range segments {
+		if seg.addr >= flashBase && seg.addr < flashEnd {
+			mappedSegments = append(mappedSegments, seg)
+		} else {
+			ramSegments = append(ramSegments, seg)
+		}
+	}
+	sort.SliceStable(ramSegments, func(i, j int) bool {
+		iramI := ramSegments[i].addr >= 0x40100000 && ramSegments[i].addr < 0x40200000
+		iramJ := ramSegments[j].addr >= 0x40100000 && ramSegments[j].addr < 0x40200000
+		if iramI != iramJ {
+			return iramI
+		}
+		return ramSegments[i].addr < ramSegments[j].addr
+	})
+	var merged []*espImageSegment
+	for _, seg := range ramSegments {
+		if len(merged) > 0 {
+			prev := merged[len(merged)-1]
+			if uint64(prev.addr)+uint64(len(prev.data)) == uint64(seg.addr) {
+				prev.data = append(prev.data, seg.data...)
+				continue
+			}
+		}
+		merged = append(merged, &espImageSegment{addr: seg.addr, data: append([]byte(nil), seg.data...)})
+	}
+	ramSegments = merged
+
+	var cursor uint32
+	for _, seg := range mappedSegments {
+		offset := seg.addr - flashBase
+		end := offset + uint32(len(seg.data))
+		if end < offset || seg.addr < flashBase || seg.addr >= flashEnd {
+			return nil, nil, fmt.Errorf("ESP8266: invalid mapped flash segment at 0x%x", seg.addr)
+		}
+		if offset < cursor {
+			return nil, nil, fmt.Errorf("ESP8266: mapped flash segments overlap at 0x%x", seg.addr)
+		}
+		cursor = end
+	}
+	return ramSegments, mappedSegments, nil
+}
+
 func makeESPFirmwareImage(infile, outfile, format string) error {
 	inf, err := elf.Open(infile)
 	if err != nil {
@@ -149,6 +198,19 @@ func makeESPFirmwareImage(infile, outfile, format string) error {
 			}
 		}
 		segments = ramSegments
+
+	case "esp8266-wifi":
+		var ramSegments []*espImageSegment
+		var err error
+		ramSegments, flashSegments, err = splitESP8266Segments(segments)
+		if err != nil {
+			return err
+		}
+		segments = ramSegments
+	}
+	esp8266WiFi := chip == "esp8266-wifi"
+	if esp8266WiFi {
+		chip = "esp8266"
 	}
 
 	// ESP32 flash XIP: compute where the DROM segment will be placed in flash
@@ -457,6 +519,22 @@ func makeESPFirmwareImage(infile, outfile, format string) error {
 		// SHA256 hash (to protect against image corruption, not for security).
 		hash := sha256.Sum256(outf.Bytes())
 		outf.Write(hash[:])
+	}
+
+	if esp8266WiFi {
+		// The ROM bootloader only loads RAM segments. Mapped flash payloads
+		// are placed at their physical flash offsets relative to 0x40200000.
+		const flashBase = uint32(0x40200000)
+		for _, seg := range flashSegments {
+			offset := int(seg.addr - flashBase)
+			if offset < outf.Len() {
+				return fmt.Errorf("ESP8266: mapped flash segment at 0x%x overlaps image", seg.addr)
+			}
+			if offset > outf.Len() {
+				outf.Write(make([]byte, offset-outf.Len()))
+			}
+			outf.Write(seg.data)
+		}
 	}
 
 	// For ESP32: append flash-mapped segments (DROM/IROM) at page-aligned flash
