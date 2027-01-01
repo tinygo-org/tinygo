@@ -1,6 +1,6 @@
 # Publish a GitHub release from the artifacts that CI already built.
 #
-# The Build, macOS and Windows workflows build every file that a release needs
+# The Build and macOS workflows build every file that a release needs
 # when the release branch is pushed. This workflow collects the artifacts of
 # those runs for the tagged commit, so what ships is what was tested.
 #
@@ -62,7 +62,7 @@ jobs:
         # runs only.
         run: |
           sha=$(git rev-parse HEAD)
-          for workflow in build.yml build-macos.yml windows.yml; do
+          for workflow in build.yml build-macos.yml; do
             id=
             for _ in $(seq 20); do
               id=$(gh run list --workflow "$workflow" --commit "$sha" --event push --limit 1 --json databaseId --jq '.[0].databaseId')
@@ -84,18 +84,17 @@ jobs:
               exit 1
             fi
             case "$workflow" in
-              build.yml)       echo "linux=$id"   >> "$GITHUB_OUTPUT" ;;
-              build-macos.yml) echo "macos=$id"   >> "$GITHUB_OUTPUT" ;;
-              windows.yml)     echo "windows=$id" >> "$GITHUB_OUTPUT" ;;
+              build.yml)       echo "build=$id" >> "$GITHUB_OUTPUT" ;;
+              build-macos.yml) echo "macos=$id" >> "$GITHUB_OUTPUT" ;;
             esac
           done
       # The build jobs upload with `archive: false`, so the artifact is the
       # release file itself. skip-decompress keeps it that way. The Windows
       # release is a .zip, which a download would otherwise unpack.
-      - name: Download the Linux artifacts
+      - name: Download the Linux and Windows artifacts
         uses: actions/download-artifact@v8
         with:
-          run-id: ${{ steps.runs.outputs.linux }}
+          run-id: ${{ steps.runs.outputs.build }}
           github-token: ${{ github.token }}
           path: artifacts
           skip-decompress: true
@@ -103,13 +102,6 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           run-id: ${{ steps.runs.outputs.macos }}
-          github-token: ${{ github.token }}
-          path: artifacts
-          skip-decompress: true
-      - name: Download the Windows artifacts
-        uses: actions/download-artifact@v8
-        with:
-          run-id: ${{ steps.runs.outputs.windows }}
           github-token: ${{ github.token }}
           path: artifacts
           skip-decompress: true

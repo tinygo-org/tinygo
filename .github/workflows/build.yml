@@ -629,3 +629,144 @@ jobs:
       - run: go test -tags=llvm${{ env.LLVM }} -short -skip=TestErrors
       - run: go test -tags=llvm${{ env.LLVM }} -run TestTrimPath -target=darwin/amd64
       - run: make smoketest-quick XTENSA=0
+
+  build-windows:
+    runs-on: windows-2022
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - uses: ./.github/actions/submodules
+      - name: Extract TinyGo version
+        id: version
+        shell: bash
+        run: ./.github/workflows/tinygo-extract-version.sh | tee -a "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/setup-windows-build
+        id: setup
+      - name: make gen-device
+        run: make -j3 gen-device
+      - name: Build TinyGo release tarball
+        shell: bash
+        run: make build/release -j4
+      - name: Make release artifact
+        shell: bash
+        working-directory: build/release
+        run: 7z -tzip a tinygo${{ steps.version.outputs.version }}.windows-amd64.zip tinygo
+      - name: Publish release artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: tinygo${{ steps.version.outputs.version }}.windows-amd64.zip
+          path: build/release/tinygo${{ steps.version.outputs.version }}.windows-amd64.zip
+          archive: false
+      - name: Save cached Go cache
+        uses: actions/cache/save@v5
+        if: steps.setup.outputs.go-cache-hit != 'true'
+        with:
+          key: ${{ steps.setup.outputs.go-cache-key }}
+          path: |
+            C:/Users/runneradmin/AppData/Local/go-build
+            C:/Users/runneradmin/go/pkg/mod
+
+  test-windows:
+    runs-on: windows-2022
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - uses: ./.github/actions/submodules
+      - uses: ./.github/actions/setup-windows-build
+        with:
+          save-cache: "false"
+      - name: make gen-device
+        run: make -j3 gen-device
+      - name: Test TinyGo
+        shell: bash
+        run: make test GOTESTFLAGS="-short"
+
+  smoke-test-windows:
+    runs-on: windows-2022
+    needs: build-windows
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - uses: ./.github/actions/setup-scoop
+      - name: Install Dependencies
+        # Only PowerShell gets scoop's exit status, see https://github.com/ScoopInstaller/Scoop/issues/3936
+        shell: pwsh
+        run: |
+          scoop config use_external_7zip true
+          scoop install binaryen
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Install Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.28.0-rc.1'
+          cache: true
+      - name: Download TinyGo build
+        uses: actions/download-artifact@v8
+        with:
+          name: tinygo${{ needs.build-windows.outputs.version }}.windows-amd64.zip
+          path: build/
+        # This build is already unzipped.
+      - name: Smoke tests
+        shell: bash
+        run: make smoketest-quick TINYGO=$(PWD)/build/tinygo/bin/tinygo
+
+  stdlib-test-windows:
+    # Pull requests skip the stdlib tests to save Windows runners.
+    if: github.event_name != 'pull_request'
+    runs-on: windows-2022
+    needs: build-windows
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/2', '2/2']
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Install Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.28.0-rc.1'
+          cache: true
+      - name: Download TinyGo build
+        uses: actions/download-artifact@v8
+        with:
+          name: tinygo${{ needs.build-windows.outputs.version }}.windows-amd64.zip
+          path: build/
+        # This build is already unzipped.
+      - name: Test stdlib packages
+        run: make tinygo-test TINYGO=$(PWD)/build/tinygo/bin/tinygo TEST_ADDITIONAL_FLAGS=-no-debug STDLIB_TEST_FLAGS="-shard=${{ matrix.shard }}"
+
+  stdlib-wasi-test-windows:
+    if: github.event_name != 'pull_request'
+    runs-on: windows-2022
+    needs: build-windows
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/3', '2/3', '3/3']
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - uses: ./.github/actions/setup-scoop
+      - name: Install Dependencies
+        # Only PowerShell gets scoop's exit status, see https://github.com/ScoopInstaller/Scoop/issues/3936
+        shell: pwsh
+        run: |
+          scoop config use_external_7zip true
+          scoop install binaryen wasmtime@48.0.2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Install Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.28.0-rc.1'
+          cache: true
+      - name: Download TinyGo build
+        uses: actions/download-artifact@v8
+        with:
+          name: tinygo${{ needs.build-windows.outputs.version }}.windows-amd64.zip
+          path: build/
+        # This build is already unzipped.
+      - name: Test stdlib packages on wasip1
+        run: make tinygo-test-wasip1-fast TINYGO=$(PWD)/build/tinygo/bin/tinygo STDLIB_TEST_FLAGS="-shard=${{ matrix.shard }}"
