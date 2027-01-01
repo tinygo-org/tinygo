@@ -453,3 +453,7 @@ const ReadsTypeDataAttrName = "tinygo-reads-type-data"
 // NoHeapAttrName is a string function attribute set by the compiler on
 // functions with the //go:noheap pragma. LLVM ignores it.
 const NoHeapAttrName = "tinygo-noheap"
+
+// InterruptHandlerAttrName is a string function attribute set by the
+// LowerInterrupts pass on each handler passed to interrupt.New.
+const InterruptHandlerAttrName = "tinygo-interrupt-handler"

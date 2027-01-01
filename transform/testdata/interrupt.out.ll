@@ -52,10 +52,12 @@ switch.done:                                      ; preds = %entry
   ret void
 }
 
-define internal void @"(*machine.UART).handleInterrupt$bound"(i32 %0, ptr captures(none) %context) {
+define internal void @"(*machine.UART).handleInterrupt$bound"(i32 %0, ptr captures(none) %context) #0 {
 entry:
   call void @"(*machine.UART).handleInterrupt"(ptr %context, i32 %0, ptr undef)
   ret void
 }
 
 declare void @"(*machine.UART).handleInterrupt"(ptr captures(none), i32, ptr readnone captures(none))
+
+attributes #0 = { "tinygo-interrupt-handler" }
