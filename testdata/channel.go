@@ -96,6 +96,36 @@ func testMixedSelects() {
 	}
 }
 
+// Cases 0 and 1 are ready. Trying the cases in order from a random start would
+// still pick case 0 three times out of four.
+func testSelectFairness() {
+	recv, send, never := make(chan int, 1), make(chan int, 1), make(chan int)
+	var counts [4]int
+	for range 1000 {
+		select {
+		case recv <- 42:
+		default:
+		}
+		select {
+		case <-send:
+		default:
+		}
+		select {
+		case <-recv:
+			counts[0]++
+		case send <- 42:
+			counts[1]++
+		case <-never:
+			counts[2]++
+		case never <- 42:
+			counts[3]++
+		}
+	}
+	if counts[0] < 400 || counts[1] < 400 {
+		panic("select did not pick its ready cases evenly")
+	}
+}
+
 func selectMixedChannels(channels [4]chan int, nonblocking bool) (int, int, bool) {
 	if nonblocking {
 		select {
@@ -125,6 +155,7 @@ func selectMixedChannels(channels [4]chan int, nonblocking bool) (int, int, bool
 
 func main() {
 	testMixedSelects()
+	testSelectFairness()
 	println("value set by goroutine in init:", initResult)
 
 	ch := make(chan int, 2)

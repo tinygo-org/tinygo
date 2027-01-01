@@ -111,6 +111,20 @@ func (q *chanQueue) pop(chanOp uint32) *channelOp {
 	}
 }
 
+// Return whether pop would find a waiting operation, without changing the queue.
+// This function must be called with interrupts disabled and the channel lock
+// held.
+//
+//go:noheap
+func (q *chanQueue) hasWaiting() bool {
+	for node := q.first; node != nil; node = node.next {
+		if node.task.DataAtomicUint32().Load() == chanOperationWaiting {
+			return true
+		}
+	}
+	return false
+}
+
 // Remove the given to-be-removed node from the queue if it is part of the
 // queue. If there are multiple, only one will be removed.
 // This function must be called with interrupts disabled and the channel lock
@@ -254,6 +268,20 @@ func (ch *channel) bufferPop(value unsafe.Pointer) {
 
 	// Zero the value to allow the GC to collect it.
 	memzero(elemAddr, ch.elementSize)
+}
+
+// Return whether trySend (or tryRecv) would proceed now, without doing it.
+// Interrupts must be disabled and the channel lock must be held.
+//
+//go:noheap
+func (ch *channel) canProceed(send bool) bool {
+	if ch.closed {
+		return true
+	}
+	if send {
+		return ch.bufLen < ch.bufCap || ch.bufLen == 0 && ch.receivers.hasWaiting()
+	}
+	return ch.bufLen > 0 || ch.senders.hasWaiting()
 }
 
 // Try to proceed with this send operation without blocking, and return whether
@@ -617,40 +645,54 @@ func chanSelect(recvbuf unsafe.Pointer, states []chanSelectState, ops []channelO
 	selectClosed := false
 	var wake *task.Task
 
-	// Iterate over each state, and see if it can proceed.
-	// TODO: start from a random index.
-	for i, state := range states {
-		if state.ch == nil {
-			// A nil channel blocks forever, so it won't take part of the select
-			// operation.
-			continue
+	// Reservoir sampling picks each ready case with equal chance (https://go.dev/ref/spec#Select_statements).
+	// Another core may take a waiting sender or receiver first, so then pick again.
+	for {
+		chosen := -1
+		ready := uint32(0)
+		for i, state := range states {
+			if state.ch == nil {
+				// A nil channel blocks forever, so it won't take part of the select
+				// operation.
+				continue
+			}
+			if synctestIsEnabled() {
+				if state.ch.synctest != nil && state.ch.synctest != currentBubble {
+					unlockAllStates(states)
+					chanSelectLock.Unlock()
+					interrupt.Restore(mask)
+					runtimeFatal("select on synctest channel from outside bubble")
+				}
+				if state.ch.synctest == nil {
+					synctestDurable = false
+				}
+			}
+			if state.ch.canProceed(state.value != nil) {
+				ready++
+				if fastrandn(ready) == 0 {
+					chosen = i
+				}
+			}
 		}
-		if synctestIsEnabled() {
-			if state.ch.synctest != nil && state.ch.synctest != currentBubble {
-				unlockAllStates(states)
-				chanSelectLock.Unlock()
-				interrupt.Restore(mask)
-				runtimeFatal("select on synctest channel from outside bubble")
-			}
-			if state.ch.synctest == nil {
-				synctestDurable = false
-			}
+		if chosen < 0 {
+			break
 		}
 
+		state := states[chosen]
 		if state.value == nil { // chan receive
 			stateRecvbuf := state.recvbuf
 			if stateRecvbuf == nil {
 				stateRecvbuf = recvbuf
 			}
 			if received, ok, sender := state.ch.tryRecv(stateRecvbuf); received {
-				selectIndex = uint32(i)
+				selectIndex = uint32(chosen)
 				selectOk = ok
 				wake = sender
 				break
 			}
 		} else { // chan send
 			if sent, closed, receiver := state.ch.trySend(state.value); sent || closed {
-				selectIndex = uint32(i)
+				selectIndex = uint32(chosen)
 				selectClosed = closed
 				wake = receiver
 				break
