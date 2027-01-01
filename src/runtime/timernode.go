@@ -1,7 +1,7 @@
 package runtime
 
 // timerNodeFree holds nodes of finished or stopped timers, linked through
-// firingNext, so NewTimer and Reset can reuse them. It is dropped after each
+// next, so NewTimer and Reset can reuse them. It is dropped after each
 // collection, like sync.Pool before Go 1.13. Guarded by lockTimers.
 var (
 	timerNodeFree   *timerNode
@@ -29,7 +29,7 @@ func freeTimerNode(tn *timerNode) {
 	if timerNodeFreeN >= timerNodeCacheMax {
 		return
 	}
-	*tn = timerNode{firingNext: timerNodeFree}
+	*tn = timerNode{next: timerNodeFree}
 	timerNodeFree = tn
 	timerNodeFreeN++
 }
@@ -47,9 +47,9 @@ func newTimerNode() *timerNode {
 	ageTimerNodes()
 	tn := timerNodeFree
 	if tn != nil {
-		timerNodeFree = tn.firingNext
+		timerNodeFree = tn.next
 		timerNodeFreeN--
-		tn.firingNext = nil
+		tn.next = nil
 	}
 	unlockTimers(mask)
 	if tn == nil {

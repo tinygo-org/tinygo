@@ -76,22 +76,22 @@ func (bubble *synctestBubble) wakeLocked() *task.Task {
 
 func (bubble *synctestBubble) addFiringTimerLocked(tn *timerNode) {
 	tn.stopped = false
-	tn.firingNext = bubble.firingTimers
+	tn.next = bubble.firingTimers
 	bubble.firingTimers = tn
 }
 
 func (bubble *synctestBubble) removeFiringTimerLocked(tn *timerNode) {
-	for queue := &bubble.firingTimers; *queue != nil; queue = &(*queue).firingNext {
+	for queue := &bubble.firingTimers; *queue != nil; queue = &(*queue).next {
 		if *queue == tn {
-			*queue = tn.firingNext
-			tn.firingNext = nil
+			*queue = tn.next
+			tn.next = nil
 			return
 		}
 	}
 }
 
 func (bubble *synctestBubble) stopFiringTimerLocked(tim *timer) {
-	for tn := bubble.firingTimers; tn != nil; tn = tn.firingNext {
+	for tn := bubble.firingTimers; tn != nil; tn = tn.next {
 		if tn.timer == tim {
 			if tn.stopped {
 				return

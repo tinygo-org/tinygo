@@ -255,10 +255,8 @@ func scheduler(returnAtDeadlock bool) {
 				for t := sleepQueue; t != nil; t = t.Next {
 					println("    task sleeping:", t, timeUnit(t.Data))
 				}
-				if timerQueue != nil {
-					for _, tim := range timerQueue.nodes {
-						println("---   timer waiting:", tim, tim.whenTicks())
-					}
+				if tim := timerQueuePeek(); tim != nil {
+					println("---   next timer:", tim, tim.whenTicks())
 				}
 			}
 			if timeLeft > 0 {

@@ -55,6 +55,7 @@ func TestTimerStress(t *testing.T) {
 		"timer_stop_reset_race.go",
 		"timer_reserve_alloc.go",
 		"timer_reserve_alloc_multicore.go",
+		"timer_shared_growth.go",
 	}
 	type config struct {
 		name      string
