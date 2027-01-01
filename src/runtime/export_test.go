@@ -62,7 +62,7 @@ func (h *TimerHeap) Remove(t *HeapTimer) bool {
 	return h.h.remove(t) != nil
 }
 
-// Queued reports whether t still links a heap node.
+// Queued reports whether t is in a heap.
 func Queued(t *HeapTimer) bool {
 	return t.queued
 }
