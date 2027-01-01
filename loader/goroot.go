@@ -329,7 +329,8 @@ func mergeFileLinks(merges map[string]string, goSrc, tinygoSrc, dir string, over
 
 	goDir := filepath.Join(goSrc, dir)
 	goEntries, err := os.ReadDir(goDir)
-	if err != nil {
+	if err != nil && !(override.copyFiles && errors.Is(err, fs.ErrNotExist)) {
+		// Alpine ships GOROOT without testdata.
 		return err
 	}
 	goFiles := make(map[string]bool)
@@ -370,11 +371,23 @@ func mergeFileLinks(merges map[string]string, goSrc, tinygoSrc, dir string, over
 	return nil
 }
 
-// listGorootRenamedFiles returns the GOROOT files with renamed declarations,
-// keyed by their path in the merged GOROOT.
+// listGorootRenamedFiles returns the GOROOT files that are copied or have
+// renamed declarations, keyed by their path in the merged GOROOT.
 func listGorootRenamedFiles(goroot string, overrides map[string]gorootOverride, merge map[string]string) (map[string][]byte, error) {
 	generated := make(map[string][]byte)
 	for dir, override := range overrides {
+		if override.copyFiles {
+			for dst, src := range merge {
+				if filepath.Dir(dst) != filepath.Join("src", dir) {
+					continue
+				}
+				data, err := os.ReadFile(src)
+				if err != nil {
+					return nil, err
+				}
+				generated[dst] = data
+			}
+		}
 		byFile := make(map[string]map[string]string)
 		for _, r := range override.renames {
 			if byFile[r.file] == nil {
@@ -484,6 +497,10 @@ type gorootOverride struct {
 	addFiles  []string // gorootMergeFiles without testsOnly: TinyGo files to link
 	keepFiles []string // gorootMergeFiles with testsOnly: GOROOT non-test files to link
 
+	// copyFiles copies the GOROOT files, because go:embed rejects links. The
+	// directory must not contain Go files or subdirectories (gorootMergeFiles only).
+	copyFiles bool
+
 	// renames lists GOROOT declarations to rename so that a TinyGo file can
 	// wrap or replace them (gorootMergeFiles only).
 	renames []declRename
@@ -530,6 +547,7 @@ func addOverride(paths map[string]gorootOverride, dir string, o gorootOverride) 
 	old.addFiles = append(slices.Clip(old.addFiles), o.addFiles...)
 	old.keepFiles = append(slices.Clip(old.keepFiles), o.keepFiles...)
 	old.renames = append(slices.Clip(old.renames), o.renames...)
+	old.copyFiles = old.copyFiles || o.copyFiles
 	paths[dir] = old
 }
 
