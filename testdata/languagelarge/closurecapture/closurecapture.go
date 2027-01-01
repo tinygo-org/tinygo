@@ -1,4 +1,4 @@
-package main
+package closurecapture
 
 // Closures whose captured variables may or may not be passed by value. Each
 // case checks that the closure sees the same value as with a heap cell.
@@ -10,7 +10,7 @@ import (
 
 type N int
 
-func (n *N) Inc() { *n++ }
+func (n *N) Inc()    { *n++ }
 func (n N) Get() int { return int(n) }
 
 type P struct{ a, b int }
@@ -251,7 +251,7 @@ func keptPointers() {
 	}
 }
 
-func main() {
+func Test() {
 	println(recursive(), branch(true), branch(false), named())
 	println(methodValue(), methodValueCopy(), addrTaken(), twoClosures(), nested())
 	pointers()
