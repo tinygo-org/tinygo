@@ -71,6 +71,12 @@ jobs:
         env:
           BASE_SHA: ${{ steps.pr.outputs.base_sha }}
         run: git checkout --force "$BASE_SHA"
+      - name: Install Go for the dev branch
+        if: steps.base-cache.outputs.cache-hit != 'true'
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
       - uses: ./.github/actions/submodules-base
         if: steps.base-cache.outputs.cache-hit != 'true'
       - name: Prepare dev build
