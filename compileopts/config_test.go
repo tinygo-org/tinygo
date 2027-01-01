@@ -211,3 +211,30 @@ func TestLDFlagsWasmStackSize(t *testing.T) {
 		t.Fatalf("unexpected stack-size in LDFlags for scheduler=asyncify, got %v", got)
 	}
 }
+
+func TestLargeStack(t *testing.T) {
+	for _, tc := range []struct {
+		options       Options
+		largeStack    bool
+		maxStackAlloc uint64
+	}{
+		{Options{GOOS: "linux", GOARCH: "amd64"}, true, 1024},
+		{Options{Target: "wasip1"}, true, 1024},
+		{Options{Target: "wasip1", StackSize: 8192}, false, 256},
+		{Options{Target: "arduino-uno"}, false, 256},
+		{Options{Target: "pico"}, false, 256},
+		{Options{Target: "pico", StackSize: 16384}, true, 1024},
+	} {
+		target, err := LoadTarget(&tc.options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		config := &Config{Options: &tc.options, Target: target}
+		if got := config.LargeStack(); got != tc.largeStack {
+			t.Errorf("LargeStack() for %s with stack size %d = %t, want %t", config.Triple(), config.StackSize(), got, tc.largeStack)
+		}
+		if got := config.MaxStackAlloc(); got != tc.maxStackAlloc {
+			t.Errorf("MaxStackAlloc() for %s with stack size %d = %d, want %d", config.Triple(), config.StackSize(), got, tc.maxStackAlloc)
+		}
+	}
+}
