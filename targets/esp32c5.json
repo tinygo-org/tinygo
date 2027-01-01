@@ -3,7 +3,7 @@
 		"riscv32"
 	],
 	"inheritable-only": true,
-	"features": "+32bit,+a,+c,+m,+zaamo,+zalrsc,+zmmul,-relax",
+	"features": ["+32bit", "+a", "+c", "+m", "+zaamo", "+zalrsc", "+zmmul", "-relax"],
 	"build-tags": [
 		"esp32c5",
 		"esp",

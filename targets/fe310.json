@@ -4,7 +4,7 @@
 	],
 	"inheritable-only": true,
 	"cpu": "sifive-e31",
-	"features": "+32bit,+a,+c,+m,+zaamo,+zalrsc,+zmmul,-relax",
+	"features": ["+32bit", "+a", "+c", "+m", "+zaamo", "+zalrsc", "+zmmul", "-relax"],
 	"build-tags": [
 		"fe310",
 		"sifive",
