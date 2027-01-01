@@ -1,6 +1,8 @@
 module github.com/tinygo-org/tinygo
 
-go 1.26.0
+go 1.27
+
+toolchain go1.27.5
 
 require (
 	github.com/aykevl/go-wasm v0.0.2-0.20250317121156-42b86c494139
