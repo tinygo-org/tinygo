@@ -1021,7 +1021,9 @@ func Debug(debugger, pkgName string, debuggerArgs []string, ocdOutput bool, opti
 		if port != "" {
 			// Native programs leave out the triple. lldb reads the architecture
 			// from the binary, and a musl triple selects remote-linux, see #7407.
-			params = append(params, "--arch", config.Triple())
+			// LLDB has no thumbv8m architecture, only armv8m.
+			arch := strings.Replace(config.Triple(), "thumbv8m", "armv8m", 1)
+			params = append(params, "--arch", arch)
 			if strings.HasPrefix(port, ":") {
 				params = append(params, "-o", "gdb-remote "+port[1:])
 			} else {
