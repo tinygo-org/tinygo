@@ -8,6 +8,16 @@ zero storage: true false
 zero floats: true false
 zero mixed: true false
 blank oversized: true false
+# closurecapture
+named sees 5
+55 3 -1 42
+3 14 9 100 4
+pointers 1180
+285 1 s 2 3
+24 12 60 4
+kept 0 0
+kept 1 10
+kept 2 20
 # localtypes
 ok: issue5180 TestCopy1
 ok: issue5180 TestCopyIgnoreNilMembers
