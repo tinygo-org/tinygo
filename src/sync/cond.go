@@ -1,109 +1,109 @@
 package sync
 
-import (
-	"internal/task"
-	"unsafe"
-)
+import "internal/task"
 
 // Cond is a condition variable.
 type Cond struct {
 	L Locker
 
-	blocked task.Stack
-	lock    task.PMutex
-}
+	lock task.PMutex
 
-// A waiting task stores one of these states in Task.Data.
-// Signal schedules only a task that has reached condBlocked.
-const (
-	condWaiting = iota
-	condCommitting
-	condSignaled
-	condBlocked
-)
+	// Each Wait call takes the ticket wait and is woken once notify has passed
+	// it. Both can wrap around.
+	wait   uint32
+	notify uint32
+
+	// Paused tasks, oldest first. Task.Data holds the ticket.
+	head, tail *task.Task
+}
 
 func NewCond(l Locker) *Cond {
 	return &Cond{L: l}
 }
 
-func (c *Cond) trySignal() bool {
-	// Pop a blocked task off of the stack, and schedule it if applicable.
-	t := c.blocked.Pop()
-	if t != nil {
-		if t.SynctestBubble != nil && task.Current().SynctestBubble != t.SynctestBubble {
-			runtimeFatal("semaphore wake of synctest goroutine from outside bubble")
-		}
-		dataPtr := (*task.Uint32)(unsafe.Pointer(&t.Data))
-
-		if dataPtr.Swap(condSignaled) == condBlocked {
-			scheduleTask(t)
-		}
-		return true
-	}
-
-	// There was nothing to signal.
-	return false
-}
-
 func (c *Cond) Signal() {
 	c.lock.Lock()
-	c.trySignal()
+	if c.notify == c.wait {
+		c.lock.Unlock()
+		return
+	}
+	ticket := c.notify
+	c.notify++
+
+	// A waiter that is not in the list has yet to check its ticket.
+	var prev *task.Task
+	t := c.head
+	for t != nil && t.DataUint32() != ticket {
+		prev, t = t, t.Next
+	}
+	if t != nil {
+		if prev == nil {
+			c.head = t.Next
+		} else {
+			prev.Next = t.Next
+		}
+		if c.tail == t {
+			c.tail = prev
+		}
+	}
 	c.lock.Unlock()
+	if t != nil {
+		wakeCondWaiter(t)
+	}
 }
 
 func (c *Cond) Broadcast() {
-	// Signal everything.
 	c.lock.Lock()
-	for c.trySignal() {
-	}
+	t := c.head
+	c.head, c.tail = nil, nil
+	c.notify = c.wait
 	c.lock.Unlock()
+	for t != nil {
+		next := t.Next
+		wakeCondWaiter(t)
+		t = next
+	}
+}
+
+func wakeCondWaiter(t *task.Task) {
+	if t.SynctestBubble != nil && task.Current().SynctestBubble != t.SynctestBubble {
+		runtimeFatal("semaphore wake of synctest goroutine from outside bubble")
+	}
+	t.Next = nil
+	scheduleTask(t)
 }
 
 func (c *Cond) Wait() {
-	// Mark us as not yet signalled or sleeping.
-	t := task.Current()
-	dataPtr := (*task.Uint32)(unsafe.Pointer(&t.Data))
-	dataPtr.Store(condWaiting)
-
-	// Add us to the list of waiting goroutines.
 	c.lock.Lock()
-	c.blocked.Push(t)
+	ticket := c.wait
+	c.wait++
 	c.lock.Unlock()
 
-	transition := synctestBlockBegin(t)
-
-	// Temporarily unlock L.
+	// Unlock can block, so the task must not be in the list yet.
 	c.L.Unlock()
-
-	// Re-acquire the lock before returning.
 	defer c.L.Lock()
 
-	// Commit to blocking unless a signal arrived while unlocking.
-	if !dataPtr.CompareAndSwap(condWaiting, condCommitting) {
-		if transition {
-			synctestBlockEnd(t, false)
-		}
+	c.lock.Lock()
+	if int32(ticket-c.notify) < 0 {
+		// Already signaled.
+		c.lock.Unlock()
 		return
 	}
-
-	if transition {
-		if !synctestBlockCommit(t, dataPtr, condCommitting, condBlocked) {
-			return
-		}
-	} else if !dataPtr.CompareAndSwap(condCommitting, condBlocked) {
-		return
+	t := task.Current()
+	t.SetDataUint32(ticket)
+	t.Next = nil
+	if c.tail == nil {
+		c.head = t
+	} else {
+		c.tail.Next = t
 	}
+	c.tail = t
+	if t.SynctestBubble != nil {
+		synctestBlock(t)
+	}
+	c.lock.Unlock()
 	task.Pause()
 }
 
 //go:linkname scheduleTask runtime.scheduleTask
 func scheduleTask(*task.Task)
-
-//go:linkname synctestBlockBegin runtime.synctestBlockBegin
-func synctestBlockBegin(*task.Task) bool
-
-//go:linkname synctestBlockEnd runtime.synctestBlockEnd
-func synctestBlockEnd(*task.Task, bool)
-
-//go:linkname synctestBlockCommit runtime.synctestBlockCommit
-func synctestBlockCommit(*task.Task, *task.Uint32, uint32, uint32) bool
