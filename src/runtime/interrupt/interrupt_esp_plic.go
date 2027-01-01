@@ -9,6 +9,9 @@ import (
 	_ "unsafe"
 )
 
+// numCores counts the HP core only. Go code does not run on the LP core.
+const numCores = 1
+
 // Enable registers a CPU interrupt.
 // The ESP32-C6 and ESP32-H2 have 31 CPU independent interrupts (1..31).
 func (i Interrupt) Enable() error {

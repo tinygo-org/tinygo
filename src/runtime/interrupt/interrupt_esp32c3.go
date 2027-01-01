@@ -7,6 +7,8 @@ import (
 	"device/riscv"
 )
 
+const numCores = 1
+
 // enableLine enables CPU interrupt line num as a rising edge interrupt with
 // the default priority.
 func enableLine(num uintptr) {
