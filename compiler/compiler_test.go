@@ -492,6 +492,81 @@ func TestPragmaSourceBodies(t *testing.T) {
 	})
 }
 
+// TestRangeFuncInlining checks which calls of range-over-func loops are marked
+// alwaysinline, so that they are inlined before the escape analysis.
+func TestRangeFuncInlining(t *testing.T) {
+	t.Parallel()
+	alwaysInline := llvm.AttributeKindID("alwaysinline")
+	for _, opt := range []string{"", "z", "2"} {
+		t.Run("opt="+opt, func(t *testing.T) {
+			mod, errs := testCompilePackage(t, &compileopts.Options{Target: "wasm", Opt: opt}, "rangefunc.go")
+			if len(errs) != 0 {
+				for _, err := range errs {
+					t.Error(err)
+				}
+				return
+			}
+			defer mod.Dispose()
+			if err := llvm.VerifyModule(mod, llvm.ReturnStatusAction); err != nil {
+				t.Error(err)
+			}
+
+			// marked lists the -opt levels that mark the call or function. An
+			// empty callee name means the indirect call of the iterator.
+			for _, tc := range []struct {
+				fn, callee, marked string
+			}{
+				{"main.lastIndex", "main.backward", "z2"},
+				{"main.lastIndex", "", "z2"},
+				{"main.sumTwice", "main.twice", "z2"},
+				{"main.sumOnce", "main.once", ""},
+				{"main.recoverEach", "main.backward", "z2"},
+				{"main.thrice", "main.count", "z2"},
+				{"main.sumThrice", "main.thrice", "2"},
+			} {
+				call := findCall(t, mod.NamedFunction(tc.fn), tc.callee)
+				got := !call.GetCallSiteEnumAttribute(-1, alwaysInline).IsNil()
+				if want := opt != "" && strings.Contains(tc.marked, opt); got != want {
+					t.Errorf("call of %q in %s: got alwaysinline %v, want %v", tc.callee, tc.fn, got, want)
+				}
+			}
+			for _, tc := range []struct {
+				fn, marked string
+			}{
+				{"main.lastIndex$1", "z2"},
+				{"main.sumTwice$1", ""},
+				{"main.sumOnce$1", ""},
+				{"main.recoverEach$1", ""},
+				{"main.thrice$1", "z2"},
+			} {
+				got := !mod.NamedFunction(tc.fn).GetEnumFunctionAttribute(alwaysInline).IsNil()
+				if want := opt != "" && strings.Contains(tc.marked, opt); got != want {
+					t.Errorf("%s: got alwaysinline %v, want %v", tc.fn, got, want)
+				}
+			}
+		})
+	}
+}
+
+// findCall returns the first call in fn of the named function, or the first
+// indirect call if name is empty.
+func findCall(t *testing.T, fn llvm.Value, name string) llvm.Value {
+	t.Helper()
+	for bb := fn.FirstBasicBlock(); !bb.IsNil(); bb = llvm.NextBasicBlock(bb) {
+		for inst := bb.FirstInstruction(); !inst.IsNil(); inst = llvm.NextInstruction(inst) {
+			if inst.IsACallInst().IsNil() {
+				continue
+			}
+			callee := inst.CalledValue()
+			if name == "" && callee.IsAFunction().IsNil() || name != "" && callee.Name() == name {
+				return inst
+			}
+		}
+	}
+	t.Fatalf("no call of %q in %s", name, fn.Name())
+	return llvm.Value{}
+}
+
 func TestOptimizedLargeAggregateABI(t *testing.T) {
 	options := &compileopts.Options{Target: "wasm"}
 	mod, errs := testCompilePackage(t, options, "large-optimized.go")
@@ -1190,6 +1265,9 @@ func testCompileImportedPackage(t *testing.T, options *compileopts.Options, file
 		PanicUnwind:        config.PanicUnwind(),
 		Debug:              debug,
 		Optimized:          options.Opt != "" && config.Optimized(),
+	}
+	if options.Opt != "" {
+		_, compilerConfig.SpeedLevel, compilerConfig.SizeLevel = config.OptLevel()
 	}
 	machine, err := NewTargetMachine(compilerConfig)
 	if err != nil {

@@ -914,3 +914,202 @@ func (b *builder) collapseFormalParamInternal(t llvm.Type, fields []llvm.Value) 
 		return fields[0], fields[1:]
 	}
 }
+
+// rangeFuncPlan says which calls of a range-over-func loop are inlined before
+// the escape analysis. Otherwise the loop body escapes through the indirect
+// yield call, and with it the loop variables and the iterator state. Go inlines
+// these calls too.
+type rangeFuncPlan struct {
+	iterators   []*ssa.Function // the functions the loop body is passed to
+	constructor *ssa.Call       // the call that returned the iterator, if any
+	inlineBody  bool            // whether the loop body is inlined too
+}
+
+// maxRangeFuncSize is the size a function gets while its own size is being
+// computed, so that a recursive iterator is never inlined into itself.
+const maxRangeFuncSize = 1 << 20
+
+// rangeFuncBudget returns how large the inlined iterator of a loop may be, in
+// SSA instructions and with the loops it inlines itself. Every loop gets its
+// own copy. In a program with 40 loops over one iterator on cortex-m-qemu, an
+// iterator of 41 instructions made the binary 19% smaller at -opt=z and one of
+// 73 made it 24% bigger, so the limits for -opt=z and -opt=s stay below where
+// that turns.
+func (c *context) rangeFuncBudget() int {
+	switch c.SizeLevel {
+	case 0:
+		return 320
+	case 1:
+		return 60
+	default:
+		return 40
+	}
+}
+
+// planRangeFunc returns how to inline the range-over-func loop of call, and
+// how many SSA instructions that adds. It returns false if call is not such a
+// loop, or if the iterator is unknown, too large or must not be inlined.
+func (c *context) planRangeFunc(call *ssa.CallCommon) (plan rangeFuncPlan, size int, ok bool) {
+	if call.IsInvoke() || len(call.Args) != 1 {
+		return plan, 0, false
+	}
+	body, ok := call.Args[0].(*ssa.MakeClosure)
+	if !ok || body.Fn.(*ssa.Function).Synthetic != "range-over-func yield" {
+		return plan, 0, false
+	}
+	if fn := call.StaticCallee(); fn != nil {
+		plan.iterators = []*ssa.Function{fn}
+	} else if plan.constructor, ok = call.Value.(*ssa.Call); ok {
+		plan.iterators = returnedLiterals(plan.constructor.Call.StaticCallee())
+	}
+	if plan.iterators == nil {
+		return plan, 0, false
+	}
+	if plan.constructor != nil {
+		fn := plan.constructor.Call.StaticCallee()
+		if !c.canInline(fn) {
+			return plan, 0, false
+		}
+		size += c.inlinedSize(fn)
+	}
+	plan.inlineBody = c.canInline(body.Fn.(*ssa.Function))
+	for _, iterator := range plan.iterators {
+		if !c.canInline(iterator) {
+			return plan, 0, false
+		}
+		size += c.inlinedSize(iterator)
+		plan.inlineBody = plan.inlineBody && callsYieldOnce(iterator)
+	}
+	if size > c.rangeFuncBudget() {
+		return plan, 0, false
+	}
+	// The loop body is inlined when every iterator calls it from one place,
+	// as Go favors inlining a closure that is called once. It is not copied.
+	if plan.inlineBody {
+		size += c.inlinedSize(body.Fn.(*ssa.Function))
+	}
+	return plan, size, true
+}
+
+// returnedLiterals returns the function literals that fn returns, such as the
+// iterator of slices.Backward. It returns nil if fn returns anything else.
+func returnedLiterals(fn *ssa.Function) (literals []*ssa.Function) {
+	if fn == nil {
+		return nil
+	}
+	for _, block := range fn.Blocks {
+		ret, ok := block.Instrs[len(block.Instrs)-1].(*ssa.Return)
+		if !ok {
+			continue
+		}
+		if len(ret.Results) != 1 {
+			return nil
+		}
+		result := ret.Results[0]
+		// The literal is usually converted to iter.Seq or iter.Seq2.
+		if conversion, ok := result.(*ssa.ChangeType); ok {
+			result = conversion.X
+		}
+		if closure, ok := result.(*ssa.MakeClosure); ok {
+			result = closure.Fn
+		}
+		literal, ok := result.(*ssa.Function)
+		if !ok || literal.Parent() == nil {
+			return nil
+		}
+		literals = append(literals, literal)
+	}
+	return literals
+}
+
+// inlinedSize returns how many SSA instructions fn adds where it is inlined,
+// with the range-over-func loops in it that are inlined too.
+func (c *context) inlinedSize(fn *ssa.Function) int {
+	if size, ok := c.rangeFuncSizes[fn]; ok {
+		return size
+	}
+	c.rangeFuncSizes[fn] = maxRangeFuncSize
+	size := 0
+	for _, block := range fn.Blocks {
+		for _, instr := range block.Instrs {
+			switch instr := instr.(type) {
+			case *ssa.DebugRef:
+				continue
+			case *ssa.Call:
+				if _, added, ok := c.planRangeFunc(&instr.Call); ok {
+					size += added
+				}
+			}
+			size++
+		}
+	}
+	size = min(size, maxRangeFuncSize)
+	c.rangeFuncSizes[fn] = size
+	return size
+}
+
+// canInline reports whether fn may be inlined. It may not be if it is marked
+// //go:noinline, or if it calls recover, which only works in the deferred
+// function itself.
+func (c *context) canInline(fn *ssa.Function) bool {
+	if c.getFunctionInfo(fn).inline() == inlineNone {
+		return false
+	}
+	for _, block := range fn.Blocks {
+		for _, instr := range block.Instrs {
+			call, ok := instr.(ssa.CallInstruction)
+			if !ok {
+				continue
+			}
+			if builtin, ok := call.Common().Value.(*ssa.Builtin); ok && builtin.Name() == "recover" {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// inlineRangeFunc marks the calls of a range-over-func loop alwaysinline, as
+// planned by planRangeFunc. The call that returned the iterator is inlined
+// first, which makes the call of the iterator direct.
+func (b *builder) inlineRangeFunc(call, callee llvm.Value, instr *ssa.CallCommon, plan rangeFuncPlan) {
+	alwaysInline := b.ctx.CreateEnumAttribute(llvm.AttributeKindID("alwaysinline"), 0)
+	markCall := func(call, fn llvm.Value) {
+		// Don't inline a wrapper that catches a panic.
+		if !call.IsACallInst().IsNil() && call.CalledValue() == fn {
+			call.AddCallSiteAttribute(-1, alwaysInline)
+		}
+	}
+	markCall(call, callee)
+	if plan.constructor != nil {
+		_, fn := b.getFunction(plan.constructor.Call.StaticCallee())
+		markCall(b.getValue(plan.constructor, getPos(plan.constructor)), fn)
+	}
+	if plan.inlineBody {
+		_, body := b.getFunction(instr.Args[0].(*ssa.MakeClosure).Fn.(*ssa.Function))
+		body.AddFunctionAttr(alwaysInline)
+	}
+}
+
+// callsYieldOnce reports whether iterator calls its yield function from one
+// place and does nothing else with it.
+func callsYieldOnce(iterator *ssa.Function) bool {
+	if len(iterator.Params) != 1 {
+		return false
+	}
+	yield := iterator.Params[0]
+	calls := 0
+	for _, instr := range *yield.Referrers() {
+		switch instr := instr.(type) {
+		case *ssa.DebugRef:
+		case *ssa.Call:
+			if instr.Call.Value != yield {
+				return false
+			}
+			calls++
+		default:
+			return false
+		}
+	}
+	return calls == 1
+}

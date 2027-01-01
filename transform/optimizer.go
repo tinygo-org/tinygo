@@ -112,6 +112,13 @@ func Optimize(mod llvm.Module, config *compileopts.Config) []error {
 	}
 
 	if speedLevel > 0 {
+		// Inline the calls that the compiler marked alwaysinline, such as the
+		// calls of range-over-func loops, so that the escape analysis sees
+		// through them. The call graph inliner also inlines calls that become
+		// direct while inlining, such as the yield call of an inlined iterator.
+		if err := mod.RunPasses("cgscc(inline<only-mandatory>)", llvm.TargetMachine{}, opts); err != nil {
+			return []error{fmt.Errorf("could not inline marked calls: %w", err)}
+		}
 		OptimizeAllocs(mod, nil, config.MaxStackAlloc(), config.LargeStack(), nil)
 	}
 

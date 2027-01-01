@@ -51,6 +51,7 @@ type Config struct {
 	BuildMode       string
 	CodeModel       string
 	RelocationModel string
+	SpeedLevel      int
 	SizeLevel       int
 	TinyGoVersion   string // for llvm.ident
 	TrimPath        bool
@@ -107,6 +108,7 @@ type context struct {
 	globalInfos                 map[*ssa.Global]globalInfo
 	pragmaErrors                map[*ast.Comment]bool
 	callProperties              map[*ssa.Function]functionCallProperties
+	rangeFuncSizes              map[*ssa.Function]int // see inlinedSize
 	asyncifyCatchers            map[llvm.Type]llvm.Value
 	directCatchers              map[llvm.Value]llvm.Value
 	indirectCatchers            map[llvm.Type]llvm.Value
@@ -139,6 +141,7 @@ func newContext(moduleName string, machine llvm.TargetMachine, config *Config, d
 		globalInfos:      map[*ssa.Global]globalInfo{},
 		pragmaErrors:     map[*ast.Comment]bool{},
 		callProperties:   map[*ssa.Function]functionCallProperties{},
+		rangeFuncSizes:   map[*ssa.Function]int{},
 		asyncifyCatchers: map[llvm.Type]llvm.Value{},
 		directCatchers:   map[llvm.Value]llvm.Value{},
 		indirectCatchers: map[llvm.Type]llvm.Value{},
@@ -3295,7 +3298,13 @@ func (b *builder) createFunctionCall(instr *ssa.CallCommon) (llvm.Value, error) 
 		return result, nil
 	}
 
-	return b.createInvoke(calleeType, callee, params, "", instr), nil
+	call := b.createInvoke(calleeType, callee, params, "", instr)
+	if b.SpeedLevel > 0 {
+		if plan, _, ok := b.planRangeFunc(instr); ok {
+			b.inlineRangeFunc(call, callee, instr, plan)
+		}
+	}
+	return call, nil
 }
 
 // getValue returns the LLVM value of a constant, function value, global, or
