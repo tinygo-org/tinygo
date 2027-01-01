@@ -1,6 +1,6 @@
 {
 	"inherits": ["cortex-m4"],
-	"build-tags": ["teensy32", "teensy", "mk20d7", "nxp", "machine.uart", "machine.i2c"],
+	"build-tags": ["teensy32", "teensy", "mk20d7", "nxp", "machine.uart", "machine.i2c", "tinygo.pow10"],
 	"serial": "uart",
 	"linkerscript": "targets/nxpmk20d7.ld",
 	"extra-files": [

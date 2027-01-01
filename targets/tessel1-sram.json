@@ -1,6 +1,6 @@
 {
 	"inherits": ["lpc18xx"],
-	"build-tags": ["tessel1"],
+	"build-tags": ["tessel1", "tinygo.pow10"],
 	"serial": "uart",
 	"linkerscript": "targets/tessel1-sram.ld",
 	"flash-command": "dfu-util -w -d 1d50:6097 -a 1 -D {bin}"

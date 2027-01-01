@@ -368,3 +368,26 @@ func TestGorootCopyFiles(t *testing.T) {
 	}
 	create()
 }
+
+func TestPow10Tag(t *testing.T) {
+	for _, tc := range []struct {
+		target string
+		tags   []string
+		want   bool
+	}{
+		{"pico", nil, false},
+		{"pico", []string{"tinygo.pow10"}, true},
+		{"microbit", nil, true},
+		{"arduino", nil, true},
+	} {
+		options := &compileopts.Options{Target: tc.target, Tags: tc.tags}
+		spec, err := compileopts.LoadTarget(options)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.target, err)
+		}
+		config := &compileopts.Config{Options: options, Target: spec}
+		if _, got := pathsToOverride(config)["internal/strconv/"]; got != tc.want {
+			t.Errorf("%s with tags %v: internal/strconv overridden = %v, want %v", tc.target, tc.tags, got, tc.want)
+		}
+	}
+}

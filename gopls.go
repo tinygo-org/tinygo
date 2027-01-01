@@ -26,11 +26,11 @@ Arguments after the TinyGo flags go to gopls. Put -- before gopls flags.
 // targetGoEnv returns the go tool environment for config, with the TinyGo
 // build tags in GOFLAGS.
 func targetGoEnv(config *compileopts.Config) ([]string, error) {
-	config.GoMinorVersion = 0 // the go tool adds the go1.x tags itself
 	env, err := loader.GoEnv(config)
 	if err != nil {
 		return nil, err
 	}
+	config.GoMinorVersion = 0 // the go tool adds the go1.x tags itself
 	if config.GOARM() != "" && config.GOARCH() == "arm" {
 		env = append(env, "GOARM="+config.GOARM())
 	}

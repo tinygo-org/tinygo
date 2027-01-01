@@ -20,22 +20,29 @@ func tinygoCommand(t *testing.T, dir string, args ...string) *exec.Cmd {
 }
 
 func TestEnvTarget(t *testing.T) {
-	out, err := tinygoCommand(t, ".", "env", "-target=pico", "-json").CombinedOutput()
-	if err != nil {
-		t.Fatalf("%v:\n%s", err, out)
-	}
-	var env map[string]string
-	if err := json.Unmarshal(out, &env); err != nil {
-		t.Fatalf("%v:\n%s", err, out)
-	}
-	if env["GOARCH"] != "arm" {
-		t.Errorf("GOARCH = %q, want arm", env["GOARCH"])
-	}
-	if !strings.Contains(env["GOFLAGS"], "rp2040") || strings.Contains(env["GOFLAGS"], "go1.") {
-		t.Errorf("unexpected GOFLAGS %q", env["GOFLAGS"])
-	}
-	if _, err := os.Stat(filepath.Join(env["GOROOT"], "src", "machine")); err != nil {
-		t.Errorf("GOROOT has no machine package: %v", err)
+	for _, tc := range []struct{ target, tag string }{
+		{"pico", "rp2040"},
+		{"microbit", "tinygo.pow10"}, // the merged GOROOT depends on the Go version
+	} {
+		t.Run(tc.target, func(t *testing.T) {
+			out, err := tinygoCommand(t, ".", "env", "-target="+tc.target, "-json").CombinedOutput()
+			if err != nil {
+				t.Fatalf("%v:\n%s", err, out)
+			}
+			var env map[string]string
+			if err := json.Unmarshal(out, &env); err != nil {
+				t.Fatalf("%v:\n%s", err, out)
+			}
+			if env["GOARCH"] != "arm" {
+				t.Errorf("GOARCH = %q, want arm", env["GOARCH"])
+			}
+			if !strings.Contains(env["GOFLAGS"], tc.tag) || strings.Contains(env["GOFLAGS"], "go1.") {
+				t.Errorf("unexpected GOFLAGS %q", env["GOFLAGS"])
+			}
+			if _, err := os.Stat(filepath.Join(env["GOROOT"], "src", "machine")); err != nil {
+				t.Errorf("GOROOT has no machine package: %v", err)
+			}
+		})
 	}
 }
 

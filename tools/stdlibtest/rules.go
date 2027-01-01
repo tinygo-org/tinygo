@@ -603,6 +603,10 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 		"TestTypeOfTypeOf",
 		"TestValuePointerAndUnsafePointer",
 	)
+	if baremetal {
+		// Test the small pow10 table here. Other targets test the upstream table.
+		r.tag("internal/strconv", "tinygo.pow10")
+	}
 	r.skipTests("slices", "TestGrow", "TestInsert", "TestConcat")
 	r.skipTests("sort", "TestSearchWrappersDontAlloc")
 	r.skipTests("strconv", "TestCountMallocs")

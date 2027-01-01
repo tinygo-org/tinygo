@@ -52,6 +52,11 @@ sizediff: $(if $(wildcard $(ESPRADIO)/go.mod),sizediff-espradio)
 	$(TINYGO) build -size short -o $(SIZEDIFF_OUT) -opt=2 -target=cortex-m-qemu   examples/size/init-strings
 	$(TINYGO) build -size short -o $(SIZEDIFF_OUT) -opt=z -target=cortex-m-qemu   examples/size/reflect-call
 	$(TINYGO) build -size short -o $(SIZEDIFF_OUT) -opt=2 -target=cortex-m-qemu   examples/size/reflect-call
+	$(TINYGO) build -size short -o $(SIZEDIFF_OUT) -opt=z -target=arduino         examples/size/format-float
+	$(TINYGO) build -size short -o $(SIZEDIFF_OUT) -opt=z -target=cortex-m-qemu   examples/size/format-float
+	$(TINYGO) build -size short -o $(SIZEDIFF_OUT) -opt=z -target=cortex-m-qemu -tags=tinygo.pow10 examples/size/format-float
+	$(TINYGO) build -size short -o $(SIZEDIFF_OUT) -opt=z -target=riscv-qemu      examples/size/format-float
+	$(TINYGO) build -size short -o $(SIZEDIFF_OUT) -opt=z -target=riscv-qemu -tags=tinygo.pow10 examples/size/format-float
 	$(TINYGO) build -size short -o $(SIZEDIFF_OUT) -opt=z -target=arduino         examples/size/interface-embed
 	$(TINYGO) build -size short -o $(SIZEDIFF_OUT) -opt=z -target=cortex-m-qemu   examples/size/interface-embed
 	$(TINYGO) build -size short -o $(SIZEDIFF_OUT) -opt=z -target=riscv-qemu      examples/size/interface-embed
