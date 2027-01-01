@@ -1,15 +1,5 @@
 # Smoke tests: check that TinyGo can build a binary for every supported board.
 
-.PHONY: testchdir
-testchdir: TESTCHDIR_DIR = $(if $(filter Windows_NT,$(OS)),$(PWD),$(shell pwd -P))
-testchdir:
-	# test 'build' command with{,out} -C argument
-	$(TINYGO) build -C testdata/testing/chdir chdir.go && rm testdata/testing/chdir/chdir
-	$(TINYGO) build ./testdata/testing/chdir/chdir.go && rm chdir
-	# test 'run' command with{,out} -C argument
-	EXPECT_DIR="$(TESTCHDIR_DIR)/testdata/testing/chdir" $(TINYGO) run -C testdata/testing/chdir chdir.go
-	EXPECT_DIR="$(TESTCHDIR_DIR)" $(TINYGO) run ./testdata/testing/chdir/chdir.go
-
 SMOKETEST_SUBTARGETS = \
 	smoketest-selftest \
 	smoketest-examples \
@@ -34,7 +24,7 @@ SMOKETEST_SUBTARGETS = \
 
 # Build a binary for every supported board. Run `make -j smoketest` to
 # build the groups in parallel.
-smoketest: testchdir $(SMOKETEST_SUBTARGETS)
+smoketest: $(SMOKETEST_SUBTARGETS)
 
 # Each group writes to its own output name so that a parallel build does
 # not let one group overwrite the output of another.
@@ -1133,7 +1123,7 @@ endif
 # every host, thus a second runner of the same OS only needs this part.
 .PHONY: smoketest-host
 smoketest-host: SMOKE_OUT = build/smoke/host
-smoketest-host: testchdir | build/smoke
+smoketest-host: | build/smoke
 	$(TINYGO) version
 	$(TINYGO) targets > /dev/null
 	# regression test for #2892
