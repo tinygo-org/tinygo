@@ -27,7 +27,8 @@ func spawnSupportsSys(sys *syscall.SysProcAttr) bool {
 		!sys.Setctty && !sys.Noctty && sys.Ctty == 0 && !sys.Foreground &&
 		sys.Pdeathsig == 0 && sys.Cloneflags == 0 && sys.Unshareflags == 0 &&
 		sys.UidMappings == nil && sys.GidMappings == nil && !sys.GidMappingsEnableSetgroups &&
-		sys.AmbientCaps == nil && !sys.UseCgroupFD && sys.CgroupFD == 0 && sys.PidFD == nil
+		sys.AmbientCaps == nil && !sys.UseCgroupFD && sys.CgroupFD == 0 && sys.PidFD == nil &&
+		spawnSupportsSysGo128(sys)
 }
 
 // spawnKeepFd keeps fd open in the child. adddup2 with the same fd clears FD_CLOEXEC, see
