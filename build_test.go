@@ -42,6 +42,7 @@ func TestBuild(t *testing.T) {
 		{name: "finalizeridle.go"},
 		{name: "finalizerinvariants.go", schedulers: allSchedulers},
 		{name: "finalizerlarge.go"},
+		{name: "gc-clear-globals.go", wasmTargets: oneWasmTarget},
 		{name: "gc-register-root.go", schedulers: allSchedulers, wasmTargets: oneWasmTarget},
 		{name: "gc-saved-register.go", schedulers: allSchedulers, wasmTargets: oneWasmTarget},
 		{name: "gc.go", schedulers: allSchedulers, wasmTargets: oneWasmTarget},
@@ -694,7 +695,7 @@ func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
 				// limited amount of memory.
 				continue
 
-			case "closurecapture.go", "concurrency/", "gc.go":
+			case "closurecapture.go", "concurrency/", "gc-clear-globals.go", "gc.go":
 				// Needs more RAM than AVR has.
 				continue
 

@@ -178,3 +178,47 @@ func TestPruneUnusedRuntimeStartup(t *testing.T) {
 		})
 	}
 }
+
+// A store of nil to a global must stay if the GC scans the global.
+func TestOptimizeGCClearedGlobals(t *testing.T) {
+	t.Parallel()
+	for _, opt := range []string{"0", "1", "2", "s", "z"} {
+		t.Run(opt, func(t *testing.T) {
+			t.Parallel()
+			ctx := llvm.NewContext()
+			defer ctx.Dispose()
+			buf, err := llvm.NewMemoryBufferFromFile("testdata/optimizer-gc-cleared-globals.ll")
+			if err != nil {
+				t.Fatal(err)
+			}
+			mod, err := ctx.ParseIR(buf)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer mod.Dispose()
+
+			config := &compileopts.Config{
+				Options: &compileopts.Options{Opt: opt},
+				Target:  &compileopts.TargetSpec{},
+			}
+			if errs := Optimize(mod, config); len(errs) != 0 {
+				t.Fatal(errs)
+			}
+			clear := mod.NamedFunction("clear").String()
+			for _, name := range []string{"pointer", "slice", "array", "atomic"} {
+				if !strings.Contains(clear, "@"+name) {
+					t.Errorf("the store to %s was removed:\n%s", name, clear)
+				}
+			}
+			// This global never points to the heap, so nothing needs to keep it.
+			if opt != "0" && !mod.NamedGlobal("constant").IsNil() {
+				t.Error("constant was retained")
+			}
+			for _, name := range []string{gcGlobalReader, gcGlobalReaderSink} {
+				if !mod.NamedFunction(name).IsNil() {
+					t.Errorf("%s was not removed", name)
+				}
+			}
+		})
+	}
+}
