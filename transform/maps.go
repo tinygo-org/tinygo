@@ -51,4 +51,41 @@ func OptimizeMaps(mod llvm.Module) {
 
 	optimizeMapMake(hashmapMake)
 	optimizeMapMake(hashmapMakeGeneric)
+
+	// The compiler allocates the header and calls hashmapInit on it.
+	hashmapInit := mod.NamedFunction("runtime.hashmapInit")
+	if hashmapInit.IsNil() {
+		return
+	}
+	for _, initInst := range getUses(hashmapInit) {
+		m := initInst.Operand(0)
+		if m.IsACallInst().IsNil() || m.CalledValue().Name() != "runtime.alloc" {
+			continue
+		}
+		removeInsts := []llvm.Value{}
+		unknownUses := false
+		for use := range llvmutil.Uses(m) {
+			if use := use.IsACallInst(); !use.IsNil() {
+				switch use.CalledValue() {
+				case hashmapBinarySet, hashmapStringSet, hashmapGenericSet:
+					if use.Operand(0) == m {
+						removeInsts = append(removeInsts, use)
+						continue
+					}
+				case hashmapInit:
+					if use == initInst {
+						removeInsts = append(removeInsts, use)
+						continue
+					}
+				}
+			}
+			unknownUses = true
+		}
+		if !unknownUses {
+			for _, inst := range removeInsts {
+				inst.EraseFromParentAsInstruction()
+			}
+			m.EraseFromParentAsInstruction()
+		}
+	}
 }
