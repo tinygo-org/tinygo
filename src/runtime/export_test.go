@@ -28,7 +28,7 @@ func ScaleNanosecondsFrequency(ns int64, frequency uint64) int64 {
 
 func (h *TimerHeap) Len() int {
 	n := 0
-	stack := []*timerNode{h.h.root}
+	stack := []*timer{h.h.root}
 	for len(stack) != 0 {
 		tn := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
@@ -41,15 +41,12 @@ func (h *TimerHeap) Len() int {
 }
 
 func (h *TimerHeap) Push(t *HeapTimer, front bool) {
-	h.h.push(&timerNode{timer: t}, front)
+	h.h.push(t, front)
 }
 
 // Peek returns the timer that fires next, or nil.
 func (h *TimerHeap) Peek() *HeapTimer {
-	if n := h.h.peek(); n != nil {
-		return n.timer
-	}
-	return nil
+	return h.h.peek()
 }
 
 // Pop removes and returns the timer that fires next, or nil.
@@ -57,7 +54,7 @@ func (h *TimerHeap) Pop() *HeapTimer {
 	if h.h.peek() == nil {
 		return nil
 	}
-	return h.h.pop().timer
+	return h.h.pop()
 }
 
 // Remove reports whether t was queued in this heap.
@@ -67,7 +64,7 @@ func (h *TimerHeap) Remove(t *HeapTimer) bool {
 
 // Queued reports whether t still links a heap node.
 func Queued(t *HeapTimer) bool {
-	return t.node != nil
+	return t.queued
 }
 
 // Check returns a description of the first broken heap invariant, or "".
@@ -77,16 +74,16 @@ func (h *TimerHeap) Check() string {
 		msg = "root has a parent"
 	}
 	// Visit the nodes in order.
-	var prev *timerNode
-	var stack []*timerNode
+	var prev *timer
+	var stack []*timer
 	for tn := h.h.root; tn != nil || len(stack) != 0; tn = tn.next {
 		for ; tn != nil; tn = tn.left {
 			stack = append(stack, tn)
 		}
 		tn = stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
-		if tn.timer.node != tn {
-			msg = "timer does not link its node"
+		if !tn.queued {
+			msg = "timer in the heap is not queued"
 		}
 		if prev == nil && tn != h.h.first {
 			msg = "first is not the first node"
@@ -94,7 +91,7 @@ func (h *TimerHeap) Check() string {
 		if prev != nil && !prev.before(tn) {
 			msg = "nodes out of order"
 		}
-		for _, child := range []*timerNode{tn.left, tn.next} {
+		for _, child := range []*timer{tn.left, tn.next} {
 			if child != nil && child.parent != tn {
 				msg = "child does not link its parent"
 			}

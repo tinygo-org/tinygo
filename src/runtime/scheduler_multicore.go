@@ -8,7 +8,6 @@ package runtime
 
 import (
 	"internal/task"
-	"runtime/interrupt"
 	"sync/atomic"
 )
 
@@ -102,7 +101,7 @@ func Gosched() {
 	task.PauseLocked()
 }
 
-func addTimer(tn *timerNode) {
+func addTimer(tn *timer) {
 	schedulerLock.Lock()
 	timerQueueAdd(tn)
 	interruptSleepTicksMulticore(tn.whenTicks())
@@ -112,48 +111,28 @@ func addTimer(tn *timerNode) {
 
 // reAddTimer finishes firing a timer. It re-adds periodic timers unless they
 // were stopped or reset while the callback was running.
-func reAddTimer(tn *timerNode, delta int64) {
+func reAddTimer(t *timer, delta int64, gen uint32) {
 	schedulerLock.Lock()
-
-	// Remove the timer from the firing list before re-adding it to the queue,
-	// so that another core popping it off the queue can't insert it into the
-	// firing list a second time (which would corrupt the list).
-	firingTimersRemove(tn)
-
-	if tn.stopped || tn.timer.stopped {
-		// The timer was stopped or reset while its callback was running. Don't
-		// re-add it: a stopped ticker must stay stopped, and a reset ticker has
-		// already been re-added by resetTimer.
-		freeTimerNode(tn)
-		schedulerLock.Unlock()
-		return
+	if t.finishFiring(gen) {
+		t.when = t.nextWhen(delta)
+		if t.isChan && t.blocked == 0 {
+			t.paused = true
+		} else {
+			timerQueueAdd(t)
+			interruptSleepTicksMulticore(t.whenTicks())
+		}
 	}
-	if tn.timer.period == 0 {
-		freeTimerNode(tn)
-		schedulerLock.Unlock()
-		return
-	}
-	tn.timer.when = tn.timer.nextWhen(delta)
-	if tn.timer.isChan && tn.timer.blocked == 0 {
-		tn.timer.pausedNode = tn
-		schedulerLock.Unlock()
-		return
-	}
-	timerQueueAdd(tn)
-	interruptSleepTicksMulticore(tn.whenTicks())
 	schedulerLock.Unlock()
 }
 
-func removeTimer(t *timer, stopFiring bool) *timerNode {
+func removeTimer(t *timer, stopFiring bool) bool {
 	schedulerLock.Lock()
-	n := timerQueueRemove(t)
-	if n == nil && stopFiring {
-		// The timer wasn't in the queue. It might be running its callback right
-		// now; if so, mark it stopped so it won't be re-added.
-		firingTimerStop(t)
+	removed := timerQueueRemove(t) != nil
+	if !removed && stopFiring {
+		t.stopFiring()
 	}
 	schedulerLock.Unlock()
-	return n
+	return removed
 }
 
 func schedulerRunQueue() *task.Queue {
@@ -226,12 +205,12 @@ func scheduler(_ bool) {
 				// Mark the timer as firing, so that a concurrent Stop or Reset
 				// (via removeTimer) can prevent a periodic timer from re-adding
 				// itself in its callback.
-				firingTimersAdd(tn)
+				gen := tn.startFiring()
 
-				// Run the callback stored in this timer node.
+				// Run the callback stored in this timer.
 				schedulerHandOffClock()
 				schedulerLock.Unlock()
-				tn.callback(tn, delay)
+				tn.callback(tn, delay, gen)
 				schedulerLock.Lock()
 				continue
 			}
@@ -303,16 +282,5 @@ func lockScheduler() {
 }
 
 func unlockScheduler() {
-	schedulerLock.Unlock()
-}
-
-// lockTimers takes the scheduler lock, which guards the timer queue and the
-// timer node free list.
-func lockTimers() interrupt.State {
-	schedulerLock.Lock()
-	return 0
-}
-
-func unlockTimers(mask interrupt.State) {
 	schedulerLock.Unlock()
 }

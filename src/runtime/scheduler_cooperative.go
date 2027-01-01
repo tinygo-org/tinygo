@@ -148,7 +148,7 @@ func addSleepTask(t *task.Task, duration timeUnit) {
 // queue already.
 // This function is very similar to addSleepTask but for timerQueue instead of
 // sleepQueue.
-func addTimer(tim *timerNode) {
+func addTimer(tim *timer) {
 	mask := interrupt.Disable()
 	timerQueueAdd(tim)
 	interrupt.Restore(mask)
@@ -156,26 +156,25 @@ func addTimer(tim *timerNode) {
 
 // reAddTimer finishes firing a timer. The cooperative scheduler runs timer
 // callbacks to completion, so periodic timers can be re-added directly.
-func reAddTimer(tn *timerNode, delta int64) {
-	if tn.timer.period == 0 || tn.timer.stopped {
-		releaseTimerNode(tn)
+func reAddTimer(t *timer, delta int64, gen uint32) {
+	if !t.finishFiring(gen) {
 		return
 	}
-	tn.timer.when = tn.timer.nextWhen(delta)
-	if tn.timer.isChan && tn.timer.blocked == 0 {
-		tn.timer.pausedNode = tn
+	t.when = t.nextWhen(delta)
+	if t.isChan && t.blocked == 0 {
+		t.paused = true
 		return
 	}
-	addTimer(tn)
+	addTimer(t)
 }
 
 // removeTimer is the implementation of time.stopTimer. It removes a timer from
-// the timer queue, returning it if the timer is present in the timer queue.
-func removeTimer(tim *timer, stopFiring bool) *timerNode {
+// the timer queue and reports whether it was in the timer queue.
+func removeTimer(tim *timer, stopFiring bool) bool {
 	mask := interrupt.Disable()
-	n := timerQueueRemove(tim)
+	removed := timerQueueRemove(tim) != nil
 	interrupt.Restore(mask)
-	return n
+	return removed
 }
 
 func schedulerRunQueue() *task.Queue {
@@ -216,8 +215,8 @@ func scheduler(returnAtDeadlock bool) {
 			delay := ticksToNanoseconds(now - next.whenTicks())
 			// Pop timer from queue.
 			tn := timerQueuePop()
-			// Run the callback stored in this timer node.
-			tn.callback(tn, delay)
+			// Run the callback stored in this timer.
+			tn.callback(tn, delay, tn.startFiring())
 		}
 
 		t := runqueue.Pop()
@@ -327,14 +326,6 @@ func lockAtomics() interrupt.State {
 }
 
 func unlockAtomics(mask interrupt.State) {
-	interrupt.Restore(mask)
-}
-
-func lockTimers() interrupt.State {
-	return interrupt.Disable()
-}
-
-func unlockTimers(mask interrupt.State) {
 	interrupt.Restore(mask)
 }
 

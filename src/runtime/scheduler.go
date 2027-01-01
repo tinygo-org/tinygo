@@ -25,27 +25,28 @@ func scheduleLogChan(msg string, ch *channel, t *task.Task) {
 	}
 }
 
-// timerHeap is a treap of timer nodes, sorted by timer.when and then by seq so
+// timerHeap is a treap of timers, sorted by timer.when and then by seq so
 // that timers with the same deadline keep their insertion order.
 type timerHeap struct {
-	root, first *timerNode
+	root, first *timer
 	seq         int64
 }
 
-func (h *timerHeap) peek() *timerNode {
+func (h *timerHeap) peek() *timer {
 	return h.first
 }
 
 // push adds tn to the heap. A front node goes before all nodes with the same
 // deadline instead of after them.
-func (h *timerHeap) push(tn *timerNode, front bool) {
+func (h *timerHeap) push(tn *timer, front bool) {
 	h.seq++
 	tn.seq = h.seq
 	if front {
 		tn.seq = -h.seq
 	}
 	tn.prio = fastrand()
-	tn.timer.node = tn
+	tn.gen++
+	tn.queued = true
 	if h.first == nil || tn.before(h.first) {
 		h.first = tn
 	}
@@ -84,20 +85,20 @@ func (h *timerHeap) push(tn *timerNode, front bool) {
 	*before, *after = nil, nil
 }
 
-func (h *timerHeap) pop() *timerNode {
+func (h *timerHeap) pop() *timer {
 	return h.removeNode(h.first)
 }
 
 // remove removes the queued node of t from the heap, if there is one.
 // t must not be queued in another heap.
-func (h *timerHeap) remove(t *timer) *timerNode {
-	if t.node == nil {
+func (h *timerHeap) remove(t *timer) *timer {
+	if !t.queued {
 		return nil
 	}
-	return h.removeNode(t.node)
+	return h.removeNode(t)
 }
 
-func (h *timerHeap) removeNode(tn *timerNode) *timerNode {
+func (h *timerHeap) removeNode(tn *timer) *timer {
 	if tn == h.first {
 		// The first node has no left child.
 		h.first = tn.parent
@@ -141,13 +142,13 @@ func (h *timerHeap) removeNode(tn *timerNode) *timerNode {
 	}
 
 	tn.left, tn.next, tn.parent = nil, nil, nil
-	tn.timer.node = nil
+	tn.queued = false
 	return tn
 }
 
 // before reports whether tn goes before other in the heap.
-func (tn *timerNode) before(other *timerNode) bool {
-	return tn.timer.when < other.timer.when || tn.timer.when == other.timer.when && tn.seq < other.seq
+func (tn *timer) before(other *timer) bool {
+	return tn.when < other.when || tn.when == other.when && tn.seq < other.seq
 }
 
 // timerQueue is set by the first timerQueueAdd, so that programs without timers
@@ -157,23 +158,23 @@ var (
 	timerQueueHeap timerHeap
 )
 
-func timerQueuePeek() *timerNode {
+func timerQueuePeek() *timer {
 	if timerQueue == nil {
 		return nil
 	}
 	return timerQueue.peek()
 }
 
-func timerQueueAdd(tn *timerNode) {
+func timerQueueAdd(tn *timer) {
 	timerQueue = &timerQueueHeap
 	timerQueue.push(tn, false)
 }
 
-func timerQueuePop() *timerNode {
+func timerQueuePop() *timer {
 	return timerQueue.pop()
 }
 
-func timerQueueRemove(t *timer) *timerNode {
+func timerQueueRemove(t *timer) *timer {
 	if timerQueue == nil {
 		return nil
 	}
@@ -186,52 +187,35 @@ func timerQueueRemove(t *timer) *timerNode {
 	return n
 }
 
-// firingTimers is a list of timer nodes whose callback is currently running.
-// It is only used by schedulers that run timer callbacks concurrently with user
-// goroutines (the threads and cores schedulers), so that a timer stopped or
-// reset while its callback is running is not re-added to the timer queue by a
-// periodic timer's callback. Access is protected by the scheduler's timer lock.
-var firingTimers *timerNode
-
-// firingTimersAdd marks the given timer node as currently firing. The caller
-// must hold the scheduler's timer lock.
-func firingTimersAdd(tn *timerNode) {
-	tn.stopped = false
-	tn.next = firingTimers
-	firingTimers = tn
+// startFiring marks a timer that was just popped as firing and returns its
+// generation. The caller must hold the lock of its queue.
+func (t *timer) startFiring() uint32 {
+	t.firing = true
+	return t.gen
 }
 
-// firingTimersRemove removes the given timer node from the firing list. The
-// caller must hold the scheduler's timer lock.
-func firingTimersRemove(tn *timerNode) {
-	for q := &firingTimers; *q != nil; q = &(*q).next {
-		if *q == tn {
-			*q = tn.next
-			tn.next = nil
-			return
-		}
+// finishFiring reports whether t is still the timer that started firing with
+// gen, so that a periodic timer can be queued again. The caller must hold the
+// lock of its queue.
+func (t *timer) finishFiring(gen uint32) bool {
+	if t.gen != gen {
+		// Stopped or reset while the callback was running.
+		return false
 	}
+	t.firing = false
+	return !t.stopped && t.period != 0
 }
 
-// firingTimerStop marks a currently-firing timer as stopped, so that its
-// callback will not re-add it to the queue. It returns whether the timer was
-// firing and not already stopped. The caller must hold the scheduler's timer lock.
-func firingTimerStop(tim *timer) bool {
-	for tn := firingTimers; tn != nil; tn = tn.next {
-		if tn.timer == tim {
-			if tn.stopped {
-				// Already stopped by an earlier call and still waiting
-				// for its callback to finish: it is no longer active.
-				return false
-			}
-			tn.stopped = true
-			if tim.isChan {
-				tim.suppressedCallback = true
-			}
-			return true
+// stopFiring prevents a running callback from queueing t again. The caller must
+// hold the lock of its queue.
+func (t *timer) stopFiring() {
+	if t.firing {
+		t.firing = false
+		t.gen++
+		if t.isChan {
+			t.suppressedCallback = true
 		}
 	}
-	return false
 }
 
 // Goexit terminates the currently running goroutine. No other goroutines are affected.

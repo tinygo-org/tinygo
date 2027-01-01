@@ -20,14 +20,33 @@ type timer struct {
 	arg any
 
 	synctest           *synctestBubble
-	pausedNode         *timerNode
 	blocked            uint32
 	isChan             bool
 	stopped            bool
 	suppressedCallback bool
 
-	// node is the node of this timer that is waiting in a timer heap, if any.
-	node *timerNode
+	// paused is set for an active channel timer that no receiver waits for.
+	paused bool
+
+	// The fields below are protected by the lock of the timer queue, or by the
+	// bubble lock for synctest timers.
+
+	// queued is set while the timer is in a heap. firing is set while the
+	// callback of the current gen runs.
+	queued, firing bool
+
+	// gen changes when the timer is queued, or stopped while firing.
+	gen uint32
+
+	// prio is random and keeps the heap balanced.
+	prio uint32
+
+	// seq breaks ties between equal deadlines.
+	seq                int64
+	left, next, parent *timer
+
+	// callback runs the expired timer. It is called without the queue lock.
+	callback func(t *timer, delta int64, gen uint32)
 }
 
 func (tim *timer) callCallback(delta int64) {
@@ -62,15 +81,13 @@ func newTimer(when, period int64, f func(arg any, seq uintptr, delta int64), arg
 		(*channel)(c).timer = &tim.timer
 	}
 	scheduleLog("new timer")
-	node := newTimerNode()
-	node.timer = &tim.timer
-	node.callback = timerCallback
+	tim.timer.callback = timerCallback
 	if c != nil && (hasScheduler || hasParallelism) {
-		tim.timer.pausedNode = node
+		tim.timer.paused = true
 	} else if bubble != nil {
-		bubble.addTimer(node)
+		bubble.addTimer(&tim.timer)
 	} else {
-		addTimer(node)
+		addTimer(&tim.timer)
 	}
 	return tim
 }
@@ -83,26 +100,11 @@ func stopTimer(tim *timeTimer) bool {
 	tim.timer.lock.Lock()
 	tim.timer.suppressedCallback = false
 	tim.timer.stopped = true
-	var removed bool
-	var n *timerNode
-	if tim.timer.synctest != nil {
-		removed = tim.timer.synctest.removeTimer(&tim.timer, true) != nil
-	} else {
-		n = removeTimer(&tim.timer, true)
-		removed = n != nil
-	}
-	if tim.timer.pausedNode != nil {
-		n = tim.timer.pausedNode
-		tim.timer.pausedNode = nil
-		removed = true
-	}
+	removed := tim.timer.remove(true) || tim.timer.paused
+	tim.timer.paused = false
 	drained := timerChanDrain(tim.c)
 	suppressed := tim.timer.suppressedCallback
 	tim.timer.lock.Unlock()
-	if n != nil {
-		// Off the queue and not firing, so nothing else refers to n.
-		releaseTimerNode(n)
-	}
 	return removed || drained || suppressed
 }
 
@@ -113,60 +115,36 @@ func resetTimer(t *timeTimer, when, period int64) bool {
 	}
 	t.timer.lock.Lock()
 	t.timer.suppressedCallback = false
-	var n *timerNode
-	if t.timer.synctest != nil {
-		n = t.timer.synctest.removeTimer(&t.timer, true)
-	} else {
-		n = removeTimer(&t.timer, true)
-	}
-	if n == nil && t.timer.pausedNode != nil {
-		n = t.timer.pausedNode
-		t.timer.pausedNode = nil
-	}
-	removed := n != nil
+	removed := t.timer.remove(true) || t.timer.paused
+	t.timer.paused = false
 	drained := timerChanDrain(t.c)
 	suppressed := t.timer.suppressedCallback
-	if n == nil {
-		// Allocation can start GC, so do not hold the cores spin lock.
-		t.timer.lock.Unlock()
-		replacement := newTimerNode()
-		t.timer.lock.Lock()
-		// A concurrent reset can queue the timer during allocation.
-		// Remove it again so this reset takes effect after that operation.
-		if t.timer.synctest != nil {
-			n = t.timer.synctest.removeTimer(&t.timer, true)
-		} else {
-			n = removeTimer(&t.timer, true)
-		}
-		if n == nil && t.timer.pausedNode != nil {
-			n = t.timer.pausedNode
-			t.timer.pausedNode = nil
-		}
-		removed = n != nil
-		if n == nil {
-			n = replacement
-		}
-		drained = timerChanDrain(t.c) || drained
-		suppressed = t.timer.suppressedCallback || suppressed
-	}
 	t.timer.when = when
 	t.timer.period = period
 	t.timer.stopped = false
-	n.timer = &t.timer
-	n.callback = timerCallback
 	var runNow bool
 	if t.timer.isChan && t.timer.blocked == 0 {
-		t.timer.pausedNode = n
+		t.timer.paused = true
 	} else if t.timer.synctest != nil {
-		runNow = t.timer.synctest.queueTimer(n)
+		runNow = t.timer.synctest.queueTimer(&t.timer)
 	} else {
-		addTimer(n)
+		addTimer(&t.timer)
 	}
+	gen := t.timer.gen
 	t.timer.lock.Unlock()
 	if runNow {
-		n.callback(n, 0)
+		t.timer.callback(&t.timer, 0, gen)
 	}
 	return removed || drained || suppressed
+}
+
+// remove removes t from its queue and reports whether it was queued. With
+// stopFiring it also prevents a running callback from queueing t again.
+func (t *timer) remove(stopFiring bool) bool {
+	if t.synctest != nil {
+		return t.synctest.removeTimer(t, stopFiring)
+	}
+	return removeTimer(t, stopFiring)
 }
 
 func timerChanRun(tim *timer) {
@@ -174,8 +152,7 @@ func timerChanRun(tim *timer) {
 		return
 	}
 	tim.lock.Lock()
-	tn := tim.pausedNode
-	if tn == nil || tim.stopped {
+	if !tim.paused || tim.stopped {
 		tim.lock.Unlock()
 		return
 	}
@@ -198,7 +175,7 @@ func timerChanRun(tim *timer) {
 		if tim.period != 0 {
 			tim.when = tim.nextWhen(now - tim.when)
 		} else {
-			tim.pausedNode = nil
+			tim.paused = false
 		}
 	}
 	tim.lock.Unlock()
@@ -210,19 +187,19 @@ func timerChanBlock(tim *timer) {
 	}
 	tim.lock.Lock()
 	tim.blocked++
-	tn := tim.pausedNode
 	var runNow bool
-	if tn != nil && !tim.stopped {
-		tim.pausedNode = nil
+	if tim.paused && !tim.stopped {
+		tim.paused = false
 		if tim.synctest != nil {
-			runNow = tim.synctest.queueTimer(tn)
+			runNow = tim.synctest.queueTimer(tim)
 		} else {
-			addTimer(tn)
+			addTimer(tim)
 		}
 	}
+	gen := tim.gen
 	tim.lock.Unlock()
 	if runNow {
-		tn.callback(tn, 0)
+		tim.callback(tim, 0, gen)
 	}
 }
 
@@ -236,14 +213,8 @@ func timerChanUnblock(tim *timer) {
 	}
 	tim.blocked--
 	if tim.blocked == 0 {
-		var tn *timerNode
-		if tim.synctest != nil {
-			tn = tim.synctest.removeTimer(tim, false)
-		} else {
-			tn = removeTimer(tim, false)
-		}
-		if tn != nil {
-			tim.pausedNode = tn
+		if tim.remove(false) {
+			tim.paused = true
 		}
 	}
 	tim.lock.Unlock()
@@ -266,37 +237,9 @@ func time_runtimeNow() (sec int64, nsec int32, mono int64) {
 	return now()
 }
 
-// timerNode is an element in a timer heap.
-type timerNode struct {
-	timer    *timer
-	callback func(node *timerNode, delta int64)
-
-	// seq breaks ties between equal deadlines.
-	seq          int64
-	left, parent *timerNode
-
-	// next is the right child in the heap. It also links the firingTimers and
-	// timerNodeFree lists, since a node is only ever in one of the three.
-	next *timerNode
-
-	// prio is random and keeps the heap balanced.
-	prio uint32
-
-	// The following fields are only used by schedulers that run timer
-	// callbacks concurrently with user goroutines (the threads and cores
-	// schedulers). They make it possible to stop or reset a periodic timer (a
-	// ticker) while its callback is running, without the callback re-adding the
-	// timer to the queue afterwards. They are protected by the scheduler's
-	// timer lock for normal timers and the bubble lock for synctest timers.
-	//
-	// stopped is set when the timer was stopped or reset while its callback was
-	// running, so that timerCallback does not re-add it.
-	stopped bool
-}
-
 // whenTicks returns the (absolute) time when this timer should trigger next.
-func (t *timerNode) whenTicks() timeUnit {
-	return nanosecondsToTicks(t.timer.when)
+func (t *timer) whenTicks() timeUnit {
+	return nanosecondsToTicks(t.when)
 }
 
 // timerCallback is called when a timer expires. It makes sure to call the
@@ -308,15 +251,14 @@ func (t *timerNode) whenTicks() timeUnit {
 // dependency causes timerQueue not to get optimized away.
 // If timerQueue doesn't get optimized away, small programs (that don't call
 // time.NewTimer etc) would still pay the cost of these timers.
-func timerCallback(tn *timerNode, delta int64) {
-	tim := tn.timer
+func timerCallback(tim *timer, delta int64, gen uint32) {
 	tim.lock.Lock()
 
 	// Run timer function (implemented in the time package).
 	// The seq parameter to the f function is not used in the time
 	// package so is left zero.
 	if tim.isChan {
-		if !tn.stopped {
+		if tim.gen == gen {
 			tim.callCallback(delta)
 		}
 	} else {
@@ -327,9 +269,9 @@ func timerCallback(tn *timerNode, delta int64) {
 
 	// Finish firing the timer and re-add it if it is periodic.
 	if tim.synctest != nil {
-		tim.synctest.finishTimer(tn)
+		tim.synctest.finishTimer(tim, gen)
 	} else {
-		reAddTimer(tn, delta)
+		reAddTimer(tim, delta, gen)
 	}
 	tim.lock.Unlock()
 }
