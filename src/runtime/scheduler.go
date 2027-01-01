@@ -89,7 +89,7 @@ func (h *timerHeap) pop() *timer {
 	return h.removeNode(h.first)
 }
 
-// remove removes the queued node of t from the heap, if there is one.
+// remove removes t from the heap, if it is queued.
 // t must not be queued in another heap.
 func (h *timerHeap) remove(t *timer) *timer {
 	if !t.queued {
