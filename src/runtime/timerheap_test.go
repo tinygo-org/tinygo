@@ -5,6 +5,7 @@ import (
 	"runtime"
 	"sort"
 	"testing"
+	"time"
 )
 
 func TestTimerNextWhen(t *testing.T) {
@@ -100,7 +101,7 @@ func TestTimerHeapPopOrder(t *testing.T) {
 			t.Fatalf("out of order: %d after %d", whens[tm], prev)
 		}
 		if runtime.Queued(tm) {
-			t.Fatal("popped timer still links its node")
+			t.Fatal("popped timer is still queued")
 		}
 		prev = whens[tm]
 	}
@@ -290,12 +291,24 @@ func TestTimerHeapStress(t *testing.T) {
 					t.Fatalf("%s seed %d: drain %d of %d returned the wrong timer", d.name, seed, i, len(want))
 				}
 				if runtime.Queued(e.t) {
-					t.Fatalf("%s seed %d: drained timer still links its node", d.name, seed)
+					t.Fatalf("%s seed %d: drained timer is still queued", d.name, seed)
 				}
 			}
 			if h.Len() != 0 || h.Pop() != nil {
 				t.Fatalf("%s seed %d: heap not empty after drain", d.name, seed)
 			}
 		}
+	}
+}
+
+func TestTimerResetAfterStopNoAlloc(t *testing.T) {
+	tm := time.NewTimer(time.Hour)
+	tm.Stop()
+	allocs := testing.AllocsPerRun(100, func() {
+		tm.Reset(time.Hour)
+		tm.Stop()
+	})
+	if allocs != 0 {
+		t.Errorf("Reset after Stop allocated %v times per run, want 0", allocs)
 	}
 }

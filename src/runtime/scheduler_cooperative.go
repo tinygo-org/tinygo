@@ -144,7 +144,7 @@ func addSleepTask(t *task.Task, duration timeUnit) {
 	*q = t
 }
 
-// addTimer adds the given timer node to the timer queue. It must not be in the
+// addTimer adds the given timer to the timer queue. It must not be in the
 // queue already.
 // This function is very similar to addSleepTask but for timerQueue instead of
 // sleepQueue.
