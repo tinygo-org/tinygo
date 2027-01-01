@@ -2015,13 +2015,10 @@ func (m globalValuesFlag) Set(value string) error {
 	if !ok {
 		return errors.New("expected format pkgpath.Var=value")
 	}
-	pathAndName := before
-	pointIndex := strings.LastIndexByte(pathAndName, '.')
-	if pointIndex < 0 {
+	path, name, ok := strings.CutLast(before, ".")
+	if !ok {
 		return errors.New("expected format pkgpath.Var=value")
 	}
-	path := pathAndName[:pointIndex]
-	name := pathAndName[pointIndex+1:]
 	stringValue := after
 	if m[path] == nil {
 		m[path] = make(map[string]string)

@@ -79,6 +79,7 @@ linters:
     modernize:
       disable:
         - rangeint # range over int generates worse code
+        - embedlit # the embedded type name shows where each field belongs
     misspell:
       ignore-rules:
         - ackward # quoted from the official RP2040 checksum script

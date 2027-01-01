@@ -31,7 +31,7 @@ fix-check: ## Check that tinygo fix reports no changes in src
 	root=$$($(TINYGO) env TINYGOROOT) && cd "$$root/src" && find . -name '*.go' -not -path './net/*' -not -path '*/testdata/*' | sed 's|/[^/]*$$||' | sort -u \
 		| while read -r d; do \
 			x=; case $$d in ./internal/reflectlite) x="-slicesclip=false -slicescontains=false";; esac; \
-			$(TINYGO) fix -diff -rangeint=false -slicesbackward=false -reflecttypeassert=false $$x $$d 2>/dev/null; \
+			$(TINYGO) fix -diff -embedlit=false -rangeint=false -slicesbackward=false -reflecttypeassert=false $$x $$d 2>/dev/null; \
 		done \
 		| awk '{print}; END {exit NR>0}'
 
