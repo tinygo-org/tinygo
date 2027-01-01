@@ -116,12 +116,15 @@ func now() (sec int64, nsec int32, mono int64) {
 func args_get(argv *unsafe.Pointer, argv_buf unsafe.Pointer) (errno uint16)
 
 //go:wasmimport wasi_snapshot_preview1 args_sizes_get
+//go:noescape
 func args_sizes_get(argc *uint32, argv_buf_size *uint32) (errno uint16)
 
 //go:wasmimport wasi_snapshot_preview1 clock_time_get
+//go:noescape
 func clock_time_get(clockid uint32, precision uint64, time *uint64) (errno uint16)
 
 //go:wasmimport wasi_snapshot_preview1 poll_oneoff
+//go:noescape
 func poll_oneoff(in *__wasi_subscription_t, out *__wasi_event_t, nsubscriptions uint32, nevents *uint32) (errno uint16)
 
 type __wasi_eventtype_t = uint8

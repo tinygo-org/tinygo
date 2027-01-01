@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tinygo-org/tinygo/compileopts"
 	"github.com/tinygo-org/tinygo/transform"
 	"tinygo.org/x/go-llvm"
 )
@@ -17,7 +18,7 @@ import (
 func TestAllocs(t *testing.T) {
 	t.Parallel()
 	testTransform(t, "testdata/allocs", func(mod llvm.Module) {
-		transform.OptimizeAllocs(mod, nil, 256, nil)
+		transform.OptimizeAllocs(mod, nil, 256, false, nil)
 	})
 }
 
@@ -55,7 +56,7 @@ func TestAllocsSharedCalls(t *testing.T) {
 	value := builder.CreateCall(walkType, next, []llvm.Value{ptr}, "value")
 	builder.CreateRet(value)
 
-	transform.OptimizeAllocs(mod, nil, 256, nil)
+	transform.OptimizeAllocs(mod, nil, 256, false, nil)
 	if err := llvm.VerifyModule(mod, llvm.ReturnStatusAction); err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +104,7 @@ func TestAllocsCapturesAttribute(t *testing.T) {
 			builder.CreateCall(checkType, check, []llvm.Value{ptr}, "")
 			builder.CreateRetVoid()
 
-			transform.OptimizeAllocs(mod, nil, 256, nil)
+			transform.OptimizeAllocs(mod, nil, 256, false, nil)
 			if err := llvm.VerifyModule(mod, llvm.ReturnStatusAction); err != nil {
 				t.Fatal(err)
 			}
@@ -133,7 +134,7 @@ func TestAllocsAggregateEdges(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	transform.OptimizeAllocs(mod, nil, 256, nil)
+	transform.OptimizeAllocs(mod, nil, 256, false, nil)
 	if err := llvm.VerifyModule(mod, llvm.ReturnStatusAction); err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +246,7 @@ func TestAllocsRuntimePhi(t *testing.T) {
 		t.Fatalf("returned phi does not merge an extracted aggregate:\n%s", fn.String())
 	}
 
-	transform.OptimizeAllocs(mod, nil, 256, nil)
+	transform.OptimizeAllocs(mod, nil, 256, false, nil)
 	if err := llvm.VerifyModule(mod, llvm.ReturnStatusAction); err != nil {
 		t.Fatal(err)
 	}
@@ -295,7 +296,7 @@ func TestAllocs2(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	transform.OptimizeAllocs(mod, regexp.MustCompile("."), 256, func(pos token.Position, reason string) {
+	transform.OptimizeAllocs(mod, regexp.MustCompile("."), 256, false, func(pos token.Position, reason string) {
 		pos.Filename = goFile
 		reason = strings.ReplaceAll(reason, testdataDir+string(filepath.Separator), "")
 		reports = append(reports, report{pos, reason})
@@ -353,7 +354,7 @@ func TestAllocsRuntimeCallers(t *testing.T) {
 	defer mod.Dispose()
 
 	count := func(re string) (n int, reasons string) {
-		transform.OptimizeAllocs(mod, regexp.MustCompile(re), 256, func(_ token.Position, reason string) {
+		transform.OptimizeAllocs(mod, regexp.MustCompile(re), 256, false, func(_ token.Position, reason string) {
 			n++
 			reasons += reason + "\n"
 		})
@@ -367,5 +368,109 @@ func TestAllocsRuntimeCallers(t *testing.T) {
 	// Matching the runtime function itself still reports the allocation.
 	if n, reasons = count(`^runtime\.grow$`); n != 1 || strings.Contains(reasons, "allocated in") {
 		t.Errorf("^runtime.grow$: got %d reports, want 1 plain report:\n%s", n, reasons)
+	}
+}
+
+func TestSmallBuffer(t *testing.T) {
+	t.Parallel()
+	testTransform(t, "testdata/smallbuffer", func(mod llvm.Module) {
+		transform.OptimizeAllocs(mod, nil, 256, true, nil)
+	})
+}
+
+// Only targets with large stacks get the small buffers.
+func TestSmallBufferLargeStack(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		stackSize uint64
+		want      bool
+	}{{8192, false}, {16384, true}} {
+		ctx := llvm.NewContext()
+		buf, err := llvm.NewMemoryBufferFromFile("testdata/smallbuffer.ll")
+		if err != nil {
+			t.Fatal(err)
+		}
+		mod, err := ctx.ParseIR(buf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"runtime.free", "runtime.nilPanic"} {
+			llvm.AddFunction(mod, name, llvm.FunctionType(ctx.VoidType(), []llvm.Type{llvm.PointerType(ctx.Int8Type(), 0)}, false))
+		}
+
+		errs := transform.Optimize(mod, &compileopts.Config{
+			Options: &compileopts.Options{Opt: "2", StackSize: tc.stackSize},
+			Target:  &compileopts.TargetSpec{},
+		})
+		if len(errs) != 0 {
+			t.Fatal(errs)
+		}
+		for fn, buffer := range map[string]string{"loopPhi": "%alloc.buffer", "stringCopy": "%string.buffer"} {
+			ir := mod.NamedFunction(fn).String()
+			if got := strings.Contains(ir, buffer); got != tc.want {
+				t.Errorf("stack size %d: %s uses %s = %t, want %t:\n%s", tc.stackSize, fn, buffer, got, tc.want, ir)
+			}
+		}
+		mod.Dispose()
+		ctx.Dispose()
+	}
+}
+
+// The lifetime of the small buffer for make must not end in the string copy
+// when the slice is read afterwards. The liveness walk used to depend on the
+// order of a map, so the same input gave different results from run to run.
+func TestSmallBufferLifetimeOrder(t *testing.T) {
+	t.Parallel()
+
+	for i := 0; i < 30; i++ {
+		mod := compileGoFileForTesting(t, "../testdata/smallbufferlifetime.go")
+		po := llvm.NewPassBuilderOptions()
+		passes := "globalopt,ipsccp,instcombine,adce,function-attrs"
+		if llvm.VersionMajor >= 18 {
+			passes = "globalopt,ipsccp,instcombine<no-verify-fixpoint>,adce,function-attrs"
+		}
+		if err := mod.RunPasses(passes, llvm.TargetMachine{}, po); err != nil {
+			t.Fatal(err)
+		}
+		po.Dispose()
+		transform.OptimizeStringFromBytesStack(mod)
+		transform.OptimizeAllocs(mod, nil, 256, true, nil)
+		if err := llvm.VerifyModule(mod, llvm.ReturnStatusAction); err != nil {
+			t.Fatal(err)
+		}
+
+		fn := mod.NamedFunction("main.stringThenBytes")
+		if fn.IsNil() {
+			t.Fatal("stringThenBytes not found")
+		}
+		var buffers int
+		for bb := fn.FirstBasicBlock(); !bb.IsNil(); bb = llvm.NextBasicBlock(bb) {
+			for inst := bb.FirstInstruction(); !inst.IsNil(); inst = llvm.NextInstruction(inst) {
+				if inst.IsAAllocaInst().IsNil() {
+					continue
+				}
+				buffers++
+			}
+		}
+		if buffers < 2 {
+			t.Fatalf("expected a buffer for the make and one for the string, got %d:\n%s", buffers, fn.String())
+		}
+		for bb := fn.FirstBasicBlock(); !bb.IsNil(); bb = llvm.NextBasicBlock(bb) {
+			if bb.AsValue().Name() != "string.small" {
+				continue
+			}
+			for inst := bb.FirstInstruction(); !inst.IsNil(); inst = llvm.NextInstruction(inst) {
+				if inst.IsACallInst().IsNil() || inst.CalledValue().Name() != "llvm.lifetime.end.p0" {
+					continue
+				}
+				if inst.Operand(0).Name() == "alloc.buffer" {
+					t.Fatalf("run %d: lifetime of alloc.buffer ends in string.small, but it is read later:\n%s", i, fn.String())
+				}
+			}
+		}
+		ctx := mod.Context()
+		mod.Dispose()
+		ctx.Dispose()
 	}
 }
