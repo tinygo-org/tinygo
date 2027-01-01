@@ -61,6 +61,9 @@ sizediff: $(if $(wildcard $(ESPRADIO)/go.mod),sizediff-espradio)
 	$(TINYGO) build -size short -o $(SIZEDIFF_OUT) -opt=z -target=arduino         examples/size/interface-param
 	$(TINYGO) build -size short -o $(SIZEDIFF_OUT) -opt=z -target=cortex-m-qemu   examples/size/interface-param
 	$(TINYGO) build -size short -o $(SIZEDIFF_OUT) -opt=z -target=riscv-qemu      examples/size/interface-param
+	$(TINYGO) build -size short -o $(SIZEDIFF_OUT) -opt=z -target=cortex-m-qemu   examples/size/rangefunc
+	$(TINYGO) build -size short -o $(SIZEDIFF_OUT) -opt=2 -target=cortex-m-qemu   examples/size/rangefunc
+	$(TINYGO) build -size short -o $(SIZEDIFF_OUT) -opt=z -target=riscv-qemu      examples/size/rangefunc
 
 sizediff-espradio: export CGO_CFLAGS_ALLOW = -fno-short-enums
 sizediff-espradio:

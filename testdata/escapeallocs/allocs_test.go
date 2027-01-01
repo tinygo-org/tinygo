@@ -2,7 +2,10 @@
 
 package escapeallocs
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 var (
 	sinkInt int
@@ -120,4 +123,35 @@ func TestAllocInLoopKeptInArray(t *testing.T) {
 	if sum != 1+2+3+4+5 {
 		t.Errorf("got sum %d, want %d", sum, 1+2+3+4+5)
 	}
+}
+
+//go:noinline
+func lastIndexBackward(s []uint16, c uint16) int {
+	for i, v := range slices.Backward(s) {
+		if v == c {
+			return i
+		}
+	}
+	return -1
+}
+
+//go:noinline
+func sumBackward(s []uint16) int {
+	n := 0
+	for _, v := range slices.Backward(s) {
+		n = n*31 + int(v)
+	}
+	return n
+}
+
+// Range-over-func loops over an iterator from another package. With two
+// callers of the same iterator, LLVM did not inline it and the loop body, the
+// loop variables and the iterator state escaped.
+func TestRangeOverFunc(t *testing.T) {
+	checkNoAllocs(t, func() {
+		sinkInt = lastIndexBackward(input, 1)
+	})
+	checkNoAllocs(t, func() {
+		sinkInt = sumBackward(input)
+	})
 }
