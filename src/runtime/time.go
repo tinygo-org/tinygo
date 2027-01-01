@@ -35,7 +35,8 @@ type timer struct {
 	// callback of the current gen runs.
 	queued, firing bool
 
-	// gen changes when the timer is queued, or stopped while firing.
+	// gen changes when the timer is queued, or stopped while firing. Once the timer
+	// is shared, writes need both timer.lock and the queue lock, reads need either.
 	gen uint32
 
 	// prio is random and keeps the heap balanced.
