@@ -34,6 +34,8 @@ import "C"
 // #define add(a, b) (a+b)
 // #define add_toomuch add(1, 2, 3)
 // #define add_toolittle add(1)
+// int exportedNoResult(point_t p);
+// void exportedTwoParams(point_t p, int n);
 import "C"
 
 // Make sure that errors for the following lines won't change with future
@@ -65,3 +67,20 @@ var (
 	_ = C.add_toomuch
 	_ = C.add_toolittle
 )
+
+//export exportedTwoResults
+func exportedTwoResults(p C.point_t) (C.int, C.int) {
+	return p.x, p.y
+}
+
+//export exportedString
+func exportedString(p C.point_t, s string) {
+}
+
+//export exportedNoResult
+func exportedNoResult(p C.point_t) {
+}
+
+//export exportedTwoParams
+func exportedTwoParams(p C.point_t) {
+}

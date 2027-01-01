@@ -239,6 +239,14 @@ int callIntPair(intPair (*fn)(intPair, int), int n) {
 	return p.a * p.b;
 }
 
+intPair goIntPair(intPair p, int n);
+largeStruct goLargeStruct(int n, largeStruct s);
+
+int callGoStructs(void) {
+	largeStruct s = goLargeStruct(5, (largeStruct){1, 2, 3, 4});
+	return callIntPair(goIntPair, 3) * 100 + s.a + s.d;
+}
+
 int weakValue = 2;
 
 int weakFunc(void) {

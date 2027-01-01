@@ -91,6 +91,7 @@ go exported no args: 1
 go C function: 12
 struct values: 4 5 4 6 6 7 8 9
 struct function pointer: 20
+struct values in exported functions: 2026
 EINVAL: true
 EAGAIN: true
 copied string: foobar

@@ -4,6 +4,10 @@
 //     testdata/errors.go:4:2: warning: some warning
 //     testdata/errors.go:11:9: error: unknown type name 'someType'
 //     testdata/errors.go:31:5: warning: another warning
+//     testdata/errors.go:127: exported function exportedTwoResults has a C struct and more than one result
+//     testdata/errors.go:132: exported function exportedString has a C struct and a Go type that is unknown in C
+//     testdata/errors.go:136: exported function exportedNoResult has a different result in Go and C
+//     testdata/errors.go:140: exported function exportedTwoParams has 1 parameters in Go and 2 parameters in C
 //     testdata/errors.go:18:23: unexpected token ), expected end of expression
 //     testdata/errors.go:26:26: unexpected token ), expected end of expression
 //     testdata/errors.go:21:33: unexpected token ), expected end of expression
