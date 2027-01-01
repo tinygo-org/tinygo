@@ -370,3 +370,36 @@ func BenchmarkTypecheck(b *testing.B) {
 		})
 	}
 }
+
+func TestDefaultGoVersion(t *testing.T) {
+	major, minor, err := goenv.GetGorootVersion()
+	if err != nil {
+		t.Fatal(err)
+	}
+	installed := fmt.Sprintf("go%d.%d", major, minor)
+	for _, tc := range []struct {
+		name, modulePath, goVersion, source string
+		wantPackage, wantFile               string
+	}{
+		{"go directive", "example.com/dep", "1.21", "package dep", "go1.21", "go1.21"},
+		{"no go directive", "example.com/dep", "", "package dep", "go1.16", "go1.16"},
+		{"build constraint", "example.com/dep", "", "//go:build go1.22\n\npackage dep", "go1.16", "go1.22"},
+		{"no module", "", "", "package dep", installed, installed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := typecheckProgram(t, tc.source)
+			pkg := p.sorted[0]
+			pkg.Module.Path = tc.modulePath
+			pkg.Module.GoVersion = tc.goVersion
+			if err := p.Parse(); err != nil {
+				t.Fatal(err)
+			}
+			if got := pkg.Pkg.GoVersion(); got != tc.wantPackage {
+				t.Errorf("package Go version = %s, want %s", got, tc.wantPackage)
+			}
+			if got := pkg.info.FileVersions[pkg.Files[0]]; got != tc.wantFile {
+				t.Errorf("file Go version = %s, want %s", got, tc.wantFile)
+			}
+		})
+	}
+}

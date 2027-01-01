@@ -839,6 +839,10 @@ func (p *Package) check(checker types.Config) error {
 		// errors out on language features not supported in that particular
 		// version.
 		checker.GoVersion = "go" + p.Module.GoVersion
+	} else if p.Module.Path != "" {
+		// The go command sets -lang=go1.16 for a module without a go directive.
+		// See https://go.dev/ref/mod#go-mod-file-go
+		checker.GoVersion = "go1.16"
 	} else {
 		// Version is not known, so use the currently installed Go version.
 		// This is needed for `tinygo run` for example.
