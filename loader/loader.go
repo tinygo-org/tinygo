@@ -14,6 +14,7 @@ import (
 	"go/token"
 	"go/types"
 	"io"
+	"iter"
 	"maps"
 	"os"
 	"os/exec"
@@ -1002,116 +1003,151 @@ func (p *Package) extractEmbedLines(addError func(error)) {
 		// //go:embed lines are only valid if the given file itself imports the
 		// embed package. It is not valid if it is only imported in a separate
 		// Go file.
-		hasEmbed := false
-		for _, importSpec := range file.Imports {
-			if importSpec.Path.Value == `"embed"` {
-				hasEmbed = true
+		hasEmbed := slices.ContainsFunc(file.Imports, func(spec *ast.ImportSpec) bool {
+			importPath, err := strconv.Unquote(spec.Path.Value)
+			return err == nil && importPath == "embed"
+		})
+
+		// Find the variable of each //go:embed comment.
+		var specs []*ast.ValueSpec
+		directives := make(map[*ast.ValueSpec][]*ast.Comment)
+		for _, group := range file.Comments {
+			for _, comment := range group.List {
+				if comment.Text != "//go:embed" && !strings.HasPrefix(comment.Text, "//go:embed ") {
+					continue
+				}
+				spec := p.embedSpec(file, comment.Slash)
+				if spec == nil {
+					addError(types.Error{
+						Fset: p.program.fset,
+						Pos:  comment.Pos() + 2,
+						Msg:  "misplaced //go:embed directive",
+					})
+					continue
+				}
+				if !hasEmbed {
+					addError(types.Error{
+						Fset: p.program.fset,
+						Pos:  comment.Pos() + 2,
+						Msg:  "//go:embed only allowed in Go files that import \"embed\"",
+					})
+					continue
+				}
+				if directives[spec] == nil {
+					specs = append(specs, spec)
+				}
+				directives[spec] = append(directives[spec], comment)
 			}
 		}
 
-		for _, decl := range file.Decls {
-			switch decl := decl.(type) {
-			case *ast.GenDecl:
-				if decl.Tok != token.VAR {
+		for _, spec := range specs {
+			var allPatterns []embedPattern
+			for _, comment := range directives[spec] {
+				text := strings.TrimSpace(comment.Text)
+				args := strings.TrimSpace(text[len("//go:embed"):])
+				if args == "" {
+					addError(types.Error{
+						Fset: p.program.fset,
+						Pos:  comment.Pos() + 2,
+						Msg:  "usage: //go:embed pattern...",
+					})
 					continue
 				}
-				for _, spec := range decl.Specs {
-					spec := spec.(*ast.ValueSpec)
-					var doc *ast.CommentGroup
-					if decl.Lparen == token.NoPos {
-						// Plain 'var' declaration, like:
-						//   //go:embed hello.txt
-						//   var hello string
-						doc = decl.Doc
-					} else {
-						// Bigger 'var' declaration like:
-						//   var (
-						//       //go:embed hello.txt
-						//       hello string
-						//   )
-						doc = spec.Doc
+				argsPos := comment.Slash + token.Pos(len(text)-len(args))
+				for pattern, err := range p.parseGoEmbed(args, argsPos) {
+					if err != nil {
+						addError(err)
+						break
 					}
-					if doc == nil {
-						continue
-					}
+					allPatterns = append(allPatterns, pattern)
+				}
+			}
+			if len(allPatterns) == 0 {
+				continue
+			}
 
-					// Look for //go:embed comments.
-					var allPatterns []embedPattern
-					for _, comment := range doc.List {
-						if comment.Text != "//go:embed" && !strings.HasPrefix(comment.Text, "//go:embed ") {
-							continue
-						}
-						if !hasEmbed {
-							addError(types.Error{
-								Fset: p.program.fset,
-								Pos:  comment.Pos() + 2,
-								Msg:  "//go:embed only allowed in Go files that import \"embed\"",
-							})
-							// Continue, because otherwise we might run into
-							// issues below.
-							continue
-						}
-						patterns, err := p.parseGoEmbed(comment.Text[len("//go:embed"):], comment.Slash)
-						if err != nil {
-							addError(err)
-							continue
-						}
-						if len(patterns) == 0 {
-							addError(types.Error{
-								Fset: p.program.fset,
-								Pos:  comment.Pos() + 2,
-								Msg:  "usage: //go:embed pattern...",
-							})
-							continue
-						}
-						allPatterns = append(allPatterns, patterns...)
-					}
+			// This is a //go:embed global. Do a few more checks.
+			if len(spec.Names) != 1 {
+				addError(types.Error{
+					Fset: p.program.fset,
+					Pos:  spec.Names[1].NamePos,
+					Msg:  "//go:embed cannot apply to multiple vars",
+				})
+				continue
+			}
+			if spec.Values != nil {
+				addError(types.Error{
+					Fset: p.program.fset,
+					Pos:  spec.Values[0].Pos(),
+					Msg:  "//go:embed cannot apply to var with initializer",
+				})
+				continue
+			}
+			globalName := spec.Names[0].Name
+			globalType := p.info.Defs[spec.Names[0]].Type()
+			valid, byteSlice := isValidEmbedType(globalType)
+			if !valid {
+				addError(types.Error{
+					Fset: p.program.fset,
+					Pos:  spec.Type.Pos(),
+					Msg:  "//go:embed cannot apply to var of type " + globalType.String(),
+				})
+			}
+			if globalName == "_" {
+				continue
+			}
 
-					if len(allPatterns) != 0 {
-						// This is a //go:embed global. Do a few more checks.
-						if len(spec.Names) != 1 {
-							addError(types.Error{
-								Fset: p.program.fset,
-								Pos:  spec.Names[1].NamePos,
-								Msg:  "//go:embed cannot apply to multiple vars",
-							})
-						}
-						if spec.Values != nil {
-							addError(types.Error{
-								Fset: p.program.fset,
-								Pos:  spec.Values[0].Pos(),
-								Msg:  "//go:embed cannot apply to var with initializer",
-							})
-						}
-						globalName := spec.Names[0].Name
-						globalType := p.Pkg.Scope().Lookup(globalName).Type()
-						valid, byteSlice := isValidEmbedType(globalType)
-						if !valid {
-							addError(types.Error{
-								Fset: p.program.fset,
-								Pos:  spec.Type.Pos(),
-								Msg:  "//go:embed cannot apply to var of type " + globalType.String(),
-							})
-						}
-
-						// Match all //go:embed patterns against the embed files
-						// provided by `go list`.
-						for _, name := range p.EmbedFiles {
-							for _, ep := range allPatterns {
-								if ep.Match(name) {
-									p.EmbedGlobals[globalName] = append(p.EmbedGlobals[globalName], &EmbedFile{
-										Name:      name,
-										NeedsData: byteSlice,
-									})
-									break
-								}
-							}
-						}
+			// Match all //go:embed patterns against the embed files
+			// provided by `go list`.
+			for _, name := range p.EmbedFiles {
+				for _, ep := range allPatterns {
+					if ep.Match(name) {
+						p.EmbedGlobals[globalName] = append(p.EmbedGlobals[globalName], &EmbedFile{
+							Name:      name,
+							NeedsData: byteSlice,
+						})
+						break
 					}
 				}
 			}
 		}
 	}
+}
+
+// embedSpec returns the package-level variable that follows a //go:embed
+// comment at pos, or nil if the comment is misplaced.
+func (p *Package) embedSpec(file *ast.File, pos token.Pos) *ast.ValueSpec {
+	line := func(pos token.Pos) int {
+		return p.program.fset.PositionFor(pos, false).Line
+	}
+	prev := file.Name.End() // end of the code before the comment
+	for _, decl := range file.Decls {
+		if decl.End() <= pos {
+			prev = decl.End()
+			continue
+		}
+		decl, ok := decl.(*ast.GenDecl)
+		if !ok || decl.Tok != token.VAR || pos < decl.Lparen {
+			return nil
+		}
+		if decl.Pos() < pos {
+			prev = max(decl.Pos(), decl.Lparen)
+		}
+		for _, spec := range decl.Specs {
+			if pos < spec.Pos() {
+				if line(prev) == line(pos) {
+					return nil // not on its own line
+				}
+				return spec.(*ast.ValueSpec)
+			}
+			if pos < spec.End() {
+				return nil
+			}
+			prev = spec.End()
+		}
+		return nil
+	}
+	return nil
 }
 
 // embedPattern represents a valid //go:embed pattern.
@@ -1179,54 +1215,59 @@ func (ep embedPattern) Match(name string) bool {
 }
 
 // parseGoEmbed is like strings.Fields but for a //go:embed line. It parses
-// regular fields and quoted fields (that may contain spaces).
-func (p *Package) parseGoEmbed(args string, pos token.Pos) (patterns []embedPattern, err error) {
-	args = strings.TrimSpace(args)
-	initialLen := len(args)
-	for args != "" {
-		patternPos := pos + token.Pos(initialLen-len(args))
-		var pattern string
-		switch args[0] {
-		case '`', '"', '\\':
-			// Parse the next pattern using the Go scanner.
-			// This is perhaps a bit overkill, but it does correctly implement
-			// parsing of the various Go strings.
-			var sc scanner.Scanner
-			fset := &token.FileSet{}
-			file := fset.AddFile("", 0, len(args))
-			sc.Init(file, []byte(args), nil, 0)
-			_, tok, lit := sc.Scan()
-			if tok != token.STRING || sc.ErrorCount != 0 {
-				// Calculate start of token
-				return nil, types.Error{
+// regular fields and quoted fields (that may contain spaces). The position of
+// args is pos.
+func (p *Package) parseGoEmbed(args string, pos token.Pos) iter.Seq2[embedPattern, error] {
+	return func(yield func(embedPattern, error) bool) {
+		initialLen := len(args)
+		for args != "" {
+			patternPos := pos + token.Pos(initialLen-len(args))
+			var pattern string
+			switch args[0] {
+			case '`', '"', '\\':
+				// Parse the next pattern using the Go scanner.
+				// This is perhaps a bit overkill, but it does correctly implement
+				// parsing of the various Go strings.
+				var sc scanner.Scanner
+				fset := &token.FileSet{}
+				file := fset.AddFile("", 0, len(args))
+				sc.Init(file, []byte(args), nil, 0)
+				_, tok, lit := sc.Scan()
+				if tok != token.STRING || sc.ErrorCount != 0 {
+					// Calculate start of token
+					yield(embedPattern{}, types.Error{
+						Fset: p.program.fset,
+						Pos:  patternPos,
+						Msg:  "invalid quoted string in //go:embed",
+					})
+					return
+				}
+				pattern = constant.StringVal(constant.MakeFromLiteral(lit, tok, 0))
+				args = strings.TrimLeftFunc(args[len(lit):], unicode.IsSpace)
+			default:
+				// The value is just a regular value.
+				// Split it at the first white space.
+				index := strings.IndexFunc(args, unicode.IsSpace)
+				if index < 0 {
+					index = len(args)
+				}
+				pattern = args[:index]
+				args = strings.TrimLeftFunc(args[len(pattern):], unicode.IsSpace)
+			}
+			ep, err := newEmbedPattern(pattern)
+			if err != nil {
+				yield(embedPattern{}, types.Error{
 					Fset: p.program.fset,
 					Pos:  patternPos,
-					Msg:  "invalid quoted string in //go:embed",
-				}
+					Msg:  "invalid pattern syntax",
+				})
+				return
 			}
-			pattern = constant.StringVal(constant.MakeFromLiteral(lit, tok, 0))
-			args = strings.TrimLeftFunc(args[len(lit):], unicode.IsSpace)
-		default:
-			// The value is just a regular value.
-			// Split it at the first white space.
-			index := strings.IndexFunc(args, unicode.IsSpace)
-			if index < 0 {
-				index = len(args)
-			}
-			pattern = args[:index]
-			args = strings.TrimLeftFunc(args[len(pattern):], unicode.IsSpace)
-		}
-		ep, err := newEmbedPattern(pattern)
-		if err != nil {
-			return nil, types.Error{
-				Fset: p.program.fset,
-				Pos:  patternPos,
-				Msg:  "invalid pattern syntax",
+			if !yield(ep, nil) {
+				return
 			}
 		}
-		patterns = append(patterns, ep)
 	}
-	return patterns, nil
 }
 
 // isValidEmbedType returns whether the given Go type can be used as a
@@ -1244,7 +1285,7 @@ func isValidEmbedType(typ types.Type) (valid, byteSlice bool) {
 			return true, true
 		}
 	}
-	if namedType, ok := typ.(*types.Named); ok && namedType.String() == "embed.FS" {
+	if namedType, ok := types.Unalias(typ).(*types.Named); ok && namedType.String() == "embed.FS" {
 		// embed.FS type
 		return true, false
 	}
