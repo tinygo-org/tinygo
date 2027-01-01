@@ -48,3 +48,17 @@ entry:
   %pair = insertvalue { i32, i32 } zeroinitializer, i32 %int, 0
   ret { i32, i32 } %pair
 }
+
+declare { ptr, i32 } @runtime.stringFromBytes(ptr, i32, i32, ptr)
+
+declare void @change(ptr captures(none))
+
+; The bytes change while the string is used, so the string needs a copy.
+define void @stringCopy(ptr %bytes, i32 %n) {
+entry:
+  %str = call { ptr, i32 } @runtime.stringFromBytes(ptr %bytes, i32 %n, i32 %n, ptr null)
+  %ptr = extractvalue { ptr, i32 } %str, 0
+  call void @change(ptr %bytes)
+  call void @read(ptr %ptr)
+  ret void
+}

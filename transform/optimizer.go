@@ -106,11 +106,13 @@ func Optimize(mod llvm.Module, config *compileopts.Config) []error {
 		// Run TinyGo-specific optimization passes.
 		OptimizeStringToBytes(mod)
 		OptimizeStringFromBytes(mod)
-		OptimizeStringFromBytesStack(mod)
+		if config.LargeStack() {
+			OptimizeStringFromBytesStack(mod)
+		}
 	}
 
 	if speedLevel > 0 {
-		OptimizeAllocs(mod, nil, config.MaxStackAlloc(), nil)
+		OptimizeAllocs(mod, nil, config.MaxStackAlloc(), config.LargeStack(), nil)
 	}
 
 	// Must be run at any optimization level.
@@ -146,7 +148,7 @@ func Optimize(mod llvm.Module, config *compileopts.Config) []error {
 		// The go coverage tool expects this header before any blocks.
 		fmt.Fprintln(os.Stderr, "mode: set")
 	}
-	OptimizeAllocs(mod, config.Options.PrintAllocs, config.MaxStackAlloc(),
+	OptimizeAllocs(mod, config.Options.PrintAllocs, config.MaxStackAlloc(), config.LargeStack(),
 		func(pos token.Position, reason string) {
 			var line string
 			if config.Options.PrintAllocsCover {

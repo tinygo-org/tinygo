@@ -75,6 +75,19 @@ entry:
   ret { i32, i32 } %pair
 }
 
+declare { ptr, i32 } @runtime.stringFromBytes(ptr, i32, i32, ptr)
+
+declare void @change(ptr captures(none))
+
+define void @stringCopy(ptr %bytes, i32 %n) {
+entry:
+  %str = call { ptr, i32 } @runtime.stringFromBytes(ptr %bytes, i32 %n, i32 %n, ptr null)
+  %ptr = extractvalue { ptr, i32 } %str, 0
+  call void @change(ptr %bytes)
+  call void @read(ptr %ptr)
+  ret void
+}
+
 ; Function Attrs: nocallback nofree nosync nounwind willreturn memory(argmem: readwrite)
 declare void @llvm.lifetime.start.p0(ptr captures(none)) #0
 

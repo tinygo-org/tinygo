@@ -24,8 +24,9 @@ import (
 // to the heap.
 // If printAllocs is non-nil, it indicates the regexp of functions for which a
 // heap allocation explanation should be printed (why the object can't be stack
-// allocated).
-func OptimizeAllocs(mod llvm.Module, printAllocs *regexp.Regexp, maxStackAlloc uint64, logger func(token.Position, string)) {
+// allocated). If smallBuffers is set, allocations of unknown size can use a small
+// stack buffer.
+func OptimizeAllocs(mod llvm.Module, printAllocs *regexp.Regexp, maxStackAlloc uint64, smallBuffers bool, logger func(token.Position, string)) {
 	// Find allocator functions.
 	var allocators []llvm.Value
 	for _, name := range []string{"runtime.alloc", "runtime.alloc_noheap"} {
@@ -66,7 +67,7 @@ func OptimizeAllocs(mod llvm.Module, printAllocs *regexp.Regexp, maxStackAlloc u
 		}
 		if heapalloc.Operand(0).IsAConstantInt().IsNil() {
 			// A variable size can use a small stack buffer when it fits.
-			if !useSmallBufferForAlloc(mod, builder, heapalloc, targetData, maxAlign) && logAllocs {
+			if !(smallBuffers && useSmallBufferForAlloc(mod, builder, heapalloc, targetData, maxAlign)) && logAllocs {
 				report("size is not constant")
 			}
 			continue

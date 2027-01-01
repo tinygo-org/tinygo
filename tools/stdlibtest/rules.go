@@ -606,6 +606,10 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	r.skipTests("slices", "TestGrow", "TestInsert", "TestConcat")
 	r.skipTests("sort", "TestSearchWrappersDontAlloc")
 	r.skipTests("strconv", "TestCountMallocs")
+	if baremetal && !qemu {
+		// Needs the small stack buffers, which are only used with large stacks.
+		r.skipTests("strconv", "TestAllocationsFromBytes")
+	}
 	r.skipTests("strings",
 		"TestBuilderAllocs",
 		"TestBuilderGrow",
