@@ -20,7 +20,7 @@
         "--defsym=__num_cores=2"
     ],
     "linkerscript": "targets/rp2350.ld",
-    "openocd-interface": "picoprobe",
+    "openocd-interface": "cmsis-dap",
     "openocd-transport": "swd",
     "openocd-target": "rp2350"
 }

@@ -19,7 +19,7 @@
         "--defsym=__num_cores=2"
     ],
     "linkerscript": "targets/rp2040.ld",
-    "openocd-interface": "picoprobe",
+    "openocd-interface": "cmsis-dap",
     "openocd-transport": "swd",
     "openocd-target": "rp2040"
 }
