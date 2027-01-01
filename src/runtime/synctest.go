@@ -359,42 +359,6 @@ func synctestTaskBlockEnd(t *task.Task, blocked bool) {
 	}
 }
 
-func synctestTaskBlockCommit(t *task.Task, state *task.Uint32, old, new uint32) bool {
-	bubble := taskSynctestBubble(t)
-	if bubble == nil {
-		return false
-	}
-	bubble.lock.Lock()
-	blocked := state.CompareAndSwap(old, new)
-	if blocked && !t.SynctestBlocked {
-		t.SynctestBlocked = true
-		bubble.running--
-	}
-	bubble.active--
-	if bubble.running < 0 || bubble.active < 0 {
-		bubble.lock.Unlock()
-		runtimeFatal("synctest: invalid block transition")
-	}
-	wake := bubble.wakeLocked()
-	bubble.lock.Unlock()
-	if wake != nil {
-		scheduleTask(wake)
-	}
-	return blocked
-}
-
-func synctestBlockBegin(t *task.Task) bool {
-	return synctestTaskBlockBegin(t)
-}
-
-func synctestBlockEnd(t *task.Task, blocked bool) {
-	synctestTaskBlockEnd(t, blocked)
-}
-
-func synctestBlockCommit(t *task.Task, state *task.Uint32, old, new uint32) bool {
-	return synctestTaskBlockCommit(t, state, old, new)
-}
-
 func synctestBlock(t *task.Task) {
 	synctestTaskBlock(t)
 }
