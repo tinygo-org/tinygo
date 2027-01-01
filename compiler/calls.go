@@ -737,7 +737,7 @@ func (c *context) flattenAggregateType(t llvm.Type, name string, goType types.Ty
 				case *types.Slice:
 					suffix = []string{"data", "len", "cap"}[i]
 					if i != 0 {
-						maxLen = c.maxSliceSize(c.getLLVMType(goType.Elem()))
+						maxLen = c.maxSliceAllocationSize(c.getLLVMType(goType.Elem()))
 					}
 				case *types.Struct:
 					suffix = goType.Field(i).Name()
@@ -749,7 +749,7 @@ func (c *context) flattenAggregateType(t llvm.Type, name string, goType types.Ty
 						suffix = []string{"data", "len"}[i]
 						isString = true
 						if i != 0 {
-							maxLen = c.maxSliceSize(c.i8)
+							maxLen = c.maxSliceAllocationSize(c.i8)
 						}
 					}
 				case *types.Signature:

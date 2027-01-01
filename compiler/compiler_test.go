@@ -213,6 +213,7 @@ func TestCompiler(t *testing.T) {
 		{"go1.21.go", "", ""},
 		{"lenrange.go", "", ""},
 		{"lenrange.go", "arduino", ""},
+		{"lenrange.go", "uefi-amd64", ""},
 		{"lenrange-wasmexport.go", "", ""},
 		{"volatile.go", "", ""},
 		{"arm.go", "cortex-m-qemu", ""},
