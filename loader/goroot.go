@@ -653,6 +653,12 @@ func pathsToOverride(config *compileopts.Config) map[string]gorootOverride {
 		})
 	}
 
+	// Go's crypto/tls does TLS in software. It adds over 1 MB to a js program
+	// that uses net/http, so it is opt in.
+	if slices.Contains(config.BuildTags(), "tinygo.gotls") {
+		delete(paths, "crypto/tls/")
+	}
+
 	return paths
 }
 
