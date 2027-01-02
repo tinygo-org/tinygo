@@ -259,6 +259,9 @@ jobs:
         uses: bytecodealliance/actions/wasm-tools/setup@v1
         with:
           version: ${{ env.WASM_TOOLS_RELEASE }}
+      - name: Install rp2040js
+        if: matrix.shard == 'emulated'
+        run: npm install -g --ignore-scripts rp2040js@1.4.4
       - name: Install Espressif QEMU
         if: matrix.shard == 'host'
         run: |
@@ -305,7 +308,7 @@ jobs:
       - name: Test TinyGo
         if: ${{ !cancelled() }}
         env:
-          EMULATED_TESTS: '^TestBuild$$/^(EmulatedCortexM3|EmulatedRISCV|AVR|WebAssembly|WASIp1|WASIp2)$$|^TestTest$$/^Emulated|^Test(Stdin|StackScan|RetiredStack|TimerStress)$$/^(cortex-m|riscv)-qemu$$'
+          EMULATED_TESTS: '^TestBuild$$/^(EmulatedCortexM3|EmulatedRP2040|EmulatedRISCV|AVR|WebAssembly|WASIp1|WASIp2)$$|^TestTest$$/^Emulated|^Test(Stdin|StackScan|RetiredStack|TimerStress)$$/^(cortex-m|riscv)-qemu$$'
         run: |
           if [ "${{ matrix.shard }}" = "emulated" ]; then
             GOTESTPKGS=. GOTESTFLAGS="-run '$EMULATED_TESTS'" make ASSERT=1 test

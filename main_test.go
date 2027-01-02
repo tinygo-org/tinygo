@@ -499,6 +499,12 @@ func emuCheck(t *testing.T, options compileopts.Options) {
 			t.Errorf("searching for emulator: %v", err)
 			return
 		}
+		if options.Target == "pico-rp2040js" {
+			runner := filepath.Join(goenv.Get("TINYGOROOT"), "targets", "rp2040js.cjs")
+			if out, err := exec.Command("node", runner, "--check").CombinedOutput(); err != nil {
+				t.Skipf("%s", out)
+			}
+		}
 	}
 }
 

@@ -1,4 +1,4 @@
-//go:build cortexm && (!nxp || lpc18xx) && !qemu
+//go:build cortexm && (!nxp || lpc18xx) && !qemu && !rp2040js
 
 package runtime
 

@@ -1,0 +1,6 @@
+{
+    "inherits": ["pico"],
+    "build-tags": ["rp2040js"],
+    "serial": "uart",
+    "emulator": "node {root}/targets/rp2040js.cjs {}"
+}
