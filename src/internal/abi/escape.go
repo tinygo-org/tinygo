@@ -28,8 +28,8 @@ func Escape[T any](x T) T {
 //
 //	if hasNonStringPointers(T) { Escape(v) }
 //
-// Implemented as a compiler intrinsic.
-func EscapeNonString[T any](v T) { panic("intrinsic") }
+// TinyGo does not move stacks, so the addresses do not change.
+func EscapeNonString[T any](v T) {}
 
 // EscapeToResultNonString models a data flow edge from v to the result,
 // if v contains a non-string pointer. If v contains only string pointers,
@@ -44,6 +44,5 @@ func EscapeNonString[T any](v T) { panic("intrinsic") }
 // could just be "heap = EscapeToResultNonString(v)". This way we can model
 // an edge to the result but not necessarily heap.
 func EscapeToResultNonString[T any](v T) T {
-	EscapeNonString(v)
-	return *(*T)(NoEscape(unsafe.Pointer(&v)))
+	return v
 }

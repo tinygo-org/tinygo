@@ -565,6 +565,7 @@ func pathsToOverride(config *compileopts.Config) map[string]gorootOverride {
 		"crypto/x509/internal/macos/":     replace,
 		"device/":                         replace,
 		"examples/":                       replace,
+		"hash/":                           mergeSubdirs,
 		"internal/":                       mergeSubdirs,
 		"internal/abi/":                   replace,
 		"internal/bytealg/":               replace,
@@ -574,6 +575,8 @@ func pathsToOverride(config *compileopts.Config) map[string]gorootOverride {
 		"internal/itoa/":                  replace,
 		"internal/queue/":                 replace,
 		"internal/reflectlite/":           replace,
+		"internal/runtime/":               mergeSubdirs,
+		"internal/runtime/maps/":          replace,
 		"internal/gclayout":               replace,
 		"internal/task/":                  replace,
 		"internal/wasi/":                  replace,
@@ -630,6 +633,20 @@ func pathsToOverride(config *compileopts.Config) map[string]gorootOverride {
 		paths["syscall/"] = mergeSubdirs // include syscall/js
 		paths["internal/syscall/"] = mergeSubdirs
 		paths["internal/syscall/unix/"] = replace
+	}
+
+	// Go 1.27 removed the purego version, and the remaining one reads the map type.
+	if config.GoMinorVersion >= 27 {
+		addOverride(paths, "hash/maphash/", gorootOverride{
+			mode:     gorootMergeFiles,
+			addFiles: []string{"maphash_tinygo.go"},
+			renames: []declRename{
+				{"maphash.go", "rthash", "rthashGo"},
+				{"maphash.go", "rthashString", "rthashStringGo"},
+				{"maphash.go", "comparableHash", "comparableHashGo"},
+				{"maphash.go", "writeComparable", "writeComparableGo"},
+			},
+		})
 	}
 
 	if useBigmodKernel(config) {

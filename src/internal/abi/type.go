@@ -5,3 +5,9 @@ type Type struct {
 	// so this is unimplementable. The type definition here is purely for
 	// compatibility.
 }
+
+// TypeOf returns the type of a.
+func TypeOf(a any) *Type {
+	typecode, _ := DecomposeInterface(a)
+	return (*Type)(typecode)
+}
