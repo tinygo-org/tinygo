@@ -6,6 +6,7 @@ import (
 )
 
 //go:linkname interfaceEqual runtime.interfaceEqual
+//go:attribute compares-type-data
 func interfaceEqual(x, y any) bool {
 	xt, xv := abi.DecomposeInterface(x)
 	yt, yv := abi.DecomposeInterface(y)
@@ -30,7 +31,7 @@ func (t *RawType) hashmapEqualSlow(x, y unsafe.Pointer, n uintptr) bool {
 	return t.equal(x, y)
 }
 
-//go:attribute reads-type-data
+//go:attribute compares-type-data
 func (t *RawType) equal(x, y unsafe.Pointer) bool {
 	if t.isBinary() {
 		return memCompareBytes(x, y, t.Size())
@@ -177,6 +178,7 @@ func memCompareString(x, y unsafe.Pointer, size uintptr) bool
 func memCompareInterface(x, y unsafe.Pointer, size uintptr) bool
 
 //go:linkname hashmapInterfaceHash runtime.hashmapInterfaceHash
+//go:attribute compares-type-data
 func hashmapInterfaceHash(ptr unsafe.Pointer, size uintptr, seed uintptr) uint32 {
 	typecode, value := abi.DecomposeInterface(*(*any)(ptr))
 	t := (*RawType)(typecode)
@@ -198,7 +200,7 @@ func (t *RawType) hashmapHashSlow(ptr unsafe.Pointer, size uintptr, seed uintptr
 	return t.hash(ptr, seed)
 }
 
-//go:attribute reads-type-data
+//go:attribute compares-type-data
 func (t *RawType) hash(ptr unsafe.Pointer, seed uintptr) uint32 {
 	if t.isBinary() {
 		return hash32(ptr, t.Size(), seed)

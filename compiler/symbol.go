@@ -50,6 +50,7 @@ const (
 	funcVariadic                                    // go:variadic (CGo only)
 	funcWritesConsoleOnly                           // go:attribute writes-console-only
 	funcReadsTypeData                               // go:attribute reads-type-data
+	funcComparesTypeData                            // go:attribute compares-type-data
 	funcInlineShift       = iota                    // go:inline, go:noinline
 )
 
@@ -75,6 +76,7 @@ func (info *functionInfo) isVariadic() bool     { return info.flags&funcVariadic
 
 // functionAttributes maps each //go:attribute name to its function flag.
 var functionAttributes = map[string]functionFlags{
+	"compares-type-data":  funcComparesTypeData,
 	"reads-type-data":     funcReadsTypeData,
 	"writes-console-only": funcWritesConsoleOnly,
 }
@@ -242,6 +244,9 @@ func (c *context) getFunction(fn *ssa.Function) (llvm.Type, llvm.Value) {
 	}
 	if info.flags&funcReadsTypeData != 0 {
 		llvmFn.AddFunctionAttr(c.ctx.CreateStringAttribute(llvmutil.ReadsTypeDataAttrName, ""))
+	}
+	if info.flags&funcComparesTypeData != 0 {
+		llvmFn.AddFunctionAttr(c.ctx.CreateStringAttribute(llvmutil.ComparesTypeDataAttrName, ""))
 	}
 	c.addStandardDeclaredAttributes(llvmFn)
 	// LLVM rejects these attributes on some of its intrinsics.

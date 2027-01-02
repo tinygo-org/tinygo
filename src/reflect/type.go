@@ -409,6 +409,9 @@ func toRawType(t Type) *reflectlite.RawType {
 }
 
 func TypeOf(i any) Type {
+	if i == nil {
+		return nil
+	}
 	return toType(reflectlite.TypeOf(i))
 }
 

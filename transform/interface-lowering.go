@@ -334,6 +334,10 @@ func (p *lowerInterfacesPass) run(reflectMethods bool) error {
 		signature := itf.signatures[stub.Invoke]
 		for _, typ := range itf.types {
 			function := typ.getMethod(signature).function
+			// The function is null if dropUncalledMethods removed the method.
+			if function.IsNull() {
+				continue
+			}
 			if attr := function.GetStringAttributeAtIndex(-1, "tinygo-interface-abi-error"); !attr.IsNil() {
 				if _, ok := seenABIErrors[function]; ok {
 					continue
@@ -549,16 +553,16 @@ func (p *lowerInterfacesPass) run(reflectMethods bool) error {
 	// The changes since the analysis cannot make reflect.MakeFunc reachable.
 	p.createReflectMakeFuncLinks(typeNames, usage.makeFunc)
 
-	if !usage.typeData {
-		p.stripTypeData(typeNames)
+	if usage.typeData != typeDataRead {
+		p.stripTypeData(typeNames, usage.typeData)
 	}
 
 	return nil
 }
 
 // stripTypeData removes all fields except the kind and the type ID from each
-// type descriptor.
-func (p *lowerInterfacesPass) stripTypeData(typeNames []string) {
+// type descriptor. It keeps structs and arrays if the program compares them.
+func (p *lowerInterfacesPass) stripTypeData(typeNames []string, usage typeDataUsage) {
 	i8 := p.ctx.Int8Type()
 	for _, name := range typeNames {
 		old := p.types[name].typecode
@@ -568,6 +572,9 @@ func (p *lowerInterfacesPass) stripTypeData(typeNames []string) {
 		}
 		init := old.Initializer()
 		if init.Type().TypeKind() != llvm.StructTypeKind {
+			continue
+		}
+		if usage == typeDataCompared && isComparedByData(init.AggregateElement(0)) {
 			continue
 		}
 		// getTypeCode adds up to MaxTypePointerDepth-1 to the descriptor address.
@@ -584,6 +591,18 @@ func (p *lowerInterfacesPass) stripTypeData(typeNames []string) {
 		}
 		p.types[name].typecode = p.replaceTypecode(old, p.ctx.ConstStruct(fields, false))
 	}
+}
+
+// isComparedByData reports whether comparing or hashing a value reads more than
+// the kind of its type. The descriptor starts with the metadata byte.
+func isComparedByData(metadata llvm.Value) bool {
+	const (
+		kindMask   = 31
+		kindArray  = 23
+		kindStruct = 26
+	)
+	kind := metadata.ZExtValue() & kindMask
+	return kind == kindArray || kind == kindStruct
 }
 
 // replaceTypecode replaces a type descriptor with one that has another type.
@@ -765,8 +784,31 @@ type reflectionUsage struct {
 	methodNames      map[string]struct{} // nil selects all exported methods
 	makeFunc         bool
 	interfaceMethods bool
-	typeData         bool
+	typeData         typeDataUsage
+	reached          map[llvm.Value]reachability
 }
+
+// typeDataUsage describes which type descriptors need their data.
+type typeDataUsage uint8
+
+const (
+	typeDataUnused   typeDataUsage = iota
+	typeDataCompared               // structs and arrays, see isComparedByData
+	typeDataRead                   // all types
+)
+
+// reachability is how analyzeReflection reached a value.
+type reachability uint8
+
+const (
+	_ reachability = iota // not reached
+
+	// partlyReachable marks a type descriptor that only other descriptors
+	// refer to, and a function that reads type data only for a comparison.
+	partlyReachable
+
+	reachable
+)
 
 type interfaceLoweringStage bool
 
@@ -822,23 +864,61 @@ func analyzeReflection(mod llvm.Module, stage interfaceLoweringStage) reflection
 	defer targetData.Dispose()
 	uintptrType := ctx.IntType(targetData.PointerSize() * 8)
 	ptrType := llvm.PointerType(ctx.Int8Type(), 0)
-	usage := reflectionUsage{methodNames: make(map[string]struct{})}
+	seen := make(map[llvm.Value]reachability)
+	usage := reflectionUsage{methodNames: make(map[string]struct{}), reached: seen}
 
 	var work []llvm.Value
-	seen := make(map[llvm.Value]struct{})
-	enqueue := func(v llvm.Value) {
+	// The adapters of reflect.MakeFunc have no use without it, but they are
+	// external and function types refer to them until interface lowering.
+	var makeFuncAdapters []llvm.Value
+	enqueueAs := func(v llvm.Value, how reachability) {
 		if v.IsNil() || v.IsNull() || v.IsAConstant().IsNil() {
 			return
 		}
-		if _, ok := seen[v]; !ok {
-			seen[v] = struct{}{}
+		if !usage.makeFunc && isMakeFuncAdapter(v) {
+			makeFuncAdapters = append(makeFuncAdapters, v)
+			return
+		}
+		if seen[v] < how {
+			seen[v] = how
 			work = append(work, v)
 		}
+	}
+	enqueue := func(v llvm.Value) {
+		enqueueAs(v, reachable)
+	}
+	// enqueueFromType is for the fields of a type descriptor. They do not put a
+	// value of the types that they refer to into an interface.
+	enqueueFromType := func(v llvm.Value) {
+		if !v.IsAFunction().IsNil() || !v.IsAGlobalVariable().IsNil() && !strings.HasPrefix(v.Name(), "reflect/types.type:") {
+			enqueue(v)
+			return
+		}
+		enqueueAs(v, partlyReachable)
 	}
 	visitRoots(mod, enqueue)
 
 	// Activate callable metadata edges as reachable lookups select their names.
 	pending := make(map[string][]llvm.Value)
+	// A method in a method set is reachable when a reachable interface method
+	// call has its signature and an interface can contain its receiver.
+	called := make(map[string]struct{})
+	uncalled := make(map[string][]llvm.Value)
+	enqueueMethods := func(methodSet llvm.Value) {
+		signatures := methodSet.AggregateElement(1)
+		wrappers := methodSet.AggregateElement(2)
+		for i := range signatures.Type().ArrayLength() {
+			name := signatures.AggregateElement(i).Name()
+			wrapper := wrappers.AggregateElement(i)
+			if _, ok := called[name]; ok {
+				enqueue(wrapper)
+			} else {
+				uncalled[name] = append(uncalled[name], wrapper)
+			}
+		}
+	}
+	unboxed := make(map[llvm.Value]llvm.Value) // method set of each type descriptor
+	allBoxable := false
 	for len(work) != 0 {
 		v := work[len(work)-1]
 		work = work[:len(work)-1]
@@ -847,14 +927,44 @@ func analyzeReflection(mod llvm.Module, stage interfaceLoweringStage) reflection
 			attrs := llvmutil.ReadFunctionUsageAttributes(v)
 			if _, ok := attrs["tinygo-reflect-makefunc"]; ok || v.Name() == "reflect.MakeFunc" {
 				usage.makeFunc = true
+				for _, adapter := range makeFuncAdapters {
+					enqueue(adapter)
+				}
+				makeFuncAdapters = nil
 			}
 			if v.Name() == "internal/reflectlite.interfaceMethods" {
 				usage.interfaceMethods = true
 			}
-			if !v.GetStringAttributeAtIndex(-1, llvmutil.ReadsTypeDataAttrName).IsNil() {
-				usage.typeData = true
+			if v.Name() == "runtime.composeInterface" {
+				// It can make an interface value from any descriptor.
+				allBoxable = true
+				for typecode, methodSet := range unboxed {
+					enqueueMethods(methodSet)
+					delete(unboxed, typecode)
+				}
 			}
-			if _, ok := attrs["tinygo-reflect-method"]; ok {
+			if stub := llvmutil.ReadInterfaceStub(v); stub != nil && stub.Invoke != "" {
+				called[stub.Invoke] = struct{}{}
+				for _, wrapper := range uncalled[stub.Invoke] {
+					enqueue(wrapper)
+				}
+				delete(uncalled, stub.Invoke)
+			}
+			compares := !v.GetStringAttributeAtIndex(-1, llvmutil.ComparesTypeDataAttrName).IsNil()
+			// Only a comparison calls this function, so it reads structs and arrays only.
+			if readsTypeData(v) && seen[v] == partlyReachable {
+				compares = true
+			}
+			switch {
+			case compares:
+				usage.typeData = max(usage.typeData, typeDataCompared)
+			case readsTypeData(v):
+				usage.typeData = typeDataRead
+			}
+			_, dynamicMethod := attrs["tinygo-reflect-method"]
+			// Interface lowering keeps all methods for reflect.StructOf.
+			_, structOf := attrs["tinygo-reflect-structof"]
+			if dynamicMethod || structOf {
 				usage.methods = true
 				usage.methodNames = nil
 				for name, functions := range pending {
@@ -879,7 +989,13 @@ func analyzeReflection(mod llvm.Module, stage interfaceLoweringStage) reflection
 			for bb := range llvmutil.BasicBlocks(v) {
 				for inst := range llvmutil.Instructions(bb) {
 					for i := range inst.OperandsCount() {
-						enqueue(inst.Operand(i))
+						operand := inst.Operand(i)
+						// Another caller of this function can still make it reachable.
+						if compares && !operand.IsAFunction().IsNil() && readsTypeData(operand) {
+							enqueueAs(operand, partlyReachable)
+							continue
+						}
+						enqueue(operand)
 					}
 				}
 			}
@@ -897,8 +1013,21 @@ func analyzeReflection(mod llvm.Module, stage interfaceLoweringStage) reflection
 			}
 			for i := range init.Type().StructElementTypesCount() {
 				field := init.AggregateElement(i)
+				if i == 0 && strings.HasSuffix(field.Name(), "$methodset") {
+					if stage == afterInterfaceLowering {
+						// The lowered thunks already have the method calls.
+						continue
+					}
+					if allBoxable || seen[v] == reachable {
+						delete(unboxed, v)
+						enqueueMethods(field.Initializer())
+					} else {
+						unboxed[v] = field.Initializer()
+					}
+					continue
+				}
 				if !isMethodSetType(field.Type(), uintptrType, ptrType) {
-					enqueue(field)
+					enqueueFromType(field)
 					continue
 				}
 				for j := range 4 {
@@ -924,11 +1053,25 @@ func analyzeReflection(mod llvm.Module, stage interfaceLoweringStage) reflection
 			}
 			continue
 		}
+		// Other constants pass on how they were reached.
 		for i := range v.OperandsCount() {
-			enqueue(v.Operand(i))
+			if seen[v] == reachable {
+				enqueue(v.Operand(i))
+			} else {
+				enqueueFromType(v.Operand(i))
+			}
 		}
 	}
 	return usage
+}
+
+func isMakeFuncAdapter(v llvm.Value) bool {
+	name := v.Name()
+	return strings.HasPrefix(name, "reflect/makefunc:") || strings.HasPrefix(name, "reflect/dynamicmethod.link:")
+}
+
+func readsTypeData(fn llvm.Value) bool {
+	return !fn.GetStringAttributeAtIndex(-1, llvmutil.ReadsTypeDataAttrName).IsNil()
 }
 
 func (p *lowerInterfacesPass) usesReflectStructOf() bool {
@@ -1046,6 +1189,7 @@ func (p *lowerInterfacesPass) createReflectCallLinks(typeNames []string) {
 func pruneUnusedReflectMakeFunc(mod llvm.Module) reflectionUsage {
 	p := lowerInterfacesPass{mod: mod}
 	usage := analyzeReflection(mod, beforeInterfaceLowering)
+	p.dropUncalledMethods(usage.reached)
 	if usage.makeFunc {
 		return usage
 	}
@@ -1067,6 +1211,34 @@ func pruneUnusedReflectMakeFunc(mod llvm.Module) reflectionUsage {
 	p.eraseGlobalsWithPrefix("reflect/dynamicmethod.link:")
 	p.internalizeFunctionsWithPrefix("reflect/makefunc:")
 	return usage
+}
+
+// dropUncalledMethods removes each method that no code can reach from the
+// method set of its type. The signatures stay for the type asserts.
+func (p *lowerInterfacesPass) dropUncalledMethods(reached map[llvm.Value]reachability) {
+	for global := range llvmutil.Globals(p.mod) {
+		if !strings.HasSuffix(global.Name(), "$methodset") {
+			continue
+		}
+		methodSet := global.Initializer()
+		if methodSet.Type().TypeKind() != llvm.StructTypeKind {
+			continue
+		}
+		old := methodSet.AggregateElement(2)
+		wrappers := make([]llvm.Value, old.Type().StructElementTypesCount())
+		for i := range wrappers {
+			wrappers[i] = old.AggregateElement(i)
+			if _, ok := reached[wrappers[i]]; !ok {
+				wrappers[i] = llvm.ConstNull(wrappers[i].Type())
+			}
+		}
+		ctx := p.mod.Context()
+		global.SetInitializer(ctx.ConstStruct([]llvm.Value{
+			methodSet.AggregateElement(0),
+			methodSet.AggregateElement(1),
+			ctx.ConstStruct(wrappers, false),
+		}, false))
+	}
 }
 
 func (p *lowerInterfacesPass) createReflectMakeFuncLinks(typeNames []string, makeFunc bool) {
@@ -1296,7 +1468,12 @@ func (p *lowerInterfacesPass) defineInterfaceMethodFunc(fn llvm.Value, itf *inte
 		return bb
 	}
 
-	chain := p.createTypeIDSwitch(fn, actualType, itf.types, panicBlock, false, callBlock)
+	// dropUncalledMethods removes a method only if this function has no
+	// reachable call, so the type does not need a case.
+	typesWithMethod := slices.DeleteFunc(slices.Clone(itf.types), func(typ *typeInfo) bool {
+		return typ.getMethod(signature).function.IsNull()
+	})
+	chain := p.createTypeIDSwitch(fn, actualType, typesWithMethod, panicBlock, false, callBlock)
 	for _, typ := range chain {
 		next := p.ctx.AddBasicBlock(fn, typ.name+".next")
 		cmp := p.builder.CreateICmp(llvm.IntEQ, actualType, typ.typecodeGEP, typ.name+".icmp")

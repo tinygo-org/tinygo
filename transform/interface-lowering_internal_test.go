@@ -1,6 +1,8 @@
 package transform
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/tinygo-org/tinygo/compileopts"
@@ -459,4 +461,224 @@ func TestUsesReflectStructOf(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDropUncalledMethods(t *testing.T) {
+	t.Parallel()
+
+	const header = `
+target datalayout = "e-m:e-p:32:32-i64:64-v128:64:128-a:0:32-n32-S64"
+target triple = "armv7m-none-eabi"
+
+@"reflect/methods.Get()" = linkonce_odr constant i8 0
+@"reflect/methods.Set()" = linkonce_odr constant i8 0
+@"value$methodset" = linkonce_odr unnamed_addr constant { i32, [2 x ptr], { ptr, ptr } } { i32 2, [2 x ptr] [ptr @"reflect/methods.Get()", ptr @"reflect/methods.Set()"], { ptr, ptr } { ptr @"value.Get$invoke", ptr @"value.Set$invoke" } }
+@"reflect/types.type:named:value" = linkonce_odr constant { ptr, i8, i8, i16, ptr } { ptr @"value$methodset", i8 34, i8 0, i16 0, ptr @"reflect/types.type:pointer:named:value" }, align 4
+@"reflect/types.type:pointer:named:value" = linkonce_odr constant { ptr, i8, i8, i16, ptr } { ptr @"pointer:value$methodset", i8 -43, i8 0, i16 0, ptr getelementptr inbounds ({ ptr, i8, i8, i16, ptr }, ptr @"reflect/types.type:named:value", i32 0, i32 1) }, align 4
+@"pointer:value$methodset" = linkonce_odr unnamed_addr constant { i32, [0 x ptr], {} } zeroinitializer
+
+define internal void @"value.Get$invoke"(ptr %receiver, ptr %context) {
+  ret void
+}
+
+define internal void @"value.Set$invoke"(ptr %receiver, ptr %context) {
+  ret void
+}
+
+declare void @"getter.Get$invoke"(ptr, ptr, ptr) #0
+declare void @"setter.Set$invoke"(ptr, ptr, ptr) #1
+
+define internal { ptr, ptr } @runtime.composeInterface(ptr %typecode, ptr %value) {
+  %1 = insertvalue { ptr, ptr } zeroinitializer, ptr %typecode, 0
+  %2 = insertvalue { ptr, ptr } %1, ptr %value, 1
+  ret { ptr, ptr } %2
+}
+
+attributes #0 = { "tinygo-invoke"="reflect/methods.Get()" "tinygo-methods"="reflect/methods.Get()" }
+attributes #1 = { "tinygo-invoke"="reflect/methods.Set()" "tinygo-methods"="reflect/methods.Set()" }
+`
+	const callGet = `
+define void @callGet(ptr %value, ptr %typecode) {
+  call void @"getter.Get$invoke"(ptr %value, ptr %typecode, ptr undef)
+  ret void
+}
+`
+	const deadCallSet = `
+define internal void @deadCallSet(ptr %value, ptr %typecode) {
+  call void @"setter.Set$invoke"(ptr %value, ptr %typecode, ptr undef)
+  ret void
+}
+`
+	const boxValue = `
+define ptr @boxValue() {
+  ret ptr getelementptr inbounds ({ ptr, i8, i8, i16, ptr }, ptr @"reflect/types.type:named:value", i32 0, i32 1)
+}
+`
+	const boxPointer = `
+define ptr @boxPointer() {
+  ret ptr getelementptr inbounds ({ ptr, i8, i8, i16, ptr }, ptr @"reflect/types.type:pointer:named:value", i32 0, i32 1)
+}
+`
+	const compose = `
+define { ptr, ptr } @compose(ptr %typecode, ptr %value) {
+  %result = call { ptr, ptr } @runtime.composeInterface(ptr %typecode, ptr %value)
+  ret { ptr, ptr } %result
+}
+`
+
+	for _, tc := range []struct {
+		name string
+		ir   string
+		get  bool
+	}{
+		{"no call", boxValue, false},
+		{"called", boxValue + callGet + deadCallSet, true},
+		{"only a pointer in an interface", boxPointer + callGet, false},
+		{"value and pointer in an interface", boxPointer + boxValue + callGet, true},
+		{"any type in an interface", boxPointer + callGet + compose, true},
+		{"any type in an interface, found last", compose + boxPointer + callGet, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := llvm.NewContext()
+			defer ctx.Dispose()
+			mod := parseTestIR(t, ctx, header+tc.ir)
+			defer mod.Dispose()
+
+			if _, err := pruneDeadCodeBeforeInterfaceLowering(mod); err != nil {
+				t.Fatal(err)
+			}
+			if err := llvm.VerifyModule(mod, llvm.PrintMessageAction); err != nil {
+				t.Fatal("IR verification failed")
+			}
+			if got := !mod.NamedFunction("value.Get$invoke").IsNil(); got != tc.get {
+				t.Errorf("Get retained = %v, want %v", got, tc.get)
+			}
+			if !mod.NamedFunction("value.Set$invoke").IsNil() {
+				t.Error("Set retained without a reachable call")
+			}
+		})
+	}
+}
+
+// A function type refers to the reflect.MakeFunc adapter, but the adapter does
+// not keep the code that it calls without reflect.MakeFunc.
+func TestMakeFuncAdapterReachability(t *testing.T) {
+	t.Parallel()
+	const ir = `
+@"reflect/types.type:func:{}{}" = constant { [2 x i32], i8 } { [2 x i32] [i32 0, i32 ptrtoint (ptr @"reflect/makefunc:func:{}{}" to i32)], i8 24 }
+
+define weak_odr void @"reflect/makefunc:func:{}{}"() {
+  call void @readTypeData()
+  ret void
+}
+
+define internal void @readTypeData() "tinygo-reads-type-data" {
+  ret void
+}
+
+define internal void @makeFunc() "tinygo-reflect-makefunc" {
+  ret void
+}
+`
+	for _, tc := range []struct {
+		name string
+		ir   string
+		want typeDataUsage
+	}{
+		{"unused", ir, typeDataUnused},
+		{"used", ir + "define void @useMakeFunc() {\n  call void @makeFunc()\n  ret void\n}\n", typeDataRead},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := llvm.NewContext()
+			defer ctx.Dispose()
+			mod := parseTestIR(t, ctx, tc.ir)
+			defer mod.Dispose()
+			for _, stage := range []interfaceLoweringStage{beforeInterfaceLowering, afterInterfaceLowering} {
+				if got := analyzeReflection(mod, stage).typeData; got != tc.want {
+					t.Errorf("stage %v: type data usage = %v, want %v", stage, got, tc.want)
+				}
+			}
+		})
+	}
+}
+
+// A type descriptor can refer to a method that the program does not look up. An
+// interface call in that method stays until interface lowering removes it.
+func TestLowerUncalledMethod(t *testing.T) {
+	t.Parallel()
+	const ir = `
+target datalayout = "e-m:e-p:32:32-i64:64-v128:64:128-a:0:32-n32-S64"
+target triple = "armv7m-none-eabi"
+
+@"reflect/methods.Run()" = linkonce_odr constant i8 0
+@"reflect/methods.Set()" = linkonce_odr constant i8 0
+@"value$methodset" = linkonce_odr unnamed_addr constant { i32, [1 x ptr], { ptr } } { i32 1, [1 x ptr] [ptr @"reflect/methods.Set()"], { ptr } { ptr @"value.Set$invoke" } }
+@"reflect/types.type:named:value" = linkonce_odr constant { ptr, i8, i8, i16, { i32, [1 x ptr], [1 x ptr], [1 x ptr], [1 x i32] } } { ptr @"value$methodset", i8 34, i8 0, i16 0, { i32, [1 x ptr], [1 x ptr], [1 x ptr], [1 x i32] } { i32 1, [1 x ptr] [ptr @"reflect/methods.Run()"], [1 x ptr] zeroinitializer, [1 x ptr] zeroinitializer, [1 x i32] [i32 ptrtoint (ptr @run to i32)] } }, align 4
+
+define internal void @"value.Set$invoke"(ptr %receiver, ptr %context) {
+  ret void
+}
+
+declare void @"setter.Set$invoke"(ptr, ptr, ptr) #0
+
+define void @runtime.nilPanic(ptr %context) {
+  unreachable
+}
+
+define internal void @run(ptr %value, ptr %typecode) {
+  call void @"setter.Set$invoke"(ptr %value, ptr %typecode, ptr undef)
+  ret void
+}
+
+define ptr @boxValue() {
+  ret ptr getelementptr inbounds ({ ptr, i8, i8, i16, { i32, [1 x ptr], [1 x ptr], [1 x ptr], [1 x i32] } }, ptr @"reflect/types.type:named:value", i32 0, i32 1)
+}
+
+define void @findMethod() "tinygo-reflect-method-names"="Other" {
+  ret void
+}
+
+attributes #0 = { "tinygo-invoke"="reflect/methods.Set()" "tinygo-methods"="reflect/methods.Set()" }
+`
+	ctx := llvm.NewContext()
+	defer ctx.Dispose()
+	mod := parseTestIR(t, ctx, ir)
+	defer mod.Dispose()
+
+	usage, err := pruneDeadCodeBeforeInterfaceLowering(mod)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mod.NamedFunction("setter.Set$invoke").IsNil() {
+		t.Fatal("the test needs an interface call that no code reaches")
+	}
+	config := &compileopts.Config{
+		Target:  &compileopts.TargetSpec{},
+		Options: &compileopts.Options{Opt: "2"},
+	}
+	if err := lowerInterfaces(mod, config, usage.methods); err != nil {
+		t.Fatal(err)
+	}
+	if err := llvm.VerifyModule(mod, llvm.PrintMessageAction); err != nil {
+		t.Fatal("IR verification failed")
+	}
+}
+
+func parseTestIR(t *testing.T, ctx llvm.Context, ir string) llvm.Module {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "in.ll")
+	if err := os.WriteFile(path, []byte(ir), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	buf, err := llvm.NewMemoryBufferFromFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mod, err := ctx.ParseIR(buf)
+	if err != nil {
+		t.Fatalf("could not load module:\n%v", err)
+	}
+	return mod
 }
