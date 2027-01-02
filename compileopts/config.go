@@ -20,7 +20,7 @@ import (
 
 // Go minor version range supported by TinyGo.
 const (
-	MinimumGoMinorVersion = 26
+	MinimumGoMinorVersion = 27
 	MaximumGoMinorVersion = 28
 )
 

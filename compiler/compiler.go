@@ -2769,6 +2769,23 @@ func (r runtimeValueResult) finish(b *builder, commaOk llvm.Value, name string) 
 	return b.CreateInsertValue(result, commaOk, 1, "")
 }
 
+// hasFloatMinMax reports whether LLVM can compile the llvm.minimum and
+// llvm.maximum intrinsics for this type on the current target.
+func (c *context) hasFloatMinMax(typ *types.Basic) bool {
+	switch c.archFamily() {
+	case "aarch64", "wasm32":
+		return true
+	case "x86_64", "riscv64":
+		return llvm.VersionMajor >= 17
+	case "arm", "mips":
+		if typ.Kind() == types.Float64 && !c.hasFeature("soft-float") {
+			// Fixed in https://github.com/llvm/llvm-project/pull/206097.
+			return llvm.VersionMajor > 22
+		}
+	}
+	return llvm.VersionMajor >= 20
+}
+
 // createBuiltin lowers a builtin Go function (append, close, delete, etc.) to
 // LLVM IR. It uses runtime calls for some builtins.
 func (b *builder) createBuiltin(argTypes []types.Type, argValues []llvm.Value, callName string, pos token.Pos) (llvm.Value, error) {
@@ -2944,6 +2961,15 @@ func (b *builder) createBuiltin(argTypes []types.Type, argValues []llvm.Value, c
 				typeName = "f64"
 			default:
 				return llvm.Value{}, b.makeError(pos, "todo: min/max: unknown type")
+			}
+			if !b.hasFloatMinMax(ty) {
+				// For example runtime.minimumFloat32.
+				fnName := callName + "imumFloat" + typeName[1:]
+				result := argValues[0]
+				for _, arg := range argValues[1:] {
+					result = b.createRuntimeCall(fnName, []llvm.Value{result, arg}, "")
+				}
+				return result, nil
 			}
 			// There are a few edge cases with floating point min/max:
 			// min(-0.0, +0.0) = -0.0
