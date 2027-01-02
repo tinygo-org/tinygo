@@ -571,6 +571,8 @@ func run(goTool, tinygo string, extra []string, opts options) error {
 		}
 		commands = append(commands, append(plan.flags(), name))
 	}
+	// The time tests take the longest and are last by name. Start them first.
+	slices.Reverse(commands)
 	if len(defaults) != 0 {
 		filtered := packagePlan{skips: filters.skips, run: filters.run}
 		commands = append([][]string{append(filtered.flags(), defaults...)}, commands...)
