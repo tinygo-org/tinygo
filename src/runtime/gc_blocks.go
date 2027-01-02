@@ -958,6 +958,23 @@ func scanConservative(addr, len uintptr) {
 	}
 }
 
+// scanWithMask scans a portion of an object with a mask of pointer locations.
+// The address must be valid and pointer-aligned.
+func scanWithMask(addr, mask uintptr) {
+	// TODO: use ctz when available
+	for mask != 0 {
+		if mask&1 != 0 {
+			// Load and mark this pointer.
+			root := *(*uintptr)(unsafe.Pointer(addr))
+			markRoot(addr, root)
+		}
+
+		// Move to the next offset.
+		mask >>= 1
+		addr += unsafe.Alignof(addr)
+	}
+}
+
 // markCurrentGoroutineStack keeps the current stack and its task alive. With
 // the precise GC, markLiveStack scans the live part.
 func markCurrentGoroutineStack(sp uintptr) {
