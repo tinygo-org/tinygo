@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
+	"iter"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -1231,6 +1232,22 @@ func (c *context) getTypeCodeName(t types.Type) (name string, isLocal bool) {
 	}
 }
 
+// operands returns the non-nil operands of every instruction in fn.
+func operands(fn *ssa.Function) iter.Seq[ssa.Value] {
+	return func(yield func(ssa.Value) bool) {
+		var buf [10]*ssa.Value
+		for _, b := range fn.Blocks {
+			for _, instr := range b.Instrs {
+				for _, op := range instr.Operands(buf[:0]) {
+					if *op != nil && !yield(*op) {
+						return
+					}
+				}
+			}
+		}
+	}
+}
+
 // scanLocalTypes assigns names to every synthetic *types.TypeName
 // (TypeName.Parent() == nil) reachable from this package and stores
 // them in c.localTypeNames.
@@ -1291,17 +1308,9 @@ func (c *context) scanLocalTypes(ssaPkg *ssa.Package) {
 		for _, anon := range fn.AnonFuncs {
 			walk(anon, isInInstance)
 		}
-		var ops [10]*ssa.Value
-		for _, b := range fn.Blocks {
-			for _, instr := range b.Instrs {
-				for _, op := range instr.Operands(ops[:0]) {
-					if op == nil || *op == nil {
-						continue
-					}
-					if callee, ok := (*op).(*ssa.Function); ok {
-						walk(callee, isInInstance)
-					}
-				}
+		for op := range operands(fn) {
+			if callee, ok := op.(*ssa.Function); ok {
+				walk(callee, isInInstance)
 			}
 		}
 	}
@@ -1437,21 +1446,18 @@ func (c *context) registerSyntheticLocalTypes(fn *ssa.Function) {
 	for _, l := range fn.Locals {
 		visit(l.Type())
 	}
-	var ops [10]*ssa.Value
 	for _, b := range fn.Blocks {
 		for _, instr := range b.Instrs {
 			if v, ok := instr.(ssa.Value); ok {
 				visit(v.Type())
 			}
-			for _, op := range instr.Operands(ops[:0]) {
-				if op != nil && *op != nil {
-					visit((*op).Type())
-					if callee, ok := (*op).(*ssa.Function); ok {
-						for _, arg := range callee.TypeArgs() {
-							visit(arg)
-						}
-					}
-				}
+		}
+	}
+	for op := range operands(fn) {
+		visit(op.Type())
+		if callee, ok := op.(*ssa.Function); ok {
+			for _, arg := range callee.TypeArgs() {
+				visit(arg)
 			}
 		}
 	}
