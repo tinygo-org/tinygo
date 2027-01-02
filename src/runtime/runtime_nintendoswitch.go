@@ -13,12 +13,14 @@ const (
 	// Handles
 	infoTypeTotalMemorySize = 6          // Total amount of memory available for process.
 	infoTypeUsedMemorySize  = 7          // Amount of memory currently used by process.
+	infoTypeRandomEntropy   = 11         // Random entropy of the process.
 	currentProcessHandle    = 0xFFFF8001 // Pseudo handle for the current process.
 
 	// Types of config Entry
-	envEntryTypeEndOfList        = 0 // Entry list terminator.
-	envEntryTypeMainThreadHandle = 1 // Provides the handle to the main thread.
-	envEntryTypeOverrideHeap     = 3 // Provides heap override information.
+	envEntryTypeEndOfList        = 0  // Entry list terminator.
+	envEntryTypeMainThreadHandle = 1  // Provides the handle to the main thread.
+	envEntryTypeOverrideHeap     = 3  // Provides heap override information.
+	envEntryTypeRandomSeed       = 14 // Provides a seed for the random number generator.
 
 	// Default heap size allocated by libnx
 	defaultHeapSize = 0x2000000 * 16
@@ -44,6 +46,8 @@ var (
 	usedRam   = uint64(0)
 	totalRam  = uint64(0)
 	totalHeap = uint64(0)
+
+	launcherSeed [2]uint64
 )
 
 func preinit() {
@@ -165,6 +169,8 @@ func setupEnv() {
 				heapEnd = heapStart + uintptr(entry.Value[1])
 			case envEntryTypeMainThreadHandle:
 				mainThread = uintptr(entry.Value[0])
+			case envEntryTypeRandomSeed:
+				launcherSeed = entry.Value
 			default:
 				if entry.Flags&1 > 0 {
 					// Mandatory but not parsed
@@ -296,3 +302,21 @@ func svcOutputDebugString(str *uint8, size uint64) uint64
 func svcGetInfo(output *uint64, id0 uint32, handle uint32, id1 uint64) uint64
 
 func initStdio() {}
+
+// randomSeed mixes the seeds as libnx does, see _randomInit in
+// https://github.com/switchbrew/libnx/blob/master/nx/source/kernel/random.c
+//
+//go:linkname randomSeed machine.randomSeed
+func randomSeed() (seed [4]uint64, ok bool) {
+	for i := range seed {
+		if uint32(svcGetInfo(&seed[i], infoTypeRandomEntropy, 0, uint64(i))) != 0 {
+			return seed, false
+		}
+	}
+	// Programs that the launcher starts share one process and its entropy.
+	seed[0] ^= launcherSeed[1]
+	seed[1] ^= seed[0]
+	seed[2] ^= launcherSeed[0]
+	seed[3] ^= seed[2]
+	return seed, true
+}

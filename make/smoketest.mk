@@ -1093,7 +1093,7 @@ smoketest-flags: | build/smoke
 	@$(MD5SUM) $(SMOKE_OUT).hex
 	$(TINYGO) build -size short -o $(SMOKE_OUT).hex -target=pca10040 -serial=rtt examples/echo
 	@$(MD5SUM) $(SMOKE_OUT).hex
-	$(TINYGO) build             -o $(SMOKE_OUT).nro -target=nintendoswitch      examples/echo2
+	$(TINYGO) build             -o $(SMOKE_OUT).nro -target=nintendoswitch      examples/rand
 	@$(MD5SUM) $(SMOKE_OUT).nro
 	$(TINYGO) build             -o $(SMOKE_OUT).nro -target=nintendoswitch      ./testdata/atomicvalue.go
 	@$(MD5SUM) $(SMOKE_OUT).nro
