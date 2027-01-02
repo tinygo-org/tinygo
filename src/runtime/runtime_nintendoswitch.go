@@ -29,7 +29,7 @@ const (
 //go:extern _saved_return_address
 var savedReturnAddress uintptr
 
-//export __stack_top
+//go:extern _stack_top
 var stackTop uintptr
 
 //go:extern _context
