@@ -1,8 +1,8 @@
 # Publish a GitHub release from the artifacts that CI already built.
 #
-# The Build and macOS workflows build every file that a release needs
-# when the release branch is pushed. This workflow collects the artifacts of
-# those runs for the tagged commit, so what ships is what was tested.
+# The Build workflow builds every file that a release needs when the release
+# branch is pushed. This workflow collects the artifacts of that run for the
+# tagged commit, so what ships is what was tested.
 #
 # The release is a draft, so the notes can be reviewed before publication.
 name: Release
@@ -56,52 +56,40 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      - name: Wait for the CI runs of this commit
-        id: runs
+      - name: Wait for the Build run of this commit
+        id: build
         # A pull request run has the merge commit as its head, so look at push
         # runs only.
         run: |
           sha=$(git rev-parse HEAD)
-          for workflow in build.yml build-macos.yml; do
-            id=
-            for _ in $(seq 20); do
-              id=$(gh run list --workflow "$workflow" --commit "$sha" --event push --limit 1 --json databaseId --jq '.[0].databaseId')
-              if [ -n "$id" ]; then
-                break
-              fi
-              echo "waiting for $workflow to start on $sha"
-              sleep 30
-            done
-            if [ -z "$id" ]; then
-              echo "::error::no $workflow run for commit $sha"
-              exit 1
+          id=
+          for _ in $(seq 20); do
+            id=$(gh run list --workflow build.yml --commit "$sha" --event push --limit 1 --json databaseId --jq '.[0].databaseId')
+            if [ -n "$id" ]; then
+              break
             fi
-            echo "$workflow: run $id"
-            gh run watch "$id" --exit-status > /dev/null || true
-            conclusion=$(gh run view "$id" --json conclusion --jq .conclusion)
-            if [ "$conclusion" != "success" ]; then
-              echo "::error::$workflow run $id concluded with $conclusion"
-              exit 1
-            fi
-            case "$workflow" in
-              build.yml)       echo "build=$id" >> "$GITHUB_OUTPUT" ;;
-              build-macos.yml) echo "macos=$id" >> "$GITHUB_OUTPUT" ;;
-            esac
+            echo "waiting for build.yml to start on $sha"
+            sleep 30
           done
+          if [ -z "$id" ]; then
+            echo "::error::no build.yml run for commit $sha"
+            exit 1
+          fi
+          echo "build.yml: run $id"
+          gh run watch "$id" --exit-status > /dev/null || true
+          conclusion=$(gh run view "$id" --json conclusion --jq .conclusion)
+          if [ "$conclusion" != "success" ]; then
+            echo "::error::build.yml run $id concluded with $conclusion"
+            exit 1
+          fi
+          echo "id=$id" >> "$GITHUB_OUTPUT"
       # The build jobs upload with `archive: false`, so the artifact is the
       # release file itself. skip-decompress keeps it that way. The Windows
       # release is a .zip, which a download would otherwise unpack.
-      - name: Download the Linux and Windows artifacts
+      - name: Download the artifacts
         uses: actions/download-artifact@v8
         with:
-          run-id: ${{ steps.runs.outputs.build }}
-          github-token: ${{ github.token }}
-          path: artifacts
-          skip-decompress: true
-      - name: Download the macOS artifacts
-        uses: actions/download-artifact@v8
-        with:
-          run-id: ${{ steps.runs.outputs.macos }}
+          run-id: ${{ steps.build.outputs.id }}
           github-token: ${{ github.token }}
           path: artifacts
           skip-decompress: true
