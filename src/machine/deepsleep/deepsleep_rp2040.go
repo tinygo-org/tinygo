@@ -30,8 +30,9 @@ const (
 
 var (
 	sleepTime time.Duration
-	wakeMask  uint32
-	wakeHigh  uint32
+
+	// wakeLevels has the level interrupt bits of each wake pin, 8 pins per register.
+	wakeLevels [len(rp2.IO_BANK0.INTR)]uint32
 
 	retained = (*[3]volatile.Register32)(rp2.WATCHDOG.SCRATCH[:])
 )
@@ -52,15 +53,12 @@ func WakeOnPin(pin machine.Pin, level bool) error {
 	if pin >= pinCount {
 		return ErrPin
 	}
-	bit := uint32(1) << pin
-	wakeMask |= bit
-	mode := machine.PinInputPullup
+	mode, event := machine.PinInputPullup, uint32(rp2.IO_BANK0_INTR_GPIO0_LEVEL_LOW)
 	if level {
-		wakeHigh |= bit
-		mode = machine.PinInputPulldown
-	} else {
-		wakeHigh &^= bit
+		mode, event = machine.PinInputPulldown, rp2.IO_BANK0_INTR_GPIO0_LEVEL_HIGH
 	}
+	shift := 4 * (pin % 8)
+	wakeLevels[pin/8] = wakeLevels[pin/8]&^(0xf<<shift) | event<<shift
 	pin.Configure(machine.PinConfig{Mode: mode})
 	return nil
 }
@@ -103,8 +101,8 @@ func Sleep() error {
 // dormantUntilPin stops both oscillators until a wake pin is at its level,
 // pico-extras sleep.c sleep_goto_dormant_until_pin.
 func dormantUntilPin() {
-	for i := range len(rp2.IO_BANK0.DORMANT_WAKE_INTE) {
-		rp2.IO_BANK0.DORMANT_WAKE_INTE[i].Set(pinLevels(i))
+	for i, levels := range wakeLevels {
+		rp2.IO_BANK0.DORMANT_WAKE_INTE[i].Set(levels)
 	}
 	rosc := rp2.ROSC.CTRL.Get()
 	rp2.ROSC.CTRL.Set(rosc&^rp2.ROSC_CTRL_ENABLE_Msk | rp2.ROSC_CTRL_ENABLE_DISABLE<<rp2.ROSC_CTRL_ENABLE_Pos)
@@ -128,9 +126,10 @@ func sleepUntilTimer() {
 	arm.NVIC.ICPR[0].Set(0xffff_ffff)
 
 	sleepEn0 := uint32(0)
-	if wakeMask != 0 {
-		for i := range len(rp2.IO_BANK0.PROC[0].INTE) {
-			rp2.IO_BANK0.PROC[0].INTE[i].Set(pinLevels(i))
+	pinWake := wakeLevels != [len(wakeLevels)]uint32{}
+	if pinWake {
+		for i, levels := range wakeLevels {
+			rp2.IO_BANK0.PROC[0].INTE[i].Set(levels)
 		}
 		arm.EnableIRQ(rp2.IRQ_IO_IRQ_BANK0)
 		sleepEn0 = rp2.CLOCKS_SLEEP_EN0_CLK_SYS_IO
@@ -154,28 +153,10 @@ func sleepUntilTimer() {
 			continue
 		}
 		arm.WFI()
-		if wakeMask != 0 && pinIntPending() {
+		if pinWake && pinIntPending() {
 			return
 		}
 	}
-}
-
-// pinLevels returns the level interrupt bits of GPIO 8*i to 8*i+7. Each pin
-// has LEVEL_LOW at bit 0 and LEVEL_HIGH at bit 1 of its 4 bits.
-func pinLevels(i int) uint32 {
-	v := uint32(0)
-	for j := range 8 {
-		bit := uint32(1) << (8*i + j)
-		if wakeMask&bit == 0 {
-			continue
-		}
-		if wakeHigh&bit != 0 {
-			v |= 2 << (4 * j)
-		} else {
-			v |= 1 << (4 * j)
-		}
-	}
-	return v
 }
 
 func pinIntPending() bool {
