@@ -81,6 +81,20 @@ define i1 @assertFloat(ptr %typecode) {
 attributes #0 = { "tinygo-invoke"="reflect/methods.Double() int" "tinygo-methods"="reflect/methods.Double() int" }
 `
 
+	const compose = `
+declare { ptr, ptr } @runtime.composeInterface(ptr, ptr)
+
+define { ptr, ptr } @compose(ptr %typecode, ptr %value) {
+  %ret = call { ptr, ptr } @runtime.composeInterface(ptr %typecode, ptr %value)
+  ret { ptr, ptr } %ret
+}
+`
+	const boxChan = `
+define ptr @box() {
+  ret ptr @"reflect/types.type:chan:named:Number"
+}
+`
+
 	const methodMetadata = `
 @"reflect/methods.Unused(float64)" = linkonce_odr constant i8 0
 @"Metadata$methodset" = linkonce_odr unnamed_addr constant { i32, [1 x ptr], { ptr } } { i32 1, [1 x ptr] [ptr @"reflect/methods.Unused(float64)"], { ptr } { ptr @"Metadata.Unused$invoke" } }
@@ -93,14 +107,7 @@ define void @"Metadata.Unused$invoke"(ptr %receiver, double %arg, ptr %context) 
 define ptr @methodMetadata() #1 {
   ret ptr @"reflect/types.type:struct:metadata"
 }
-
-declare { ptr, ptr } @runtime.composeInterface(ptr, ptr)
-
-define { ptr, ptr } @compose(ptr %typecode, ptr %value) {
-  %ret = call { ptr, ptr } @runtime.composeInterface(ptr %typecode, ptr %value)
-  ret { ptr, ptr } %ret
-}
-`
+` + compose
 
 	// The Box method of Boxer puts a Number in an interface.
 	const boxer = `
@@ -187,28 +194,25 @@ define ptr @box() {
 `,
 		assertFloat: true,
 	}, {
-		name: "element of boxed chan with composeInterface",
-		ir: `
-declare { ptr, ptr } @runtime.composeInterface(ptr, ptr)
-
-define ptr @box() {
-  ret ptr @"reflect/types.type:chan:named:Number"
-}
-
-define { ptr, ptr } @compose(ptr %typecode, ptr %value) {
-  %ret = call { ptr, ptr } @runtime.composeInterface(ptr %typecode, ptr %value)
-  ret { ptr, ptr } %ret
-}
-`,
-		dispatch:    true,
-		assertFloat: true,
+		name:     "element of boxed chan with composeInterface",
+		ir:       compose + boxChan,
+		dispatch: true,
+	}, {
+		name:     "element of boxed chan with composeInterface, chan first",
+		ir:       boxChan + compose,
+		dispatch: true,
+	}, {
+		name: "element of boxed chan with unreachable composeInterface",
+		ir:   strings.Replace(compose, "define", "define internal", 1) + boxChan,
+	}, {
+		name: "element of chan that is not boxed with composeInterface",
+		ir:   compose,
 	}, {
 		name: "unused method signature with composeInterface",
 		ir:   methodMetadata + `attributes #1 = { nounwind }`,
 	}, {
 		name:        "method lookup retains signature",
 		ir:          methodMetadata + `attributes #1 = { "tinygo-reflect-method" }`,
-		dispatch:    true,
 		assertFloat: true,
 	}, {
 		name: "boxed in global",

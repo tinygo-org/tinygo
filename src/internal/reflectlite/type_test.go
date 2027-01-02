@@ -2,6 +2,7 @@ package reflectlite_test
 
 import (
 	"internal/reflectlite"
+	"reflect"
 	"testing"
 	"unsafe"
 )
@@ -311,6 +312,51 @@ func TestTaggedPointerImplements(t *testing.T) {
 			if typ.Implements(itf) || typ.AssignableTo(itf) {
 				t.Errorf("%d: %s implements taggedIface", i, typ)
 			}
+		}
+	}
+}
+
+type linkedNamer interface{ Name() string }
+
+type (
+	linkedField   int
+	linkedPointee int
+	linkedResult  int
+	linkedStruct  struct {
+		F linkedField
+		P linkedPointee
+	}
+	linkedMethod struct{}
+	linkedParam  int
+	linkedParams interface{ Use(linkedParam) }
+	linkedKey    int
+)
+
+func (linkedField) Name() string          { return "field" }
+func (*linkedPointee) Name() string       { return "pointer" }
+func (linkedResult) Name() string         { return "result" }
+func (linkedMethod) Result() linkedResult { return 0 }
+func (*linkedParam) Name() string         { return "param" }
+func (linkedKey) Name() string            { return "key" }
+
+// TestLinkedTypes checks types that the program puts in an interface only
+// through reflection.
+func TestLinkedTypes(t *testing.T) {
+	for _, tc := range []struct {
+		want string
+		v    reflect.Value
+	}{
+		{"field", reflect.ValueOf(linkedStruct{}).Field(0)},
+		{"pointer", reflect.New(reflect.TypeFor[linkedStruct]().Field(1).Type)},
+		{"result", reflect.ValueOf(linkedMethod{}).Method(0).Call(nil)[0]},
+		{"param", reflect.New(reflect.TypeFor[linkedParams]().Method(0).Type.In(0))},
+		{"key", reflect.ValueOf(map[linkedKey]bool{0: true}).MapKeys()[0]},
+	} {
+		n, ok := tc.v.Interface().(linkedNamer)
+		if !ok {
+			t.Errorf("%s: %s does not implement the interface", tc.want, tc.v.Type())
+		} else if got := n.Name(); got != tc.want {
+			t.Errorf("Name() = %q, want %q", got, tc.want)
 		}
 	}
 }
