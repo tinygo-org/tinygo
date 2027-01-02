@@ -12,6 +12,12 @@ const (
 	sioIrqFifoProc1 = rp.IRQ_SIO_IRQ_PROC1
 )
 
+// initROM looks up the ROM functions in rom_rp2040.S. Before this call, memcpy,
+// memset and __clzsi2 do not work.
+//
+//export tinygo_rp2040_init_rom
+func initROM()
+
 // The Cortex-M0+ has no exclusive access instructions, so there is nothing to
 // set up per core.
 func initCore() {

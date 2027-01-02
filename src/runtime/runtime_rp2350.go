@@ -18,6 +18,10 @@ const (
 
 var sioFifoInterrupt = interrupt.New(sioIrqFifoProc0, handleSIOFifoInterrupt)
 
+// The RP2350 uses no ROM functions that need a lookup at startup.
+func initROM() {
+}
+
 // The Cortex-M33 must treat all exclusive accesses as external, so that the
 // global monitor sees them and atomics work across both cores.
 // https://www.raspberrypi.com/documentation/pico-sdk/runtime.html
