@@ -125,6 +125,7 @@ type context struct {
 	packageDir                  string          // directory for this package
 	runtimePkg                  *types.Package
 	localTypeNames              typeutil.Map // *types.Named (synthetic local from generic instantiation) -> string
+	localTypeArgs               typeutil.Map // *types.Named (synthetic local from generic instantiation) -> []types.Type
 }
 
 // newContext returns a new compiler context ready for use, most

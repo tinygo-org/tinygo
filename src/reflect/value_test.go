@@ -2215,3 +2215,53 @@ func TestTinyValueEqualNestedInterface(t *testing.T) {
 		}
 	}
 }
+
+func genericLocal[T any]() any {
+	type Local struct{ _ T }
+	return Local{}
+}
+
+type genericReceiver[T any] struct{}
+
+func (genericReceiver[T]) local() any {
+	return func() any {
+		type Local struct{}
+		return Local{}
+	}()
+}
+
+func aGenericName[T any](v T) string {
+	return TypeOf(v).Name()
+}
+
+// passedLocal passes its local type to a function with a name that sorts first.
+func passedLocal[T any]() string {
+	type Local struct{ _ T }
+	return aGenericName(Local{})
+}
+
+// typeArgLocal uses its local type only as a type argument.
+func typeArgLocal[T any]() string {
+	type Local struct{ _ T }
+	return TypeFor[Local]().Name()
+}
+
+func TestGenericLocalTypeNames(t *testing.T) {
+	for _, test := range []struct {
+		value any
+		want  string
+	}{
+		{genericLocal[int](), "Local[int]"},
+		{genericLocal[genericReceiver[string]](), "Local[reflect_test.genericReceiver[string]]"},
+		{genericReceiver[uint8]{}.local(), "Local[uint8]"},
+	} {
+		if got := TypeOf(test.value).Name(); got != test.want {
+			t.Errorf("Name() = %q, want %q", got, test.want)
+		}
+	}
+	for _, got := range []string{passedLocal[string](), typeArgLocal[string]()} {
+		if want := "Local[string]"; got != want {
+			t.Errorf("Name() = %q, want %q", got, want)
+		}
+	}
+}

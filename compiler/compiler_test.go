@@ -157,7 +157,7 @@ var pairBox Pair[Alias, Box[byte]]
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			typ := pkg.Scope().Lookup(test.name).Type().(*types.Named)
-			if got := reflectTypeName(typ); got != test.want {
+			if got := reflectTypeName(typ, declaredTypeArgs); got != test.want {
 				t.Errorf("name = %q, want %q", got, test.want)
 			}
 		})
@@ -171,7 +171,7 @@ var pairBox Pair[Alias, Box[byte]]
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got, want := reflectTypeName(instance.(*types.Named)), "Box[struct { "+path+".value int }]"; got != want {
+		if got, want := reflectTypeName(instance.(*types.Named), declaredTypeArgs), "Box[struct { "+path+".value int }]"; got != want {
 			t.Errorf("name = %q, want %q", got, want)
 		}
 	}
