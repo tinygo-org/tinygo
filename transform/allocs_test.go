@@ -266,25 +266,36 @@ func TestAllocsRuntimePhi(t *testing.T) {
 // Test with a Go file as input (for more accurate tests).
 func TestAllocs2(t *testing.T) {
 	t.Parallel()
+	positions := checkAllocsInGoFile(t, "testdata/allocs2.go")
 
-	const (
-		basePath   = "testdata/allocs2"
-		goFile     = basePath + ".go"
-		goldenFile = basePath + ".out"
-	)
+	// Render the cover report and diff it against its golden file.
+	var got strings.Builder
+	for _, pos := range positions {
+		if line := transform.FormatAllocCover(pos); line != "" {
+			got.WriteString(line)
+			got.WriteByte('\n')
+		}
+	}
+	checkGolden(t, "testdata/allocs2.out.cover", got.String())
+}
+
+// Test objects that are carried through loops, local arrays and callees.
+func TestAllocsLoops(t *testing.T) {
+	t.Parallel()
+	checkAllocsInGoFile(t, "testdata/allocs-loops.go")
+}
+
+// checkAllocsInGoFile compares the reported heap allocations with the OUT
+// comments in goFile. It returns their positions.
+func checkAllocsInGoFile(t *testing.T, goFile string) []token.Position {
+	t.Helper()
 	mod := compileGoFileForTesting(t, goFile)
 
-	// Run functionattrs pass, which is necessary for escape analysis.
-	po := llvm.NewPassBuilderOptions()
-	defer po.Dispose()
-	passes := "function(instcombine),function-attrs"
-	if llvm.VersionMajor >= 18 {
-		passes = "function(instcombine<no-verify-fixpoint>),function-attrs"
-	}
-	err := mod.RunPasses(passes, llvm.TargetMachine{}, po)
-	if err != nil {
-		t.Error("failed to run passes:", err)
-	}
+	// Make the iterator calls of range-over-func loops direct and inline them,
+	// as OptimizePackage does.
+	runPasses(t, mod, "ipsccp")
+	runFunctionAttrs(t, mod)
+	runPasses(t, mod, "cgscc(inline<only-mandatory>)")
 
 	// Run heap to stack transform.
 	type report struct {
@@ -304,38 +315,55 @@ func TestAllocs2(t *testing.T) {
 	sort.Slice(reports, func(i, j int) bool { return reports[i].pos.Line < reports[j].pos.Line })
 
 	// Load expected test output (the OUT: lines).
-	testInput, err := os.ReadFile("./testdata/allocs2.go")
+	testInput, err := os.ReadFile(goFile)
 	if err != nil {
 		t.Fatal("could not read test input:", err)
 	}
+	name := filepath.Base(goFile)
 	var expectedTestOutput strings.Builder
 	for i, line := range strings.Split(string(testInput), "\n") {
 		const prefix = " // OUT: "
 		if idx := strings.Index(line, prefix); idx > 0 {
 			msg := line[idx+len(prefix):]
-			fmt.Fprintf(&expectedTestOutput, "allocs2.go:%d: %s\n", i+1, msg)
+			fmt.Fprintf(&expectedTestOutput, "%s:%d: %s\n", name, i+1, msg)
 		}
 	}
 
-	// Check whether the '// OUT' lines in allocs2.go match with the output we
+	// Check whether the '// OUT' lines in the Go file match with the output we
 	// got from the test.
 	var actualTestOutput strings.Builder
 	for _, r := range reports {
-		fmt.Fprintf(&actualTestOutput, "allocs2.go:%d: %s\n", r.pos.Line, r.reason)
+		fmt.Fprintf(&actualTestOutput, "%s:%d: %s\n", name, r.pos.Line, r.reason)
 	}
 	if actualTestOutput.String() != expectedTestOutput.String() {
 		t.Errorf("expected:\n%s\nactual:\n%s", expectedTestOutput.String(), actualTestOutput.String())
 	}
 
-	// Render the cover report and diff it against its golden file.
-	var got strings.Builder
-	for _, r := range reports {
-		if line := transform.FormatAllocCover(r.pos); line != "" {
-			got.WriteString(line)
-			got.WriteByte('\n')
-		}
+	positions := make([]token.Position, len(reports))
+	for i, r := range reports {
+		positions[i] = r.pos
 	}
-	checkGolden(t, goldenFile+".cover", got.String())
+	return positions
+}
+
+// runFunctionAttrs runs the function-attrs pass, which is necessary for escape
+// analysis.
+func runFunctionAttrs(t *testing.T, mod llvm.Module) {
+	t.Helper()
+	passes := "function(instcombine),function-attrs"
+	if llvm.VersionMajor >= 18 {
+		passes = "function(instcombine<no-verify-fixpoint>),function-attrs"
+	}
+	runPasses(t, mod, passes)
+}
+
+func runPasses(t *testing.T, mod llvm.Module, passes string) {
+	t.Helper()
+	po := llvm.NewPassBuilderOptions()
+	defer po.Dispose()
+	if err := mod.RunPasses(passes, llvm.TargetMachine{}, po); err != nil {
+		t.Errorf("failed to run passes %s: %v", passes, err)
+	}
 }
 
 func TestAllocsRuntimeCallers(t *testing.T) {

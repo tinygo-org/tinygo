@@ -1,6 +1,7 @@
 package transform_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/tinygo-org/tinygo/transform"
@@ -13,6 +14,32 @@ func TestOptimizeStringToBytes(t *testing.T) {
 		// Run optimization pass.
 		transform.OptimizeStringToBytes(mod)
 	})
+}
+
+// Test constant strings that are passed to callees as a slice.
+func TestOptimizeStringToBytesCallees(t *testing.T) {
+	t.Parallel()
+	mod := compileGoFileForTesting(t, "testdata/stringtobytes-callees.go")
+	defer mod.Context().Dispose()
+	defer mod.Dispose()
+	runFunctionAttrs(t, mod)
+	transform.OptimizeStringToBytes(mod)
+	if err := llvm.VerifyModule(mod, llvm.ReturnStatusAction); err != nil {
+		t.Fatal(err)
+	}
+	for name, wantCopy := range map[string]bool{
+		"main.resliceInCallee":    false,
+		"main.resliceInCallChain": false,
+		"main.writeInCallee":      true,
+	} {
+		fn := mod.NamedFunction(name)
+		if fn.IsNil() {
+			t.Fatalf("%s not found", name)
+		}
+		if gotCopy := strings.Contains(fn.String(), "@runtime.stringToBytes("); gotCopy != wantCopy {
+			t.Errorf("%s: copied = %t, want %t:\n%s", name, gotCopy, wantCopy, fn.String())
+		}
+	}
 }
 
 func TestOptimizeStringEqual(t *testing.T) {
