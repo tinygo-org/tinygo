@@ -106,6 +106,15 @@ func TestTimerStress(t *testing.T) {
 	}
 }
 
+// Test that atomic.Value retains the interrupt state of each core.
+func TestAtomicValueCores(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("qemu-system-riscv32"); err != nil {
+		t.Skip("qemu-system-riscv32 is not installed")
+	}
+	runTest("atomicvalue_cores.go", optionsFromTarget("riscv-qemu", sema), t, nil, nil)
+}
+
 func TestGoexitCrash(t *testing.T) {
 	t.Parallel()
 

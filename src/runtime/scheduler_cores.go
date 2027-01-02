@@ -20,6 +20,9 @@ func waitForSecondaryCoresReady() {
 // the core).
 var cpuTasks [numCPU]*task.Task
 
+// The interrupt state that procPin saves on each core.
+var procPinnedMask [numCPU]interrupt.State
+
 // NumCPU returns the number of CPU cores on this system.
 func NumCPU() int {
 	return numCPU
