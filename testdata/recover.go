@@ -35,6 +35,11 @@ func main() {
 	println("\n# nested defer frame")
 	nestedDefer()
 
+	println("\n# defer arguments")
+	for i := 0; i < 4; i++ {
+		deferArguments(i)
+	}
+
 	println("\n# nested panic: panic inside recover")
 	nestedPanic()
 
@@ -184,6 +189,38 @@ func nestedDefer() {
 		panic("panic")
 	}()
 	println("unreachable")
+}
+
+// The arguments of a deferred call must survive a panic.
+func deferArguments(n int) {
+	defer func() {
+		printitf("recovered:", recover())
+	}()
+	defer printArguments("first", &n, n)
+	panicIf(n == 0)
+	n += 10
+	if n != 12 {
+		p := new(int)
+		*p = n * 2
+		defer func(a, b int) {
+			println("  second", *p, a, b)
+		}(n, n+1)
+		runtime.GC()
+		panicIf(n == 11)
+	}
+	n += 10
+	panicIf(n == 22)
+}
+
+func printArguments(name string, p *int, n int) {
+	println(" ", name, *p, n)
+}
+
+//go:noinline
+func panicIf(cond bool) {
+	if cond {
+		panic("argument panic")
+	}
 }
 
 func nestedPanic() {

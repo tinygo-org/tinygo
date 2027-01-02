@@ -150,3 +150,14 @@ func deferSliceArray(n int) int {
 	}()
 	return sliceArray(n)
 }
+
+func deferArgument(p *int) {
+	defer storeParam(p)
+	external()
+}
+
+func deferSameFunction(p, q *int) {
+	defer storeParam(p)
+	defer storeParam(q)
+	external()
+}

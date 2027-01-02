@@ -247,6 +247,8 @@ type builder struct {
 	selectRecvBuf      map[*ssa.Select]llvm.Value
 	mapNextBuf         map[*ssa.Next]mapNextBuf
 	deferBuiltinFuncs  map[ssa.Value]deferBuiltin
+	deferSites         map[any]int        // number of defer statements for each callback
+	deferArgs          map[int]llvm.Value // arguments stored outside the defer list, by callback
 	runningDefers      bool
 	loweringBody       bool
 	inFaultBlock       bool

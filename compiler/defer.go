@@ -56,6 +56,15 @@ func (b *builder) deferInitFunc() {
 	b.deferClosureFuncs = make(map[*ssa.Function]int)
 	b.deferExprFuncs = make(map[ssa.Value]int)
 	b.deferBuiltinFuncs = make(map[ssa.Value]deferBuiltin)
+	b.deferArgs = make(map[int]llvm.Value)
+	b.deferSites = make(map[any]int)
+	for _, block := range b.fn.Blocks {
+		for _, instr := range block.Instrs {
+			if instr, ok := instr.(*ssa.Defer); ok {
+				b.deferSites[b.deferKey(instr)]++
+			}
+		}
+	}
 
 	if b.hasDeferFrame() {
 		// Set up the defer frame with the current stack pointer.
@@ -410,14 +419,21 @@ func (l *llvmValueList) append(values ...llvm.Value) {
 	}
 }
 
-func (b *builder) loadDeferredCallParams(structType llvm.Type, ptr llvm.Value) []llvm.Value {
+// loadDeferredCallParams loads the arguments of a deferred call from args, or
+// from the record in the defer list if args is nil.
+func (b *builder) loadDeferredCallParams(structType llvm.Type, record, args llvm.Value) []llvm.Value {
 	fieldTypes := structType.StructElementTypes()
 	values := make([]llvm.Value, 0, len(fieldTypes)-2)
+	ptr, offset := record, 0
+	if !args.IsNil() {
+		structType = b.ctx.StructType(fieldTypes[2:], false)
+		ptr, offset = args, 2
+	}
 	zero := llvm.ConstInt(b.i32, 0, false)
 	for i := 2; i < len(fieldTypes); i++ {
 		fieldPtr := b.CreateInBoundsGEP(structType, ptr, []llvm.Value{
 			zero,
-			llvm.ConstInt(b.i32, uint64(i), false),
+			llvm.ConstInt(b.i32, uint64(i-offset), false),
 		}, "gep")
 		value := b.CreateLoad(fieldTypes[i], fieldPtr, "param")
 		if b.NeedsStackObjects {
@@ -427,6 +443,19 @@ func (b *builder) loadDeferredCallParams(structType llvm.Type, ptr llvm.Value) [
 		values = append(values, value)
 	}
 	return values
+}
+
+// deferKey returns a key that is equal for defer statements with the same callback.
+func (b *builder) deferKey(instr *ssa.Defer) any {
+	if instr.Call.IsInvoke() {
+		return b.getInvokeFunctionName(&instr.Call)
+	}
+	switch value := instr.Call.Value.(type) {
+	case *ssa.MakeClosure:
+		return value.Fn
+	default:
+		return value
+	}
 }
 
 // createDefer emits a single defer instruction, to be run when this function
@@ -540,6 +569,21 @@ func (b *builder) createDefer(instr *ssa.Defer) {
 		values = newLLVMValueList(callback, next, funcValue)
 		abi := b.getFunctionABI(instr.Call.Signature(), false)
 		values.append(b.getCallArguments(instr.Call.Args, abi.params)...)
+	}
+
+	if len(values.values) > 2 && b.deferSites[b.deferKey(instr)] == 1 && !b.isInLoop() {
+		// The defer list escapes to the runtime, which does not use the arguments.
+		// Store them separately so that LLVM can promote them to registers.
+		argsType := b.ctx.StructType(values.types[2:], false)
+		args := llvmutil.CreateEntryBlockAlloca(b.Builder, argsType, "defer.args")
+		for i, value := range values.values[2:] {
+			if b.NeedsStackObjects {
+				b.trackValue(value)
+			}
+			b.CreateStore(value, b.CreateStructGEP(argsType, args, i, "defer.arg"))
+		}
+		b.deferArgs[int(values.values[0].ZExtValue())] = args
+		values.values, values.types = values.values[:2], values.types[:2]
 	}
 
 	// Make a struct out of the collected values to put in the deferred call
@@ -663,7 +707,7 @@ func (b *builder) createRunDefers() {
 
 			// Extract the params from the struct (including receiver).
 			deferredCallType := b.ctx.StructType(valueTypes, false)
-			forwardParams := b.loadDeferredCallParams(deferredCallType, deferData)
+			forwardParams := b.loadDeferredCallParams(deferredCallType, deferData, b.deferArgs[i])
 
 			var fnPtr llvm.Value
 			var fnType llvm.Type
@@ -707,7 +751,7 @@ func (b *builder) createRunDefers() {
 			deferredCallType := b.ctx.StructType(valueTypes, false)
 
 			// Extract the params from the struct.
-			forwardParams := b.loadDeferredCallParams(deferredCallType, deferData)
+			forwardParams := b.loadDeferredCallParams(deferredCallType, deferData, b.deferArgs[i])
 
 			if b.createDeferredVolatileCall(callback, forwardParams) {
 				break
@@ -736,7 +780,7 @@ func (b *builder) createRunDefers() {
 			deferredCallType := b.ctx.StructType(valueTypes, false)
 
 			// Extract the params from the struct.
-			forwardParams := b.loadDeferredCallParams(deferredCallType, deferData)
+			forwardParams := b.loadDeferredCallParams(deferredCallType, deferData, b.deferArgs[i])
 
 			// Call deferred function.
 			fnType, llvmFn := b.getFunction(fn)
@@ -757,7 +801,7 @@ func (b *builder) createRunDefers() {
 			deferredCallType := b.ctx.StructType(valueTypes, false)
 
 			// Extract the params from the struct.
-			argValues := b.loadDeferredCallParams(deferredCallType, deferData)
+			argValues := b.loadDeferredCallParams(deferredCallType, deferData, b.deferArgs[i])
 
 			_, err := b.createBuiltin(db.argTypes, argValues, db.callName, db.pos)
 			if err != nil {
