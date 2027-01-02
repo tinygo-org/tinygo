@@ -84,3 +84,74 @@ func GCCheckSetBlockStates(maxBlocks int) (align, n, block int, ok bool) {
 	})
 	return
 }
+
+// GCHeapRegions returns the number of heap regions.
+func GCHeapRegions() int {
+	return numHeapRegions
+}
+
+// GCRegionOf returns the heap region that holds p, or -1 if p is not on the heap.
+func GCRegionOf(p unsafe.Pointer) int {
+	gcLock.Lock()
+	defer gcLock.Unlock()
+	if !isOnHeap(uintptr(p)) {
+		return -1
+	}
+	return regionOfBlock(blockFromAddr(uintptr(p)))
+}
+
+// GCCheckRegions checks that every free range lies in its heap region, that no
+// region ends in a tail and that the block numbers between regions stay free.
+// It returns an empty string if all of that holds.
+func GCCheckRegions() string {
+	gcLock.Lock()
+	defer gcLock.Unlock()
+	finishSweep()
+	for i := 0; i < numHeapRegions; i++ {
+		base, top := regionBase(i), regionTop(i)
+		if base%blocksPerStateWord != 0 {
+			return "region base is not a multiple of blocksPerStateWord"
+		}
+		if top > base && (top-1).state() == blockStateTail {
+			return "region ends in a tail block"
+		}
+		for r := freeRanges[i]; r != nil; r = r.nextLen {
+			if msg := checkFreeRange(i, unsafe.Pointer(r), r.len); msg != "" {
+				return msg
+			}
+			for m := r.nextWithLen; m != nil; m = m.next {
+				if msg := checkFreeRange(i, unsafe.Pointer(m), r.len); msg != "" {
+					return msg
+				}
+			}
+		}
+	}
+	for i := 0; i < primaryHeapRegion; i++ {
+		for b := regionTop(i); b < regionBase(i+1); b++ {
+			if b.state() != blockStateFree {
+				return "block between regions is in use"
+			}
+		}
+	}
+	return ""
+}
+
+func checkFreeRange(region int, p unsafe.Pointer, n uintptr) string {
+	addr := uintptr(p)
+	if !isOnHeap(addr) {
+		return "free range is not on the heap"
+	}
+	first := blockFromAddr(addr)
+	if first.address() != addr {
+		return "free range does not start at a block"
+	}
+	if regionOfBlock(first) != region || first < regionBase(region) || first+gcBlock(n) > regionTop(region) {
+		return "free range is outside its region"
+	}
+	for b := first; b < first+gcBlock(n); b++ {
+		if b.state() != blockStateFree {
+			return "free range holds a used block"
+		}
+	}
+	return ""
+}
