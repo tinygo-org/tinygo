@@ -5,6 +5,8 @@
 
 package rp2
 
+import "runtime/volatile"
+
 // DMA: 12.6.4.1. System DREQ Table from RP2350 Datasheet
 // https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf
 const (
@@ -73,3 +75,21 @@ const RESETS_RESET_Msk = 0x1fffffff
 
 // The SVD names function 9 only as GPCK. It also connects the second QSPI chip select, RP2350 datasheet section 9.4.
 const IO_BANK0_GPIO_CTRL_FUNCSEL_XIP_CS1 = 9
+
+// Writes to most POWMAN registers need this in the upper half, RP2350 datasheet section 6.4.
+const powmanPassword = 0x5AFE_0000
+
+// POWMANWrite sets the lower 16 bits of a POWMAN register.
+func POWMANWrite(reg *volatile.Register32, v uint32) {
+	reg.Set(powmanPassword | v&0xFFFF)
+}
+
+// POWMANSet sets bits in a POWMAN register with one write.
+func POWMANSet(reg *volatile.Register32, bits uint32) {
+	AtomicSet(reg, powmanPassword|bits)
+}
+
+// POWMANClear clears bits in a POWMAN register with one write.
+func POWMANClear(reg *volatile.Register32, bits uint32) {
+	AtomicClear(reg, powmanPassword|bits)
+}
