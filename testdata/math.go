@@ -44,4 +44,21 @@ func main() {
 		println("  tanh:     ", math.Tanh(n))
 		println("  trunc:    ", math.Trunc(n))
 	}
+
+	negZero := math.Copysign(0, -1)
+	for _, n := range [][2]float64{{1, 2}, {2, -1}, {0, negZero}, {negZero, 0}, {1, math.NaN()}, {math.NaN(), 1}} {
+		println("min, max:", n[0], n[1])
+		minMax64(n[0], n[1])
+		minMax32(float32(n[0]), float32(n[1]))
+	}
+}
+
+//go:noinline
+func minMax64(a, b float64) {
+	println("  float64:  ", min(a, b), max(a, b))
+}
+
+//go:noinline
+func minMax32(a, b float32) {
+	println("  float32:  ", min(a, b), max(a, b))
 }
