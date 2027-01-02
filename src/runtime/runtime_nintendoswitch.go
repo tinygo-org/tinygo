@@ -84,7 +84,7 @@ func nanosecondsToTicks(ns int64) timeUnit {
 }
 
 func ticks() timeUnit {
-	return timeUnit(ticksToNanoseconds(timeUnit(getArmSystemTick())))
+	return timeUnit(getArmSystemTick())
 }
 
 var stdoutBuffer = make([]byte, 120)
