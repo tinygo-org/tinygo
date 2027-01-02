@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -328,6 +330,16 @@ func TestBuild(t *testing.T) {
 			runPicolibcMathTest(optionsFromTarget("cortex-m-qemu", sema), t)
 		})
 
+		t.Run("EmulatedRP2040", func(t *testing.T) {
+			t.Parallel()
+			checkRP2040BootROM(t)
+			// cortex-m-qemu runs the other programs.
+			programs := []string{"channel.go", "finalizerinvariants.go", "goroutines.go", "math.go", "print.go", "timers.go"}
+			runPlatTests(optionsFromTarget("pico-rp2040js", sema), slices.DeleteFunc(slices.Clone(tests), func(test platTest) bool {
+				return !slices.Contains(programs, test.name)
+			}), t)
+		})
+
 		t.Run("EmulatedRISCV", func(t *testing.T) {
 			t.Parallel()
 			for _, scheduler := range []string{"cores", "tasks"} {
@@ -626,7 +638,7 @@ func runPlatTests(options compileopts.Options, tests []platTest, t *testing.T) {
 	// isWebAssembly := strings.HasPrefix(spec.Triple, "wasm")
 	isWASI := strings.HasPrefix(options.Target, "wasi")
 	isWebAssembly := isWASI || strings.HasPrefix(options.Target, "wasm") || (options.Target == "" && strings.HasPrefix(options.GOARCH, "wasm"))
-	isBaremetal := options.Target == "simavr" || options.Target == "cortex-m-qemu" || options.Target == "riscv-qemu"
+	isBaremetal := isEmulatedBaremetal(options.Target)
 	isHost := options.Target == "" && options.GOOS == goenv.Get("GOOS") && options.GOARCH == goenv.Get("GOARCH")
 	_, goMinor, err := goenv.GetGorootVersion()
 	if err != nil {
@@ -829,6 +841,36 @@ func runGCLivenessTest(options compileopts.Options, t *testing.T) {
 			t.Parallel()
 			runTest(name, options, t, nil, nil)
 		})
+	}
+}
+
+// isEmulatedBaremetal reports whether target runs bare metal programs in an emulator.
+func isEmulatedBaremetal(target string) bool {
+	switch target {
+	case "cortex-m-qemu", "pico-rp2040js", "riscv-qemu", "simavr":
+		return true
+	default:
+		return false
+	}
+}
+
+// checkRP2040BootROM skips the test when make test did not download the boot ROM.
+func checkRP2040BootROM(t *testing.T) {
+	t.Helper()
+	path := os.Getenv("RP2040_BOOTROM")
+	if path == "" {
+		t.Skip("RP2040_BOOTROM is not set")
+	}
+	rom, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		t.Skip("RP2040 boot ROM is not present:", path)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "3a3c4c617d83bc9b910a6fa7bfdffa11ce26ff89370271d861507be821cc49aa"
+	if got := fmt.Sprintf("%x", sha256.Sum256(rom)); got != want {
+		t.Fatalf("SHA-256 of %s = %s, want %s", path, got, want)
 	}
 }
 

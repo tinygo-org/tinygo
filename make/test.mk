@@ -2,8 +2,14 @@
 
 .PHONY: test wasmtest golden-check example-imports-check
 
-test: check-nodejs-version
-	CGO_CPPFLAGS="$(CGO_CPPFLAGS)" CGO_CXXFLAGS="$(CGO_CXXFLAGS)" CGO_LDFLAGS="$(CGO_LDFLAGS)" $(GO) test $(GOTESTFLAGS) -timeout=1h -buildmode exe -tags "byollvm llvm22 osusergo" $(GOTESTPKGS)
+# The Go tests skip the RP2040 programs when this download fails.
+RP2040_BOOTROM = $(CURDIR)/build/rp2040-bootrom-b2.elf
+build/rp2040-bootrom-b2.elf:
+	@mkdir -p build
+	-curl -fsSL --retry 3 -o $@.tmp https://github.com/raspberrypi/pico-bootrom-rp2040/releases/download/b2/b2.elf && mv $@.tmp $@
+
+test: check-nodejs-version build/rp2040-bootrom-b2.elf
+	RP2040_BOOTROM="$(RP2040_BOOTROM)" CGO_CPPFLAGS="$(CGO_CPPFLAGS)" CGO_CXXFLAGS="$(CGO_CXXFLAGS)" CGO_LDFLAGS="$(CGO_LDFLAGS)" $(GO) test $(GOTESTFLAGS) -timeout=1h -buildmode exe -tags "byollvm llvm22 osusergo" $(GOTESTPKGS)
 
 golden-check: ## Fail if regenerating the golden IR files changes them
 	CGO_CPPFLAGS="$(CGO_CPPFLAGS)" CGO_CXXFLAGS="$(CGO_CXXFLAGS)" CGO_LDFLAGS="$(CGO_LDFLAGS)" $(GO) test -buildmode exe -tags "byollvm llvm22 osusergo" ./compiler ./transform -update
