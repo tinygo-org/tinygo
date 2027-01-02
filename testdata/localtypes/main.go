@@ -71,4 +71,7 @@ func main() {
 	expect("Generic[int].Local in main matches lib2", generic.(interface{ Local() any }).Local() == lib2.IntLocal())
 	expect("Generic[int].ClosureLocal in main matches lib2", generic.(interface{ ClosureLocal() any }).ClosureLocal() == lib2.IntClosureLocal())
 	expect("Generic[int].TypeArgLocal in main matches lib2", generic.(interface{ TypeArgLocal() reflect.Type }).TypeArgLocal() == lib2.IntTypeArgLocal())
+
+	expect("PassedLocal[int] differs from PassedLocal[uint]", lib.PassedLocal(1) != lib.PassedLocal(uint(1)))
+	expect("PassedLocal[string] in main matches lib2", lib.PassedLocal("x") == lib2.StringPassedLocal())
 }

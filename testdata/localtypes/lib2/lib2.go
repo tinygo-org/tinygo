@@ -16,3 +16,5 @@ func IntLocal() any { return lib.Generic[int]{}.Local() }
 func IntClosureLocal() any { return lib.Generic[int]{}.ClosureLocal() }
 
 func IntTypeArgLocal() reflect.Type { return lib.Generic[int]{}.TypeArgLocal() }
+
+func StringPassedLocal() any { return lib.PassedLocal("x") }
