@@ -92,9 +92,7 @@ SECTIONS
      */
     .iram_dummy (NOLOAD): ALIGN(4)
     {
-        . += SIZEOF(.stack);
-        . += SIZEOF(.bss);
-        . += SIZEOF(.data);
+        . += _edata - ORIGIN(DRAM);
     } > IRAM
 
     /* IRAM segment. This contains some functions that always need to be loaded
