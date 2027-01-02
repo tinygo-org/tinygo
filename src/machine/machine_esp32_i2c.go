@@ -240,6 +240,7 @@ func (i2c *I2C) transmit(addr uint16, cmd []i2cCommand, timeoutMS int) error {
 	bus.INT_CLR.Set(intMask)
 	bus.INT_ENA.Set(intMask)
 
+	bus := i2c.Bus
 	defer func() {
 		bus.INT_CLR.Set(intMask)
 		bus.INT_ENA.Set(0)
