@@ -1,4 +1,4 @@
-//go:build !baremetal && !tinygo.wasm && !nintendoswitch
+//go:build !baremetal && !tinygo.wasm
 
 package os
 

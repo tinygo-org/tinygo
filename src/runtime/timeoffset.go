@@ -1,4 +1,4 @@
-//go:build (baremetal && (!avr || avrtiny)) || nintendoswitch
+//go:build baremetal && (!avr || avrtiny)
 
 package runtime
 

@@ -1,4 +1,4 @@
-//go:build darwin || (linux && !baremetal && !nintendoswitch && !wasm_unknown && !wasip2 && !(386 || arm || mips || mipsle))
+//go:build darwin || (linux && !baremetal && !wasm_unknown && !wasip2 && !(386 || arm || mips || mipsle))
 
 package runtime
 

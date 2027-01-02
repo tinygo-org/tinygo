@@ -1,4 +1,4 @@
-//go:build (linux && !baremetal && !tinygo.wasm && !nintendoswitch) || darwin || windows
+//go:build (linux && !baremetal && !tinygo.wasm) || darwin || windows
 
 package runtime
 

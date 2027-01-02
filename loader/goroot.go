@@ -461,7 +461,7 @@ func renameDecls(filename string, src []byte, renames map[string]string) ([]byte
 // with the TinyGo version. This is the case on some targets.
 func needsSyscallPackage(buildTags []string) bool {
 	for _, tag := range buildTags {
-		if tag == "baremetal" || tag == "nintendoswitch" || tag == "tinygo.wasm" {
+		if tag == "baremetal" || tag == "tinygo.wasm" {
 			return true
 		}
 	}
