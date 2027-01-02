@@ -1321,16 +1321,8 @@ func (c *context) scanLocalTypes(ssaPkg *ssa.Package) {
 		}
 	}
 
-	// Registration is first-writer-wins (a synthetic TypeName may be
-	// reachable from several instances), so visit instances in a
-	// deterministic order. Pos() is a defensive tiebreaker.
-	sort.Slice(instances, func(i, j int) bool {
-		ri, rj := instances[i].RelString(nil), instances[j].RelString(nil)
-		if ri != rj {
-			return ri < rj
-		}
-		return instances[i].Pos() < instances[j].Pos()
-	})
+	// The first function that refers to a type names it. walk adds callers
+	// before callees, so this is the function that declares the type.
 	for _, fn := range instances {
 		c.registerSyntheticLocalTypes(fn)
 	}
@@ -1352,8 +1344,8 @@ func (c *context) registerMethodLocalTypes(fn *ssa.Function) {
 //
 // First-writer-wins: a *types.Named already present in
 // c.localTypeNames is left alone, so a synthetic type reachable from
-// several instances keeps the name assigned by the first (in
-// scanLocalTypes' deterministic order).
+// several instances keeps the name assigned by the first, the function
+// that declares it.
 func (c *context) registerSyntheticLocalTypes(fn *ssa.Function) {
 	var found []*types.Named
 	seen := map[types.Type]struct{}{}

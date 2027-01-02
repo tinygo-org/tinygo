@@ -53,3 +53,11 @@ func (Generic[T]) TypeArgLocal() reflect.Type {
 	type Local struct{ V T }
 	return reflect.TypeFor[Local]()
 }
+
+// Any is before PassedLocal in name order.
+func Any[T any](v T) any { return v }
+
+func PassedLocal[T any](v T) any {
+	type Local struct{ V T }
+	return Any(Local{v})
+}
