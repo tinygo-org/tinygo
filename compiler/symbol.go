@@ -416,17 +416,31 @@ func (c *context) getFunction(fn *ssa.Function) (llvm.Type, llvm.Value) {
 		}
 		// captures(none) states that the function does not keep a copy of the
 		// pointer and does not return it. The cgo pointer rules permit a C
-		// function to return a pointer argument, for example strchr. With
-		// captures(none), OptimizeAllocs can incorrectly move the object to
-		// the stack.
-		mayReturnParam := len(fn.Blocks) == 0 && typeHasPointers(fnType.ReturnType())
+		// function to return a pointer argument, for example strchr, or to
+		// store it through another pointer argument, for example the endptr
+		// of strtol. With captures(none), OptimizeAllocs can incorrectly move
+		// the object to the stack.
+		mayCaptureParam := false
+		if len(fn.Blocks) == 0 {
+			pointerParams := 0
+			for _, typ := range paramTypes {
+				if typ.TypeKind() == llvm.PointerTypeKind {
+					pointerParams++
+				}
+			}
+			canStorePointer := false
+			for _, param := range getParams(fn.Signature) {
+				canStorePointer = canStorePointer || c.pointsToPointers(param.Type())
+			}
+			mayCaptureParam = typeHasPointers(fnType.ReturnType()) || pointerParams >= 2 && canStorePointer
+		}
 		for i, typ := range paramTypes {
 			if wasmImport {
 				// A host call may write pointers into its arguments back to
 				// guest memory, like WASI args_get does.
 				break
 			}
-			if typ.TypeKind() == llvm.PointerTypeKind && !mayReturnParam {
+			if typ.TypeKind() == llvm.PointerTypeKind && !mayCaptureParam {
 				llvmFn.AddAttributeAtIndex(i+1, c.nocapture)
 			}
 		}
@@ -436,6 +450,26 @@ func (c *context) getFunction(fn *ssa.Function) (llvm.Type, llvm.Value) {
 	c.maybeCreateSyntheticFunction(fn, llvmFn)
 
 	return fnType, llvmFn
+}
+
+// pointsToPointers returns whether a value of this type points to memory that
+// can hold a pointer, so that C code could store a pointer argument there.
+func (c *context) pointsToPointers(t types.Type) bool {
+	switch t := t.Underlying().(type) {
+	case *types.Basic:
+		return t.Kind() == types.UnsafePointer
+	case *types.Pointer:
+		return typeHasPointers(c.getLLVMType(t.Elem()))
+	case *types.Struct:
+		for field := range t.Fields() {
+			if c.pointsToPointers(field.Type()) {
+				return true
+			}
+		}
+	case *types.Array:
+		return c.pointsToPointers(t.Elem())
+	}
+	return false
 }
 
 // If this is a synthetic function (such as a generic function or a wrapper),

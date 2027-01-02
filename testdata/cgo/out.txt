@@ -84,6 +84,7 @@ malloc/free stress: ok
 malloc zero: ok
 calloc overflow: true
 returned pointer: 111 222 false
+stored pointer: 111 222 false
 truncated integers: 11 20 24
 goroutine stack aligned: true
 go exported: 42
