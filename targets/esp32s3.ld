@@ -101,9 +101,7 @@ SECTIONS
     /* Dummy section to skip past stack+bss+data in IRAM (dual-mapped with DRAM). */
     .iram_dummy (NOLOAD): ALIGN(4)
     {
-        . += SIZEOF(.stack);
-        . += SIZEOF(.bss);
-        . += SIZEOF(.data);
+        . += _edata - ORIGIN(DRAM);
     } > IRAM
 
     /* WiFi blob code in SRAM0 leaves more of SRAM1 for the heap. These are the
