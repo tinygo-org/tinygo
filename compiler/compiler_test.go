@@ -220,6 +220,7 @@ func TestCompiler(t *testing.T) {
 		{"inlineasm-riscv.go", "riscv-qemu", ""},
 		{"cabi.go", "maixbit", ""},
 		{"cabi.go", "cortex-m-qemu", ""},
+		{"memory.go", "", ""},
 	}
 	if goMinor >= 27 {
 		tests = append(tests, testCase{"go1.27.go", "", ""})

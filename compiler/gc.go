@@ -37,6 +37,22 @@ func (b *builder) createAlloc(sizeValue, layoutValue llvm.Value, align int, comm
 	return call
 }
 
+// createAllocCaps heap-allocates a buffer in memory with the given caps, for
+// runtime/memory. It calls runtime.allocCaps.
+func (b *builder) createAllocCaps(sizeValue, layoutValue llvm.Value, align int, caps llvm.Value, comment string) llvm.Value {
+	zeroSize := !sizeValue.IsAConstantInt().IsNil() && sizeValue.ZExtValue() == 0
+	zeroCaps := !caps.IsAConstantInt().IsNil() && caps.ZExtValue() == 0
+	if b.info.isNoHeap() || (zeroSize && zeroCaps) {
+		return b.createAlloc(sizeValue, layoutValue, align, comment)
+	}
+	call := b.createRuntimeCall("allocCaps", []llvm.Value{sizeValue, layoutValue, caps}, comment)
+	if align == 0 || align&(align-1) != 0 {
+		panic("invalid alignment")
+	}
+	call.AddCallSiteAttribute(0, b.ctx.CreateEnumAttribute(llvm.AttributeKindID("align"), uint64(align)))
+	return call
+}
+
 // trackExpr inserts pointer tracking intrinsics for the GC if the expression is
 // one of the expressions that need this.
 func (b *builder) trackExpr(expr ssa.Value, value llvm.Value) {

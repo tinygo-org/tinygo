@@ -37,6 +37,11 @@ func startPSRAM() {
 		volatile.StoreUint8(&psramReady, 1)
 		return
 	}
+	if heapStart >= uintptr(unsafe.Pointer(&_psram_start)) && heapStart < uintptr(unsafe.Pointer(&_psram_end)) {
+		// The heap lives in PSRAM but PSRAM failed to start. Stop here,
+		// before the heap is initialized in unmapped memory.
+		psramFailed(err)
+	}
 	if uintptr(unsafe.Pointer(&_epsram)) == uintptr(unsafe.Pointer(&_spsram)) {
 		return
 	}
@@ -53,8 +58,12 @@ func checkPSRAM() {
 }
 
 // machinePSRAM returns the PSRAM left after the .psram section, for machine.PSRAM.
+// It is 0 when the GC heap covers the PSRAM window, see targets/esp32s3.ld.
 func machinePSRAM() (uintptr, int) {
 	if volatile.LoadUint8(&psramReady) == 0 {
+		return 0, 0
+	}
+	if heapStart >= uintptr(unsafe.Pointer(&_psram_start)) && heapStart < uintptr(unsafe.Pointer(&_psram_end)) {
 		return 0, 0
 	}
 	start := uintptr(unsafe.Pointer(&_epsram))
