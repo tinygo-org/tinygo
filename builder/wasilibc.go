@@ -194,7 +194,8 @@ func newWasiLibc(preview, name string) Library {
 			}
 			return nil
 		},
-		sourceDir: func() string { return filepath.Join(goenv.Get("TINYGOROOT"), "lib/wasi-libc") },
+		sourceDir:    func() string { return filepath.Join(goenv.Get("TINYGOROOT"), "lib/wasi-libc") },
+		inputSubdirs: []string{"libc-top-half", "libc-bottom-half", "dlmalloc"},
 		librarySources: func(target string, libcNeedsMalloc bool) ([]string, error) {
 			type filePattern struct {
 				glob    string

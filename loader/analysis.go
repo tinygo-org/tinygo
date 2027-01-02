@@ -9,6 +9,7 @@ import (
 	"go/version"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -28,7 +29,7 @@ type Analysis struct {
 
 // LoadForAnalysis retains distinct package identities when includeTests is true.
 // Overlay keys are absolute original source paths, not cached GOROOT paths.
-func LoadForAnalysis(config *compileopts.Config, patterns []string, sizes types.Sizes, overlay map[string][]byte, includeTests bool) (*Analysis, error) {
+func LoadForAnalysis(config *compileopts.Config, patterns []string, sizes types.Sizes, overlay map[string][]byte, includeTests bool, prepareCGo func(*compileopts.Config) (func(), error)) (*Analysis, error) {
 	if sizes == nil {
 		return nil, fmt.Errorf("analysis requires target type sizes")
 	}
@@ -49,6 +50,15 @@ func LoadForAnalysis(config *compileopts.Config, patterns []string, sizes types.
 	program, err := load(&cfg, patterns, types.Config{Sizes: sizes}, true, overlay)
 	if err != nil {
 		return nil, err
+	}
+	if slices.ContainsFunc(program.sorted, func(pkg *Package) bool { return len(pkg.CgoFiles) != 0 }) {
+		cleanup, err := prepareCGo(&cfg)
+		if err != nil {
+			return nil, err
+		}
+		if cleanup != nil {
+			defer cleanup()
+		}
 	}
 	if err := program.Parse(); err != nil {
 		return nil, err
