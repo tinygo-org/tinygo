@@ -12,6 +12,24 @@ import (
 // through serial drivers.
 var panicPrinting atomic.Bool
 
+// panicTask is the current goroutine when the message starts. It is nil if there is none or hasScheduler is false.
+var panicTask *task.Task
+
+func startPanicPrinting() {
+	if !panicPrinting.CompareAndSwap(false, true) {
+		abort()
+	}
+	// With the threads scheduler, task.Current fails in a thread that C started.
+	if hasScheduler {
+		panicTask = task.Current()
+	}
+}
+
+// inPanicMessage reports whether the current goroutine prints a panic message.
+func inPanicMessage() bool {
+	return task.Current() == panicTask && panicPrinting.Load()
+}
+
 // trap is a compiler hint that this function cannot be executed. It is
 // translated into either a trap instruction or a call to abort().
 //
@@ -101,9 +119,7 @@ func panicOrGoexit(message any, panicking panicState) {
 
 //go:noinline
 func printPanic(message any) {
-	if !panicPrinting.CompareAndSwap(false, true) {
-		abort()
-	}
+	startPanicPrinting()
 	printstring("panic: ")
 	printitf(message)
 	printnl()
@@ -130,9 +146,7 @@ func runtimeFatal(msg string) {
 	if panicStrategy() == tinygo.PanicStrategyTrap {
 		trap()
 	}
-	if !panicPrinting.CompareAndSwap(false, true) {
-		abort()
-	}
+	startPanicPrinting()
 	printstring("fatal error: ")
 	printstring(msg)
 	printnl()
@@ -156,9 +170,7 @@ func runtimePanicAt(addr unsafe.Pointer, err Error) {
 //go:noinline
 //go:noheap
 func printRuntimePanic(addr unsafe.Pointer, err Error) {
-	if !panicPrinting.CompareAndSwap(false, true) {
-		abort()
-	}
+	startPanicPrinting()
 	printstring("panic: ")
 	printstring(err.Error())
 	if hasReturnAddr {

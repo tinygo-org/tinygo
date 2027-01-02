@@ -96,6 +96,15 @@ func addSleepTask(t *task.Task, wakeup timeUnit) {
 }
 
 func Gosched() {
+	// Another goroutine could stop the program before the panic message is complete.
+	if inPanicMessage() {
+		return
+	}
+	yield()
+}
+
+// yield lets another goroutine run, also while the current one prints a panic message.
+func yield() {
 	schedulerLock.Lock()
 	runqueue.Push(task.Current())
 	task.PauseLocked()
