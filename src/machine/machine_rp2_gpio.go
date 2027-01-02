@@ -3,80 +3,38 @@
 package machine
 
 import (
-	"device/rp"
+	"device/rp2"
 	"runtime/interrupt"
 	"runtime/volatile"
-	"unsafe"
 )
 
-type ioType struct {
-	status volatile.Register32
-	ctrl   volatile.Register32
-}
-
-type irqCtrl struct {
-	intE [_NUMBANK0_IRQS]volatile.Register32
-	intF [_NUMBANK0_IRQS]volatile.Register32
-	intS [_NUMBANK0_IRQS]volatile.Register32
-}
-
-type irqSummary struct {
-	proc [2]struct {
-		secure    [2]volatile.Register32
-		nonsecure [2]volatile.Register32
-	}
-	comaWake struct {
-		secure    [2]volatile.Register32
-		nonsecure [2]volatile.Register32
-	}
-}
-
-type ioBank0Type struct {
-	io                 [_NUMBANK0_GPIOS]ioType
-	_                  [rp2350ExtraReg][128]byte
-	irqsum             [rp2350ExtraReg]irqSummary
-	intR               [_NUMBANK0_IRQS]volatile.Register32
-	proc0IRQctrl       irqCtrl
-	proc1IRQctrl       irqCtrl
-	dormantWakeIRQctrl irqCtrl
-}
-
-var ioBank0 = (*ioBank0Type)(unsafe.Pointer(rp.IO_BANK0))
-
-type padsBank0Type struct {
-	voltageSelect volatile.Register32
-	io            [_NUMBANK0_GPIOS]volatile.Register32
-}
-
-var padsBank0 = (*padsBank0Type)(unsafe.Pointer(rp.PADS_BANK0))
-
 func (p Pin) PortMaskSet() (*uint32, uint32) {
-	return (*uint32)(unsafe.Pointer(&rp.SIO.GPIO_OUT_SET)), 1 << p
+	return &rp2.SIO.GPIO_OUT_SET.Reg, 1 << p
 }
 
 // set drives the pin high
 func (p Pin) set() {
 	if is48Pin && p >= 32 {
 		mask := uint32(1) << (p % 32)
-		rp.SIO.GPIO_HI_OUT_SET.Set(mask)
+		rp2.SIO.GPIO_HI_OUT_SET.Set(mask)
 	} else {
 		mask := uint32(1) << p
-		rp.SIO.GPIO_OUT_SET.Set(mask)
+		rp2.SIO.GPIO_OUT_SET.Set(mask)
 	}
 }
 
 func (p Pin) PortMaskClear() (*uint32, uint32) {
-	return (*uint32)(unsafe.Pointer(&rp.SIO.GPIO_OUT_CLR)), 1 << p
+	return &rp2.SIO.GPIO_OUT_CLR.Reg, 1 << p
 }
 
 // clr drives the pin low
 func (p Pin) clr() {
 	if is48Pin && p >= 32 {
 		mask := uint32(1) << (p % 32)
-		rp.SIO.GPIO_HI_OUT_CLR.Set(mask)
+		rp2.SIO.GPIO_HI_OUT_CLR.Set(mask)
 	} else {
 		mask := uint32(1) << p
-		rp.SIO.GPIO_OUT_CLR.Set(mask)
+		rp2.SIO.GPIO_OUT_CLR.Set(mask)
 	}
 }
 
@@ -84,58 +42,58 @@ func (p Pin) clr() {
 func (p Pin) xor() {
 	if is48Pin && p >= 32 {
 		mask := uint32(1) << (p % 32)
-		rp.SIO.GPIO_HI_OUT_XOR.Set(mask)
+		rp2.SIO.GPIO_HI_OUT_XOR.Set(mask)
 	} else {
 		mask := uint32(1) << p
-		rp.SIO.GPIO_OUT_XOR.Set(mask)
+		rp2.SIO.GPIO_OUT_XOR.Set(mask)
 	}
 }
 
 // get returns the pin value
 func (p Pin) get() bool {
 	if is48Pin && p >= 32 {
-		return rp.SIO.GPIO_HI_IN.HasBits(1 << (p % 32))
+		return rp2.SIO.GPIO_HI_IN.HasBits(1 << (p % 32))
 	}
-	return rp.SIO.GPIO_IN.HasBits(1 << p)
+	return rp2.SIO.GPIO_IN.HasBits(1 << p)
 }
 
 func (p Pin) ioCtrl() *volatile.Register32 {
-	return &ioBank0.io[p].ctrl
+	return &rp2.IO_BANK0.GPIO[p].CTRL
 }
 
 func (p Pin) padCtrl() *volatile.Register32 {
-	return &padsBank0.io[p]
+	return &rp2.PADS_BANK0.GPIO[p]
 }
 
 // setSlew sets pad slew rate control.
 // true sets to fast. false sets to slow.
 func (p Pin) setSlew(sr bool) {
-	p.padCtrl().ReplaceBits(boolToBit(sr)<<rp.PADS_BANK0_GPIO0_SLEWFAST_Pos, rp.PADS_BANK0_GPIO0_SLEWFAST_Msk, 0)
+	p.padCtrl().ReplaceBits(boolToBit(sr)<<rp2.PADS_BANK0_GPIO_SLEWFAST_Pos, rp2.PADS_BANK0_GPIO_SLEWFAST_Msk, 0)
 }
 
 // setSchmitt enables or disables Schmitt trigger.
 func (p Pin) setSchmitt(trigger bool) {
-	p.padCtrl().ReplaceBits(boolToBit(trigger)<<rp.PADS_BANK0_GPIO0_SCHMITT_Pos, rp.PADS_BANK0_GPIO0_SCHMITT_Msk, 0)
+	p.padCtrl().ReplaceBits(boolToBit(trigger)<<rp2.PADS_BANK0_GPIO_SCHMITT_Pos, rp2.PADS_BANK0_GPIO_SCHMITT_Msk, 0)
 }
 
 // setOutOver sets the output override (OUTOVER field) for the pin.
 func (p Pin) setOutOver(over uint32) {
-	p.ioCtrl().ReplaceBits(over<<rp.IO_BANK0_GPIO0_CTRL_OUTOVER_Pos, rp.IO_BANK0_GPIO0_CTRL_OUTOVER_Msk, 0)
+	p.ioCtrl().ReplaceBits(over<<rp2.IO_BANK0_GPIO_CTRL_OUTOVER_Pos, rp2.IO_BANK0_GPIO_CTRL_OUTOVER_Msk, 0)
 }
 
 // setInOver sets the input override (INOVER field) for the pin.
 func (p Pin) setInOver(over uint32) {
-	p.ioCtrl().ReplaceBits(over<<rp.IO_BANK0_GPIO0_CTRL_INOVER_Pos, rp.IO_BANK0_GPIO0_CTRL_INOVER_Msk, 0)
+	p.ioCtrl().ReplaceBits(over<<rp2.IO_BANK0_GPIO_CTRL_INOVER_Pos, rp2.IO_BANK0_GPIO_CTRL_INOVER_Msk, 0)
 }
 
 // init initializes the gpio pin
 func (p Pin) init() {
 	if is48Pin && p >= 32 {
 		mask := uint32(1) << (p % 32)
-		rp.SIO.GPIO_HI_OE_CLR.Set(mask)
+		rp2.SIO.GPIO_HI_OE_CLR.Set(mask)
 	} else {
 		mask := uint32(1) << p
-		rp.SIO.GPIO_OE_CLR.Set(mask)
+		rp2.SIO.GPIO_OE_CLR.Set(mask)
 	}
 }
 
@@ -172,8 +130,8 @@ const (
 
 // Callbacks to be called for pins configured with SetInterrupt.
 var (
-	pinCallbacks [2][_NUMBANK0_GPIOS]func(Pin)
-	setInt       [2][_NUMBANK0_GPIOS]bool
+	pinCallbacks [2][len(rp2.IO_BANK0.GPIO)]func(Pin)
+	setInt       [2][len(rp2.IO_BANK0.GPIO)]bool
 )
 
 // SetInterrupt sets an interrupt to be executed when a particular pin changes
@@ -210,8 +168,8 @@ func (p Pin) SetInterrupt(change PinChange, callback func(Pin)) error {
 		// interrupt has already been set. Exit.
 		return nil
 	}
-	interrupt.New(rp.IRQ_IO_IRQ_BANK0, gpioHandleInterrupt).Enable()
-	irqSet(rp.IRQ_IO_IRQ_BANK0, true)
+	interrupt.New(rp2.IRQ_IO_IRQ_BANK0, gpioHandleInterrupt).Enable()
+	irqSet(rp2.IRQ_IO_IRQ_BANK0, true)
 	return nil
 }
 
@@ -221,16 +179,16 @@ func gpioHandleInterrupt(intr interrupt.Interrupt) {
 
 	core := CurrentCore()
 	var gpio Pin
-	for gpio = 0; gpio < _NUMBANK0_GPIOS; gpio++ {
-		var base *irqCtrl
+	for gpio = 0; gpio < Pin(len(rp2.IO_BANK0.GPIO)); gpio++ {
+		var base *rp2.IO_BANK0_PROC_Type
 		switch core {
 		case 0:
-			base = &ioBank0.proc0IRQctrl
+			base = &rp2.IO_BANK0.PROC[0]
 		case 1:
-			base = &ioBank0.proc1IRQctrl
+			base = &rp2.IO_BANK0.PROC[1]
 		}
 
-		statreg := base.intS[gpio>>3].Get()
+		statreg := base.INTS[gpio>>3].Get()
 		change := getIntChange(gpio, statreg)
 		if change != 0 {
 			gpio.acknowledgeInterrupt(change)

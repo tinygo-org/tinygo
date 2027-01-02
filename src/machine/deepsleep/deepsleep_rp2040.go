@@ -4,17 +4,16 @@ package deepsleep
 
 import (
 	"device/arm"
-	"device/rp"
+	"device/rp2"
 	"machine"
 	"runtime/interrupt"
 	"runtime/volatile"
 	"time"
-	"unsafe"
 )
 
 // RetainedCount is the number of retained registers, WATCHDOG SCRATCH0 to
 // SCRATCH2. SCRATCH3 marks the deep sleep reset, the bootrom uses SCRATCH4 to SCRATCH7.
-const RetainedCount = 3
+const RetainedCount = len(retained)
 
 const (
 	// Same value as machine_rp2040_reset.go.
@@ -34,7 +33,7 @@ var (
 	wakeMask  uint32
 	wakeHigh  uint32
 
-	retained = [RetainedCount]*volatile.Register32{&rp.WATCHDOG.SCRATCH0, &rp.WATCHDOG.SCRATCH1, &rp.WATCHDOG.SCRATCH2}
+	retained = (*[3]volatile.Register32)(rp2.WATCHDOG.SCRATCH[:])
 )
 
 // WakeAfter sets the timer to wake the chip d after Sleep is called. Zero
@@ -74,21 +73,21 @@ func Sleep() error {
 	interrupt.Disable()
 
 	// Detach from USB so the host enumerates the board again after the reset.
-	if rp.RESETS.RESET_DONE.HasBits(rp.RESETS_RESET_DONE_USBCTRL) {
-		rp.USBCTRL_REGS.SetSIE_CTRL_PULLUP_EN(0)
+	if rp2.RESETS.RESET_DONE.HasBits(rp2.RESETS_RESET_DONE_USBCTRL) {
+		rp2.USB.SetSIE_CTRL_PULLUP_EN(0)
 	}
 
 	// Run everything from the crystal and stop the PLLs, pico-extras sleep.c
 	// sleep_run_from_xosc. clk_ref already runs from the crystal.
-	c := rp.CLOCKS
-	c.CLK_SYS_CTRL.ClearBits(rp.CLOCKS_CLK_SYS_CTRL_SRC_Msk)
+	c := rp2.CLOCKS
+	c.CLK_SYS_CTRL.ClearBits(rp2.CLOCKS_CLK_SYS_CTRL_SRC_Msk)
 	for c.CLK_SYS_SELECTED.Get() != 1 {
 	}
-	c.CLK_USB_CTRL.ClearBits(rp.CLOCKS_CLK_USB_CTRL_ENABLE)
-	c.CLK_ADC_CTRL.ClearBits(rp.CLOCKS_CLK_ADC_CTRL_ENABLE)
-	const pllOff = rp.PLL_SYS_PWR_PD | rp.PLL_SYS_PWR_DSMPD | rp.PLL_SYS_PWR_POSTDIVPD | rp.PLL_SYS_PWR_VCOPD
-	rp.PLL_SYS.PWR.Set(pllOff)
-	rp.PLL_USB.PWR.Set(pllOff)
+	c.CLK_USB_CTRL.ClearBits(rp2.CLOCKS_CLK_USB_CTRL_ENABLE)
+	c.CLK_ADC_CTRL.ClearBits(rp2.CLOCKS_CLK_ADC_CTRL_ENABLE)
+	const pllOff = rp2.PLL_PWR_PD | rp2.PLL_PWR_DSMPD | rp2.PLL_PWR_POSTDIVPD | rp2.PLL_PWR_VCOPD
+	rp2.PLL_SYS.PWR.Set(pllOff)
+	rp2.PLL_USB.PWR.Set(pllOff)
 
 	if sleepTime > 0 {
 		sleepUntilTimer()
@@ -96,7 +95,7 @@ func Sleep() error {
 		dormantUntilPin()
 	}
 
-	rp.WATCHDOG.SCRATCH3.Set(deepSleepMagic)
+	rp2.WATCHDOG.SCRATCH[3].Set(deepSleepMagic)
 	machine.CPUReset()
 	return nil
 }
@@ -104,24 +103,24 @@ func Sleep() error {
 // dormantUntilPin stops both oscillators until a wake pin is at its level,
 // pico-extras sleep.c sleep_goto_dormant_until_pin.
 func dormantUntilPin() {
-	for i := uint32(0); i < 4; i++ {
-		pinIntReg(&rp.IO_BANK0.DORMANT_WAKE_INTE0, i).Set(pinLevels(i))
+	for i := range len(rp2.IO_BANK0.DORMANT_WAKE_INTE) {
+		rp2.IO_BANK0.DORMANT_WAKE_INTE[i].Set(pinLevels(i))
 	}
-	rosc := rp.ROSC.CTRL.Get()
-	rp.ROSC.CTRL.Set(rosc&^rp.ROSC_CTRL_ENABLE_Msk | rp.ROSC_CTRL_ENABLE_DISABLE<<rp.ROSC_CTRL_ENABLE_Pos)
+	rosc := rp2.ROSC.CTRL.Get()
+	rp2.ROSC.CTRL.Set(rosc&^rp2.ROSC_CTRL_ENABLE_Msk | rp2.ROSC_CTRL_ENABLE_DISABLE<<rp2.ROSC_CTRL_ENABLE_Pos)
 
-	rp.XOSC.DORMANT.Set(xoscDormant)
-	for !rp.XOSC.STATUS.HasBits(rp.XOSC_STATUS_STABLE) {
+	rp2.XOSC.DORMANT.Set(xoscDormant)
+	for !rp2.XOSC.STATUS.HasBits(rp2.XOSC_STATUS_STABLE) {
 	}
 
 	// The clocks block resets to ROSC, so start it again before the reset.
-	rp.ROSC.CTRL.Set(rosc&^rp.ROSC_CTRL_ENABLE_Msk | roscEnable<<rp.ROSC_CTRL_ENABLE_Pos)
+	rp2.ROSC.CTRL.Set(rosc&^rp2.ROSC_CTRL_ENABLE_Msk | roscEnable<<rp2.ROSC_CTRL_ENABLE_Pos)
 }
 
 // sleepUntilTimer waits in SLEEP until the timer or a wake pin fires, pico-extras
 // sleep.c sleep_goto_sleep_until. TIMER alarm 3 is free, the runtime uses alarm 0.
 func sleepUntilTimer() {
-	t := rp.TIMER
+	t := rp2.TIMER
 	target := timerUs() + uint64(sleepTime/time.Microsecond)
 
 	// Any enabled pending IRQ such as USBCTRL ends wfi at once, so keep only the wake IRQs.
@@ -130,24 +129,24 @@ func sleepUntilTimer() {
 
 	sleepEn0 := uint32(0)
 	if wakeMask != 0 {
-		for i := uint32(0); i < 4; i++ {
-			pinIntReg(&rp.IO_BANK0.PROC0_INTE0, i).Set(pinLevels(i))
+		for i := range len(rp2.IO_BANK0.PROC[0].INTE) {
+			rp2.IO_BANK0.PROC[0].INTE[i].Set(pinLevels(i))
 		}
-		arm.EnableIRQ(rp.IRQ_IO_IRQ_BANK0)
-		sleepEn0 = rp.CLOCKS_SLEEP_EN0_CLK_SYS_IO
+		arm.EnableIRQ(rp2.IRQ_IO_IRQ_BANK0)
+		sleepEn0 = rp2.CLOCKS_SLEEP_EN0_CLK_SYS_IO
 	}
-	rp.CLOCKS.SLEEP_EN0.Set(sleepEn0)
-	rp.CLOCKS.SLEEP_EN1.Set(rp.CLOCKS_SLEEP_EN1_CLK_SYS_TIMER)
-	t.INTE.SetBits(rp.TIMER_INTE_ALARM_3)
-	arm.EnableIRQ(rp.IRQ_TIMER_IRQ_3)
-	rp.PPB.SCR.SetBits(rp.PPB_SCR_SLEEPDEEP)
+	rp2.CLOCKS.SLEEP_EN0.Set(sleepEn0)
+	rp2.CLOCKS.SLEEP_EN1.Set(rp2.CLOCKS_SLEEP_EN1_CLK_SYS_TIMER)
+	t.INTE.SetBits(rp2.TIMER_INTE_ALARM_3)
+	arm.EnableIRQ(rp2.IRQ_TIMER_IRQ_3)
+	rp2.PPB.SCR.SetBits(rp2.PPB_SCR_SLEEPDEEP)
 
 	// The alarm compares the low 32 bits, so a long sleep takes several alarms.
 	for timerUs() < target {
-		t.INTR.Set(rp.TIMER_INTE_ALARM_3)
-		arm.ClearPendingIRQ(rp.IRQ_TIMER_IRQ_3)
+		t.INTR.Set(rp2.TIMER_INTE_ALARM_3)
+		arm.ClearPendingIRQ(rp2.IRQ_TIMER_IRQ_3)
 		alarm := min(target, timerUs()+1<<31)
-		t.ALARM3.Set(uint32(alarm))
+		t.ALARM[3].Set(uint32(alarm))
 		// The alarm only fires on an exact match, so recheck like pico-sdk
 		// hardware_alarm_set_target and disarm if the time already passed.
 		if timerUs() >= alarm {
@@ -163,9 +162,9 @@ func sleepUntilTimer() {
 
 // pinLevels returns the level interrupt bits of GPIO 8*i to 8*i+7. Each pin
 // has LEVEL_LOW at bit 0 and LEVEL_HIGH at bit 1 of its 4 bits.
-func pinLevels(i uint32) uint32 {
+func pinLevels(i int) uint32 {
 	v := uint32(0)
-	for j := uint32(0); j < 8; j++ {
+	for j := range 8 {
 		bit := uint32(1) << (8*i + j)
 		if wakeMask&bit == 0 {
 			continue
@@ -180,20 +179,16 @@ func pinLevels(i uint32) uint32 {
 }
 
 func pinIntPending() bool {
-	for i := uint32(0); i < 4; i++ {
-		if pinIntReg(&rp.IO_BANK0.PROC0_INTS0, i).Get() != 0 {
+	for i := range len(rp2.IO_BANK0.PROC[0].INTS) {
+		if rp2.IO_BANK0.PROC[0].INTS[i].Get() != 0 {
 			return true
 		}
 	}
 	return false
 }
 
-func pinIntReg(first *volatile.Register32, i uint32) *volatile.Register32 {
-	return (*volatile.Register32)(unsafe.Add(unsafe.Pointer(first), i*4))
-}
-
 func timerUs() uint64 {
-	t := rp.TIMER
+	t := rp2.TIMER
 	hi := t.TIMERAWH.Get()
 	for {
 		lo := t.TIMERAWL.Get()

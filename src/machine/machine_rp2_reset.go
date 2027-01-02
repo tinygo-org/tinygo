@@ -2,7 +2,7 @@
 
 package machine
 
-import "device/rp"
+import "device/rp2"
 
 // ResetReason returns why the chip last reset.
 //
@@ -13,9 +13,9 @@ func ResetReason() ResetCause {
 	switch {
 	case raw&resetDeepSleepFlag != 0:
 		return ResetDeepSleep
-	case raw&rp.WATCHDOG_REASON_FORCE != 0:
+	case raw&rp2.WATCHDOG_REASON_FORCE != 0:
 		return ResetSoftware
-	case raw&rp.WATCHDOG_REASON_TIMER != 0:
+	case raw&rp2.WATCHDOG_REASON_TIMER != 0:
 		return ResetWatchdog
 	default:
 		return chipResetCause(raw)

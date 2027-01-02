@@ -3,7 +3,7 @@
 package machine
 
 import (
-	"device/rp"
+	"device/rp2"
 	"errors"
 	"unsafe"
 )
@@ -11,10 +11,10 @@ import (
 // SPI on the RP2040
 var (
 	SPI0 = &SPI{
-		Bus: rp.SPI0,
+		Bus: rp2.SPI0,
 	}
 	SPI1 = &SPI{
-		Bus: rp.SPI1,
+		Bus: rp2.SPI1,
 	}
 )
 
@@ -43,12 +43,12 @@ var (
 	errSPIInvalidSCK   = errors.New("invalid SPI SCK pin")
 )
 
-const dmaErrorBits = rp.DMA_CH0_CTRL_TRIG_AHB_ERROR |
-	rp.DMA_CH0_CTRL_TRIG_READ_ERROR |
-	rp.DMA_CH0_CTRL_TRIG_WRITE_ERROR
+const dmaErrorBits = rp2.DMA_CH_CTRL_TRIG_AHB_ERROR |
+	rp2.DMA_CH_CTRL_TRIG_READ_ERROR |
+	rp2.DMA_CH_CTRL_TRIG_WRITE_ERROR
 
 type SPI struct {
-	Bus *rp.SPI0_Type
+	Bus *rp2.SPI_Type
 }
 
 // Tx handles read/write operation for SPI interface. Since SPI is a synchronous write/read
@@ -128,14 +128,14 @@ func (spi *SPI) SetBaudRate(br uint32) error {
 		}
 	}
 	spi.Bus.SSPCPSR.Set(prescale)
-	spi.Bus.SSPCR0.ReplaceBits((postdiv-1)<<rp.SPI0_SSPCR0_SCR_Pos, rp.SPI0_SSPCR0_SCR_Msk, 0)
+	spi.Bus.SSPCR0.ReplaceBits((postdiv-1)<<rp2.SPI_SSPCR0_SCR_Pos, rp2.SPI_SSPCR0_SCR_Msk, 0)
 	return nil
 }
 
 func (spi *SPI) GetBaudRate() uint32 {
 	freqin := CPUFrequency()
 	prescale := spi.Bus.SSPCPSR.Get()
-	postdiv := ((spi.Bus.SSPCR0.Get() & rp.SPI0_SSPCR0_SCR_Msk) >> rp.SPI0_SSPCR0_SCR_Pos) + 1
+	postdiv := ((spi.Bus.SSPCR0.Get() & rp2.SPI_SSPCR0_SCR_Msk) >> rp2.SPI_SSPCR0_SCR_Pos) + 1
 	return freqin / (prescale * postdiv)
 }
 
@@ -160,11 +160,11 @@ func (spi *SPI) Configure(config SPIConfig) error {
 	if config.SCK == 0 && config.SDO == 0 && config.SDI == 0 {
 		// set default pins if config zero valued or invalid clock pin supplied.
 		switch spi.Bus {
-		case rp.SPI0:
+		case rp2.SPI0:
 			config.SCK = SPI0_SCK_PIN
 			config.SDO = SPI0_SDO_PIN
 			config.SDI = SPI0_SDI_PIN
-		case rp.SPI1:
+		case rp2.SPI1:
 			config.SCK = SPI1_SCK_PIN
 			config.SDO = SPI1_SDO_PIN
 			config.SDI = SPI1_SDI_PIN
@@ -177,10 +177,10 @@ func (spi *SPI) Configure(config SPIConfig) error {
 		config.Frequency = defaultBaud
 	}
 	// SPI pin configuration
-	rp.GPIOSetFunction(uint8(config.SCK), fnSPI)
-	rp.GPIOSetFunction(uint8(config.SDO), fnSPI)
+	rp2.GPIOSetFunction(uint8(config.SCK), rp2.IO_BANK0_GPIO_CTRL_FUNCSEL_SPI)
+	rp2.GPIOSetFunction(uint8(config.SDO), rp2.IO_BANK0_GPIO_CTRL_FUNCSEL_SPI)
 	if config.SDI != NoPin {
-		rp.GPIOSetFunction(uint8(config.SDI), fnSPI)
+		rp2.GPIOSetFunction(uint8(config.SDI), rp2.IO_BANK0_GPIO_CTRL_FUNCSEL_SPI)
 	}
 
 	return spi.initSPI(config)
@@ -197,9 +197,9 @@ func (spi *SPI) initSPI(config SPIConfig) (err error) {
 	spi.setFormat(config.Mode)
 
 	// Always enable DREQ signals -- harmless if DMA is not listening
-	spi.Bus.SSPDMACR.SetBits(rp.SPI0_SSPDMACR_TXDMAE | rp.SPI0_SSPDMACR_RXDMAE)
+	spi.Bus.SSPDMACR.SetBits(rp2.SPI_SSPDMACR_TXDMAE | rp2.SPI_SSPDMACR_RXDMAE)
 	// Finally enable the SPI
-	spi.Bus.SSPCR1.SetBits(rp.SPI0_SSPCR1_SSE)
+	spi.Bus.SSPCR1.SetBits(rp2.SPI_SSPCR1_SSE)
 	return err
 }
 
@@ -207,10 +207,10 @@ func (spi *SPI) setFormat(mode uint8) {
 	cpha := uint32(mode) & 1
 	cpol := uint32(mode>>1) & 1
 	spi.Bus.SSPCR0.ReplaceBits(
-		(cpha<<rp.SPI0_SSPCR0_SPH_Pos)|
-			(cpol<<rp.SPI0_SSPCR0_SPO_Pos)|
-			(uint32(7)<<rp.SPI0_SSPCR0_DSS_Pos), // Set databits (SPI word length) to 8 bits.
-		rp.SPI0_SSPCR0_SPH_Msk|rp.SPI0_SSPCR0_SPO_Msk|rp.SPI0_SSPCR0_DSS_Msk|rp.SPI0_SSPCR0_FRF_Msk, 0)
+		(cpha<<rp2.SPI_SSPCR0_SPH_Pos)|
+			(cpol<<rp2.SPI_SSPCR0_SPO_Pos)|
+			(uint32(7)<<rp2.SPI_SSPCR0_DSS_Pos), // Set databits (SPI word length) to 8 bits.
+		rp2.SPI_SSPCR0_SPH_Msk|rp2.SPI_SSPCR0_SPO_Msk|rp2.SPI_SSPCR0_DSS_Msk|rp2.SPI_SSPCR0_FRF_Msk, 0)
 }
 
 // reset resets SPI and waits until reset is done.
@@ -221,10 +221,10 @@ func (spi *SPI) reset() {
 
 func (spi *SPI) deinit() (resetVal uint32) {
 	switch spi.Bus {
-	case rp.SPI0:
-		resetVal = rp.RESETS_RESET_SPI0
-	case rp.SPI1:
-		resetVal = rp.RESETS_RESET_SPI1
+	case rp2.SPI0:
+		resetVal = rp2.RESETS_RESET_SPI0
+	case rp2.SPI1:
+		resetVal = rp2.RESETS_RESET_SPI1
 	}
 	// Perform SPI reset.
 	resetBlock(resetVal)
@@ -233,12 +233,12 @@ func (spi *SPI) deinit() (resetVal uint32) {
 
 // isWritable returns false if no space is available to write. True if a write is possible
 func (spi *SPI) isWritable() bool {
-	return spi.Bus.SSPSR.HasBits(rp.SPI0_SSPSR_TNF)
+	return spi.Bus.SSPSR.HasBits(rp2.SPI_SSPSR_TNF)
 }
 
 // isReadable returns true if a read is possible i.e. data is present
 func (spi *SPI) isReadable() bool {
-	return spi.Bus.SSPSR.HasBits(rp.SPI0_SSPSR_RNE)
+	return spi.Bus.SSPSR.HasBits(rp2.SPI_SSPSR_RNE)
 }
 
 // PrintRegs prints SPI's peripheral common registries current values
@@ -258,7 +258,7 @@ func (spi *SPI) PrintRegs() {
 }
 
 func (spi *SPI) isBusy() bool {
-	return spi.Bus.SSPSR.HasBits(rp.SPI0_SSPSR_BSY)
+	return spi.Bus.SSPSR.HasBits(rp2.SPI_SSPSR_BSY)
 }
 
 // tx writes buffer to SPI ignoring Rx.
@@ -272,14 +272,14 @@ func (spi *SPI) tx(tx []byte) error {
 	// Pick the DMA channel reserved for this SPI peripheral.
 	var channel uint32
 	var dreq uint32
-	if spi.Bus == rp.SPI0 {
+	if spi.Bus == rp2.SPI0 {
 		channel = spi0DMAChannel
-		dreq = rp.DREQ_SPI0_TX
+		dreq = rp2.DREQ_SPI0_TX
 	} else { // SPI1
 		channel = spi1DMAChannel
-		dreq = rp.DREQ_SPI1_TX
+		dreq = rp2.DREQ_SPI1_TX
 	}
-	ch := &dmaChannels[channel]
+	ch := &rp2.DMA.CH[channel]
 
 	// Configure the DMA peripheral as follows:
 	//   - set read address, write address, and number of transfer units (bytes)
@@ -291,11 +291,11 @@ func (spi *SPI) tx(tx []byte) error {
 	ch.READ_ADDR.Set(uint32(unsafeNoEscape(unsafe.Pointer(unsafe.SliceData(tx)))))
 	ch.WRITE_ADDR.Set(uint32(uintptr(unsafe.Pointer(&spi.Bus.SSPDR))))
 	ch.TRANS_COUNT.Set(uint32(len(tx)))
-	ch.CTRL_TRIG.Set(rp.DMA_CH0_CTRL_TRIG_INCR_READ |
-		rp.DMA_CH0_CTRL_TRIG_DATA_SIZE_SIZE_BYTE<<rp.DMA_CH0_CTRL_TRIG_DATA_SIZE_Pos |
-		dreq<<rp.DMA_CH0_CTRL_TRIG_TREQ_SEL_Pos |
-		channel<<rp.DMA_CH0_CTRL_TRIG_CHAIN_TO_Pos |
-		rp.DMA_CH0_CTRL_TRIG_EN)
+	ch.CTRL_TRIG.Set(rp2.DMA_CH_CTRL_TRIG_INCR_READ |
+		rp2.DMA_CH_CTRL_TRIG_DATA_SIZE_SIZE_BYTE<<rp2.DMA_CH_CTRL_TRIG_DATA_SIZE_Pos |
+		dreq<<rp2.DMA_CH_CTRL_TRIG_TREQ_SEL_Pos |
+		channel<<rp2.DMA_CH_CTRL_TRIG_CHAIN_TO_Pos |
+		rp2.DMA_CH_CTRL_TRIG_EN)
 
 	// Wait until the transfer is complete.
 	// TODO: do this more efficiently:
@@ -308,7 +308,7 @@ func (spi *SPI) tx(tx []byte) error {
 	var ctrl uint32
 	for {
 		ctrl = ch.CTRL_TRIG.Get()
-		if ctrl&rp.DMA_CH0_CTRL_TRIG_BUSY == 0 || ctrl&dmaErrorBits != 0 {
+		if ctrl&rp2.DMA_CH_CTRL_TRIG_BUSY == 0 || ctrl&dmaErrorBits != 0 {
 			break
 		}
 	}
@@ -337,27 +337,27 @@ func (spi *SPI) tx(tx []byte) error {
 		spi.Bus.SSPDR.Get()
 	}
 	// Don't leave overrun flag set
-	spi.Bus.SSPICR.Set(rp.SPI0_SSPICR_RORIC)
+	spi.Bus.SSPICR.Set(rp2.SPI_SSPICR_RORIC)
 	if dmaErr {
 		return ErrSPIDMA
 	}
 	return nil
 }
 
-func abortSPITransfer(ch *dmaChannel, channel uint32) {
+func abortSPITransfer(ch *rp2.DMA_CH_Type, channel uint32) {
 	mask := uint32(1) << channel
-	chainTo := channel << rp.DMA_CH0_CTRL_TRIG_CHAIN_TO_Pos
+	chainTo := channel << rp2.DMA_CH_CTRL_TRIG_CHAIN_TO_Pos
 
 	// Disable chaining before aborting. RP2350-E5 requires this ordering.
 	ch.AL1_CTRL.Set(chainTo)
-	rp.DMA.CHAN_ABORT.Set(mask)
-	for rp.DMA.CHAN_ABORT.Get()&mask != 0 {
+	rp2.DMA.CHAN_ABORT.Set(mask)
+	for rp2.DMA.CHAN_ABORT.Get()&mask != 0 {
 	}
-	for ch.CTRL_TRIG.Get()&rp.DMA_CH0_CTRL_TRIG_BUSY != 0 {
+	for ch.CTRL_TRIG.Get()&rp2.DMA_CH_CTRL_TRIG_BUSY != 0 {
 	}
 
 	ch.AL1_CTRL.Set(dmaErrorBits | chainTo)
-	rp.DMA.INTR.Set(mask)
+	rp2.DMA.INTR.Set(mask)
 }
 
 // rx reads buffer to SPI ignoring x.
@@ -370,11 +370,11 @@ func (spi *SPI) rx(rx []byte, txrepeat byte) error {
 	var rxleft, txleft = plen, plen
 	bus := spi.Bus
 	for txleft != 0 || rxleft != 0 {
-		if txleft != 0 && bus.SSPSR.HasBits(rp.SPI0_SSPSR_TNF) && rxleft < txleft+fifoDepth {
+		if txleft != 0 && bus.SSPSR.HasBits(rp2.SPI_SSPSR_TNF) && rxleft < txleft+fifoDepth {
 			bus.SSPDR.Set(uint32(txrepeat))
 			txleft--
 		}
-		if rxleft != 0 && bus.SSPSR.HasBits(rp.SPI0_SSPSR_RNE) {
+		if rxleft != 0 && bus.SSPSR.HasBits(rp2.SPI_SSPSR_RNE) {
 			rx[plen-rxleft] = uint8(bus.SSPDR.Get())
 			rxleft--
 			continue
@@ -399,11 +399,11 @@ func (spi *SPI) txrx(tx, rx []byte) error {
 	var rxleft, txleft = plen, plen
 	bus := spi.Bus
 	for txleft != 0 || rxleft != 0 {
-		if txleft != 0 && bus.SSPSR.HasBits(rp.SPI0_SSPSR_TNF) && rxleft < txleft+fifoDepth {
+		if txleft != 0 && bus.SSPSR.HasBits(rp2.SPI_SSPSR_TNF) && rxleft < txleft+fifoDepth {
 			bus.SSPDR.Set(uint32(tx[plen-txleft]))
 			txleft--
 		}
-		if rxleft != 0 && bus.SSPSR.HasBits(rp.SPI0_SSPSR_RNE) {
+		if rxleft != 0 && bus.SSPSR.HasBits(rp2.SPI_SSPSR_RNE) {
 			rx[plen-rxleft] = uint8(bus.SSPDR.Get())
 			rxleft--
 		}

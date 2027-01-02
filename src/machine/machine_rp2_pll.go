@@ -3,24 +3,17 @@
 package machine
 
 import (
-	"device/rp"
+	"device/rp2"
 	"errors"
 	"math"
 	"math/bits"
-	"runtime/volatile"
-	"unsafe"
 )
 
-type pll struct {
-	cs       volatile.Register32
-	pwr      volatile.Register32
-	fbDivInt volatile.Register32
-	prim     volatile.Register32
-}
+type pll struct{ *rp2.PLL_Type }
 
 var (
-	pllSys = (*pll)(unsafe.Pointer(rp.PLL_SYS))
-	pllUSB = (*pll)(unsafe.Pointer(rp.PLL_USB))
+	pllSys = pll{rp2.PLL_SYS}
+	pllUSB = pll{rp2.PLL_USB}
 )
 
 // init initializes pll (Sys or USB) given the following parameters.
@@ -32,7 +25,7 @@ var (
 // Post Divider 1, postDiv1 with range 1-7 and be >= postDiv2.
 //
 // Post Divider 2, postDiv2 with range 1-7.
-func (pll *pll) init(refdiv, fbdiv, postDiv1, postDiv2 uint32) {
+func (pll pll) init(refdiv, fbdiv, postDiv1, postDiv2 uint32) {
 	refFreq := xoscFreq / refdiv
 
 	// What are we multiplying the reference clock by to get the vco freq
@@ -63,42 +56,42 @@ func (pll *pll) init(refdiv, fbdiv, postDiv1, postDiv2 uint32) {
 	}
 
 	// div1 feeds into div2 so if div1 is 5 and div2 is 2 then you get a divide by 10
-	pdiv := uint32(postDiv1)<<rp.PLL_SYS_PRIM_POSTDIV1_Pos | uint32(postDiv2)<<rp.PLL_SYS_PRIM_POSTDIV2_Pos
+	pdiv := uint32(postDiv1)<<rp2.PLL_PRIM_POSTDIV1_Pos | uint32(postDiv2)<<rp2.PLL_PRIM_POSTDIV2_Pos
 
-	if pll.cs.HasBits(rp.PLL_SYS_CS_LOCK) &&
-		refdiv == pll.cs.Get()&rp.PLL_SYS_CS_REFDIV_Msk &&
-		fbdiv == pll.fbDivInt.Get()&rp.PLL_SYS_FBDIV_INT_FBDIV_INT_Msk &&
-		pdiv == pll.prim.Get()&(rp.PLL_SYS_PRIM_POSTDIV1_Msk|rp.PLL_SYS_PRIM_POSTDIV2_Msk) {
+	if pll.CS.HasBits(rp2.PLL_CS_LOCK) &&
+		refdiv == pll.CS.Get()&rp2.PLL_CS_REFDIV_Msk &&
+		fbdiv == pll.FBDIV_INT.Get()&rp2.PLL_FBDIV_INT_FBDIV_INT_Msk &&
+		pdiv == pll.PRIM.Get()&(rp2.PLL_PRIM_POSTDIV1_Msk|rp2.PLL_PRIM_POSTDIV2_Msk) {
 		// do not disrupt PLL that is already correctly configured and operating
 		return
 	}
 
 	var pllRst uint32
 	if pll == pllSys {
-		pllRst = rp.RESETS_RESET_PLL_SYS
+		pllRst = rp2.RESETS_RESET_PLL_SYS
 	} else {
-		pllRst = rp.RESETS_RESET_PLL_USB
+		pllRst = rp2.RESETS_RESET_PLL_USB
 	}
 	resetBlock(pllRst)
 	unresetBlockWait(pllRst)
 
 	// Load VCO-related dividers before starting VCO
-	pll.cs.Set(refdiv)
-	pll.fbDivInt.Set(fbdiv)
+	pll.CS.Set(refdiv)
+	pll.FBDIV_INT.Set(fbdiv)
 
 	// Turn on PLL
-	pwr := uint32(rp.PLL_SYS_PWR_PD | rp.PLL_SYS_PWR_VCOPD)
-	pll.pwr.ClearBits(pwr)
+	pwr := uint32(rp2.PLL_PWR_PD | rp2.PLL_PWR_VCOPD)
+	pll.PWR.ClearBits(pwr)
 
 	// Wait for PLL to lock
-	for !(pll.cs.HasBits(rp.PLL_SYS_CS_LOCK)) {
+	for !(pll.CS.HasBits(rp2.PLL_CS_LOCK)) {
 	}
 
 	// Set up post dividers
-	pll.prim.Set(pdiv)
+	pll.PRIM.Set(pdiv)
 
 	// Turn on post divider
-	pll.pwr.ClearBits(rp.PLL_SYS_PWR_POSTDIVPD)
+	pll.PWR.ClearBits(rp2.PLL_PWR_POSTDIVPD)
 
 }
 

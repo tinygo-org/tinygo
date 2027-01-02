@@ -3,7 +3,7 @@
 package main
 
 import (
-	"device/rp"
+	"device/rp2"
 	"machine"
 	"runtime/interrupt"
 	"runtime/volatile"
@@ -66,7 +66,7 @@ func main() {
 	machine.PWM0.Set(ch0, machine.PWM0.Top()/4)
 	machine.PWM1.Set(ch1, machine.PWM1.Top()/4)
 
-	irq := interrupt.New(rp.IRQ_PWM_IRQ_WRAP, handlePWM)
+	irq := interrupt.New(rp2.IRQ_PWM_IRQ_WRAP, handlePWM)
 	machine.PWM0.ClearIRQ()
 	machine.PWM1.ClearIRQ()
 	machine.PWM0.SetIRQ(true)

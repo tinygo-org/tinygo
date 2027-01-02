@@ -4,7 +4,7 @@ package runtime
 
 import (
 	"device/arm"
-	"device/rp"
+	"device/rp2"
 	_ "machine/usb/cdc"
 	"runtime/volatile"
 	"unsafe"
@@ -45,7 +45,6 @@ func rp2SetInterrupt(req uint32) {
 }
 
 const numCPU = 2
-const numSpinlocks = 32
 
 // machineTicks is provided by package machine.
 func machineTicks() uint64
@@ -132,7 +131,7 @@ func runCore1() {
 	initCore()
 
 	// Clear the sticky bits that were set while starting this core.
-	rp.SIO.FIFO_ST.Set(rp.SIO_FIFO_ST_ROE | rp.SIO_FIFO_ST_WOF)
+	rp2.SIO.FIFO_ST.Set(rp2.SIO_FIFO_ST_ROE | rp2.SIO_FIFO_ST_WOF)
 
 	// Enable the FIFO interrupt, mainly used for the stop-the-world phase of
 	// the GC.
@@ -157,23 +156,23 @@ func runCore1() {
 // Pi Pico SDK.
 
 func multicore_fifo_rvalid() bool {
-	return rp.SIO.FIFO_ST.Get()&rp.SIO_FIFO_ST_VLD != 0
+	return rp2.SIO.FIFO_ST.Get()&rp2.SIO_FIFO_ST_VLD != 0
 }
 
 func multicore_fifo_wready() bool {
-	return rp.SIO.FIFO_ST.Get()&rp.SIO_FIFO_ST_RDY != 0
+	return rp2.SIO.FIFO_ST.Get()&rp2.SIO_FIFO_ST_RDY != 0
 }
 
 func multicore_fifo_drain() {
 	for multicore_fifo_rvalid() {
-		rp.SIO.FIFO_RD.Get()
+		rp2.SIO.FIFO_RD.Get()
 	}
 }
 
 func multicore_fifo_push_blocking(data uint32) {
 	for !multicore_fifo_wready() {
 	}
-	rp.SIO.FIFO_WR.Set(data)
+	rp2.SIO.FIFO_WR.Set(data)
 	arm.SEV()
 }
 
@@ -182,7 +181,7 @@ func multicore_fifo_pop_blocking() uint32 {
 		arm.WFE()
 	}
 
-	return rp.SIO.FIFO_RD.Get()
+	return rp2.SIO.FIFO_RD.Get()
 }
 
 // Value used to communicate between the GC core and the other (paused) cores.
@@ -263,8 +262,8 @@ var (
 //
 //go:noheap
 func resetSpinLocks() {
-	for i := uint8(0); i < numSpinlocks; i++ {
-		(*volatile.Register32)(unsafe.Add(unsafe.Pointer(&rp.SIO.SPINLOCK0), i*4)).Set(0)
+	for i := range len(rp2.SIO.SPINLOCK) {
+		rp2.SIO.SPINLOCK[i].Set(0)
 	}
 }
 
@@ -273,9 +272,9 @@ type spinLock struct {
 	id uint8
 }
 
-// Return the spinlock register: rp.SIO.SPINLOCKx
+// Return the spinlock register: rp2.SIO.SPINLOCKx
 func (l *spinLock) spinlock() *volatile.Register32 {
-	return (*volatile.Register32)(unsafe.Add(unsafe.Pointer(&rp.SIO.SPINLOCK0), l.id*4))
+	return &rp2.SIO.SPINLOCK[l.id]
 }
 
 func (l *spinLock) Lock() {
