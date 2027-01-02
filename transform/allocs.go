@@ -852,8 +852,9 @@ func (a *escapeAnalysis) slotEscapesAt(slot llvm.Value, stored byteRange, allowR
 					return res
 				}
 			case llvm.Call:
-				// Lifetime markers and zeroing do not read the slot.
-				if !isLifetimeOrMemsetOf(use, ptr) {
+				// Lifetime markers and zeroing do not read the slot. A tracked
+				// slot is only read by the GC, to mark what it points to.
+				if !isLifetimeOrMemsetOf(use, ptr) && use.CalledValue().Name() != "runtime.trackPointer" {
 					return escapeResult{escapeAt: use}
 				}
 			default:

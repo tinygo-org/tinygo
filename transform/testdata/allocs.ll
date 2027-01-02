@@ -411,6 +411,18 @@ define void @testSlotCopyEscapesEarlier() {
   ret void
 }
 
+; The GC reads a tracked slot only to mark what it points to, so the pointer
+; stored in it does not escape.
+define i32 @testSlotTracked() {
+  %slot = call align 4 ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  %alloc = call align 4 ptr @runtime.alloc(i32 4, ptr inttoptr (i32 3 to ptr))
+  store ptr %alloc, ptr %slot
+  call void @runtime.trackPointer(ptr %slot, ptr undef, ptr undef)
+  %p = load ptr, ptr %slot
+  %value = load i32, ptr %p
+  ret i32 %value
+}
+
 ; A recursive call stores into its own copy of a slot and returns what it
 ; loads from it. The caller stores that result in a global.
 define void @testSlotRecursive(i32 %n) {
@@ -607,6 +619,8 @@ exit:
 }
 
 declare ptr @escapeIntPtr(ptr)
+
+declare void @runtime.trackPointer(ptr nocapture readonly, ptr, ptr)
 
 declare ptr @noescapeIntPtr(ptr nocapture)
 

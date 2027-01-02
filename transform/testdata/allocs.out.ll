@@ -434,6 +434,18 @@ define void @testSlotCopyEscapesEarlier() {
   ret void
 }
 
+define i32 @testSlotTracked() {
+  %stackalloc1 = alloca [4 x i8], align 4
+  %stackalloc = alloca [4 x i8], align 4
+  store [4 x i8] zeroinitializer, ptr %stackalloc1, align 4
+  store [4 x i8] zeroinitializer, ptr %stackalloc, align 4
+  store ptr %stackalloc, ptr %stackalloc1, align 4
+  call void @runtime.trackPointer(ptr %stackalloc1, ptr undef, ptr undef)
+  %p = load ptr, ptr %stackalloc1, align 4
+  %value = load i32, ptr %p, align 4
+  ret i32 %value
+}
+
 define void @testSlotRecursive(i32 %n) {
   %alloc = call align 4 ptr @runtime.alloc(i32 16, ptr inttoptr (i32 3 to ptr))
   %result = call ptr @slotRecursive(ptr %alloc, ptr null, i32 %n)
@@ -615,6 +627,8 @@ exit:                                             ; preds = %loop
 }
 
 declare ptr @escapeIntPtr(ptr)
+
+declare void @runtime.trackPointer(ptr readonly captures(none), ptr, ptr)
 
 declare ptr @noescapeIntPtr(ptr captures(none))
 
