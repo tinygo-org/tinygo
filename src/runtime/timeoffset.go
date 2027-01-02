@@ -1,4 +1,4 @@
-//go:build baremetal || nintendoswitch
+//go:build baremetal
 
 package runtime
 

@@ -1,4 +1,4 @@
-//go:build linux && !baremetal && !nintendoswitch && !wasm_unknown && !wasip2 && (386 || arm || mips || mipsle)
+//go:build linux && !baremetal && !wasm_unknown && !wasip2 && (386 || arm || mips || mipsle)
 
 package runtime
 

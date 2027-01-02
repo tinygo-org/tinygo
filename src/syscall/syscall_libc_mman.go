@@ -1,4 +1,4 @@
-//go:build js || nintendoswitch || (tinygo.wasi && !wasip2)
+//go:build js || (tinygo.wasi && !wasip2)
 
 package syscall
 

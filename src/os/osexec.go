@@ -1,4 +1,4 @@
-//go:build (linux || darwin) && !baremetal && !tinygo.wasm && !nintendoswitch
+//go:build (linux || darwin) && !baremetal && !tinygo.wasm
 
 package os
 
