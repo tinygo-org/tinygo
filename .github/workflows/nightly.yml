@@ -1,13 +1,13 @@
 # Publish the latest dev build as the dev-latest pre-release.
 #
-# This runs after each Build and macOS run on a dev push. Once both have
-# passed for a commit, their artifacts replace the release files.
+# This runs after each Build run on a dev push. If the run passed, its
+# artifacts replace the release files.
 # The file names do not change, so a download link always gets the latest build.
 name: Nightly
 
 on:
   workflow_run:
-    workflows: [Build, macOS]
+    workflows: [Build]
     types: [completed]
     branches: [dev]
 
@@ -37,9 +37,8 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0
-      - name: Check the CI runs of this commit
-        id: runs
-        # The last of the two runs to finish does the publish.
+      - name: Check the published commit
+        id: check
         run: |
           current=$(git rev-parse -q --verify "refs/tags/$TAG^{commit}" || true)
           if [ -n "$current" ] && git merge-base --is-ancestor "$SHA" "$current"; then
@@ -47,42 +46,20 @@ jobs:
             echo "ready=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          for workflow in build.yml build-macos.yml; do
-            run=$(gh run list --workflow "$workflow" --commit "$SHA" --event push --limit 1 --json databaseId,conclusion --jq '.[0] | "\(.databaseId) \(.conclusion)"')
-            id=${run% *}
-            conclusion=${run#* }
-            if [ -z "$run" ] || [ "$conclusion" != "success" ]; then
-              echo "$workflow on $SHA is not done or did not pass yet"
-              echo "ready=false" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            case "$workflow" in
-              build.yml)       echo "build=$id" >> "$GITHUB_OUTPUT" ;;
-              build-macos.yml) echo "macos=$id" >> "$GITHUB_OUTPUT" ;;
-            esac
-          done
           echo "ready=true" >> "$GITHUB_OUTPUT"
           ./.github/workflows/tinygo-extract-version.sh >> "$GITHUB_OUTPUT"
-      - name: Download the Linux and Windows artifacts
-        if: steps.runs.outputs.ready == 'true'
+      - name: Download the artifacts
+        if: steps.check.outputs.ready == 'true'
         uses: actions/download-artifact@v8
         with:
-          run-id: ${{ steps.runs.outputs.build }}
-          github-token: ${{ github.token }}
-          path: artifacts
-          skip-decompress: true
-      - name: Download the macOS artifacts
-        if: steps.runs.outputs.ready == 'true'
-        uses: actions/download-artifact@v8
-        with:
-          run-id: ${{ steps.runs.outputs.macos }}
+          run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
           path: artifacts
           skip-decompress: true
       - name: Collect the release files
-        if: steps.runs.outputs.ready == 'true'
+        if: steps.check.outputs.ready == 'true'
         env:
-          VERSION: ${{ steps.runs.outputs.version }}
+          VERSION: ${{ steps.check.outputs.version }}
         run: |
           version=$VERSION
           mkdir -p dist
@@ -109,9 +86,9 @@ jobs:
           ls -l dist
           exit $missing
       - name: Update the release
-        if: steps.runs.outputs.ready == 'true'
+        if: steps.check.outputs.ready == 'true'
         env:
-          VERSION: ${{ steps.runs.outputs.version }}
+          VERSION: ${{ steps.check.outputs.version }}
         run: |
           cat > notes.md <<EOF
           Latest development build of TinyGo $VERSION from the dev branch, commit $SHA.
