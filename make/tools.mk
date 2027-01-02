@@ -26,6 +26,8 @@ deadcode: ## Report unreachable functions in the compiler
 
 # tinygo fix loads the host build of one package in TINYGOROOT/src per run.
 # Packages without files for the host report a load error, which fix-check ignores.
+# The host build does not contain the machine files of these targets.
+GCROOTS_TARGETS = wasip1 bluepill arduino-zero feather-m4 pico teensy36 hifive1b maixbit
 .PHONY: fix-check
 fix-check: ## Check that tinygo fix reports no changes in src
 	root=$$($(TINYGO) env TINYGOROOT) && cd "$$root/src" && find . -name '*.go' -not -path './net/*' -not -path '*/testdata/*' | sed 's|/[^/]*$$||' | sort -u \
@@ -34,6 +36,11 @@ fix-check: ## Check that tinygo fix reports no changes in src
 			$(TINYGO) fix -diff -rangeint=false -slicesbackward=false -reflecttypeassert=false $$x $$d 2>/dev/null; \
 		done \
 		| awk '{print}; END {exit NR>0}'
+	root=$$($(TINYGO) env TINYGOROOT) && cd "$$root/src" || exit 1; \
+		status=0; for t in $(GCROOTS_TARGETS); do \
+			$(TINYGO) fix -diff -tests=false -target=$$t -gcroots ./sync ./machine || status=1; \
+			$(TINYGO) fix -diff -tests=false -target=$$t -gcroots -gcroots.types=hashmap ./runtime || status=1; \
+		done; exit $$status
 
 SPELLDIRSCMD=find . -mindepth 1 -maxdepth 1 -type d  | egrep -wv '.git|lib|llvm|src'; find src -mindepth 1 -maxdepth 1 | egrep -wv 'device|internal|net|vendor'; find src/internal -mindepth 1 -maxdepth 1 -type d | egrep -wv src/internal/wasi
 .PHONY: spell

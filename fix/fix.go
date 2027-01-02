@@ -29,10 +29,13 @@ import (
 	"golang.org/x/tools/go/ast/astutil"
 )
 
-// Analyzers returns the fixers supported by the pinned x/tools version.
+var gcRoots = newGCRoots()
+
+// Analyzers returns the fixers supported by the pinned x/tools version,
+// and the TinyGo fixers.
 func Analyzers() []*analysis.Analyzer {
 	all := append([]*analysis.Analyzer{}, modernize.Suite...)
-	all = append(all, buildtag.Analyzer, hostport.Analyzer, inline.Analyzer)
+	all = append(all, buildtag.Analyzer, gcRoots, hostport.Analyzer, inline.Analyzer)
 	slices.SortFunc(all, func(a, b *analysis.Analyzer) int { return strings.Compare(a.Name, b.Name) })
 	return all
 }
@@ -55,7 +58,7 @@ func RegisterFlags(set *flag.FlagSet) *Flags {
 }
 
 // Selected follows Go's rule: a true switch selects only enabled analyzers.
-// Otherwise all analyzers run except those explicitly disabled.
+// Otherwise all analyzers run except gcroots and those explicitly disabled.
 func (f *Flags) Selected() []*analysis.Analyzer {
 	only := false
 	for _, enabled := range f.enabled {
@@ -66,7 +69,7 @@ func (f *Flags) Selected() []*analysis.Analyzer {
 	var selected []*analysis.Analyzer
 	for _, a := range Analyzers() {
 		enabled := *f.enabled[a]
-		if enabled || !only && !explicit[a.Name] {
+		if enabled || !only && !explicit[a.Name] && a != gcRoots {
 			selected = append(selected, a)
 		}
 	}

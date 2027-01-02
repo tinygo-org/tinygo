@@ -54,7 +54,7 @@ func fixtureWithTests(t *testing.T, files map[string]string, includeTests bool, 
 	}
 	t.Chdir(dir)
 	config, err := builder.NewConfig(&compileopts.Options{
-		GOOS: goenv.Get("GOOS"), GOARCH: goenv.Get("GOARCH"), Opt: "z",
+		GOOS: goenv.Get("GOOS"), GOARCH: goenv.Get("GOARCH"), GOARM: goenv.Get("GOARM"), Opt: "z",
 		Semaphore: make(chan struct{}, 1),
 	})
 	if err != nil {
@@ -282,9 +282,10 @@ func TestAnalyzerSelection(t *testing.T) {
 		args []string
 		want func(string) bool
 	}{
-		{nil, func(string) bool { return true }},
+		{nil, func(s string) bool { return s != "gcroots" }},
 		{[]string{"-any"}, func(s string) bool { return s == "any" }},
-		{[]string{"-any=false"}, func(s string) bool { return s != "any" }},
+		{[]string{"-any=false"}, func(s string) bool { return s != "any" && s != "gcroots" }},
+		{[]string{"-gcroots"}, func(s string) bool { return s == "gcroots" }},
 		{[]string{"-any", "-rangeint"}, func(s string) bool { return s == "any" || s == "rangeint" }},
 	} {
 		set := flag.NewFlagSet("test", flag.ContinueOnError)
