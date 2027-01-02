@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"go/ast"
+	"go/importer"
 	"go/parser"
 	"go/token"
 	"go/types"
@@ -132,6 +133,51 @@ func sliceSlice(s []int) []int          { return s[1:3] }
 		}
 		if got := (&context{}).instructionCallProperties(instrs[0]); got != want {
 			t.Errorf("%s: %s: got properties %d, want %d", tc.fn, instrs[0], got, want)
+		}
+	}
+}
+
+// A pointer from unsafe.Pointer has no nil check, so it can only panic where
+// the runtime turns a memory fault into a panic.
+func TestUnsafeAccessCallProperties(t *testing.T) {
+	t.Parallel()
+
+	const src = `package p
+
+import "unsafe"
+
+type pair struct{ a, b int }
+
+func store(p unsafe.Pointer)         { *(*int)(p) = 1 }
+func field(p unsafe.Pointer) int     { return (*pair)(p).b }
+func index(p unsafe.Pointer) int     { return (*[4]int)(p)[1] }
+func address(p unsafe.Pointer) *pair { return (*pair)(p) }
+`
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "p.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, _, err := ssautil.BuildPackage(&types.Config{Importer: importer.Default()}, fset, types.NewPackage("p", ""), []*ast.File{f}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"store", "field", "index", "address"} {
+		for _, faultsPanic := range []bool{false, true} {
+			c := &context{faultsPanic: faultsPanic}
+			got := callProperties(0)
+			for _, block := range pkg.Func(name).Blocks {
+				for _, instr := range block.Instrs {
+					got |= c.instructionCallProperties(instr)
+				}
+			}
+			want := callProperties(0)
+			if faultsPanic && name != "address" {
+				want = callMayUnwind
+			}
+			if got != want {
+				t.Errorf("%s, faultsPanic %v: got properties %d, want %d", name, faultsPanic, got, want)
+			}
 		}
 	}
 }

@@ -78,6 +78,7 @@ type context struct {
 	captureStores               map[*ssa.Alloc]*ssa.Store          // see capture.go
 	closureSites                map[*ssa.Function]*ssa.MakeClosure // see capture.go
 	dumpSSA                     bool
+	faultsPanic                 bool // see targetFaultsPanic
 	mod                         llvm.Module
 	ctx                         llvm.Context
 	dibuilder                   *llvm.DIBuilder
@@ -133,6 +134,7 @@ func newContext(moduleName string, machine llvm.TargetMachine, config *Config, d
 	c := &context{
 		Config:           config,
 		dumpSSA:          dumpSSA,
+		faultsPanic:      targetFaultsPanic(config),
 		difiles:          make(map[string]llvm.Metadata),
 		ditypes:          make(map[types.Type]llvm.Metadata),
 		machine:          machine,
