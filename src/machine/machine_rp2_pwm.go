@@ -6,7 +6,6 @@ import (
 	"device/rp2"
 	"errors"
 	"math"
-	"unsafe"
 )
 
 var (
@@ -90,7 +89,12 @@ func PWMPeripheral(pin Pin) (sliceNum uint8, err error) {
 
 // returns the number of the pwm peripheral (0-7)
 func (pwm pwmGroup) peripheral() uint8 {
-	return uint8((uintptr(unsafe.Pointer(pwm.PWM_CH_Type)) - uintptr(unsafe.Pointer(rp2.PWM))) / 0x14)
+	for i := range rp2.PWM.CH {
+		if pwm.PWM_CH_Type == &rp2.PWM.CH[i] {
+			return uint8(i)
+		}
+	}
+	return 0
 }
 
 // SetPeriod updates the period of this PWM peripheral in nanoseconds.

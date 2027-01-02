@@ -15,12 +15,7 @@ import (
 // SCRATCH7. The bootrom uses BOOT0 to BOOT3, RP2350 datasheet section 5.2.3.
 const RetainedCount = len(rp2.POWMAN.SCRATCH)
 
-const (
-	// POWMAN writes need this in the upper half, RP2350 datasheet section 6.4.
-	powmanPassword = 0x5AFE_0000
-
-	pwrupCount = 4
-)
+const pwrupCount = 4
 
 var (
 	sleepTime time.Duration
@@ -71,31 +66,31 @@ func WakeOnPin(pin machine.Pin, level bool) error {
 func Sleep() error {
 	p := rp2.POWMAN
 
-	powmanClear(&p.TIMER, rp2.POWMAN_TIMER_ALARM_ENAB|rp2.POWMAN_TIMER_PWRUP_ON_ALARM)
+	rp2.POWMANClear(&p.TIMER, rp2.POWMAN_TIMER_ALARM_ENAB|rp2.POWMAN_TIMER_PWRUP_ON_ALARM)
 	if sleepTime > 0 {
 		// Run the timer from the measured LPOSC, pico-sdk powman.c
 		// powman_timer_set_1khz_tick_source_lposc_with_hz. USE_LPOSC clears the count.
 		hz := lposcHz()
-		powmanWrite(&p.LPOSC_FREQ_KHZ_INT, hz/1000)
-		powmanWrite(&p.LPOSC_FREQ_KHZ_FRAC, hz%1000*65536/1000)
+		rp2.POWMANWrite(&p.LPOSC_FREQ_KHZ_INT, hz/1000)
+		rp2.POWMANWrite(&p.LPOSC_FREQ_KHZ_FRAC, hz%1000*65536/1000)
 		const lposcRunning = rp2.POWMAN_TIMER_RUN | rp2.POWMAN_TIMER_USING_LPOSC
 		if p.TIMER.Get()&lposcRunning != lposcRunning {
-			powmanSet(&p.TIMER, rp2.POWMAN_TIMER_USE_LPOSC|rp2.POWMAN_TIMER_RUN)
+			rp2.POWMANSet(&p.TIMER, rp2.POWMAN_TIMER_USE_LPOSC|rp2.POWMAN_TIMER_RUN)
 		}
 		// pico-sdk powman.c powman_enable_alarm_wakeup_at_ms.
 		target := timerMs() + uint64((sleepTime+time.Millisecond-1)/time.Millisecond)
-		powmanWrite(&p.ALARM_TIME_15TO0, uint32(target))
-		powmanWrite(&p.ALARM_TIME_31TO16, uint32(target>>16))
-		powmanWrite(&p.ALARM_TIME_47TO32, uint32(target>>32))
-		powmanWrite(&p.ALARM_TIME_63TO48, uint32(target>>48))
-		powmanClear(&p.TIMER, rp2.POWMAN_TIMER_ALARM)
-		powmanSet(&p.TIMER, rp2.POWMAN_TIMER_ALARM_ENAB|rp2.POWMAN_TIMER_PWRUP_ON_ALARM)
+		rp2.POWMANWrite(&p.ALARM_TIME_15TO0, uint32(target))
+		rp2.POWMANWrite(&p.ALARM_TIME_31TO16, uint32(target>>16))
+		rp2.POWMANWrite(&p.ALARM_TIME_47TO32, uint32(target>>32))
+		rp2.POWMANWrite(&p.ALARM_TIME_63TO48, uint32(target>>48))
+		rp2.POWMANClear(&p.TIMER, rp2.POWMAN_TIMER_ALARM)
+		rp2.POWMANSet(&p.TIMER, rp2.POWMAN_TIMER_ALARM_ENAB|rp2.POWMAN_TIMER_PWRUP_ON_ALARM)
 	}
 
 	// pico-sdk powman.c powman_enable_gpio_wakeup, level mode.
 	for i := 0; i < pwrupCount; i++ {
 		reg := &p.PWRUP[i]
-		powmanClear(reg, rp2.POWMAN_PWRUP_ENABLE)
+		rp2.POWMANClear(reg, rp2.POWMAN_PWRUP_ENABLE)
 		if i >= wakeCount {
 			continue
 		}
@@ -103,9 +98,9 @@ func Sleep() error {
 		if wakeLevel[i] {
 			v |= rp2.POWMAN_PWRUP_DIRECTION_HIGH_RISING << rp2.POWMAN_PWRUP_DIRECTION_Pos
 		}
-		powmanWrite(reg, v)
-		powmanClear(reg, rp2.POWMAN_PWRUP_STATUS)
-		powmanSet(reg, rp2.POWMAN_PWRUP_ENABLE)
+		rp2.POWMANWrite(reg, v)
+		rp2.POWMANClear(reg, rp2.POWMAN_PWRUP_STATUS)
+		rp2.POWMANSet(reg, rp2.POWMAN_PWRUP_ENABLE)
 
 		// Latch the pad before the power down so its pull stays on, RP2350
 		// datasheet section 9.7.
@@ -114,20 +109,20 @@ func Sleep() error {
 
 	// All domains off in sleep, switched core and XIP cache on at wake. The SRAM
 	// stays off in both, pico-sdk powman.c powman_configure_wakeup_state.
-	powmanSet(&p.SEQ_CFG, rp2.POWMAN_SEQ_CFG_HW_PWRUP_SRAM0|rp2.POWMAN_SEQ_CFG_HW_PWRUP_SRAM1)
+	rp2.POWMANSet(&p.SEQ_CFG, rp2.POWMAN_SEQ_CFG_HW_PWRUP_SRAM0|rp2.POWMAN_SEQ_CFG_HW_PWRUP_SRAM1)
 
 	// Boot from flash on wake and do not let a debugger block the power down,
 	// pico-examples powman_example.c powman_example_off.
 	for i := range len(p.BOOT) {
 		p.BOOT[i].Set(0)
 	}
-	powmanSet(&p.DBG_PWRCFG, rp2.POWMAN_DBG_PWRCFG_IGNORE)
+	rp2.POWMANSet(&p.DBG_PWRCFG, rp2.POWMAN_DBG_PWRCFG_IGNORE)
 
 	interrupt.Disable()
 
 	// pico-sdk powman.c powman_set_power_state with all domains off.
-	powmanClear(&p.STATE, rp2.POWMAN_STATE_REQ_IGNORED)
-	powmanWrite(&p.STATE, 0xF<<rp2.POWMAN_STATE_REQ_Pos)
+	rp2.POWMANClear(&p.STATE, rp2.POWMAN_STATE_REQ_IGNORED)
+	rp2.POWMANWrite(&p.STATE, 0xF<<rp2.POWMAN_STATE_REQ_Pos)
 	if !p.STATE.HasBits(rp2.POWMAN_STATE_REQ_IGNORED | rp2.POWMAN_STATE_BAD_SW_REQ) {
 		for i := 0; i < 100 && !p.STATE.HasBits(rp2.POWMAN_STATE_WAITING); i++ {
 		}
@@ -190,16 +185,4 @@ func timerMs() uint64 {
 		}
 		hi = next
 	}
-}
-
-func powmanWrite(reg *volatile.Register32, v uint32) {
-	reg.Set(powmanPassword | v&0xFFFF)
-}
-
-func powmanSet(reg *volatile.Register32, bits uint32) {
-	rp2.AtomicSet(reg, powmanPassword|bits)
-}
-
-func powmanClear(reg *volatile.Register32, bits uint32) {
-	rp2.AtomicClear(reg, powmanPassword|bits)
 }
