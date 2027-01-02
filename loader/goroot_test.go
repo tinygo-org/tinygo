@@ -290,6 +290,35 @@ func TestGorootRenamedFiles(t *testing.T) {
 	}
 }
 
+func TestGorootMovedCache(t *testing.T) {
+	goroot, tinygoroot, parent := t.TempDir(), t.TempDir(), t.TempDir()
+	writeTree(t, goroot, "src/pkg/impl.go")
+	writeTree(t, tinygoroot, "src/device/arm.go")
+	overrides := map[string]gorootOverride{"": {mode: gorootMergeSubdirs}}
+	merge, err := listGorootMergeLinks(goroot, tinygoroot, overrides)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldCache := filepath.Join(parent, "old")
+	newCache := filepath.Join(parent, "moved", "deeper", "new")
+	if _, err := createCachedGoroot(oldCache, overrides, merge, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(newCache), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(oldCache, newCache); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := createCachedGoroot(newCache, overrides, merge, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "src", "pkg", "impl.go")); err != nil {
+		t.Errorf("GOROOT file in a moved cache: %v", err)
+	}
+}
+
 func TestUseBigmodKernel(t *testing.T) {
 	for _, tc := range []struct {
 		target string
