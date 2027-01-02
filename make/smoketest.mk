@@ -1194,7 +1194,7 @@ smoketest-quick: smoketest-host | build/smoke
 	$(TINYGO) build -size short -o $(SMOKE_OUT).efi -target=uefi-amd64          examples/repl
 	@$(MD5SUM) $(SMOKE_OUT).efi
 	# aarch64
-	$(TINYGO) build             -o $(SMOKE_OUT).nro -target=nintendoswitch      examples/echo2
+	$(TINYGO) build             -o $(SMOKE_OUT).nro -target=nintendoswitch      ./testdata/stdlib.go
 	@$(MD5SUM) $(SMOKE_OUT).nro
 	# cross compilation with cgo
 	GOOS=linux GOARCH=arm $(TINYGO) build -size short -o $(SMOKE_OUT).elf       ./testdata/cgo

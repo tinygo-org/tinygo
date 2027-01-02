@@ -1,4 +1,4 @@
-//go:build baremetal && !(gameboyadvance && mgbadebug)
+//go:build baremetal && !nintendoswitch && !(gameboyadvance && mgbadebug)
 
 package runtime
 

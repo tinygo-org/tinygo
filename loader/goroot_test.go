@@ -146,7 +146,7 @@ func TestPathsToOverrideTime(t *testing.T) {
 		{"wasm-unknown", true},
 		{"wasip1", false},
 		{"wasip2", false},
-		{"nintendoswitch", false},
+		{"nintendoswitch", true},
 		{"linux/amd64", false},
 	} {
 		var options compileopts.Options

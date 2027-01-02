@@ -1,4 +1,4 @@
-//go:build nintendoswitch || tinygo.wasi
+//go:build tinygo.wasi
 
 package syscall
 

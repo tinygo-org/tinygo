@@ -1,4 +1,4 @@
-//go:build baremetal && !uefi
+//go:build baremetal && !uefi && !nintendoswitch
 
 package runtime
 

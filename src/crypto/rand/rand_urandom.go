@@ -1,4 +1,4 @@
-//go:build wasm_unknown || nintendoswitch
+//go:build wasm_unknown
 
 // This implementation of crypto/rand uses the /dev/urandom pseudo-file to
 // generate random numbers, on targets whose libc has no getrandom function.

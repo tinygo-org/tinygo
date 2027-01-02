@@ -1,4 +1,4 @@
-//go:build !baremetal && !nintendoswitch && !wasm_unknown && !wasip2 && !wasip3
+//go:build !baremetal && !wasm_unknown && !wasip2 && !wasip3
 
 package runtime
 
