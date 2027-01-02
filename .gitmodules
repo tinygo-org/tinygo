@@ -51,3 +51,7 @@
 	path = lib/esp32-svd
 	url = https://github.com/tinygo-org/esp32-svd
 	gen-device = true
+[submodule "lib/rp2-svd"]
+	path = lib/rp2-svd
+	url = https://github.com/tinygo-org/rp2-svd
+	gen-device = true
