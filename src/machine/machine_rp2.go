@@ -19,17 +19,17 @@ func machineInit() {
 	// and the PLLs, as this is fatal if clock muxing has not been reset on this boot
 	// and USB, syscfg, as this disturbs USB-to-SWD on core 1
 	bits := ^uint32(initDontReset)
-	resetBlock(bits)
+	rp2.ResetBlocks(bits)
 
 	// Remove reset from peripherals which are clocked only by clkSys and
 	// clkRef. Other peripherals stay in reset until we've configured clocks.
 	bits = ^uint32(initUnreset)
-	unresetBlockWait(bits)
+	rp2.UnresetBlocksWait(bits)
 
 	clocks.init()
 
 	// Peripheral clocks should now all be running
-	unresetBlockWait(rp2.RESETS_RESET_Msk)
+	rp2.UnresetBlocksWait(rp2.RESETS_RESET_Msk)
 
 	// DBGPAUSE pauses the timer when a debugger is connected. This prevents
 	// sleep functions from ever returning, so disable it.

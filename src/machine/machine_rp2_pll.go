@@ -72,8 +72,8 @@ func (pll pll) init(refdiv, fbdiv, postDiv1, postDiv2 uint32) {
 	} else {
 		pllRst = rp2.RESETS_RESET_PLL_USB
 	}
-	resetBlock(pllRst)
-	unresetBlockWait(pllRst)
+	rp2.ResetBlocks(pllRst)
+	rp2.UnresetBlocksWait(pllRst)
 
 	// Load VCO-related dividers before starting VCO
 	pll.CS.Set(refdiv)

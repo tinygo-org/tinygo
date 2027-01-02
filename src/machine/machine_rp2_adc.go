@@ -19,8 +19,8 @@ var adcAref uint32
 
 // InitADC resets the ADC peripheral.
 func InitADC() {
-	resetBlock(rp2.RESETS_RESET_ADC)
-	unresetBlockWait(rp2.RESETS_RESET_ADC)
+	rp2.ResetBlocks(rp2.RESETS_RESET_ADC)
+	rp2.UnresetBlocksWait(rp2.RESETS_RESET_ADC)
 	// enable ADC
 	rp2.ADC.CS.Set(rp2.ADC_CS_EN)
 	adcAref = 3300

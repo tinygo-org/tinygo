@@ -127,7 +127,7 @@ func (uart *UART) Close() error {
 	}
 
 	// reset UART
-	resetBlock(resetVal)
+	rp2.ResetBlocks(resetVal)
 
 	return nil
 }
@@ -219,8 +219,8 @@ func initUART(uart *UART) {
 	}
 
 	// reset UART
-	resetBlock(resetVal)
-	unresetBlockWait(resetVal)
+	rp2.ResetBlocks(resetVal)
+	rp2.UnresetBlocksWait(resetVal)
 }
 
 // handleInterrupt should be called from the appropriate interrupt handler for
