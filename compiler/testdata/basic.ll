@@ -6,9 +6,9 @@ target triple = "wasm32-unknown-wasip1"
 %main.kv = type { float, i32, i32, i32 }
 %main.kv.0 = type { i8, i32, i32, i32 }
 
-@main.kvGlobal = hidden global %main.kv zeroinitializer, align 4
 @main.a = hidden global { ptr, i32, i32 } zeroinitializer, align 4
 @main.b = hidden global [2 x ptr] zeroinitializer, align 4
+@main.kvGlobal = hidden global %main.kv zeroinitializer, align 4
 
 declare void @runtime.trackPointer(ptr readonly captures(none), ptr, ptr) #0
 
