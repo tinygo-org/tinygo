@@ -1,4 +1,4 @@
-//go:build baremetal && !rp2040 && !rp2350
+//go:build baremetal && !rp2040 && !rp2350 && !(sam && (atsamd21 || atsamd51 || atsame5x))
 
 package cdc
 
