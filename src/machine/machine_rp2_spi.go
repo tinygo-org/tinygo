@@ -216,7 +216,7 @@ func (spi *SPI) setFormat(mode uint8) {
 // reset resets SPI and waits until reset is done.
 func (spi *SPI) reset() {
 	resetVal := spi.deinit()
-	unresetBlockWait(resetVal)
+	rp2.UnresetBlocksWait(resetVal)
 }
 
 func (spi *SPI) deinit() (resetVal uint32) {
@@ -227,7 +227,7 @@ func (spi *SPI) deinit() (resetVal uint32) {
 		resetVal = rp2.RESETS_RESET_SPI1
 	}
 	// Perform SPI reset.
-	resetBlock(resetVal)
+	rp2.ResetBlocks(resetVal)
 	return resetVal
 }
 

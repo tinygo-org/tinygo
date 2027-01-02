@@ -250,7 +250,7 @@ func (i2c *I2C) init(config I2CConfig) error {
 // reset sets I2C register RESET bits in the reset peripheral and then clears them.
 func (i2c *I2C) reset() {
 	resetVal := i2c.deinit()
-	unresetBlockWait(resetVal)
+	rp2.UnresetBlocksWait(resetVal)
 }
 
 // deinit sets reset bit for I2C. Must call reset to reenable I2C after deinit.
@@ -262,7 +262,7 @@ func (i2c *I2C) deinit() (resetVal uint32) {
 		resetVal = rp2.RESETS_RESET_I2C1
 	}
 	// Perform I2C reset.
-	resetBlock(resetVal)
+	rp2.ResetBlocks(resetVal)
 
 	return resetVal
 }

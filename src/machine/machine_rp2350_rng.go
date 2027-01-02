@@ -55,14 +55,14 @@ func trngTryGet() (uint32, bool) {
 // trngWords. Reading EHR_DATA[5] starts the next block.
 func trngPoll() {
 	if !rp2.RESETS.RESET_DONE.HasBits(rp2.RESETS_RESET_TRNG) {
-		unresetBlockWait(rp2.RESETS_RESET_TRNG)
+		rp2.UnresetBlocksWait(rp2.RESETS_RESET_TRNG)
 	}
 
 	isr := rp2.TRNG.RNG_ISR.Get()
 	if isr&rp2.TRNG_RNG_ISR_AUTOCORR_ERR != 0 {
 		// The TRNG stops until it is reset (datasheet table 1374).
-		resetBlock(rp2.RESETS_RESET_TRNG)
-		unresetBlockWait(rp2.RESETS_RESET_TRNG)
+		rp2.ResetBlocks(rp2.RESETS_RESET_TRNG)
+		rp2.UnresetBlocksWait(rp2.RESETS_RESET_TRNG)
 		return
 	}
 	if isr&(rp2.TRNG_RNG_ISR_CRNGT_ERR|rp2.TRNG_RNG_ISR_VN_ERR) != 0 {

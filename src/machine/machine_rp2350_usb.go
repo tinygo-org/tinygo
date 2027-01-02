@@ -11,8 +11,8 @@ import (
 // Configure the USB peripheral. The config is here for compatibility with the UART interface.
 func (dev *USBDevice) Configure(config UARTConfig) {
 	// Reset usb controller
-	resetBlock(rp2.RESETS_RESET_USBCTRL)
-	unresetBlockWait(rp2.RESETS_RESET_USBCTRL)
+	rp2.ResetBlocks(rp2.RESETS_RESET_USBCTRL)
+	rp2.UnresetBlocksWait(rp2.RESETS_RESET_USBCTRL)
 
 	// Clear any previous state in dpram just in case
 	_usbDPSRAM.clear()

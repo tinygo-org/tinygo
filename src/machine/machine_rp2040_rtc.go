@@ -102,8 +102,8 @@ func (rtc *rtcType) setDivider() {
 	}
 
 	// Take rtc out of reset now that we know clk_rtc is running
-	resetBlock(rp2.RESETS_RESET_RTC)
-	unresetBlockWait(rp2.RESETS_RESET_RTC)
+	rp2.ResetBlocks(rp2.RESETS_RESET_RTC)
+	rp2.UnresetBlocksWait(rp2.RESETS_RESET_RTC)
 
 	// Set up the 1 second divider.
 	// If rtc_freq is 400 then clkdiv_m1 should be 399
