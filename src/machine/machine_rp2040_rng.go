@@ -6,7 +6,7 @@
 package machine
 
 import (
-	"device/rp"
+	"device/rp2"
 )
 
 const numberOfCycles = 32
@@ -41,7 +41,7 @@ func roscRandByte(randomByte uint8) uint8 {
 		} else {
 			poly = 0
 		}
-		randomByte = ((randomByte << 1) | uint8(rp.ROSC.GetRANDOMBIT()) ^ poly)
+		randomByte = ((randomByte << 1) | uint8(rp2.ROSC.GetRANDOMBIT()) ^ poly)
 		// TODO: delay a little because the random bit is a little slow
 	}
 	return randomByte

@@ -4,8 +4,7 @@ package machine
 
 import (
 	"device/arm"
-	"device/rp"
-	"runtime/volatile"
+	"device/rp2"
 	"unsafe"
 )
 
@@ -16,29 +15,17 @@ func CPUFrequency() uint32 {
 // clockIndex identifies a hardware clock
 type clockIndex uint8
 
-type clockType struct {
-	ctrl     volatile.Register32
-	div      volatile.Register32
-	selected volatile.Register32
+// clocksType indexes the clock generators at the start of CLOCKS by clockIndex.
+type clocksType struct {
+	clk [numClocks]rp2.CLOCKS_CLK_GPOUT_Type
 }
 
-type fc struct {
-	refKHz   volatile.Register32
-	minKHz   volatile.Register32
-	maxKHz   volatile.Register32
-	delay    volatile.Register32
-	interval volatile.Register32
-	src      volatile.Register32
-	status   volatile.Register32
-	result   volatile.Register32
-}
-
-var clocks = (*clocksType)(unsafe.Pointer(rp.CLOCKS))
+var clocks = (*clocksType)(unsafe.Pointer(rp2.CLOCKS))
 
 var configuredFreq [numClocks]uint32
 
 type clock struct {
-	*clockType
+	*rp2.CLOCKS_CLK_GPOUT_Type
 	cix clockIndex
 }
 
@@ -83,16 +70,16 @@ func (clk clock) configure(src, auxsrc, srcFreq, freq uint32) {
 	// If increasing divisor, set divisor before source. Otherwise set source
 	// before divisor. This avoids a momentary overspeed when e.g. switching
 	// to a faster source and increasing divisor to compensate.
-	if div > clk.div.Get() {
-		clk.div.Set(div)
+	if div > clk.DIV.Get() {
+		clk.DIV.Set(div)
 	}
 
 	// If switching a glitchless slice (ref or sys) to an aux source, switch
 	// away from aux *first* to avoid passing glitches when changing aux mux.
 	// Assume (!!!) glitchless source 0 is no faster than the aux source.
-	if clk.hasGlitchlessMux() && src == rp.CLOCKS_CLK_SYS_CTRL_SRC_CLKSRC_CLK_SYS_AUX {
-		clk.ctrl.ClearBits(rp.CLOCKS_CLK_REF_CTRL_SRC_Msk)
-		for !clk.selected.HasBits(1) {
+	if clk.hasGlitchlessMux() && src == rp2.CLOCKS_CLK_SYS_CTRL_SRC_CLKSRC_CLK_SYS_AUX {
+		clk.CTRL.ClearBits(rp2.CLOCKS_CLK_REF_CTRL_SRC_Msk)
+		for !clk.SELECTED.HasBits(1) {
 		}
 	} else
 	// If no glitchless mux, cleanly stop the clock to avoid glitches
@@ -101,7 +88,7 @@ func (clk clock) configure(src, auxsrc, srcFreq, freq uint32) {
 	{
 		// Disable clock. On clkRef and ClkSys this does nothing,
 		// all other clocks have the ENABLE bit in the same position.
-		clk.ctrl.ClearBits(rp.CLOCKS_CLK_GPOUT0_CTRL_ENABLE_Msk)
+		clk.CTRL.ClearBits(rp2.CLOCKS_CLK_GPOUT_CTRL_ENABLE_Msk)
 		if configuredFreq[clk.cix] > 0 {
 			// Delay for 3 cycles of the target clock, for ENABLE propagation.
 			// Note XOSC_COUNT is not helpful here because XOSC is not
@@ -118,23 +105,23 @@ func (clk clock) configure(src, auxsrc, srcFreq, freq uint32) {
 	}
 
 	// Set aux mux first, and then glitchless mux if this clock has one.
-	clk.ctrl.ReplaceBits(auxsrc<<rp.CLOCKS_CLK_SYS_CTRL_AUXSRC_Pos,
-		rp.CLOCKS_CLK_SYS_CTRL_AUXSRC_Msk, 0)
+	clk.CTRL.ReplaceBits(auxsrc<<rp2.CLOCKS_CLK_SYS_CTRL_AUXSRC_Pos,
+		rp2.CLOCKS_CLK_SYS_CTRL_AUXSRC_Msk, 0)
 
 	if clk.hasGlitchlessMux() {
-		clk.ctrl.ReplaceBits(src<<rp.CLOCKS_CLK_REF_CTRL_SRC_Pos,
-			rp.CLOCKS_CLK_REF_CTRL_SRC_Msk, 0)
-		for !clk.selected.HasBits(1 << src) {
+		clk.CTRL.ReplaceBits(src<<rp2.CLOCKS_CLK_REF_CTRL_SRC_Pos,
+			rp2.CLOCKS_CLK_REF_CTRL_SRC_Msk, 0)
+		for !clk.SELECTED.HasBits(1 << src) {
 		}
 	}
 
 	// Enable clock. On clkRef and clkSys this does nothing,
 	// all other clocks have the ENABLE bit in the same position.
-	clk.ctrl.SetBits(rp.CLOCKS_CLK_GPOUT0_CTRL_ENABLE)
+	clk.CTRL.SetBits(rp2.CLOCKS_CLK_GPOUT_CTRL_ENABLE)
 
 	// Now that the source is configured, we can trust that the user-supplied
 	// divisor is a safe value.
-	clk.div.Set(div)
+	clk.DIV.Set(div)
 
 	// Store the configured frequency
 	configuredFreq[clk.cix] = freq
@@ -163,18 +150,18 @@ func (clks *clocksType) init() {
 	startWatchdogTick(xoscFreq)
 
 	// Disable resus that may be enabled from previous software
-	rp.CLOCKS.SetCLK_SYS_RESUS_CTRL_CLEAR(0)
+	rp2.CLOCKS.SetCLK_SYS_RESUS_CTRL_CLEAR(0)
 
 	// Enable the xosc
 	xosc.init()
 
 	// Before we touch PLLs, switch sys and ref cleanly away from their aux sources.
-	clks.clk[clkSys].ctrl.ClearBits(rp.CLOCKS_CLK_SYS_CTRL_SRC_Msk)
-	for !clks.clk[clkSys].selected.HasBits(0x1) {
+	clks.clk[clkSys].CTRL.ClearBits(rp2.CLOCKS_CLK_SYS_CTRL_SRC_Msk)
+	for !clks.clk[clkSys].SELECTED.HasBits(0x1) {
 	}
 
-	clks.clk[clkRef].ctrl.ClearBits(rp.CLOCKS_CLK_REF_CTRL_SRC_Msk)
-	for !clks.clk[clkRef].selected.HasBits(0x1) {
+	clks.clk[clkRef].CTRL.ClearBits(rp2.CLOCKS_CLK_REF_CTRL_SRC_Msk)
+	for !clks.clk[clkRef].SELECTED.HasBits(0x1) {
 	}
 
 	// Configure PLLs
@@ -187,7 +174,7 @@ func (clks *clocksType) init() {
 	// Configure clocks
 	// clkRef = xosc (12MHz) / 1 = 12MHz
 	cref := clks.clock(clkRef)
-	cref.configure(rp.CLOCKS_CLK_REF_CTRL_SRC_XOSC_CLKSRC,
+	cref.configure(rp2.CLOCKS_CLK_REF_CTRL_SRC_XOSC_CLKSRC,
 		0, // No aux mux
 		xoscFreq,
 		xoscFreq)
@@ -202,22 +189,22 @@ func (clks *clocksType) init() {
 
 	// clkSys = pllSys (125MHz) / 1 = 125MHz
 	csys := clks.clock(clkSys)
-	csys.configure(rp.CLOCKS_CLK_SYS_CTRL_SRC_CLKSRC_CLK_SYS_AUX,
-		rp.CLOCKS_CLK_SYS_CTRL_AUXSRC_CLKSRC_PLL_SYS,
+	csys.configure(rp2.CLOCKS_CLK_SYS_CTRL_SRC_CLKSRC_CLK_SYS_AUX,
+		rp2.CLOCKS_CLK_SYS_CTRL_AUXSRC_CLKSRC_PLL_SYS,
 		cpuFreq,
 		cpuFreq)
 
 	// clkUSB = pllUSB (48MHz) / 1 = 48MHz
 	cusb := clks.clock(clkUSB)
 	cusb.configure(0, // No GLMUX
-		rp.CLOCKS_CLK_USB_CTRL_AUXSRC_CLKSRC_PLL_USB,
+		rp2.CLOCKS_CLK_USB_CTRL_AUXSRC_CLKSRC_PLL_USB,
 		48*MHz,
 		48*MHz)
 
 	// clkADC = pllUSB (48MHZ) / 1 = 48MHz
 	cadc := clks.clock(clkADC)
 	cadc.configure(0, // No GLMUX
-		rp.CLOCKS_CLK_ADC_CTRL_AUXSRC_CLKSRC_PLL_USB,
+		rp2.CLOCKS_CLK_ADC_CTRL_AUXSRC_CLKSRC_PLL_USB,
 		48*MHz,
 		48*MHz)
 
@@ -228,7 +215,7 @@ func (clks *clocksType) init() {
 	// Normally choose clkSys or clkUSB.
 	cperi := clks.clock(clkPeri)
 	cperi.configure(0,
-		rp.CLOCKS_CLK_PERI_CTRL_AUXSRC_CLK_SYS,
+		rp2.CLOCKS_CLK_PERI_CTRL_AUXSRC_CLK_SYS,
 		cpuFreq,
 		cpuFreq)
 

@@ -67,3 +67,9 @@ const (
 
 // A reset isolates a pad from its function, RP2350 datasheet section 9.7.
 const padIsolation = PADS_BANK0_GPIO_ISO
+
+// RESETS_RESET_Msk has the bit of every block in the RESET register.
+const RESETS_RESET_Msk = 0x1fffffff
+
+// The SVD names function 9 only as GPCK. It also connects the second QSPI chip select, RP2350 datasheet section 9.4.
+const IO_BANK0_GPIO_CTRL_FUNCSEL_XIP_CS1 = 9

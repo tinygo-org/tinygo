@@ -6,13 +6,12 @@
 package machine
 
 import (
-	"device/rp"
+	"device/rp2"
 	"errors"
 	"runtime/interrupt"
-	"unsafe"
 )
 
-type rtcType rp.RTC_Type
+type rtcType rp2.RTC_Type
 
 type rtcTime struct {
 	Year  int16
@@ -24,7 +23,7 @@ type rtcTime struct {
 	Sec   int8
 }
 
-var RTC = (*rtcType)(unsafe.Pointer(rp.RTC))
+var RTC = (*rtcType)(rp2.RTC)
 
 const (
 	second = 1
@@ -103,15 +102,15 @@ func (rtc *rtcType) setDivider() {
 	}
 
 	// Take rtc out of reset now that we know clk_rtc is running
-	resetBlock(rp.RESETS_RESET_RTC)
-	unresetBlockWait(rp.RESETS_RESET_RTC)
+	resetBlock(rp2.RESETS_RESET_RTC)
+	unresetBlockWait(rp2.RESETS_RESET_RTC)
 
 	// Set up the 1 second divider.
 	// If rtc_freq is 400 then clkdiv_m1 should be 399
 	rtcFreq -= 1
 
 	// Check the freq is not too big to divide
-	if rtcFreq > rp.RTC_CLKDIV_M1_CLKDIV_M1_Msk {
+	if rtcFreq > rp2.RTC_CLKDIV_M1_CLKDIV_M1_Msk {
 		panic("can not set RTC divider, clock frequency is too big to divide")
 	}
 
@@ -127,20 +126,20 @@ func (rtc *rtcType) setTime(t rtcTime) error {
 	for rtc.isActive() {
 	}
 
-	rtc.SETUP_0.Set((uint32(t.Year) << rp.RTC_SETUP_0_YEAR_Pos) |
-		(uint32(t.Month) << rp.RTC_SETUP_0_MONTH_Pos) |
-		(uint32(t.Day) << rp.RTC_SETUP_0_DAY_Pos))
+	rtc.SETUP_0.Set((uint32(t.Year) << rp2.RTC_SETUP_0_YEAR_Pos) |
+		(uint32(t.Month) << rp2.RTC_SETUP_0_MONTH_Pos) |
+		(uint32(t.Day) << rp2.RTC_SETUP_0_DAY_Pos))
 
-	rtc.SETUP_1.Set((uint32(t.Dotw) << rp.RTC_SETUP_1_DOTW_Pos) |
-		(uint32(t.Hour) << rp.RTC_SETUP_1_HOUR_Pos) |
-		(uint32(t.Min) << rp.RTC_SETUP_1_MIN_Pos) |
-		(uint32(t.Sec) << rp.RTC_SETUP_1_SEC_Pos))
+	rtc.SETUP_1.Set((uint32(t.Dotw) << rp2.RTC_SETUP_1_DOTW_Pos) |
+		(uint32(t.Hour) << rp2.RTC_SETUP_1_HOUR_Pos) |
+		(uint32(t.Min) << rp2.RTC_SETUP_1_MIN_Pos) |
+		(uint32(t.Sec) << rp2.RTC_SETUP_1_SEC_Pos))
 
 	// Load setup values into RTC clock domain
-	rtc.CTRL.SetBits(rp.RTC_CTRL_LOAD)
+	rtc.CTRL.SetBits(rp2.RTC_CTRL_LOAD)
 
 	// Enable RTC and wait for it to be running
-	rtc.CTRL.SetBits(rp.RTC_CTRL_RTC_ENABLE)
+	rtc.CTRL.SetBits(rp2.RTC_CTRL_RTC_ENABLE)
 	for !rtc.isActive() {
 	}
 
@@ -148,7 +147,7 @@ func (rtc *rtcType) setTime(t rtcTime) error {
 }
 
 func (rtc *rtcType) isActive() bool {
-	return rtc.CTRL.HasBits(rp.RTC_CTRL_RTC_ACTIVE)
+	return rtc.CTRL.HasBits(rp2.RTC_CTRL_RTC_ACTIVE)
 }
 
 // setAlarm configures alarm in RTC and arms it.
@@ -159,65 +158,65 @@ func (rtc *rtcType) setAlarm(t rtcTime, callback func()) {
 	rtc.disableInterruptMatch()
 
 	// Clear all match enable bits
-	rtc.IRQ_SETUP_0.ClearBits(rp.RTC_IRQ_SETUP_0_YEAR_ENA | rp.RTC_IRQ_SETUP_0_MONTH_ENA | rp.RTC_IRQ_SETUP_0_DAY_ENA)
-	rtc.IRQ_SETUP_1.ClearBits(rp.RTC_IRQ_SETUP_1_DOTW_ENA | rp.RTC_IRQ_SETUP_1_HOUR_ENA | rp.RTC_IRQ_SETUP_1_MIN_ENA | rp.RTC_IRQ_SETUP_1_SEC_ENA)
+	rtc.IRQ_SETUP_0.ClearBits(rp2.RTC_IRQ_SETUP_0_YEAR_ENA | rp2.RTC_IRQ_SETUP_0_MONTH_ENA | rp2.RTC_IRQ_SETUP_0_DAY_ENA)
+	rtc.IRQ_SETUP_1.ClearBits(rp2.RTC_IRQ_SETUP_1_DOTW_ENA | rp2.RTC_IRQ_SETUP_1_HOUR_ENA | rp2.RTC_IRQ_SETUP_1_MIN_ENA | rp2.RTC_IRQ_SETUP_1_SEC_ENA)
 
 	// Only add to setup if it isn't -1 and set the match enable bits for things we care about
 	if t.Year >= 0 {
-		rtc.IRQ_SETUP_0.SetBits(uint32(t.Year) << rp.RTC_SETUP_0_YEAR_Pos)
-		rtc.IRQ_SETUP_0.SetBits(rp.RTC_IRQ_SETUP_0_YEAR_ENA)
+		rtc.IRQ_SETUP_0.SetBits(uint32(t.Year) << rp2.RTC_SETUP_0_YEAR_Pos)
+		rtc.IRQ_SETUP_0.SetBits(rp2.RTC_IRQ_SETUP_0_YEAR_ENA)
 	}
 
 	if t.Month >= 0 {
-		rtc.IRQ_SETUP_0.SetBits(uint32(t.Month) << rp.RTC_SETUP_0_MONTH_Pos)
-		rtc.IRQ_SETUP_0.SetBits(rp.RTC_IRQ_SETUP_0_MONTH_ENA)
+		rtc.IRQ_SETUP_0.SetBits(uint32(t.Month) << rp2.RTC_SETUP_0_MONTH_Pos)
+		rtc.IRQ_SETUP_0.SetBits(rp2.RTC_IRQ_SETUP_0_MONTH_ENA)
 	}
 
 	if t.Day >= 0 {
-		rtc.IRQ_SETUP_0.SetBits(uint32(t.Day) << rp.RTC_SETUP_0_DAY_Pos)
-		rtc.IRQ_SETUP_0.SetBits(rp.RTC_IRQ_SETUP_0_DAY_ENA)
+		rtc.IRQ_SETUP_0.SetBits(uint32(t.Day) << rp2.RTC_SETUP_0_DAY_Pos)
+		rtc.IRQ_SETUP_0.SetBits(rp2.RTC_IRQ_SETUP_0_DAY_ENA)
 	}
 
 	if t.Dotw >= 0 {
-		rtc.IRQ_SETUP_1.SetBits(uint32(t.Dotw) << rp.RTC_SETUP_1_DOTW_Pos)
-		rtc.IRQ_SETUP_1.SetBits(rp.RTC_IRQ_SETUP_1_DOTW_ENA)
+		rtc.IRQ_SETUP_1.SetBits(uint32(t.Dotw) << rp2.RTC_SETUP_1_DOTW_Pos)
+		rtc.IRQ_SETUP_1.SetBits(rp2.RTC_IRQ_SETUP_1_DOTW_ENA)
 	}
 
 	if t.Hour >= 0 {
-		rtc.IRQ_SETUP_1.SetBits(uint32(t.Hour) << rp.RTC_SETUP_1_HOUR_Pos)
-		rtc.IRQ_SETUP_1.SetBits(rp.RTC_IRQ_SETUP_1_HOUR_ENA)
+		rtc.IRQ_SETUP_1.SetBits(uint32(t.Hour) << rp2.RTC_SETUP_1_HOUR_Pos)
+		rtc.IRQ_SETUP_1.SetBits(rp2.RTC_IRQ_SETUP_1_HOUR_ENA)
 	}
 
 	if t.Min >= 0 {
-		rtc.IRQ_SETUP_1.SetBits(uint32(t.Min) << rp.RTC_SETUP_1_MIN_Pos)
-		rtc.IRQ_SETUP_1.SetBits(rp.RTC_IRQ_SETUP_1_MIN_ENA)
+		rtc.IRQ_SETUP_1.SetBits(uint32(t.Min) << rp2.RTC_SETUP_1_MIN_Pos)
+		rtc.IRQ_SETUP_1.SetBits(rp2.RTC_IRQ_SETUP_1_MIN_ENA)
 	}
 
 	if t.Sec >= 0 {
-		rtc.IRQ_SETUP_1.SetBits(uint32(t.Sec) << rp.RTC_SETUP_1_SEC_Pos)
-		rtc.IRQ_SETUP_1.SetBits(rp.RTC_IRQ_SETUP_1_SEC_ENA)
+		rtc.IRQ_SETUP_1.SetBits(uint32(t.Sec) << rp2.RTC_SETUP_1_SEC_Pos)
+		rtc.IRQ_SETUP_1.SetBits(rp2.RTC_IRQ_SETUP_1_SEC_ENA)
 	}
 
 	// Enable the IRQ at the proc
-	setInterruptCore0(interrupt.New(rp.IRQ_RTC_IRQ, rtcHandleInterrupt), 0, true)
+	setInterruptCore0(interrupt.New(rp2.IRQ_RTC_IRQ, rtcHandleInterrupt), 0, true)
 
 	// Enable the IRQ at the peri
-	rtc.INTE.Set(rp.RTC_INTE_RTC)
+	rtc.INTE.Set(rp2.RTC_INTE_RTC)
 
 	rtc.enableInterruptMatch()
 }
 
 func (rtc *rtcType) enableInterruptMatch() {
 	// Set matching and wait for it to be enabled
-	rtc.IRQ_SETUP_0.SetBits(rp.RTC_IRQ_SETUP_0_MATCH_ENA)
-	for !rtc.IRQ_SETUP_0.HasBits(rp.RTC_IRQ_SETUP_0_MATCH_ACTIVE) {
+	rtc.IRQ_SETUP_0.SetBits(rp2.RTC_IRQ_SETUP_0_MATCH_ENA)
+	for !rtc.IRQ_SETUP_0.HasBits(rp2.RTC_IRQ_SETUP_0_MATCH_ACTIVE) {
 	}
 }
 
 func (rtc *rtcType) disableInterruptMatch() {
 	// Disable matching and wait for it to stop being active
-	rtc.IRQ_SETUP_0.ClearBits(rp.RTC_IRQ_SETUP_0_MATCH_ENA)
-	for rtc.IRQ_SETUP_0.HasBits(rp.RTC_IRQ_SETUP_0_MATCH_ACTIVE) {
+	rtc.IRQ_SETUP_0.ClearBits(rp2.RTC_IRQ_SETUP_0_MATCH_ENA)
+	for rtc.IRQ_SETUP_0.HasBits(rp2.RTC_IRQ_SETUP_0_MATCH_ACTIVE) {
 	}
 }
 

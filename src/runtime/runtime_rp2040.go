@@ -3,13 +3,8 @@
 package runtime
 
 import (
-	"device/rp"
+	"device/rp2"
 	"runtime/interrupt"
-)
-
-const (
-	sioIrqFifoProc0 = rp.IRQ_SIO_IRQ_PROC0
-	sioIrqFifoProc1 = rp.IRQ_SIO_IRQ_PROC1
 )
 
 // The Cortex-M0+ has no exclusive access instructions, so there is nothing to
@@ -21,13 +16,13 @@ func initCore() {
 // IRQ_SIO_IRQ_PROC0 and Core1 enables IRQ_SIO_IRQ_PROC1, so each handler can
 // use a fixed core ID.
 func enableSIOFifoInterruptCore0() {
-	intr := interrupt.New(sioIrqFifoProc0, handleSIOFifoInterruptCore0)
+	intr := interrupt.New(rp2.IRQ_SIO_IRQ_PROC0, handleSIOFifoInterruptCore0)
 	intr.Enable()
 	intr.SetPriority(0xff)
 }
 
 func enableSIOFifoInterruptCore1() {
-	intr := interrupt.New(sioIrqFifoProc1, handleSIOFifoInterruptCore1)
+	intr := interrupt.New(rp2.IRQ_SIO_IRQ_PROC1, handleSIOFifoInterruptCore1)
 	intr.Enable()
 	intr.SetPriority(0xff)
 }
@@ -35,11 +30,11 @@ func enableSIOFifoInterruptCore1() {
 // The SIO FIFO IRQ is the logical OR of the VLD, WOF and ROE status bits, so
 // it can fire with no data to read. RP2040 datasheet section 2.3.1.5.
 func handleSIOFifoInterruptCore0(intr interrupt.Interrupt) {
-	rp.SIO.FIFO_ST.Set(rp.SIO_FIFO_ST_ROE | rp.SIO_FIFO_ST_WOF)
+	rp2.SIO.FIFO_ST.Set(rp2.SIO_FIFO_ST_ROE | rp2.SIO_FIFO_ST_WOF)
 	if !multicore_fifo_rvalid() {
 		return
 	}
-	switch rp.SIO.FIFO_RD.Get() {
+	switch rp2.SIO.FIFO_RD.Get() {
 	case rp2SIOFIFOCommandGC:
 		gcInterruptHandler(0)
 	case rp2SIOFIFOCommandFlashSafe:
@@ -50,11 +45,11 @@ func handleSIOFifoInterruptCore0(intr interrupt.Interrupt) {
 }
 
 func handleSIOFifoInterruptCore1(intr interrupt.Interrupt) {
-	rp.SIO.FIFO_ST.Set(rp.SIO_FIFO_ST_ROE | rp.SIO_FIFO_ST_WOF)
+	rp2.SIO.FIFO_ST.Set(rp2.SIO_FIFO_ST_ROE | rp2.SIO_FIFO_ST_WOF)
 	if !multicore_fifo_rvalid() {
 		return
 	}
-	switch rp.SIO.FIFO_RD.Get() {
+	switch rp2.SIO.FIFO_RD.Get() {
 	case rp2SIOFIFOCommandGC:
 		gcInterruptHandler(1)
 	case rp2SIOFIFOCommandFlashSafe:

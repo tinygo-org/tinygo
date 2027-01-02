@@ -224,7 +224,7 @@ unsafe
 
 # examples/empty -target=pico
 device/arm
-device/rp
+device/rp2
 errors
 internal/abi
 internal/bytealg
@@ -539,7 +539,7 @@ unsafe
 
 # examples/core-assign -target=pico -scheduler=cores
 device/arm
-device/rp
+device/rp2
 errors
 internal/abi
 internal/bytealg
@@ -603,7 +603,7 @@ unsafe
 
 # examples/deepsleep -target=pico
 device/arm
-device/rp
+device/rp2
 errors
 internal/abi
 internal/bytealg
@@ -637,7 +637,7 @@ unsafe
 # examples/device-id -target=feather-rp2040
 cmp
 device/arm
-device/rp
+device/rp2
 encoding/hex
 errors
 fmt
@@ -798,7 +798,7 @@ unsafe
 
 # examples/flash -target=pico
 device/arm
-device/rp
+device/rp2
 errors
 internal/abi
 internal/bytealg
@@ -1012,7 +1012,7 @@ unsafe
 
 # examples/hwrng -target=pico
 device/arm
-device/rp
+device/rp2
 errors
 internal/abi
 internal/bytealg
@@ -1072,7 +1072,7 @@ unsafe
 
 # examples/i2c-target -target=feather-rp2040
 device/arm
-device/rp
+device/rp2
 errors
 internal/abi
 internal/bytealg
@@ -1331,7 +1331,7 @@ unsafe
 # examples/psram -target=pico-plus2
 cmp
 device/arm
-device/rp
+device/rp2
 errors
 fmt
 internal/abi
@@ -1406,7 +1406,7 @@ unsafe
 
 # examples/pwm-interrupt -target=pico
 device/arm
-device/rp
+device/rp2
 errors
 internal/abi
 internal/bytealg
@@ -1460,7 +1460,7 @@ unsafe
 
 # examples/reset -target=pico2
 device/arm
-device/rp
+device/rp2
 errors
 internal/abi
 internal/bytealg
@@ -1525,7 +1525,7 @@ unsafe
 # examples/rtcinterrupt -target=nano-rp2040
 cmp
 device/arm
-device/rp
+device/rp2
 errors
 fmt
 internal/abi
@@ -1574,7 +1574,7 @@ unsafe
 
 # examples/serial -target=pico
 device/arm
-device/rp
+device/rp2
 errors
 internal/abi
 internal/bytealg
@@ -1631,7 +1631,7 @@ unsafe
 # examples/temp -target=trinkey-qt2040
 cmp
 device/arm
-device/rp
+device/rp2
 errors
 fmt
 internal/abi
@@ -1784,7 +1784,7 @@ unsafe
 
 # examples/uart -target=btt-skr-pico
 device/arm
-device/rp
+device/rp2
 errors
 internal/abi
 internal/bytealg
@@ -1849,7 +1849,7 @@ unsafe
 
 # examples/usb-storage -target=pico
 device/arm
-device/rp
+device/rp2
 errors
 internal/abi
 internal/bytealg
@@ -1928,7 +1928,7 @@ unsafe
 
 # examples/watchdog -target=feather-rp2040
 device/arm
-device/rp
+device/rp2
 errors
 internal/abi
 internal/bytealg

@@ -51,3 +51,6 @@ const (
 )
 
 const padIsolation = 0
+
+// RESETS_RESET_Msk has the bit of every block in the RESET register.
+const RESETS_RESET_Msk = 0x01ffffff

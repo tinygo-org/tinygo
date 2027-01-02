@@ -3,7 +3,7 @@
 package machine
 
 import (
-	"device/rp"
+	"device/rp2"
 	"machine/usb"
 	"runtime/interrupt"
 )
@@ -11,33 +11,33 @@ import (
 // Configure the USB peripheral. The config is here for compatibility with the UART interface.
 func (dev *USBDevice) Configure(config UARTConfig) {
 	// Reset usb controller
-	resetBlock(rp.RESETS_RESET_USBCTRL)
-	unresetBlockWait(rp.RESETS_RESET_USBCTRL)
+	resetBlock(rp2.RESETS_RESET_USBCTRL)
+	unresetBlockWait(rp2.RESETS_RESET_USBCTRL)
 
 	// Clear any previous state in dpram just in case
 	_usbDPSRAM.clear()
 
 	// Enable USB interrupt at processor
-	rp.USBCTRL_REGS.INTE.Set(0)
-	setInterruptCore0(interrupt.New(rp.IRQ_USBCTRL_IRQ, handleUSBIRQ), 0x00, true)
+	rp2.USB.INTE.Set(0)
+	setInterruptCore0(interrupt.New(rp2.IRQ_USBCTRL_IRQ, handleUSBIRQ), 0x00, true)
 
 	// Mux the controller to the onboard usb phy
-	rp.USBCTRL_REGS.USB_MUXING.Set(rp.USBCTRL_REGS_USB_MUXING_TO_PHY | rp.USBCTRL_REGS_USB_MUXING_SOFTCON)
+	rp2.USB.USB_MUXING.Set(rp2.USB_USB_MUXING_TO_PHY | rp2.USB_USB_MUXING_SOFTCON)
 
 	// Force VBUS detect so the device thinks it is plugged into a host
-	rp.USBCTRL_REGS.USB_PWR.Set(rp.USBCTRL_REGS_USB_PWR_VBUS_DETECT | rp.USBCTRL_REGS_USB_PWR_VBUS_DETECT_OVERRIDE_EN)
+	rp2.USB.USB_PWR.Set(rp2.USB_USB_PWR_VBUS_DETECT | rp2.USB_USB_PWR_VBUS_DETECT_OVERRIDE_EN)
 
 	// Enable the USB controller in device mode.
-	rp.USBCTRL_REGS.MAIN_CTRL.Set(rp.USBCTRL_REGS_MAIN_CTRL_CONTROLLER_EN)
+	rp2.USB.MAIN_CTRL.Set(rp2.USB_MAIN_CTRL_CONTROLLER_EN)
 
 	// Enable an interrupt per EP0 transaction
-	rp.USBCTRL_REGS.SIE_CTRL.Set(rp.USBCTRL_REGS_SIE_CTRL_EP0_INT_1BUF)
+	rp2.USB.SIE_CTRL.Set(rp2.USB_SIE_CTRL_EP0_INT_1BUF)
 
 	// Enable interrupts for when a buffer is done, when the bus is reset,
 	// and when a setup packet is received
-	rp.USBCTRL_REGS.INTE.Set(rp.USBCTRL_REGS_INTE_BUFF_STATUS |
-		rp.USBCTRL_REGS_INTE_BUS_RESET |
-		rp.USBCTRL_REGS_INTE_SETUP_REQ)
+	rp2.USB.INTE.Set(rp2.USB_INTE_BUFF_STATUS |
+		rp2.USB_INTE_BUS_RESET |
+		rp2.USB_INTE_SETUP_REQ)
 
 	// Present full speed device by enabling pull up on DP
 	dev.Attach()
@@ -48,48 +48,48 @@ func (dev *USBDevice) Configure(config UARTConfig) {
 // Detach to delay enumeration until the USB configuration (device
 // identifiers, classes, ...) is complete.
 func (dev *USBDevice) Attach() {
-	rp.USBCTRL_REGS.SIE_CTRL.SetBits(rp.USBCTRL_REGS_SIE_CTRL_PULLUP_EN)
+	rp2.USB.SIE_CTRL.SetBits(rp2.USB_SIE_CTRL_PULLUP_EN)
 }
 
 // Detach disconnects the device from the USB bus by disabling the DP pull-up.
 // To the host this appears as if the device was unplugged. A subsequent
 // Attach makes the host enumerate the device again.
 func (dev *USBDevice) Detach() {
-	rp.USBCTRL_REGS.SIE_CTRL.ClearBits(rp.USBCTRL_REGS_SIE_CTRL_PULLUP_EN)
+	rp2.USB.SIE_CTRL.ClearBits(rp2.USB_SIE_CTRL_PULLUP_EN)
 }
 
 func handleUSBIRQ(intr interrupt.Interrupt) {
-	status := rp.USBCTRL_REGS.INTS.Get()
+	status := rp2.USB.INTS.Get()
 
-	if status&rp.USBCTRL_REGS_INTS_BUS_RESET != 0 {
+	if status&rp2.USB_INTS_BUS_RESET != 0 {
 		handleUSBBusReset()
 		return
 	}
 
 	// Setup packet received
-	if (status & rp.USBCTRL_REGS_INTS_SETUP_REQ) > 0 {
+	if (status & rp2.USB_INTS_SETUP_REQ) > 0 {
 		// Retire old data completions before SET_CONFIGURATION can restart the class.
 		if !USBDev.InitEndpointComplete {
-			rp.USBCTRL_REGS.BUFF_STATUS.Set(^usbEP0BufferStatusMask)
+			rp2.USB.BUFF_STATUS.Set(^usbEP0BufferStatusMask)
 		}
-		rp.USBCTRL_REGS.SIE_STATUS.Set(rp.USBCTRL_REGS_SIE_STATUS_SETUP_REC)
+		rp2.USB.SIE_STATUS.Set(rp2.USB_SIE_STATUS_SETUP_REC)
 		setup := usb.NewSetup(_usbDPSRAM.setupBytes())
 		// SETUP supersedes the previous transfer before the handler can arm EP0 IN.
-		rp.USBCTRL_REGS.BUFF_STATUS.Set(usbEP0InBufferStatus)
+		rp2.USB.BUFF_STATUS.Set(usbEP0InBufferStatus)
 		discardEP0Continuation()
-		if !handleRP2Setup(setup, rp.USBCTRL_REGS.ADDR_ENDP.HasBits(rp.USBCTRL_REGS_ADDR_ENDP_ADDRESS_Msk)) {
+		if !handleRP2Setup(setup, rp2.USB.ADDR_ENDP.HasBits(rp2.USB_ADDR_ENDP_ADDRESS_Msk)) {
 			USBDev.SetStallEPIn(0)
 		}
 	}
 
-	if rp.USBCTRL_REGS.INTS.HasBits(rp.USBCTRL_REGS_INTS_BUS_RESET) {
+	if rp2.USB.INTS.HasBits(rp2.USB_INTS_BUS_RESET) {
 		return
 	}
 
 	// Buffer status, one or more buffers have completed
-	if (status & rp.USBCTRL_REGS_INTS_BUFF_STATUS) > 0 {
-		s2 := rp.USBCTRL_REGS.BUFF_STATUS.Get()
-		rp.USBCTRL_REGS.BUFF_STATUS.Set(s2)
+	if (status & rp2.USB_INTS_BUFF_STATUS) > 0 {
+		s2 := rp2.USB.BUFF_STATUS.Get()
+		rp2.USB.BUFF_STATUS.Set(s2)
 		if !USBDev.InitEndpointComplete {
 			s2 &= usbEP0BufferStatusMask
 		}
@@ -132,34 +132,34 @@ func handleUSBIRQ(intr interrupt.Interrupt) {
 
 	}
 
-	if (status & rp.USBCTRL_REGS_INTS_DEV_SUSPEND) > 0 {
-		rp.USBCTRL_REGS.SIE_STATUS.Set(rp.USBCTRL_REGS_SIE_STATUS_SUSPENDED)
+	if (status & rp2.USB_INTS_DEV_SUSPEND) > 0 {
+		rp2.USB.SIE_STATUS.Set(rp2.USB_SIE_STATUS_SUSPENDED)
 		bootloaderSuspend()
 	}
 
 	// Start of frame, once per millisecond
-	if (status & rp.USBCTRL_REGS_INTS_DEV_SOF) > 0 {
-		rp.USBCTRL_REGS.SOF_RD.Get() // clears the interrupt
+	if (status & rp2.USB_INTS_DEV_SOF) > 0 {
+		rp2.USB.SOF_RD.Get() // clears the interrupt
 		bootloaderFrame()
 	}
 }
 
 func handleUSBBusReset() {
 	// A pending SETUP may have arrived after reset. Leave its interrupt pending.
-	rp.USBCTRL_REGS.SIE_STATUS.Set(rp.USBCTRL_REGS_SIE_STATUS_BUS_RESET)
+	rp2.USB.SIE_STATUS.Set(rp2.USB_SIE_STATUS_BUS_RESET)
 	discardEP0Continuation()
 	usbStopConfiguration()
 	usbUpdateConfigurationState(0, true)
 	disableUSBDataEndpoints()
-	rp.USBCTRL_REGS.BUFF_STATUS.Set(rp.USBCTRL_REGS.BUFF_STATUS.Get())
+	rp2.USB.BUFF_STATUS.Set(rp2.USB.BUFF_STATUS.Get())
 
 	// While detached the bus stays in SE0, so the workaround would wait forever.
 	// https://github.com/hathach/tinyusb/pull/700
-	if rp.USBCTRL_REGS.SIE_CTRL.Get()&rp.USBCTRL_REGS_SIE_CTRL_PULLUP_EN != 0 {
+	if rp2.USB.SIE_CTRL.Get()&rp2.USB_SIE_CTRL_PULLUP_EN != 0 {
 		fixRP2040UsbDeviceEnumeration()
 	}
 
-	rp.USBCTRL_REGS.ADDR_ENDP.Set(0)
+	rp2.USB.ADDR_ENDP.Set(0)
 	initEndpoint(0, usb.ENDPOINT_TYPE_CONTROL)
 }
 
@@ -167,32 +167,32 @@ func handleUSBSetAddress(setup usb.Setup) bool {
 	// Using 570μs timeout which is exactly the same as SAMD21.
 	const ackTimeout = 570
 
-	rp.USBCTRL_REGS.SIE_STATUS.Set(rp.USBCTRL_REGS_SIE_STATUS_ACK_REC)
+	rp2.USB.SIE_STATUS.Set(rp2.USB_SIE_STATUS_ACK_REC)
 	sendUSBPacket(0, nil)
 
 	// Wait for transfer to complete with a timeout.
 	t := timer.timeElapsed()
-	for (rp.USBCTRL_REGS.SIE_STATUS.Get() & rp.USBCTRL_REGS_SIE_STATUS_ACK_REC) == 0 {
+	for (rp2.USB.SIE_STATUS.Get() & rp2.USB_SIE_STATUS_ACK_REC) == 0 {
 		if dt := timer.timeElapsed() - t; dt >= ackTimeout {
 			return false
 		}
 	}
 
 	// Set the device address to that requested by host.
-	rp.USBCTRL_REGS.ADDR_ENDP.Set(uint32(setup.WValueL) & rp.USBCTRL_REGS_ADDR_ENDP_ADDRESS_Msk)
+	rp2.USB.ADDR_ENDP.Set(uint32(setup.WValueL) & rp2.USB_ADDR_ENDP_ADDRESS_Msk)
 	return true
 }
 
 func enableFrameInterrupts() {
 	// Clear a suspend state from before the request.
-	rp.USBCTRL_REGS.SIE_STATUS.Set(rp.USBCTRL_REGS_SIE_STATUS_SUSPENDED)
-	rp.USBCTRL_REGS.INTE.SetBits(rp.USBCTRL_REGS_INTE_DEV_SOF | rp.USBCTRL_REGS_INTE_DEV_SUSPEND)
+	rp2.USB.SIE_STATUS.Set(rp2.USB_SIE_STATUS_SUSPENDED)
+	rp2.USB.INTE.SetBits(rp2.USB_INTE_DEV_SOF | rp2.USB_INTE_DEV_SUSPEND)
 }
 
 func disableFrameInterrupts() {
-	rp.USBCTRL_REGS.INTE.ClearBits(rp.USBCTRL_REGS_INTE_DEV_SOF | rp.USBCTRL_REGS_INTE_DEV_SUSPEND)
+	rp2.USB.INTE.ClearBits(rp2.USB_INTE_DEV_SOF | rp2.USB_INTE_DEV_SUSPEND)
 }
 
 func armEPZeroStall() {
-	rp.USBCTRL_REGS.EP_STALL_ARM.Set(rp.USBCTRL_REGS_EP_STALL_ARM_EP0_IN)
+	rp2.USB.EP_STALL_ARM.Set(rp2.USB_EP_STALL_ARM_EP0_IN)
 }

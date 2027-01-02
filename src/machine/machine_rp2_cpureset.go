@@ -3,12 +3,12 @@
 package machine
 
 import (
-	"device/rp"
+	"device/rp2"
 	"runtime/interrupt"
 )
 
 // Reset everything apart from ROSC and XOSC. PROC1 is the top bit.
-const watchdogResetMask = (rp.PSM_WDSEL_PROC1<<1 - 1) &^ (rp.PSM_WDSEL_ROSC | rp.PSM_WDSEL_XOSC)
+const watchdogResetMask = (rp2.PSM_WDSEL_PROC1<<1 - 1) &^ (rp2.PSM_WDSEL_ROSC | rp2.PSM_WDSEL_XOSC)
 
 // CPUReset performs a hard system reset using the watchdog.
 //
@@ -16,14 +16,14 @@ const watchdogResetMask = (rp.PSM_WDSEL_PROC1<<1 - 1) &^ (rp.PSM_WDSEL_ROSC | rp
 // This follows watchdog_reboot in pico-sdk hardware_watchdog/watchdog.c.
 func CPUReset() {
 	interrupt.Disable()
-	rp.WATCHDOG.CTRL.ClearBits(rp.WATCHDOG_CTRL_ENABLE)
+	rp2.WATCHDOG.CTRL.ClearBits(rp2.WATCHDOG_CTRL_ENABLE)
 
-	rp.PSM.WDSEL.Set(watchdogResetMask)
+	rp2.PSM.WDSEL.Set(watchdogResetMask)
 
 	// Clear the bootrom watchdog boot magic so it does a normal boot.
-	rp.WATCHDOG.SCRATCH4.Set(0)
+	rp2.WATCHDOG.SCRATCH[4].Set(0)
 
-	rp.WATCHDOG.CTRL.SetBits(rp.WATCHDOG_CTRL_TRIGGER)
+	rp2.WATCHDOG.CTRL.SetBits(rp2.WATCHDOG_CTRL_TRIGGER)
 	for {
 	}
 }

@@ -3,7 +3,7 @@
 package machine
 
 import (
-	"device/rp"
+	"device/rp2"
 	"errors"
 	"runtime/interrupt"
 )
@@ -12,13 +12,13 @@ var (
 	UART0  = &_UART0
 	_UART0 = UART{
 		Buffer: NewRingBuffer(),
-		Bus:    rp.UART0,
+		Bus:    rp2.UART0,
 	}
 
 	UART1  = &_UART1
 	_UART1 = UART{
 		Buffer: NewRingBuffer(),
-		Bus:    rp.UART1,
+		Bus:    rp2.UART1,
 	}
 
 	errSamePins         = errors.New("UART: invalid pin combination")
@@ -27,14 +27,14 @@ var (
 )
 
 func init() {
-	UART0.Interrupt = interrupt.New(rp.IRQ_UART0_IRQ, _UART0.handleInterrupt)
-	UART1.Interrupt = interrupt.New(rp.IRQ_UART1_IRQ, _UART1.handleInterrupt)
+	UART0.Interrupt = interrupt.New(rp2.IRQ_UART0_IRQ, _UART0.handleInterrupt)
+	UART1.Interrupt = interrupt.New(rp2.IRQ_UART1_IRQ, _UART1.handleInterrupt)
 }
 
 // UART on the RP2040.
 type UART struct {
 	Buffer    *RingBuffer
-	Bus       *rp.UART0_Type
+	Bus       *rp2.UART_Type
 	Interrupt interrupt.Interrupt
 }
 
@@ -59,21 +59,21 @@ func (uart *UART) Configure(config UARTConfig) error {
 
 	// Enable the FIFOs while the UART is still disabled, and interrupt at 1/8 full.
 	// See RP2040 datasheet section 4.2 and RP2350 datasheet section 12.1.
-	uart.Bus.UARTLCR_H.SetBits(rp.UART0_UARTLCR_H_FEN)
+	uart.Bus.UARTLCR_H.SetBits(rp2.UART_UARTLCR_H_FEN)
 	uart.Bus.SetUARTIFLS_RXIFLSEL(0)
 
 	// Enable the UART, both TX and RX
-	settings := uint32(rp.UART0_UARTCR_UARTEN |
-		rp.UART0_UARTCR_RXE |
-		rp.UART0_UARTCR_TXE)
-	const bits = rp.UART0_UARTCR_UARTEN | rp.UART0_UARTCR_TXE
+	settings := uint32(rp2.UART_UARTCR_UARTEN |
+		rp2.UART_UARTCR_RXE |
+		rp2.UART_UARTCR_TXE)
+	const bits = rp2.UART_UARTCR_UARTEN | rp2.UART_UARTCR_TXE
 	useRTS := config.RTS != 0 && config.RTS != NoPin
 	useCTS := config.CTS != 0 && config.CTS != NoPin
 	if useRTS {
-		settings |= rp.UART0_UARTCR_RTSEN
+		settings |= rp2.UART_UARTCR_RTSEN
 	}
 	if useCTS {
-		settings |= rp.UART0_UARTCR_CTSEN
+		settings |= rp2.UART_UARTCR_CTSEN
 	}
 
 	uart.Bus.UARTCR.SetBits(settings)
@@ -82,17 +82,17 @@ func (uart *UART) Configure(config UARTConfig) error {
 	if config.TX != NoPin {
 		config.TX.Configure(PinConfig{Mode: PinUART})
 		if config.InvertTX {
-			config.TX.setOutOver(rp.IO_BANK0_GPIO0_CTRL_OUTOVER_INVERT)
+			config.TX.setOutOver(rp2.IO_BANK0_GPIO_CTRL_OUTOVER_INVERT)
 		} else {
-			config.TX.setOutOver(rp.IO_BANK0_GPIO0_CTRL_OUTOVER_NORMAL)
+			config.TX.setOutOver(rp2.IO_BANK0_GPIO_CTRL_OUTOVER_NORMAL)
 		}
 	}
 	if config.RX != NoPin {
 		config.RX.Configure(PinConfig{Mode: PinUART})
 		if config.InvertRX {
-			config.RX.setInOver(rp.IO_BANK0_GPIO0_CTRL_INOVER_INVERT)
+			config.RX.setInOver(rp2.IO_BANK0_GPIO_CTRL_INOVER_INVERT)
 		} else {
-			config.RX.setInOver(rp.IO_BANK0_GPIO0_CTRL_INOVER_NORMAL)
+			config.RX.setInOver(rp2.IO_BANK0_GPIO_CTRL_INOVER_NORMAL)
 		}
 	}
 	if useRTS {
@@ -106,7 +106,7 @@ func (uart *UART) Configure(config UARTConfig) error {
 	setInterruptCore0(uart.Interrupt, 0x80, true)
 
 	// Setup interrupt on receive. The timeout delivers bytes below the FIFO level.
-	uart.Bus.UARTIMSC.Set(rp.UART0_UARTIMSC_RXIM | rp.UART0_UARTIMSC_RTIM)
+	uart.Bus.UARTIMSC.Set(rp2.UART_UARTIMSC_RXIM | rp2.UART_UARTIMSC_RTIM)
 
 	return nil
 }
@@ -116,14 +116,14 @@ func (uart *UART) Close() error {
 	setInterruptCore0(uart.Interrupt, 0, false)
 
 	// Disable UART.
-	uart.Bus.UARTCR.ClearBits(rp.UART0_UARTCR_UARTEN)
+	uart.Bus.UARTCR.ClearBits(rp2.UART_UARTCR_UARTEN)
 
 	var resetVal uint32
 	switch {
-	case uart.Bus == rp.UART0:
-		resetVal = rp.RESETS_RESET_UART0
-	case uart.Bus == rp.UART1:
-		resetVal = rp.RESETS_RESET_UART1
+	case uart.Bus == rp2.UART0:
+		resetVal = rp2.RESETS_RESET_UART0
+	case uart.Bus == rp2.UART1:
+		resetVal = rp2.RESETS_RESET_UART1
 	}
 
 	// reset UART
@@ -165,7 +165,7 @@ func (uart *UART) SetBaudRate(br uint32) {
 // WriteByte writes a byte of data to the UART.
 func (uart *UART) writeByte(c byte) error {
 	// wait until buffer is not full
-	for uart.Bus.UARTFR.HasBits(rp.UART0_UARTFR_TXFF) {
+	for uart.Bus.UARTFR.HasBits(rp2.UART_UARTFR_TXFF) {
 		if !interrupt.In() {
 			gosched()
 		}
@@ -177,7 +177,7 @@ func (uart *UART) writeByte(c byte) error {
 }
 
 func (uart *UART) flush() {
-	for uart.Bus.UARTFR.HasBits(rp.UART0_UARTFR_BUSY) {
+	for uart.Bus.UARTFR.HasBits(rp2.UART_UARTFR_BUSY) {
 		if !interrupt.In() {
 			gosched()
 		}
@@ -192,18 +192,18 @@ func (uart *UART) SetFormat(databits, stopbits uint8, parity UARTParity) error {
 	if stopbits < 1 || stopbits > 2 {
 		return errWrongStopBitSize
 	}
-	lcr := uint32(databits-5) << rp.UART0_UARTLCR_H_WLEN_Pos
+	lcr := uint32(databits-5) << rp2.UART_UARTLCR_H_WLEN_Pos
 	if stopbits == 2 {
-		lcr |= rp.UART0_UARTLCR_H_STP2
+		lcr |= rp2.UART_UARTLCR_H_STP2
 	}
 	if parity != ParityNone {
-		lcr |= rp.UART0_UARTLCR_H_PEN
+		lcr |= rp2.UART_UARTLCR_H_PEN
 	}
 	if parity == ParityEven {
-		lcr |= rp.UART0_UARTLCR_H_EPS
+		lcr |= rp2.UART_UARTLCR_H_EPS
 	}
-	const mask = rp.UART0_UARTLCR_H_WLEN_Msk | rp.UART0_UARTLCR_H_STP2 |
-		rp.UART0_UARTLCR_H_PEN | rp.UART0_UARTLCR_H_EPS | rp.UART0_UARTLCR_H_SPS
+	const mask = rp2.UART_UARTLCR_H_WLEN_Msk | rp2.UART_UARTLCR_H_STP2 |
+		rp2.UART_UARTLCR_H_PEN | rp2.UART_UARTLCR_H_EPS | rp2.UART_UARTLCR_H_SPS
 	uart.Bus.UARTLCR_H.ReplaceBits(lcr, mask, 0)
 
 	return nil
@@ -212,10 +212,10 @@ func (uart *UART) SetFormat(databits, stopbits uint8, parity UARTParity) error {
 func initUART(uart *UART) {
 	var resetVal uint32
 	switch {
-	case uart.Bus == rp.UART0:
-		resetVal = rp.RESETS_RESET_UART0
-	case uart.Bus == rp.UART1:
-		resetVal = rp.RESETS_RESET_UART1
+	case uart.Bus == rp2.UART0:
+		resetVal = rp2.RESETS_RESET_UART0
+	case uart.Bus == rp2.UART1:
+		resetVal = rp2.RESETS_RESET_UART1
 	}
 
 	// reset UART
@@ -226,7 +226,7 @@ func initUART(uart *UART) {
 // handleInterrupt should be called from the appropriate interrupt handler for
 // this UART instance.
 func (uart *UART) handleInterrupt(interrupt.Interrupt) {
-	for !uart.Bus.UARTFR.HasBits(rp.UART0_UARTFR_RXFE) {
+	for !uart.Bus.UARTFR.HasBits(rp2.UART_UARTFR_RXFE) {
 		uart.Receive(byte((uart.Bus.UARTDR.Get() & 0xFF)))
 	}
 }

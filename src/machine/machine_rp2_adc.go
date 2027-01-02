@@ -3,7 +3,7 @@
 package machine
 
 import (
-	"device/rp"
+	"device/rp2"
 	"errors"
 	"sync"
 )
@@ -19,10 +19,10 @@ var adcAref uint32
 
 // InitADC resets the ADC peripheral.
 func InitADC() {
-	resetBlock(rp.RESETS_RESET_ADC)
-	unresetBlockWait(rp.RESETS_RESET_ADC)
+	resetBlock(rp2.RESETS_RESET_ADC)
+	unresetBlockWait(rp2.RESETS_RESET_ADC)
 	// enable ADC
-	rp.ADC.CS.Set(rp.ADC_CS_EN)
+	rp2.ADC.CS.Set(rp2.ADC_CS_EN)
 	adcAref = 3300
 	waitForReady()
 }
@@ -71,11 +71,11 @@ func (c ADCChannel) Configure(config ADCConfig) error {
 func (c ADCChannel) getOnce() uint16 {
 	// Make it safe to sample multiple ADC channels in separate go routines.
 	adcLock.Lock()
-	rp.ADC.CS.ReplaceBits(uint32(c)<<rp.ADC_CS_AINSEL_Pos, rp.ADC_CS_AINSEL_Msk, 0)
-	rp.ADC.CS.SetBits(rp.ADC_CS_START_ONCE)
+	rp2.ADC.CS.ReplaceBits(uint32(c)<<rp2.ADC_CS_AINSEL_Pos, rp2.ADC_CS_AINSEL_Msk, 0)
+	rp2.ADC.CS.SetBits(rp2.ADC_CS_START_ONCE)
 
 	waitForReady()
-	v := rp.ADC.RESULT.Get()
+	v := rp2.ADC.RESULT.Get()
 	adcLock.Unlock()
 
 	// rp2040 is a 12-bit ADC, scale raw reading to 16-bits.
@@ -90,12 +90,12 @@ func (c ADCChannel) getVoltage() uint32 {
 
 // ReadTemperature does a one-shot sample of the internal temperature sensor and returns a milli-celsius reading.
 func ReadTemperature() (millicelsius int32) {
-	if rp.ADC.CS.Get()&rp.ADC_CS_EN == 0 {
+	if rp2.ADC.CS.Get()&rp2.ADC_CS_EN == 0 {
 		InitADC()
 	}
 	thermChan, _ := ADC{Pin: thermADC}.GetADCChannel()
 	// Enable temperature sensor bias source
-	rp.ADC.CS.SetBits(rp.ADC_CS_TS_EN)
+	rp2.ADC.CS.SetBits(rp2.ADC_CS_TS_EN)
 
 	// T = 27 - (ADC_voltage - 0.706)/0.001721
 	// 1/0.001721 ≈ 581
@@ -104,7 +104,7 @@ func ReadTemperature() (millicelsius int32) {
 
 // waitForReady spins waiting for the ADC peripheral to become ready.
 func waitForReady() {
-	for !rp.ADC.CS.HasBits(rp.ADC_CS_READY) {
+	for !rp2.ADC.CS.HasBits(rp2.ADC_CS_READY) {
 	}
 }
 

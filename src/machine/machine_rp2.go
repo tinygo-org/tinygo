@@ -3,22 +3,14 @@
 package machine
 
 import (
-	"device/rp"
+	"device/rp2"
 	"runtime/interrupt"
-	"runtime/volatile"
-	"unsafe"
 )
 
-const deviceName = rp.Device
+const deviceName = rp2.Device
 
-const (
-	// Number of spin locks available
-	// Note: On RP2350, most spinlocks are unusable due to Errata 2
-	_NUMSPINLOCKS         = 32
-	_PICO_SPINLOCK_ID_IRQ = 9
-	// is48Pin notes whether the chip is RP2040 with 32 pins or RP2350 with 48 pins.
-	is48Pin = _NUMBANK0_GPIOS == 48
-)
+// is48Pin notes whether the chip is RP2040 with 32 pins or RP2350 with 48 pins.
+const is48Pin = len(rp2.IO_BANK0.GPIO) == 48
 
 //go:linkname machineInit runtime.machineInit
 func machineInit() {
@@ -37,7 +29,7 @@ func machineInit() {
 	clocks.init()
 
 	// Peripheral clocks should now all be running
-	unresetBlockWait(RESETS_RESET_Msk)
+	unresetBlockWait(rp2.RESETS_RESET_Msk)
 
 	// DBGPAUSE pauses the timer when a debugger is connected. This prevents
 	// sleep functions from ever returning, so disable it.
@@ -62,7 +54,7 @@ func setInterruptCore0(irq interrupt.Interrupt, priority uint32, enable bool)
 
 // CurrentCore returns the core number the call was made from.
 func CurrentCore() int {
-	return int(rp.SIO.CPUID.Get())
+	return int(rp2.SIO.CPUID.Get())
 }
 
 // NumCores returns number of cores available on the device.
@@ -71,28 +63,7 @@ func NumCores() int { return 2 }
 // ChipVersion returns the version of the chip. 1 is returned for B0 and B1
 // chip.
 func ChipVersion() uint8 {
-	const (
-		SYSINFO_BASE                  = 0x40000000
-		SYSINFO_CHIP_ID_OFFSET        = 0x00000000
-		SYSINFO_CHIP_ID_REVISION_BITS = 0xf0000000
-		SYSINFO_CHIP_ID_REVISION_LSB  = 28
-	)
-
-	// First register of sysinfo is chip id
-	chipID := *(*uint32)(unsafe.Pointer(uintptr(SYSINFO_BASE + SYSINFO_CHIP_ID_OFFSET)))
-	// Version 1 == B0/B1
-	version := (chipID & SYSINFO_CHIP_ID_REVISION_BITS) >> SYSINFO_CHIP_ID_REVISION_LSB
-	return uint8(version)
-}
-
-// Single DMA channel. See rp.DMA_Type.
-type dmaChannel struct {
-	READ_ADDR   volatile.Register32
-	WRITE_ADDR  volatile.Register32
-	TRANS_COUNT volatile.Register32
-	CTRL_TRIG   volatile.Register32
-	AL1_CTRL    volatile.Register32
-	_           [11]volatile.Register32 // aliases
+	return uint8(rp2.SYSINFO.GetCHIP_ID_REVISION())
 }
 
 // Static assignment of DMA channels to peripherals.
@@ -102,9 +73,6 @@ const (
 	spi0DMAChannel = iota
 	spi1DMAChannel
 )
-
-// DMA channels usable on the RP2040.
-var dmaChannels = (*[12 + 4*rp2350ExtraReg]dmaChannel)(unsafe.Pointer(rp.DMA))
 
 func boolToBit(a bool) uint32 {
 	if a {

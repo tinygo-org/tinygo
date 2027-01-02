@@ -2,23 +2,18 @@
 
 package machine
 
-import (
-	"device/rp"
-	"unsafe"
-)
-
-var resets = (*rp.RESETS_Type)(unsafe.Pointer(rp.RESETS))
+import "device/rp2"
 
 // resetBlock resets hardware blocks specified
 // by the bit pattern in bits.
 func resetBlock(bits uint32) {
-	resets.RESET.SetBits(bits)
+	rp2.RESETS.RESET.SetBits(bits)
 }
 
 // unresetBlock brings hardware blocks specified by the
 // bit pattern in bits out of reset.
 func unresetBlock(bits uint32) {
-	resets.RESET.ClearBits(bits)
+	rp2.RESETS.RESET.ClearBits(bits)
 }
 
 // unresetBlockWait brings specified hardware blocks
@@ -26,6 +21,6 @@ func unresetBlock(bits uint32) {
 // out of reset and wait for completion.
 func unresetBlockWait(bits uint32) {
 	unresetBlock(bits)
-	for !resets.RESET_DONE.HasBits(bits) {
+	for !rp2.RESETS.RESET_DONE.HasBits(bits) {
 	}
 }

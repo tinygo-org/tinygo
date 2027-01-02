@@ -3,7 +3,7 @@
 package machine
 
 import (
-	"device/rp"
+	"device/rp2"
 	"errors"
 	"internal/itoa"
 )
@@ -12,11 +12,11 @@ import (
 var (
 	I2C0  = &_I2C0
 	_I2C0 = I2C{
-		Bus: rp.I2C0,
+		Bus: rp2.I2C0,
 	}
 	I2C1  = &_I2C1
 	_I2C1 = I2C{
-		Bus: rp.I2C1,
+		Bus: rp2.I2C1,
 	}
 )
 
@@ -52,7 +52,7 @@ type I2CConfig struct {
 }
 
 type I2C struct {
-	Bus          *rp.I2C0_Type
+	Bus          *rp2.I2C_Type
 	mode         I2CMode
 	txInProgress bool
 }
@@ -114,20 +114,20 @@ func (i2c *I2C) Configure(config I2CConfig) error {
 	if config.SCL == 0 && config.SDA == 0 {
 		// If config pins are zero valued or clock pin is invalid then we set default values.
 		switch i2c.Bus {
-		case rp.I2C0:
+		case rp2.I2C0:
 			config.SCL = I2C0_SCL_PIN
 			config.SDA = I2C0_SDA_PIN
-		case rp.I2C1:
+		case rp2.I2C1:
 			config.SCL = I2C1_SCL_PIN
 			config.SDA = I2C1_SDA_PIN
 		}
 	}
 	var okSCL, okSDA bool
 	switch i2c.Bus {
-	case rp.I2C0:
+	case rp2.I2C0:
 		okSCL = (config.SCL+3)%4 == 0
 		okSDA = (config.SDA+4)%4 == 0
-	case rp.I2C1:
+	case rp2.I2C1:
 		okSCL = (config.SCL+1)%4 == 0
 		okSDA = (config.SDA+2)%4 == 0
 	}
@@ -163,7 +163,7 @@ func (i2c *I2C) SetBaudRate(br uint32) error {
 	lcnt := period * 3 / 5 // oof this one hurts
 	hcnt := period - lcnt
 	// Check for out-of-range divisors:
-	if hcnt > rp.I2C0_IC_FS_SCL_HCNT_IC_FS_SCL_HCNT_Msk || hcnt < 8 || lcnt > rp.I2C0_IC_FS_SCL_LCNT_IC_FS_SCL_LCNT_Msk || lcnt < 8 {
+	if hcnt > rp2.I2C_IC_FS_SCL_HCNT_IC_FS_SCL_HCNT_Msk || hcnt < 8 || lcnt > rp2.I2C_IC_FS_SCL_LCNT_IC_FS_SCL_LCNT_Msk || lcnt < 8 {
 		return errInvalidI2CBaudrate
 	}
 
@@ -192,19 +192,19 @@ func (i2c *I2C) SetBaudRate(br uint32) error {
 	}
 	// Always use "fast" mode (<= 400 kHz, works fine for standard mode too)
 
-	i2c.Bus.IC_CON.ReplaceBits(rp.I2C0_IC_CON_SPEED_FAST<<rp.I2C0_IC_CON_SPEED_Pos, rp.I2C0_IC_CON_SPEED_Msk, 0)
+	i2c.Bus.IC_CON.ReplaceBits(rp2.I2C_IC_CON_SPEED_FAST<<rp2.I2C_IC_CON_SPEED_Pos, rp2.I2C_IC_CON_SPEED_Msk, 0)
 	i2c.Bus.IC_FS_SCL_HCNT.Set(hcnt)
 	i2c.Bus.IC_FS_SCL_LCNT.Set(lcnt)
 
 	i2c.Bus.IC_FS_SPKLEN.Set(max(1, lcnt/16))
 
-	i2c.Bus.IC_SDA_HOLD.ReplaceBits(sdaTxHoldCnt<<rp.I2C0_IC_SDA_HOLD_IC_SDA_TX_HOLD_Pos, rp.I2C0_IC_SDA_HOLD_IC_SDA_TX_HOLD_Msk, 0)
+	i2c.Bus.IC_SDA_HOLD.ReplaceBits(sdaTxHoldCnt<<rp2.I2C_IC_SDA_HOLD_IC_SDA_TX_HOLD_Pos, rp2.I2C_IC_SDA_HOLD_IC_SDA_TX_HOLD_Msk, 0)
 	i2c.enable()
 	return nil
 }
 
 func (i2c *I2C) enable() {
-	i2c.Bus.IC_ENABLE.ReplaceBits(rp.I2C0_IC_ENABLE_ENABLE<<rp.I2C0_IC_ENABLE_ENABLE_Pos, rp.I2C0_IC_ENABLE_ENABLE_Msk, 0)
+	i2c.Bus.IC_ENABLE.ReplaceBits(rp2.I2C_IC_ENABLE_ENABLE<<rp2.I2C_IC_ENABLE_ENABLE_Pos, rp2.I2C_IC_ENABLE_ENABLE_Msk, 0)
 }
 
 // Implemented as per 4.3.10.3. Disabling DW_apb_i2c section.
@@ -229,10 +229,10 @@ func (i2c *I2C) init(config I2CConfig) error {
 	i2c.mode = config.Mode
 
 	// Configure as fast-mode with RepStart support, 7-bit addresses
-	mode := uint32(rp.I2C0_IC_CON_SPEED_FAST<<rp.I2C0_IC_CON_SPEED_Pos) |
-		rp.I2C0_IC_CON_IC_RESTART_EN | rp.I2C0_IC_CON_TX_EMPTY_CTRL // sets TX_EMPTY_CTRL to enable TX_EMPTY interrupt status
+	mode := uint32(rp2.I2C_IC_CON_SPEED_FAST<<rp2.I2C_IC_CON_SPEED_Pos) |
+		rp2.I2C_IC_CON_IC_RESTART_EN | rp2.I2C_IC_CON_TX_EMPTY_CTRL // sets TX_EMPTY_CTRL to enable TX_EMPTY interrupt status
 	if config.Mode == I2CModeController {
-		mode |= rp.I2C0_IC_CON_MASTER_MODE | rp.I2C0_IC_CON_IC_SLAVE_DISABLE
+		mode |= rp2.I2C_IC_CON_MASTER_MODE | rp2.I2C_IC_CON_IC_SLAVE_DISABLE
 	}
 	i2c.Bus.IC_CON.Set(mode)
 
@@ -243,7 +243,7 @@ func (i2c *I2C) init(config I2CConfig) error {
 	}
 
 	// Always enable the DREQ signalling -- harmless if DMA isn't listening
-	i2c.Bus.IC_DMA_CR.Set(rp.I2C0_IC_DMA_CR_TDMAE | rp.I2C0_IC_DMA_CR_RDMAE)
+	i2c.Bus.IC_DMA_CR.Set(rp2.I2C_IC_DMA_CR_TDMAE | rp2.I2C_IC_DMA_CR_RDMAE)
 	return i2c.SetBaudRate(config.Frequency)
 }
 
@@ -256,10 +256,10 @@ func (i2c *I2C) reset() {
 // deinit sets reset bit for I2C. Must call reset to reenable I2C after deinit.
 func (i2c *I2C) deinit() (resetVal uint32) {
 	switch {
-	case i2c.Bus == rp.I2C0:
-		resetVal = rp.RESETS_RESET_I2C0
-	case i2c.Bus == rp.I2C1:
-		resetVal = rp.RESETS_RESET_I2C1
+	case i2c.Bus == rp2.I2C0:
+		resetVal = rp2.RESETS_RESET_I2C0
+	case i2c.Bus == rp2.I2C1:
+		resetVal = rp2.RESETS_RESET_I2C1
 	}
 	// Perform I2C reset.
 	resetBlock(resetVal)
@@ -304,8 +304,8 @@ func (i2c *I2C) tx(addr uint8, tx, rx []byte) (err error) {
 		first := txCtr == 0
 		last := txCtr == txlen-1 && rxlen == 0
 		bus.IC_DATA_CMD.Set(
-			(boolToBit(first) << rp.I2C0_IC_DATA_CMD_RESTART_Pos) |
-				(boolToBit(last && txStop) << rp.I2C0_IC_DATA_CMD_STOP_Pos) |
+			(boolToBit(first) << rp2.I2C_IC_DATA_CMD_RESTART_Pos) |
+				(boolToBit(last && txStop) << rp2.I2C_IC_DATA_CMD_STOP_Pos) |
 				uint32(tx[txCtr]))
 
 		// Wait until the transmission of the address/data from the internal
@@ -324,7 +324,7 @@ func (i2c *I2C) tx(addr uint8, tx, rx []byte) (err error) {
 		// it, so this bit is set to 1, provided there is activity in the
 		// controller or target state machines. When there is no longer
 		// any activity, then with ic_en=0, this bit is set to 0.
-		for !i2cInterrupted(bus, rp.I2C0_IC_RAW_INTR_STAT_TX_EMPTY) {
+		for !i2cInterrupted(bus, rp2.I2C_IC_RAW_INTR_STAT_TX_EMPTY) {
 			if ticks() > deadline {
 				return errI2CWriteTimeout // If there was a timeout, don't attempt to do anything else.
 			}
@@ -346,7 +346,7 @@ func (i2c *I2C) tx(addr uint8, tx, rx []byte) (err error) {
 			// TODO Could there be an abort while waiting for the STOP
 			// condition here? If so, additional code would be needed here
 			// to take care of the abort.
-			for !i2cInterrupted(bus, rp.I2C0_IC_RAW_INTR_STAT_STOP_DET) {
+			for !i2cInterrupted(bus, rp2.I2C_IC_RAW_INTR_STAT_STOP_DET) {
 				if ticks() > deadline {
 					if abort {
 						return abortReason
@@ -382,9 +382,9 @@ func (i2c *I2C) tx(addr uint8, tx, rx []byte) (err error) {
 				deadline += ticks() - before
 			}
 			bus.IC_DATA_CMD.Set(
-				boolToBit(first && rxStart)<<rp.I2C0_IC_DATA_CMD_RESTART_Pos |
-					boolToBit(last)<<rp.I2C0_IC_DATA_CMD_STOP_Pos |
-					rp.I2C0_IC_DATA_CMD_CMD) // -> 1 for read
+				boolToBit(first && rxStart)<<rp2.I2C_IC_DATA_CMD_RESTART_Pos |
+					boolToBit(last)<<rp2.I2C_IC_DATA_CMD_STOP_Pos |
+					rp2.I2C_IC_DATA_CMD_CMD) // -> 1 for read
 
 			for !abort && i2cReadAvailable(bus) == 0 {
 				abortReason = i2cAbortReason(bus)
@@ -410,11 +410,11 @@ func (i2c *I2C) tx(addr uint8, tx, rx []byte) (err error) {
 	// creative design of I2C. Try to figure things out.
 	if abort {
 		switch {
-		case abortReason == 0 || abortReason&rp.I2C0_IC_TX_ABRT_SOURCE_ABRT_7B_ADDR_NOACK != 0:
+		case abortReason == 0 || abortReason&rp2.I2C_IC_TX_ABRT_SOURCE_ABRT_7B_ADDR_NOACK != 0:
 			// No reported errors - seems to happen if there is nothing connected to the bus.
 			// Address byte not acknowledged
 			err = errI2CGeneric
-		case abortReason&rp.I2C0_IC_TX_ABRT_SOURCE_ABRT_TXDATA_NOACK != 0:
+		case abortReason&rp2.I2C_IC_TX_ABRT_SOURCE_ABRT_TXDATA_NOACK != 0:
 			// Address acknowledged, some data not acknowledged
 			fallthrough
 		default:
@@ -448,7 +448,7 @@ func (i2c *I2C) WaitForEvent(buf []byte) (evt I2CTargetEvent, count int, err err
 	for {
 		stat := bus.IC_RAW_INTR_STAT.Get()
 
-		if stat&rp.I2C0_IC_INTR_MASK_M_RX_FULL != 0 {
+		if stat&rp2.I2C_IC_INTR_MASK_M_RX_FULL != 0 {
 			b := uint8(bus.IC_DATA_CMD.Get())
 			if rxPtr < len(buf) {
 				buf[rxPtr] = b
@@ -457,7 +457,7 @@ func (i2c *I2C) WaitForEvent(buf []byte) (evt I2CTargetEvent, count int, err err
 		}
 
 		// Stop
-		if stat&rp.I2C0_IC_INTR_MASK_M_STOP_DET != 0 {
+		if stat&rp2.I2C_IC_INTR_MASK_M_STOP_DET != 0 {
 			if rxPtr > 0 {
 				return I2CReceive, rxPtr, nil
 			}
@@ -467,7 +467,7 @@ func (i2c *I2C) WaitForEvent(buf []byte) (evt I2CTargetEvent, count int, err err
 		}
 
 		// Start or restart - ignore start, return on restart
-		if stat&rp.I2C0_IC_INTR_MASK_M_START_DET != 0 {
+		if stat&rp2.I2C_IC_INTR_MASK_M_START_DET != 0 {
 			bus.IC_CLR_START_DET.Get() // clear restart
 
 			// Restart
@@ -477,7 +477,7 @@ func (i2c *I2C) WaitForEvent(buf []byte) (evt I2CTargetEvent, count int, err err
 		}
 
 		// Read request - leave flag set until we start to reply.
-		if stat&rp.I2C0_IC_INTR_MASK_M_RD_REQ != 0 {
+		if stat&rp2.I2C_IC_INTR_MASK_M_RD_REQ != 0 {
 			return I2CRequest, 0, nil
 		}
 
@@ -491,13 +491,13 @@ func (i2c *I2C) Reply(buf []byte) error {
 
 	stat := bus.IC_RAW_INTR_STAT.Get()
 
-	if stat&rp.I2C0_IC_INTR_MASK_M_RD_REQ == 0 {
+	if stat&rp2.I2C_IC_INTR_MASK_M_RD_REQ == 0 {
 		return errI2CWrongMode
 	}
 	bus.IC_CLR_RD_REQ.Get() // clear restart
 
 	// Clear any dangling TX abort
-	if stat&rp.I2C0_IC_INTR_MASK_M_TX_ABRT != 0 {
+	if stat&rp2.I2C_IC_INTR_MASK_M_TX_ABRT != 0 {
 		bus.IC_CLR_TX_ABRT.Get()
 	}
 
@@ -529,17 +529,17 @@ func (i2c *I2C) Reply(buf []byte) error {
 }
 
 // i2cWriteAvailable determines non-blocking write space available
-func i2cWriteAvailable(bus *rp.I2C0_Type) uint32 {
-	return rp.I2C0_IC_COMP_PARAM_1_TX_BUFFER_DEPTH_Pos - bus.IC_TXFLR.Get()
+func i2cWriteAvailable(bus *rp2.I2C_Type) uint32 {
+	return rp2.I2C_IC_COMP_PARAM_1_TX_BUFFER_DEPTH_Pos - bus.IC_TXFLR.Get()
 }
 
 // i2cReadAvailable determines number of bytes received
-func i2cReadAvailable(bus *rp.I2C0_Type) uint32 {
+func i2cReadAvailable(bus *rp2.I2C_Type) uint32 {
 	return bus.IC_RXFLR.Get()
 }
 
 // Equivalent to IC_CLR_TX_ABRT.Get() (side effect clears ABORT_REASON)
-func i2cClearAbortReason(bus *rp.I2C0_Type) {
+func i2cClearAbortReason(bus *rp2.I2C_Type) {
 	// Note clearing the abort flag also clears the reason, and
 	// this instance of flag is clear-on-read! Note also the
 	// IC_CLR_TX_ABRT register always reads as 0.
@@ -547,14 +547,14 @@ func i2cClearAbortReason(bus *rp.I2C0_Type) {
 }
 
 // i2cAbortReason reads IC_TX_ABRT_SOURCE register.
-func i2cAbortReason(bus *rp.I2C0_Type) i2cAbortError {
+func i2cAbortReason(bus *rp2.I2C_Type) i2cAbortError {
 	return i2cAbortError(bus.IC_TX_ABRT_SOURCE.Get())
 }
 
 // returns true if RAW_INTR_STAT bits in mask are all set. performs:
 //
 //	RAW_INTR_STAT & mask == mask
-func i2cInterrupted(bus *rp.I2C0_Type, mask uint32) bool {
+func i2cInterrupted(bus *rp2.I2C_Type, mask uint32) bool {
 	reg := bus.IC_RAW_INTR_STAT.Get()
 	return reg&mask == mask
 }
@@ -569,55 +569,55 @@ func (b i2cAbortError) Reasons() (reasons []string) {
 	if b == 0 {
 		return nil
 	}
-	if b&rp.I2C0_IC_TX_ABRT_SOURCE_ABRT_7B_ADDR_NOACK != 0 {
+	if b&rp2.I2C_IC_TX_ABRT_SOURCE_ABRT_7B_ADDR_NOACK != 0 {
 		reasons = append(reasons, "7-bit address no ack")
 	}
-	if b&rp.I2C0_IC_TX_ABRT_SOURCE_ABRT_10ADDR1_NOACK != 0 {
+	if b&rp2.I2C_IC_TX_ABRT_SOURCE_ABRT_10ADDR1_NOACK != 0 {
 		reasons = append(reasons, "10-bit address first byte no ack")
 	}
-	if b&rp.I2C0_IC_TX_ABRT_SOURCE_ABRT_10ADDR2_NOACK != 0 {
+	if b&rp2.I2C_IC_TX_ABRT_SOURCE_ABRT_10ADDR2_NOACK != 0 {
 		reasons = append(reasons, "10-bit address second byte no ack")
 	}
-	if b&rp.I2C0_IC_TX_ABRT_SOURCE_ABRT_TXDATA_NOACK != 0 {
+	if b&rp2.I2C_IC_TX_ABRT_SOURCE_ABRT_TXDATA_NOACK != 0 {
 		reasons = append(reasons, "tx data no ack")
 	}
-	if b&rp.I2C0_IC_TX_ABRT_SOURCE_ABRT_GCALL_NOACK != 0 {
+	if b&rp2.I2C_IC_TX_ABRT_SOURCE_ABRT_GCALL_NOACK != 0 {
 		reasons = append(reasons, "general call no ack")
 	}
-	if b&rp.I2C0_IC_TX_ABRT_SOURCE_ABRT_GCALL_READ != 0 {
+	if b&rp2.I2C_IC_TX_ABRT_SOURCE_ABRT_GCALL_READ != 0 {
 		reasons = append(reasons, "general call read")
 	}
-	if b&rp.I2C0_IC_TX_ABRT_SOURCE_ABRT_HS_ACKDET != 0 {
+	if b&rp2.I2C_IC_TX_ABRT_SOURCE_ABRT_HS_ACKDET != 0 {
 		reasons = append(reasons, "high speed ack detect")
 	}
-	if b&rp.I2C0_IC_TX_ABRT_SOURCE_ABRT_SBYTE_ACKDET != 0 {
+	if b&rp2.I2C_IC_TX_ABRT_SOURCE_ABRT_SBYTE_ACKDET != 0 {
 		reasons = append(reasons, "start byte ack detect")
 	}
-	if b&rp.I2C0_IC_TX_ABRT_SOURCE_ABRT_HS_NORSTRT != 0 {
+	if b&rp2.I2C_IC_TX_ABRT_SOURCE_ABRT_HS_NORSTRT != 0 {
 		reasons = append(reasons, "high speed no restart")
 	}
-	if b&rp.I2C0_IC_TX_ABRT_SOURCE_ABRT_SBYTE_NORSTRT != 0 {
+	if b&rp2.I2C_IC_TX_ABRT_SOURCE_ABRT_SBYTE_NORSTRT != 0 {
 		reasons = append(reasons, "start byte no restart")
 	}
-	if b&rp.I2C0_IC_TX_ABRT_SOURCE_ABRT_10B_RD_NORSTRT != 0 {
+	if b&rp2.I2C_IC_TX_ABRT_SOURCE_ABRT_10B_RD_NORSTRT != 0 {
 		reasons = append(reasons, "10-bit read no restart")
 	}
-	if b&rp.I2C0_IC_TX_ABRT_SOURCE_ABRT_MASTER_DIS != 0 {
+	if b&rp2.I2C_IC_TX_ABRT_SOURCE_ABRT_MASTER_DIS != 0 {
 		reasons = append(reasons, "master disabled")
 	}
-	if b&rp.I2C0_IC_TX_ABRT_SOURCE_ARB_LOST != 0 {
+	if b&rp2.I2C_IC_TX_ABRT_SOURCE_ARB_LOST != 0 {
 		reasons = append(reasons, "arbitration lost")
 	}
-	if b&rp.I2C0_IC_TX_ABRT_SOURCE_ABRT_SLVFLUSH_TXFIFO != 0 {
+	if b&rp2.I2C_IC_TX_ABRT_SOURCE_ABRT_SLVFLUSH_TXFIFO != 0 {
 		reasons = append(reasons, "slave flush tx fifo")
 	}
-	if b&rp.I2C0_IC_TX_ABRT_SOURCE_ABRT_SLV_ARBLOST != 0 {
+	if b&rp2.I2C_IC_TX_ABRT_SOURCE_ABRT_SLV_ARBLOST != 0 {
 		reasons = append(reasons, "slave arbitration lost")
 	}
-	if b&rp.I2C0_IC_TX_ABRT_SOURCE_ABRT_SLVRD_INTX != 0 {
+	if b&rp2.I2C_IC_TX_ABRT_SOURCE_ABRT_SLVRD_INTX != 0 {
 		reasons = append(reasons, "slave read while inactive")
 	}
-	if b&rp.I2C0_IC_TX_ABRT_SOURCE_ABRT_USER_ABRT != 0 {
+	if b&rp2.I2C_IC_TX_ABRT_SOURCE_ABRT_USER_ABRT != 0 {
 		reasons = append(reasons, "user abort")
 	}
 	return reasons
