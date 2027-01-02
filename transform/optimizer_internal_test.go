@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/tinygo-org/tinygo/compileopts"
+	"github.com/tinygo-org/tinygo/internal/llvmutil"
 	"tinygo.org/x/go-llvm"
 )
 
@@ -98,6 +99,9 @@ func TestOptimizeNoHeapLocals(t *testing.T) {
 }
 
 func TestBlockGlobalAllocPromotionUses(t *testing.T) {
+	if llvm.VersionMajor > 23 {
+		t.Skip("LLVM 24 removed the GlobalOpt promotion that the marker blocks")
+	}
 	ctx := llvm.NewContext()
 	defer ctx.Dispose()
 	buf, err := llvm.NewMemoryBufferFromFile("testdata/optimizer-alloc-uses.ll")
@@ -110,7 +114,7 @@ func TestBlockGlobalAllocPromotionUses(t *testing.T) {
 	}
 	defer mod.Dispose()
 
-	blockGlobalAllocPromotion(mod)
+	llvmutil.BlockGlobalAllocPromotion(mod)
 	if err := llvm.VerifyModule(mod, llvm.ReturnStatusAction); err != nil {
 		t.Fatal(err)
 	}
@@ -174,6 +178,38 @@ func TestPruneUnusedRuntimeStartup(t *testing.T) {
 				if got != tc.wantEnabled {
 					t.Errorf("%s returned %v, want %v", name, got, tc.wantEnabled)
 				}
+			}
+		})
+	}
+}
+
+func TestOptimizeRetainsGlobalAlloc(t *testing.T) {
+	t.Parallel()
+	for _, opt := range []string{"1", "2", "s", "z"} {
+		t.Run(opt, func(t *testing.T) {
+			t.Parallel()
+			ctx := llvm.NewContext()
+			defer ctx.Dispose()
+			buf, err := llvm.NewMemoryBufferFromFile("testdata/optimizer-alloc-global.ll")
+			if err != nil {
+				t.Fatal(err)
+			}
+			mod, err := ctx.ParseIR(buf)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer mod.Dispose()
+
+			config := &compileopts.Config{
+				Options: &compileopts.Options{Opt: opt},
+				Target:  &compileopts.TargetSpec{},
+			}
+			if errs := Optimize(mod, config); len(errs) != 0 {
+				t.Fatal(errs)
+			}
+			alloc := mod.NamedFunction("runtime.alloc")
+			if alloc.IsNil() || len(getUses(alloc)) != 1 {
+				t.Errorf("the allocation was promoted to a global:\n%s", mod.String())
 			}
 		})
 	}
