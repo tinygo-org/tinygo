@@ -1,8 +1,9 @@
 /* Linker script for the ESP32-S3 (flash XIP)
  *
  * The ESP32-S3 has 512KB of internal SRAM:
- *   - SRAM0 (32KB): 0x40370000-0x40377FFF — used by ICache when flash XIP is
- *     active, so we MUST NOT place code here.
+ *   - SRAM0 (32KB): 0x40370000-0x40377FFF. esp32s3.S sets ICache to 16KB, which
+ *     uses the lower half. The upper half holds code, as in ESP-IDF v5.5
+ *     components/esp_system/ld/esp32s3/memory.ld.in.
  *   - SRAM1 (416KB): dual-mapped as IRAM 0x40378000-0x403DFFFF and
  *     DRAM 0x3FC88000-0x3FCEFFFF.
  *
@@ -28,7 +29,8 @@
 MEMORY
 {
     DRAM (rw) : ORIGIN = 0x3FC88000, LENGTH = 416K
-    IRAM (x)  : ORIGIN = 0x40378000, LENGTH = 416K /* SRAM1 only (SRAM0 used by ICache) */
+    IRAM0 (x) : ORIGIN = 0x40374000, LENGTH = 16K  /* SRAM0 above the 16KB of ICache */
+    IRAM (x)  : ORIGIN = 0x40378000, LENGTH = 416K /* SRAM1 */
 
     /* DROM and IROM share MMU entries 0-255 by linear address (see above),
      * so their combined size must stay below 16M. The DROM region length
@@ -104,6 +106,17 @@ SECTIONS
         . += SIZEOF(.data);
     } > IRAM
 
+    /* WiFi blob code in SRAM0 leaves more of SRAM1 for the heap. These are the
+     * sections that fit in 16KB even if a program uses all of their code. */
+    .iram0 : ALIGN(4)
+    {
+        *(.wifislprxiram*)
+        *(.wifiextrairam*)
+        *(.wifiorslpiram*)
+        *(.coexiram*)
+        . = ALIGN(4);
+    } >IRAM0
+
     /* IRAM segment: boot code, interrupt vectors, and any code that must
      * run from RAM. Loaded into SRAM by the ROM bootloader.
      */
@@ -126,14 +139,10 @@ SECTIONS
         /* WiFi/BLE blob IRAM sections */
         *(.iram*)
         *(.literal.iram.* .text.iram.*)
-        *(.wifislprxiram*)
-        *(.wifiextrairam*)
         *(.wifi0iram*)
         *(.wifislpiram*)
         *(.wifirxiram*)
-        *(.wifiorslpiram*)
         *(.iram1*)
-        *(.coexiram*)
 
         /* Init code — reclaimed for heap after startup */
         __init_start = .;
@@ -149,6 +158,8 @@ SECTIONS
         0x18 +
         SIZEOF(.data) +
         ((SIZEOF(.data) != 0) ? 0x08 : 0) +
+        SIZEOF(.iram0) +
+        ((SIZEOF(.iram0) != 0) ? 0x08 : 0) +
         SIZEOF(.iram) +
         ((SIZEOF(.iram) != 0) ? 0x08 : 0);
 
