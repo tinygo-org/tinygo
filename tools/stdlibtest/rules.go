@@ -57,8 +57,6 @@ func rulesFor(target targetInfo, opts options, hostOS string) ruleSet {
 	r.skipPackage("go/types/internal/contraire")
 	// Go 1.28 removes allocations from internal/mediatype. TinyGo allocates more than this test allows.
 	r.skipTests("internal/mediatype", "TestAllocs")
-	// Go 1.28 adds this test. TinyGo's os.StartProcess does not reject the new SysProcAttr fields.
-	r.skipTests("os", "TestForkExecSysFields")
 	// Go 1.28 adds this test. TinyGo loses NaN keys that a range over a growing map copies.
 	r.skipTests("maps", "TestCopyNaNDuringRange")
 	// Go 1.28 adds these tests. TinyGo allocates more than they allow.
